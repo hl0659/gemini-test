@@ -1,0 +1,10 @@
+# Godot 4 + .NET build caches (auto-regenerated on project open/build)
+.godot/
+.vs/
+bin/
+obj/
+**/bin/
+**/obj/
+*.user
+*.tmp
+logs/
