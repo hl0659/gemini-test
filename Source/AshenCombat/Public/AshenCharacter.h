@@ -34,6 +34,7 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystemComponent; }
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
+	bool IsUsingFormaSword() const { return bUseFormaTestSword; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -44,6 +45,7 @@ protected:
 	void RefreshWeaponVisuals();
 	void UpdateViewmodelPose(float DeltaTime);
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
+	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 
 	// --- EnhancedInput Callbacks ---
@@ -60,6 +62,8 @@ protected:
 	void OnFeintPressed();
 	void OnKickPressed();
 	void OnDodgePressed();
+	void OnRespawnDuelPressed();
+	void OnToggleSwordABPressed();
 
 	// --- Core Components ---
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
@@ -124,8 +128,13 @@ protected:
 	TObjectPtr<UInputAction> IA_Kick;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_Dodge;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_RespawnDuel;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_ToggleSwordAB;
 
 	// --- Viewmodel Procedural Feel State ---
+	bool bUseFormaTestSword = false;
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	FVector2D SmoothedLookSway = FVector2D::ZeroVector;
 	float RecentMouseDeltaX = 0.f;

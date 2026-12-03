@@ -1,0 +1,60 @@
+{
+  "$schema_note": "Canonical UE 5.8 coordinate, pivot, scale, and socket axis contract for Ashen Spire. 1 UU = 1 cm.",
+  "units": "cm",
+  "ue_axes": {
+    "forward": "+X",
+    "right": "+Y",
+    "up": "+Z"
+  },
+  "categories": {
+    "weapon_r_socket": {
+      "description": "One-handed/two-handed melee weapons held in right hand (Longsword, Mace, Dagger).",
+      "pivot": "grip_center (0, 0, 0) where palm closes around handle",
+      "blade_axis": "+Z (tip points +Z from pommel -Z)",
+      "cutting_edge_axis": "+X (primary striking edge faces +X forward)",
+      "flat_normal_axis": "+Y / -Y",
+      "expected_length_cm": [45, 160],
+      "material_slot_prefix": "MI_Ashen_"
+    },
+    "shield_l_socket": {
+      "description": "Heater/Kite/Tower shields strapped to left forearm.",
+      "pivot": "forearm_strap_center (0, 0, 0)",
+      "front_face_normal": "+Y (embossed armor face points OUTWARD toward enemy along +Y in Blender/FBX import -> UE shield_l_socket outward)",
+      "rear_straps_normal": "-Y (leather enarmes & arm pad face INWARD toward wearer's forearm)",
+      "top_axis": "+Z (shield crown/top at +Z, bottom point at -Z)",
+      "expected_height_cm": [65, 115],
+      "known_regression": "Session 4 bug: Meshy shield exported with front at -Y caused both player & enemy shields to face 180 deg backwards in PIE. Always verify front_face_normal == +Y in mounted QA render."
+    },
+    "modular_architecture": {
+      "description": "Gothic wall bays, pillars, arches, floor tiles, dungeon room modules.",
+      "pivot": "bottom_corner_grid_snap (Z=0 at floor, X/Y snapped to 100/200/400 cm increments)",
+      "grid_module_cm": 400,
+      "doorway_opening_cm": [140, 260],
+      "requires_ucx": true,
+      "enable_nanite": true
+    },
+    "prop": {
+      "description": "Furniture, braziers, altars, statues, chests, clutter.",
+      "pivot": "bottom_center (Z=0 at floor contact)",
+      "front_axis": "+X",
+      "requires_ucx": true,
+      "enable_nanite": true
+    },
+    "character_humanoid": {
+      "description": "Shared canonical UE 5.8 humanoid skeleton (Enemy Swordsman, Climbers, NPCs).",
+      "pivot": "root_at_floor (0, 0, 0)",
+      "facing_axis": "+X (or -Y in Blender pre-FBX export -> +X in UE5)",
+      "height_cm": [168, 195],
+      "eye_height_cm": 168,
+      "fps": 60,
+      "armor_binding_rule": "Rigid plate armor (Helm, Cuirass, Pauldrons, Vambraces, Greaves, Gauntlet cuff/knuckle plates) MUST use rigid 1-bone binding or strict max-2-bone clean weights — never soft nearest-vertex auto-skinning across articulated joints."
+    },
+    "fp_viewmodel": {
+      "description": "First-person arms + gauntlets anchored to AAshenCharacter eye space.",
+      "fps": 60,
+      "fov_deg": 92,
+      "sockets": ["weapon_r_socket", "shield_l_socket"],
+      "lumen_albedo_max_mean_luma": 0.32
+    }
+  }
+}

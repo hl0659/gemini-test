@@ -15,9 +15,10 @@
   - Pool projectiles, hit VFX, and severed limb pieces; never synchronously generate terrain or spawn heavy actor clusters mid-combat.
   - Profile frame times with **Unreal Insights** rather than guessing.
 - **LLM ↔ Engine Workflow:**
-  - **C++ + DataAssets/DataTables/JSON:** All core combat, GAS attributes/abilities, AI state logic, floor seeds, and persistence.
-  - **UE 5.8 Native MCP + Editor Python:** Asset importing, Nanite/collision flags, Master Material Instance wiring, PCG graph adjustments, and Look-Dev Gallery staging.
-  - **Blender 5.2 (Local CLI / MCP):** Parametric modular architecture, trim sheets, asset normalization gate, and clay/shaded turnaround QA renders.
+  - **C++ + DataAssets/DataTables/JSON:** All core combat, GAS attributes/abilities, AI state logic, floor seeds, and persistence (backed by UBT `compile_commands.json` + `clangd` and `tools/run_checks.ps1`).
+  - **EngineWire (`v0.6.0`, single search-first `unreal` MCP tool) + UE 5.8 Native MCP + Editor Python:** Asset importing, live PIE synthetic input & Lumen screenshot verification, Niagara VFX, MetaSounds, StateTree, PCG, Master Material Instance wiring, and Look-Dev Gallery staging.
+  - **Forma (`forma-3d`) + Material Maker MCP + `tools/pipeline/` (`CoACD`, `pack_pbr.py`, `fetch_cc0.py`, `profile_insights.py`):** Declarative hard-surface static assets, headless `.ptex` procedural PBR & trim sheets, automatic `UCX_*` convex collision, Lumen-calibrated `ARM` texture packing, and headless Unreal Insights CSV profiling.
+  - **Blender 5.2 (Headless CLI + `tools/blender/lib/`):** Skeletal rigs, rigid plate-armor binding, 60 FPS animations, `.mp4` Motion Review Reels, socket-mounted previews, and Meshy hero sculpt cleanup.
 
 ---
 
@@ -63,5 +64,6 @@ Each tower floor is an isolated **World Partition Level** (floors never load sim
 - **Impact & Lethality Feel:**
   - **Non-lethal hits:** Directional flinch/hit-react animations + posture damage + crisp hitstop + camera punch + sparks/blood decals (NOT *Vermintide* horde wave-stagger).
   - **Posture breaks:** Open riposte / heavy stagger window.
-  - **Lethal blows:** Physical ragdoll with directional impulse + **Physics Asset constraint-break dismemberment** (clean bone-hide + spawned severed limb mesh + blood VFX).
+  - **Lethal blows:** Physical ragdoll with directional impulse + **Physics Asset `TermBodiesBelow` / constraint-break dismemberment** (clean physics-body termination + bone-hide + spawned severed modular limb mesh + impact VFX).
+  - **Humanoid Modularity:** All humanoid NPCs/enemies/climbers share one canonical male/female-compatible skeleton with modular armor/clothing slots (`SetLeaderPoseComponent`), standardized morph targets (`Muscle`/`Heavy`/`Slim`/`FrameAlt`), and height scaling (`0.90x–1.12x`).
 - **Class Gauntlet Methodology:** Every new class is built and tuned inside a dedicated **Combat Gauntlet Map** against core enemy families (Humanoid, Predator, Armored, Unusual) until it is genuinely fun *before* graduating into Floor 1. **Knight is proven first.**

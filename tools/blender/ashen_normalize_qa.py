@@ -448,8 +448,12 @@ def run_qa_gate(
     saved_mats = {}
     for obj in visual_objs:
         saved_mats[obj.name] = list(obj.data.materials)
-        obj.data.materials.clear()
-        obj.data.materials.append(clay_mat)
+        if len(obj.data.materials) == 0:
+            obj.data.materials.append(clay_mat)
+        else:
+            # Swap slots IN-PLACE so per-polygon material_index is NEVER wiped to 0!
+            for idx in range(len(obj.data.materials)):
+                obj.data.materials[idx] = clay_mat
 
     aim_camera(
         cam_obj,
@@ -459,11 +463,14 @@ def run_qa_gate(
     )
     p_clay = render_to_array(scene, tmp_panel)
 
-    # Restore original materials
+    # Restore original materials in-place (preserving all polygon material indices)
     for obj in visual_objs:
-        obj.data.materials.clear()
-        for m in saved_mats[obj.name]:
-            obj.data.materials.append(m)
+        orig = saved_mats[obj.name]
+        if len(orig) == 0:
+            obj.data.materials.clear()
+        else:
+            for idx, m in enumerate(orig):
+                obj.data.materials[idx] = m
 
     # Composite 2x2 (Blender pixel origin is bottom-left: bottom row first, top row second)
     bottom_row = np.concatenate([p_side, p_clay], axis=1)
@@ -509,6 +516,395 @@ def run_qa_gate(
         json.dump(report, f, indent=2)
 
     print(f"[AshenQA] {asset_name}: {report['status']} | {total_tris} tris | {dims_cm.x:.1f}x{dims_cm.y:.1f}x{dims_cm.z:.1f} cm | UCX={len(collision_objs)}")
+    if issues:
+        for iss in issues:
+            print(f"  [ISSUE] {iss}")
+    return report
+
+
+def make_pbr_texture_mat(name, base_color_path=None, normal_path=None, roughness_path=None, metallic_path=None, fallback_color=(0.25, 0.25, 0.27), fallback_roughness=0.45, fallback_metallic=0.5):
+    """Creates a Blender preview material with MI_Ashen_* name wired to extracted Meshy PBR textures."""
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nodes = nt.nodes
+    links = nt.links
+    nodes.clear()
+
+    out = nodes.new("ShaderNodeOutputMaterial")
+    out.location = (400, 0)
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.location = (100, 0)
+    bsdf.inputs["Base Color"].default_value = (*fallback_color, 1.0)
+    bsdf.inputs["Roughness"].default_value = fallback_roughness
+    bsdf.inputs["Metallic"].default_value = fallback_metallic
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    def load_tex(path, colorspace="Non-Color"):
+        if not path or not os.path.exists(path):
+            return None
+        img = bpy.data.images.load(os.path.abspath(path), check_existing=True)
+        try:
+            img.colorspace_settings.name = colorspace
+        except Exception:
+            pass
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = img
+        return node
+
+    t_col = load_tex(base_color_path, "sRGB")
+    if t_col:
+        t_col.location = (-300, 250)
+        links.new(t_col.outputs["Color"], bsdf.inputs["Base Color"])
+
+    t_met = load_tex(metallic_path, "Non-Color")
+    if t_met:
+        t_met.location = (-300, 0)
+        links.new(t_met.outputs["Color"], bsdf.inputs["Metallic"])
+
+    t_rgh = load_tex(roughness_path, "Non-Color")
+    if t_rgh:
+        t_rgh.location = (-300, -250)
+        links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+
+    t_nrm = load_tex(normal_path, "Non-Color")
+    if t_nrm:
+        t_nrm.location = (-500, -500)
+        nmap = nodes.new("ShaderNodeNormalMap")
+        nmap.location = (-200, -500)
+        links.new(t_nrm.outputs["Color"], nmap.inputs["Color"])
+        links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+    return mat
+
+
+def scale_action_location_curves(actions_list, scale_factor=100.0):
+    """Scales .location F-curves across both legacy action.fcurves and Blender 5.2 layered channelbags."""
+    for act in actions_list:
+        if act is None:
+            continue
+        fcurves = []
+        if hasattr(act, "fcurves"):
+            fcurves.extend(act.fcurves)
+        if hasattr(act, "layers"):
+            for layer in act.layers:
+                for strip in layer.strips:
+                    for cb in getattr(strip, "channelbags", []):
+                        fcurves.extend(cb.fcurves)
+        for fc in fcurves:
+            if fc.data_path.endswith(".location"):
+                for kp in fc.keyframe_points:
+                    kp.co.y *= scale_factor
+                    kp.handle_left.y *= scale_factor
+                    kp.handle_right.y *= scale_factor
+
+
+def run_skeletal_qa_gate(
+    asset_name,
+    arm_obj,
+    mesh_objs,
+    required_bones=None,
+    expected_height_cm=None,
+    expected_z_min_cm=0.0,
+    z_min_tol_cm=0.25,
+    height_tol_cm=2.0,
+    required_morphs=None,
+    isolated_bone_pairs=None,
+    export_dir="ArtSource/Exports",
+    qa_dir="ArtSource/QA",
+    render_qa_sheet=True,
+    do_export=True,
+    scale_to_cm=True,
+    scale_armature=True,
+    actions=None,
+    frame_end=120,
+    pose_action=None,
+):
+    """
+    Skeletal & Modular Armor Normalization + QA + UE5 Export Gate.
+    Validates bounds, bone names, root origin, non-zero vertex weights,
+    cross-bone isolation (for dismemberment), UVs, MI_/M_ materials, and Morph_* shape keys;
+    renders a 2x2 Turnaround QA Sheet + writes <asset_name>_qa.json;
+    then converts to 1:1 cm (scaling mesh, shape keys, edit bones, and Blender 5.2 channelbag
+    .location F-curves 100x), restores fps=60 / fps_base=1.0, and exports FBX with
+    use_mesh_modifiers=False so Shape Keys survive intact!
+    """
+    from mathutils import Quaternion
+
+    if not isinstance(mesh_objs, (list, tuple)):
+        mesh_objs = [mesh_objs]
+    mesh_objs = [o for o in mesh_objs if o is not None and o.type == "MESH"]
+
+    scene = bpy.context.scene
+    set_metric_scene(scene)
+    os.makedirs(export_dir, exist_ok=True)
+    os.makedirs(qa_dir, exist_ok=True)
+
+    # Reset to rest pose for bind-pose metric checks
+    if arm_obj.animation_data:
+        arm_obj.animation_data.action = None
+    for pb in arm_obj.pose.bones:
+        pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+        pb.location = Vector((0.0, 0.0, 0.0))
+    bpy.context.view_layer.update()
+
+    mins, maxs = world_bounds(mesh_objs)
+    dims_cm = (maxs - mins) * 100.0
+    total_tris = 0
+    total_verts = 0
+    uv_layers = set()
+    mat_names = []
+    issues = []
+
+    arm_bones = {b.name for b in arm_obj.data.bones}
+    if required_bones:
+        missing_bones = [b for b in required_bones if b not in arm_bones]
+        if missing_bones:
+            issues.append(f"Missing required bones: {missing_bones}")
+
+    if "root" in arm_obj.data.bones:
+        rh = arm_obj.data.bones["root"].head_local
+        if rh.length > 0.005:
+            issues.append(f"Root bone head is {tuple(round(v, 4) for v in rh)} (expected (0,0,0))")
+    else:
+        issues.append("Missing 'root' bone")
+
+    if expected_z_min_cm is not None:
+        if abs(mins.z * 100.0 - expected_z_min_cm) > z_min_tol_cm:
+            issues.append(f"Bind Z_min is {mins.z * 100.0:.2f}cm (expected {expected_z_min_cm:.2f}+/-{z_min_tol_cm:.2f}cm)")
+
+    if expected_height_cm is not None:
+        if abs(dims_cm.z - expected_height_cm) > height_tol_cm:
+            issues.append(f"Height {dims_cm.z:.1f}cm deviates from target {expected_height_cm:.1f}cm")
+
+    found_morphs = set()
+    unweighted_total = 0
+    bleed_total = 0
+
+    for obj in mesh_objs:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        total_tris += len(mesh.loop_triangles)
+        total_verts += len(mesh.vertices)
+
+        for uv in mesh.uv_layers:
+            uv_layers.add(uv.name)
+        if len(mesh.uv_layers) == 0:
+            issues.append(f"{obj.name}: missing UV channel")
+
+        if len(mesh.materials) == 0:
+            issues.append(f"{obj.name}: has zero material slots")
+        for m in mesh.materials:
+            if m is None:
+                issues.append(f"{obj.name}: has an empty material slot")
+            else:
+                mat_names.append(m.name)
+                if not (m.name.startswith("MI_") or m.name.startswith("M_")):
+                    issues.append(f"{obj.name}: material '{m.name}' does not start with MI_ or M_")
+
+        vg_names = {vg.index: vg.name for vg in obj.vertex_groups}
+        unweighted = 0
+        for v in mesh.vertices:
+            wsum = sum(g.weight for g in v.groups if vg_names.get(g.group) in arm_bones)
+            if wsum <= 1e-4:
+                unweighted += 1
+        if unweighted > 0:
+            unweighted_total += unweighted
+            issues.append(f"{obj.name}: {unweighted} unweighted vertices")
+
+        if isolated_bone_pairs:
+            for b_a, b_b in isolated_bone_pairs:
+                idx_a = obj.vertex_groups.find(b_a)
+                idx_b = obj.vertex_groups.find(b_b)
+                if idx_a >= 0 and idx_b >= 0:
+                    bleed = 0
+                    for v in mesh.vertices:
+                        wa = 0.0
+                        wb = 0.0
+                        for g in v.groups:
+                            if g.group == idx_a:
+                                wa = g.weight
+                            elif g.group == idx_b:
+                                wb = g.weight
+                        if wa > 1e-4 and wb > 1e-4:
+                            bleed += 1
+                    if bleed > 0:
+                        bleed_total += bleed
+                        issues.append(f"{obj.name}: {bleed} vertices bleed across isolated bones ({b_a} <-> {b_b})")
+
+        if mesh.shape_keys:
+            for kb in mesh.shape_keys.key_blocks:
+                kb.value = 0.0
+                if kb.name != "Basis":
+                    found_morphs.add(kb.name)
+
+    if required_morphs:
+        missing_morphs = [m for m in required_morphs if m not in found_morphs]
+        if missing_morphs:
+            issues.append(f"Missing required Morph_* shape keys: {missing_morphs}")
+
+    qa_sheet_path = os.path.abspath(os.path.join(qa_dir, f"{asset_name}_qa_sheet.png"))
+    if render_qa_sheet:
+        orig_world = scene.world
+        if pose_action is not None:
+            if not arm_obj.animation_data:
+                arm_obj.animation_data_create()
+            arm_obj.animation_data.action = pose_action
+            scene.frame_set(1)
+            bpy.context.view_layer.update()
+
+        p_mins, p_maxs = world_bounds(mesh_objs)
+        cam_obj, qa_objs = setup_qa_studio(scene, p_mins, p_maxs)
+        center = 0.5 * (p_mins + p_maxs)
+        size = p_maxs - p_mins
+        cam_dist = max(size.z * 2.15, size.x * 1.45, size.y * 1.80, 1.2)
+        tmp_panel = os.path.abspath(os.path.join(qa_dir, f"__tmp_{asset_name}.png"))
+
+        # Hero 3/4 (+Y front, so camera on +Y/+X side)
+        aim_camera(cam_obj, center + Vector((-cam_dist * 0.72, cam_dist * 0.92, cam_dist * 0.28)), center, ortho=False)
+        p_hero = render_to_array(scene, tmp_panel)
+
+        # Front Ortho + 180cm scale ref
+        ref_x = p_maxs.x + max(0.55, size.x * 0.14)
+        scale_ref = build_human_scale_ref(Vector((ref_x, center.y, p_mins.z)))
+        qa_objs.append(scale_ref)
+        front_center = Vector((0.5 * (p_mins.x + ref_x + 0.25), center.y, max(center.z, 0.95)))
+        front_span_x = (ref_x + 0.45) - p_mins.x
+        front_span_z = max(size.z, 1.90)
+        ortho_scale = max(front_span_x * 1.15, front_span_z * (16.0 / 9.0) * 1.15)
+        aim_camera(cam_obj, Vector((front_center.x, p_maxs.y + max(size.x, size.y, size.z, 1.0) * 2.5, front_center.z)), front_center, ortho=True, ortho_scale=ortho_scale)
+        p_front = render_to_array(scene, tmp_panel)
+        scale_ref.hide_render = True
+
+        # Side 3/4
+        aim_camera(cam_obj, center + Vector((cam_dist * 0.92, cam_dist * 0.62, cam_dist * 0.24)), center, ortho=False)
+        p_side = render_to_array(scene, tmp_panel)
+
+        # Back 3/4
+        aim_camera(cam_obj, center + Vector((-cam_dist * 0.65, -cam_dist * 0.92, cam_dist * 0.26)), center, ortho=False)
+        p_back = render_to_array(scene, tmp_panel)
+
+        composite = np.concatenate([np.concatenate([p_side, p_back], axis=1), np.concatenate([p_hero, p_front], axis=1)], axis=0)
+        h, w, _ = composite.shape
+        composite[h // 2 - 1 : h // 2 + 1, :, :3] = 0.14
+        composite[:, w // 2 - 1 : w // 2 + 1, :3] = 0.14
+        save_rgba_array(composite, qa_sheet_path)
+        if os.path.exists(tmp_panel):
+            os.remove(tmp_panel)
+        for o in qa_objs:
+            bpy.data.objects.remove(o, do_unlink=True)
+        scene.world = orig_world
+
+        # Restore bind pose
+        if arm_obj.animation_data:
+            arm_obj.animation_data.action = None
+        for pb in arm_obj.pose.bones:
+            pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+            pb.location = Vector((0.0, 0.0, 0.0))
+        bpy.context.view_layer.update()
+    else:
+        qa_sheet_path = ""
+
+    fbx_path = os.path.abspath(os.path.join(export_dir, f"{asset_name}.fbx"))
+    act_list = list(actions) if actions else []
+
+    if do_export:
+        if scale_to_cm:
+            scene.unit_settings.system = "METRIC"
+            scene.unit_settings.scale_length = 0.01
+            scene.unit_settings.length_unit = "CENTIMETERS"
+
+            scale_mat = Matrix.Diagonal((100.0, 100.0, 100.0, 1.0))
+            for obj in mesh_objs:
+                obj.data.transform(scale_mat)
+                if obj.data.shape_keys:
+                    for kb in obj.data.shape_keys.key_blocks:
+                        for d in kb.data:
+                            d.co = scale_mat @ d.co
+                obj.data.update()
+
+            if scale_armature:
+                bpy.ops.object.select_all(action="DESELECT")
+                arm_obj.select_set(True)
+                bpy.context.view_layer.objects.active = arm_obj
+                bpy.ops.object.mode_set(mode="EDIT")
+                for eb in arm_obj.data.edit_bones:
+                    eb.head *= 100.0
+                    eb.tail *= 100.0
+                bpy.ops.object.mode_set(mode="OBJECT")
+
+                if act_list:
+                    scale_action_location_curves(act_list, 100.0)
+
+        # CRITICAL: Always restore 60 FPS immediately before FBX export
+        scene.render.fps = 60
+        scene.render.fps_base = 1.0
+        scene.frame_start = 1
+        scene.frame_end = frame_end
+
+        bpy.ops.object.select_all(action="DESELECT")
+        arm_obj.hide_viewport = False
+        arm_obj.hide_render = False
+        arm_obj.select_set(True)
+        for obj in mesh_objs:
+            obj.hide_viewport = False
+            obj.hide_render = False
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = arm_obj
+
+        bpy.ops.export_scene.fbx(
+            filepath=fbx_path,
+            use_selection=True,
+            object_types={"ARMATURE", "MESH"},
+            global_scale=1.0,
+            apply_unit_scale=True,
+            apply_scale_options="FBX_SCALE_NONE",
+            axis_forward="-Y",
+            axis_up="Z",
+            mesh_smooth_type="FACE",
+            use_mesh_modifiers=False,
+            add_leaf_bones=False,
+            bake_anim=bool(act_list),
+            bake_anim_use_all_bones=True,
+            bake_anim_use_nla_strips=False,
+            bake_anim_use_all_actions=bool(act_list),
+            bake_anim_force_startend_keying=True,
+            bake_anim_step=1.0,
+            bake_anim_simplify_factor=0.0,
+            armature_nodetype="NULL",
+        )
+
+    report = {
+        "asset_name": asset_name,
+        "status": "PASS" if len(issues) == 0 else "FAIL",
+        "issues": issues,
+        "dimensions_cm": {
+            "width_x": round(float(dims_cm.x), 2),
+            "depth_y": round(float(dims_cm.y), 2),
+            "height_z": round(float(dims_cm.z), 2),
+        },
+        "bounds_min_cm": [round(float(mins.x * 100), 2), round(float(mins.y * 100), 2), round(float(mins.z * 100), 2)],
+        "bounds_max_cm": [round(float(maxs.x * 100), 2), round(float(maxs.y * 100), 2), round(float(maxs.z * 100), 2)],
+        "triangles": total_tris,
+        "vertices": total_verts,
+        "uv_channels": sorted(list(uv_layers)),
+        "material_slots": sorted(list(set(mat_names))),
+        "bone_count": len(arm_bones),
+        "bones": sorted(list(arm_bones)),
+        "shape_keys": sorted(list(found_morphs)),
+        "actions": [a.name for a in act_list if a is not None],
+        "unweighted_vertices": unweighted_total,
+        "cross_bone_bleed_vertices": bleed_total,
+        "fbx_path": fbx_path if do_export else "",
+        "qa_sheet_path": qa_sheet_path,
+    }
+    report_path = os.path.abspath(os.path.join(qa_dir, f"{asset_name}_qa.json"))
+    with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+
+    print(f"[AshenQA-SKM] {asset_name}: {report['status']} | {total_tris} tris | {dims_cm.x:.1f}x{dims_cm.y:.1f}x{dims_cm.z:.1f} cm | bones={len(arm_bones)} | morphs={len(found_morphs)} | actions={len(report['actions'])}")
     if issues:
         for iss in issues:
             print(f"  [ISSUE] {iss}")

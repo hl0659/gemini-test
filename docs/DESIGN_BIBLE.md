@@ -1,73 +1,82 @@
-# Ashen Spire — Distilled Design Bible
+# Ashen Spire — Living Design Bible
 
-**Core Identity:** Dark-fantasy first-person action RPG set in a 100-floor tower. Each floor is a massive frontier region (towns, wilderness, labyrinths, landmarks). Primary pillar: **high-mastery first-person combat diversity & sensory build identity.**
+> **Status:** Living, playtest-driven document. Core pillars below guide active development, while exact class skills, balance numbers, and secondary systems stay flexible and evolve based on what actually feels fun in PIE. **Do not treat unapproved example skills or placeholder details as locked canon.**
+
+**Core Identity:** Dark-fantasy first-person action RPG set in a multi-floor tower (long-term vision: 100 floors, proven one vertical slice at a time). Primary pillar: **visceral first-person action with slight power fantasy, distinct weapon movesets, expressive Main + Subclass builds, and living first-person hand kinesthetics.**
 
 ---
 
 ## 1. Core Gameplay Loop (Expedition Cycle)
 
-1. **Prepare at a Settlement:** Select active class loadout (rest-point only), gear, supplies, and expedition goal.
-2. **Venture Out:** Cross frontier wilderness toward POIs, dungeons, or the ascent labyrinth.
-3. **Explore & Fight:** Read enemy families, master spacing/parries/senses, gather loot and deeds.
-4. **Push or Return:** Core tension—push deeper at rising risk, or extract with accumulated gains.
-5. **Grow & Advance:** Develop attributes, masteries, and settlement upgrades; challenge the floor's ascent.
+1. **Prepare at a Settlement / Safe Shrine:** Select active Main Class + Subclass loadout (rest-point only), weapons/gear, and expedition goal.
+2. **Venture Out:** Push into dangerous frontier spaces, corridors, dungeons, or landmarks.
+3. **Explore & Fight:** Read monster packs, elites, and occasional rival climbers; weave weapon combos, blocks/parries, bashes, dodges, and active skills.
+4. **Push or Return:** Core tension—push deeper at rising risk, or extract back to safety with accumulated gains.
+5. **Grow & Advance:** Develop attributes, proficiencies, classes/subclasses, and settlement upgrades; challenge the floor's ascent.
 
 ---
 
-## 2. First-Person Combat System
+## 2. First-Person Combat System (Vermintide Flow × Class Identity × AAA FP Kinesthetics)
 
-- **Target Feel:** Weighty, grounded tactical duels (**Vermintide physicality + Mordhau directional depth**, adapted cleanly for PvE + monsters—standard hit-reacts + posture breaks + lethal ragdoll/dismemberment, not horde wave-mowing).
-- **4-Vector Unified Input Model:**
-  - `LMB`: **Slash** (auto-alternates Left/Right in combos; optional subtle mouse-nudge forces Left or Right; hold = Heavy/Charged).
-  - `Scroll Up / Thumb 1`: **Thrust** (piercing attack / piercing spell lance).
-  - `Scroll Down / Thumb 2`: **Overhead** (armor-cracking chop / overhead spell slam).
-  - `RMB`: **Block / Timed Parry** (or **Timed Ward-Parry** for Mages: tap to deflect/counter, hold to guard at stamina/mana drain).
-  - Dedicated responsive binds for **Feint/Cancel**, **Kick/Push (guard break)**, and **Dodge-Step**.
-- **Per-Weapon Cadence:** Driven by `UWeaponDataAsset`. Greatswords play deliberate heavy arcs; Dual Daggers / Pugilist auto-chain rapid `Dexterity`-scaled flurries on `LMB` while preserving intentional directional overrides.
-- **Enemy Families & Combat Languages:**
-  - *Humanoids / Climbers:* Directional reads, weapon clashes/chambers, parries, feints, guard pressure.
-  - *Predators:* Bait lunges, dodge-step, punish recovery.
-  - *Armored Beasts:* Positioning, overhead armor-cracks, thrusting exposed weak points.
-  - *Unusual (e.g., Slimes):* Unique interaction rules / elemental or tool counters.
+- **Target Feel:** Weighty, visceral first-person action with a slight power fantasy—**far more engaging than *Skyrim*, closer to *Vermintide 2 / Darktide* physicality and weapon-moveset mastery**, built primarily for fighting **monsters and mixed packs** with tense tactical duels against occasional rival climbers (NOT a Mordhau directional scroll-wheel fencing simulator).
+- **Data-Driven Branching Weapon Combo Graph (`UWeaponDataAsset`):**
+  - Every weapon defines its own **Combo State Graph** of attack nodes (`FAshenComboNode`), each with explicit transition edges (`NextLightIndex`, `NextHeavyIndex`, or `-1` to reset back to neutral) plus cleave, stagger, armor-pierce, arc, reach, hitstop, and procedural sway weight.
+  - Mixups are native per weapon: e.g., Weapon A may flow `Light → Heavy` or `Light → Light → Heavy` or `Push-Attack → Light → Heavy`, while Weapon B intentionally resets on `Light → Heavy` (`-1`).
+- **Unified Core Inputs:**
+  - `LMB` Tap: **Light Attack** (enters/advances the weapon's Light combo line).
+  - `LMB` Hold: **Heavy / Charged Attack** (branches into a chained Heavy follow-up if the current node defines one, or resets to neutral Heavy).
+  - `RMB`: **Block / Timed Parry** (or Class Off-Hand / Ward-Parry / Spell Channel).
+  - `RMB + LMB` (or dedicated bind): **Push / Shield Bash** (shoves packs, breaks enemy guard) → optional **Push-Attack** entry node into the weapon's combo graph.
+  - Responsive binds for **Sprint** (with weapon tuck), **Directional Dodge-Step**, and **Weapon Inspect (`H`)**.
+- **4-Slot Active Skill Loadout (`Q`, `E`, `R`, `F`):**
+  - **Slots 1 & 2 (`Q`, `E`):** Active skills from your **Main Class**.
+  - **Slot 3 (`R`):** Selected active skill from your **Subclass**.
+  - **Slot 4 (`F`):** Unique **Synergy / Combo Skill** unlocked by that specific Main + Subclass pairing.
+  - *(Exact named skills for Knight and future classes remain TBD until explicitly designed and approved by the user.)*
+- **First-Person Kinesthetics ("Life in the Hands" — *Black Ops Zombies* / *Vermintide* Bar):**
+  - A reusable C++ procedural motion & spring rig layered underneath clean animations: weapon-weighted mouse-turn sway/inertia, breathing idle drift, walk/strafe banking, real sprint weapon tuck, jump lift, heavy landing dip, hitstop, and directional camera kick.
+  - Authored personality touches (executed in Stage 2 Visual Polish): subtle idle fidgets (e.g., adjusting shield comfort on the left arm, shifting sword grip) and smooth weapon inspects (`H`, e.g., clean sword twirl).
+- **Impact & Lethality:**
+  - Crisp hitstop, directional camera kick, stagger/posture breaks, punchy foley audio, and lethal ragdoll/dismemberment.
+- **Enemy Families (Monsters First, Rival Climbers Sprinkled In):**
+  - *Pack Monsters / Swarmers & Predators:* Pressure spacing, lunges, flanking—rewarding cleave, push/bash, and dodge footwork.
+  - *Armored Beasts / Brutes & Elites:* High poise/armor—rewarding charged heavies, weak-point positioning, and class skills.
+  - *Humanoids / Rival Climbers:* Occasional high-tension arena/world encounters—timed parries, guard breaks, dodging telegraphed combos, and clashing skills.
+  - *Unusual Creatures (Future):* Unique interaction or elemental counters.
 
 ---
 
-## 3. Core Attributes & Sensory Mastery (10-Stat Model)
+## 3. Core Attributes & Sensory Identity (10-Stat Model — Flexible)
 
-All 10 attributes live in `UAshenAttributeSet`. Extreme specialization is intentionally allowed to feel **godlike**—zero fake enemy level-scaling. Counterplay comes from elite foes, higher floors, and opposing specialized builds.
+All 10 attributes live in `UAshenAttributeSet`. Specialization is allowed to feel genuinely strong—no artificial fake enemy level-scaling. Exact formulas and sensory mechanics remain playtest-driven.
 
-| Domain | Stat | Mechanical Role |
+| Domain | Stat | Mechanical Role (Working Direction) |
 |---|---|---|
-| **Physical** | `Strength` | Physical force, heavy weapon handling, poise damage, grappling, carry weight. |
-| | `Agility` | Whole-body footwork: sprint, dodge-step distance/recovery, jump/climb, evasion. |
-| | `Dexterity` | Fine hand speed: swing fluidity, flurry cadence, feint speed, bow/cast hand-weaving. |
-| | `Vitality` | Health pool, injury/bleed resistance, poise resilience, HP regeneration scaling. |
-| | `Endurance` | Stamina pool, stamina regeneration, armor encumbrance, sustained blocking/exertion. |
+| **Physical** | `Strength` | Physical force, heavy weapon impact, stagger/poise damage, carry weight. |
+| | `Agility` | Whole-body footwork: sprint, dodge-step distance/recovery, jump/evasion. |
+| | `Dexterity` | Fine hand speed: swing fluidity, flurry cadence, bow/cast hand-weaving. |
+| | `Vitality` | Health pool, injury/bleed resistance, poise resilience, HP regen scaling. |
+| | `Endurance` | Stamina pool, stamina regen, armor encumbrance, sustained blocking/bashing. |
 | **Mental** | `Intelligence` | Spell complexity, arcane power, mana capacity. |
-| | `Willpower` | Concentration under pressure, cast-poise, resistance to fear/mental disruption. |
-| **Sensory** | `Sight` | Optical spyglass zoom, toggleable *Dishonored*-style darkvision, subtle diegetic weak-point/concealed-foe rim highlights. |
-| | `Hearing` | Driven by real sound emission: 3D acoustic echo rings through walls and/or toggleable diegetic proximity radar (weight/stealth-scaled). |
-| | `Perception` | Extended parry/clash windows, directional danger-sense sting + micro-slowdown on unseen threats, and **deterministic** stamina/cooldown Reflexive Counter-Step vs. ambushes (no RNG dodge chance; beaten only by superior attacker Stealth). |
+| | `Willpower` | Concentration under pressure, cast-poise, resistance to mental disruption. |
+| **Sensory** | `Sight` | Optical zoom, toggleable darkvision, subtle diegetic weak-point/concealed-foe cues. |
+| | `Hearing` | Driven by real sound emission: acoustic echo cues / proximity awareness. |
+| | `Perception` | Extended parry windows, unseen-threat danger sense, deterministic counterplay (no RNG dodge rolls). |
 
 ---
 
-## 4. Three-Track Systemic Progression
+## 4. Three-Track Systemic Progression (Working Direction)
 
-1. **Core Attributes + Milestone Breakpoints + Iconic Capstones:**
-   - Earned via **systemic milestones, major deeds, and climber kills** (no mindless dummy-grinding, no 200 hand-scripted trial quests).
-   - Each stat grants ~3 qualitative milestone breakpoints automatically.
-   - A small, curated set of **Capstone Synergies** (e.g., *Paragon of Physical Will* = `Vitality + Endurance` → massive physical stamina & regen capable of literally out-healing low-tier floor damage).
-2. **Class & Subclass Mastery:**
-   - **Signature Hook:** New classes are acquired by **killing another climber** who holds that class; active class loadouts are swapped only at safe rest points.
-   - Main class defines combat framework & signature abilities; subclass adds passives/utility or unlocks select fused archetypes (e.g., *Knight + Thief = Bar Brawler*, *Knight + Cleric = Paladin*).
-   - **Development Order:** Prove **Knight** completely first, then add classes one-by-one through the **Combat Gauntlet** (*Duelist, Thief, Elementalist, Mystic*, etc.).
-3. **Shared Weapon & Action Proficiencies:**
-   - Skill-by-use competence (e.g., Longsword mastery) carries across class switches so switching from Knight to Duelist retains hard-won weapon skill.
+1. **Core Attributes + Milestones + Capstones:** Earned via deeds, milestones, and kills (no dummy-grinding); exact breakpoints and capstones stay flexible until playtested.
+2. **Main Class + Subclass + Combo Fusions:**
+   - **Signature Hook:** New classes are acquired by **defeating rival climbers** who hold them; active class loadouts swap at safe rest points.
+   - Main Class drives Slots 1–2 (`Q`/`E`) and core framework; Subclass supplies Slot 3 (`R`) + passives; specific pairings unlock Slot 4 (`F`) unique Combo/Fusion skills (and fused archetypes over time).
+3. **Shared Weapon & Action Proficiencies:** Competence with weapon types carries across class switches.
 
 ---
 
 ## 5. Deferred Until Post-Vertical-Slice
 
-- Crime, theft, witness detection, evidence, bounties, and legal systems (deferred from prototype).
-- Full civilization/housing economy simulation (1 settlement with 1 visible upgrade in Floor 1 first).
-- Floors 2–100 (prove Floor 1 toolkit & gameplay loop first).
+- Crime, theft, witness detection, evidence, bounties, and legal systems.
+- Deeper settlement civilization & economy simulation (1 safe hub / 1 visible upgrade first).
+- Floors 2–100 (prove the core loop and Floor 1 toolkit first).

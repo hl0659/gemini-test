@@ -35,8 +35,22 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Raw downloaded texture PNGs (already imported into Content/Art/Textures/*.uasset)
+# Raw downloaded/generated art sources & regeneratable QA outputs (kept locally on disk; UE5 .uassets & builder scripts live in git)
 ArtSource/Textures/
+ArtSource/MaterialMaker/
+ArtSource/Meshy/
+ArtSource/Blends/
+ArtSource/QA/
+
+# Third-party downloaded editor plugins (re-installable from release archive; EngineWire v0.6.0)
+Plugins/EngineWire/
+
+# Generated C++ Clang database & local Python pipeline/AI virtual environments
+compile_commands.json
+tools/pipeline/.venv/
+tools/local_ai/.venv/
+tools/local_ai/cache/
+.venv/
 
 # OS clutter
 .DS_Store

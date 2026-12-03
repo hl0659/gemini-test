@@ -5,15 +5,29 @@ This file keeps work continuous across separate chats and sessions without relyi
 ## Mandatory Session Start Checklist
 Before writing code, generating assets, or proposing changes:
 1. Read `docs/ROADMAP.md` (current milestone & active tasks).
-2. Read the latest entry in `docs/DEVLOG.md` (what was just completed, verified, or blocked).
-3. Consult `docs/TECH_BLUEPRINT.md`, `docs/DESIGN_BIBLE.md`, or `docs/ASSET_SPEC.md` as relevant to your task.
+2. Read the latest entry in `docs/DEVLOG.md` (kept trimmed to the last 2–3 sessions; historical entries live in `docs/DEVLOG_ARCHIVE.md`).
+3. Use `docs/CODEBASE_MAP.md` to jump directly to exact files, assets, and UE 5.8 gotchas before searching. Only open `docs/TECH_BLUEPRINT.md`, `docs/DESIGN_BIBLE.md`, or `docs/ASSET_SPEC.md` when directly relevant to your task.
+- **Subagent Exception:** Subagents MUST NOT re-read all project docs from scratch if the parent provided a concise task brief with target file paths.
+
+## Token-Efficiency & Subagent Protocol
+Keep token and quota burn disciplined across interactive sessions and overnight `/goal` runs:
+- **Prefer Lean Topologies Over Agent Swarms:** Do not spawn multi-tier orchestrators, redundant explorer armies, or triple review panels (`Reviewer` + `Challenger` + `Auditor`). For overnight runs, use a flat lead + at most 1–2 focused workers, backed by **deterministic gates** (UBT compile, C++ tests, `ashen_normalize_qa.py` JSON, compact E2E summary) before any LLM review.
+- **Strict Model Tiering:** Pass `Model: "flash"` (or `"flash_lite"`) for read-only codebase searches, log/error summarization, doc edits, test running, and visual QA. Reserve frontier (`inherit`) strictly for core C++ architecture, complex Blender IK/rigging, and hard root-cause bugs.
+- **Isolate Visual / Video QA in Ephemeral `flash` Subagents:** Never call `read_file` on `.mp4` reels or turnaround `.png` sheets inside a long-lived coding/Blender worker (media tokens stay resident for every subsequent turn). Spawn a tiny 2-turn `flash` Visual QA subagent that inspects the file against explicit pass/fail criteria and returns a ≤10-line critique.
+- **Targeted Reads Only:** For files >300 lines (especially `tools/blender/build_*.py`, `AshenCombatComponent.cpp`, `AshenEnemyCharacter.cpp`), grep for symbols/line numbers first and read only the needed `StartLine`–`EndLine` slice. Never read UE 5.8 engine source files (`D:\UE5\...`) unless fixing an undocumented engine crash.
+- **Quiet Tool Outputs:** Pipe noisy build/test/Blender commands to logs or print only `PASS/FAIL` + error lines (≤40 lines stdout).
+- **Keep `docs/DEVLOG.md` Compact:** Whenever `docs/DEVLOG.md` exceeds 3 sessions or ~8 KB, move older entries to `docs/DEVLOG_ARCHIVE.md`.
 
 ## Non-Negotiable Rules
-- **Do not invent unrequested features or modes** (e.g., no "laptop quality toggles", no unasked-for gameplay systems). Target hardware is an **i9-13900K + RTX 4080** (personal project, scales reasonably to midrange PC).
-- **Stay inside the active milestone.** Deferred systems (crime/witnesses, full civilization economy, Floors 2–100, unscheduled classes) must not leak into current work.
-- **Keep gameplay logic in clean C++ + DataAssets.** Never build complex RPG/combat logic in opaque Blueprint spaghetti via MCP. Use UE 5.8 native MCP / Editor Python for scene orchestration, imports, materials, and PCG wiring.
-- **No blind one-shot primitive meshes.** Every Blender-generated or imported asset must pass the Normalization Gate (`docs/ASSET_SPEC.md`) and visual turnaround / Look-Dev verification before entering a map.
-- **Respect the Meshy Token Budget.** Always confirm before spending Meshy tokens, log every spend in `docs/ASSET_SPEC.md`, and generate free concept images first so `image_to_3d` only runs on approved silhouettes.
+- **Do not invent unrequested features or lock unapproved canon.** Keep design docs flexible and playtest-driven—never write illustrative example skills or unapproved design details into docs as locked canon, and do not invent unrequested modes (e.g., no "laptop quality toggles"). Target hardware is an **i9-13900K + RTX 4080** (personal project, scales reasonably to midrange PC).
+- **Respect the 4-Stage Solo+AI Workflow (`[FEEL / GREYBOX]` vs. `[VISUAL POLISH]`):**
+  - During Stage 1 `[FEEL / GREYBOX]` tasks, **do NOT spend time on Blender rigging, Meshy sculpts, or visual/shader polish**—focus strictly on C++ feel, AI behavior, dungeon loop, and quick functional audio. Log any visual annoyances into the **Visual Parking Lot** in `docs/ROADMAP.md` for Stage 2.
+  - Every PIE playtest handoff to the user MUST include a 2-line **Test Card**: `Judge ONLY: ...` and `Intentionally Rough (Ignore for now): ...`.
+- **Tooling Freeze:** Do not install new MCP servers, AI models, or pipeline wrappers unless an active milestone deliverable hits a concrete blocker. Use the verified tools already in `tools/`.
+- **Stay inside the active stage.** Deferred systems (crime/witnesses, full civilization economy, Floors 2–100, unscheduled classes) must not leak into current work.
+- **Keep gameplay logic in clean C++ + DataAssets.** Never build complex RPG/combat logic in opaque Blueprint spaghetti via MCP. Use UE 5.8 native MCP / EngineWire / Editor Python for scene orchestration, imports, materials, and PCG wiring.
+- **Stage-Gated Asset Quality:** Fast greybox/proxy meshes are encouraged in Stage 1 `[FEEL / GREYBOX]` sprints. For Stage 2+ `[VISUAL POLISH]` and shipping assets, every Blender-generated or imported hero asset must pass the Normalization Gate (`docs/ASSET_SPEC.md`) and visual verification before entering a map.
+- **Respect the Meshy Token Budget.** Always confirm before spending Meshy tokens, log every spend in `docs/ASSET_SPEC.md`, and generate free concept images first so `image_to_3d` only runs on approved silhouettes—and only for enemies/props that already survived Stage 1 playtesting.
 
 ## Mandatory Session End Checklist
 Whenever a task or milestone makes meaningful progress:

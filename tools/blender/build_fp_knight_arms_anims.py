@@ -18,6 +18,7 @@ Run headless:
     "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b -P tools/blender/build_fp_knight_arms_anims.py
 """
 
+import argparse
 import math
 import os
 import sys
@@ -34,6 +35,7 @@ if SCRIPT_DIR not in sys.path:
 
 import ashen_normalize_qa as qa
 import build_gothic_wall_bay as bay
+import render_fp_motion_reel as reel
 
 
 def clear_scene():
@@ -41,8 +43,46 @@ def clear_scene():
 
 
 # ==============================================================================
-# 1. SCULPTED GOTHIC PLATE ARMOR GEOMETRY HELPERS
+# 1. MESHY GAUNTLET IMPORT + GOTHIC REREBRACE / PAULDRON GEOMETRY HELPERS
 # ==============================================================================
+MESHY_GAUNTLET_DIR = os.path.join(
+    REPO_ROOT, "ArtSource", "Meshy", "fp_gauntlet_v1",
+    "Meshy_AI_model_20261203_image-to-3d-texture_fbx"
+)
+MESHY_GAUNTLET_FBX = os.path.join(MESHY_GAUNTLET_DIR, "Meshy_AI_model_20261203_image-to-3d-texture.fbx")
+
+FINGER_NAMES = ("thumb", "index", "middle", "ring", "pinky")
+
+# Measured landmarks in Meshy Gauntlet Local Space (elbow=0, forearm=+Y, dorsal=+X, thumb=+Z)
+# Raw Meshy axes: elbow cuff rim=+X (+0.95), wrist=-X (-0.25), fingertips=-X (-0.95), dorsal=+Y, thumb=+Z.
+# Under R_z(-90deg): X_loc = +Y_raw (dorsal), Y_loc = -X_raw (elbow->fingers), Z_loc = +Z_raw (thumb).
+RAW_ELBOW_X = 0.945
+RAW_WRIST_X = -0.25
+RAW_FOREARM_SPAN = RAW_ELBOW_X - RAW_WRIST_X  # 1.195 (keeps cuff rim seated right at ELBOW, never overhanging behind!)
+
+# Finger joint polylines measured directly from Meshy fp_gauntlet_v1 raw mesh (x_raw, y_raw, z_raw): [MCP/CMC, PIP, DIP, Tip]
+RAW_FINGER_CHAINS = {
+    "thumb":  [(-0.30,  0.025,  0.159), (-0.42, -0.069,  0.203), (-0.54, -0.076,  0.207), (-0.67, -0.091,  0.214)],
+    "index":  [(-0.56,  0.075,  0.094), (-0.68,  0.051,  0.086), (-0.80, -0.003,  0.098), (-0.93, -0.086,  0.094)],
+    "middle": [(-0.56,  0.136, -0.030), (-0.68,  0.062, -0.036), (-0.80,  0.001, -0.024), (-0.95, -0.077, -0.026)],
+    "ring":   [(-0.56,  0.100, -0.158), (-0.68,  0.050, -0.160), (-0.80, -0.024, -0.148), (-0.91, -0.088, -0.150)],
+    "pinky":  [(-0.56,  0.056, -0.232), (-0.65,  0.015, -0.242), (-0.74, -0.040, -0.244), (-0.82, -0.085, -0.244)],
+}
+
+
+def raw_to_gauntlet_local(p_raw, forearm_len, radial_scale=0.33, hand_len_scale=0.30):
+    """Maps a raw Meshy Right Gauntlet vertex into Gauntlet Local Space:
+    (0,0,0) = elbow couter center, (0, forearm_len, 0) = wrist crease, +X = dorsal, +Z = thumb."""
+    dx_from_elbow = RAW_ELBOW_X - p_raw.x  # 0 at elbow, 1.0 at wrist, 1.70 at fingertips
+    if dx_from_elbow <= RAW_FOREARM_SPAN:
+        y_loc = (dx_from_elbow / RAW_FOREARM_SPAN) * forearm_len
+    else:
+        y_loc = forearm_len + (dx_from_elbow - RAW_FOREARM_SPAN) * hand_len_scale
+    x_loc = p_raw.y * radial_scale
+    z_loc = p_raw.z * radial_scale
+    return Vector((x_loc, y_loc, z_loc))
+
+
 def add_plate_limb_segment(bm, p0, p1, r0, r1, segs=16, mat_idx=0, flutes=True):
     """Builds a sculpted tapered Gothic armor limb segment between p0 and p1."""
     axis = p1 - p0
@@ -92,45 +132,60 @@ def add_plate_limb_segment(bm, p0, p1, r0, r1, segs=16, mat_idx=0, flutes=True):
     return all_verts
 
 
-def add_gauntlet_hand(bm, hand_origin, side_sign=1.0, mat_steel=0, mat_iron=1, mat_leather=2, mat_bronze=3):
-    """Builds an articulated medieval hourglass steel plate gauntlet centered on hand_origin (+Y forward)."""
-    all_verts = []
+def _dist_point_to_seg(p, a, b):
+    ab = b - a
+    ab_len2 = ab.length_squared
+    if ab_len2 < 1e-10:
+        return (p - a).length
+    t = max(0.0, min(1.0, (p - a).dot(ab) / ab_len2))
+    return (p - (a + ab * t)).length
 
-    def make_box(center, size, bevel=0.005, mat_idx=0, rot_euler=(0, 0, 0)):
-        res = bmesh.ops.create_cube(bm, size=1.0)
-        vs = res["verts"]
-        rot = Euler((rot_euler[0], rot_euler[1] * side_sign, rot_euler[2] * side_sign), "XYZ").to_matrix().to_4x4()
-        loc = Vector((center[0] * side_sign, center[1], center[2])) + hand_origin
-        m = Matrix.Translation(loc) @ rot @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
-        bmesh.ops.transform(bm, matrix=m, verts=vs)
-        edges = list({e for v in vs for e in v.link_edges})
-        bev = bmesh.ops.bevel(bm, geom=edges, offset=bevel, segments=2, affect="EDGES")
-        for f in {f for v in vs if v.is_valid for f in v.link_faces}:
-            f.material_index = mat_idx
-        for f in bev.get("faces", []):
-            f.material_index = mat_idx
-        all_verts.extend([v for v in vs if v.is_valid])
-        all_verts.extend([v for v in bev.get("verts", []) if v.is_valid])
 
-    # Flared hourglass steel gauntlet wrist cuff
-    make_box((0.000, -0.032, 0.000), (0.088, 0.068, 0.078), bevel=0.008, mat_idx=mat_steel)
-    # Bronze trim band on cuff edge
-    make_box((0.000, -0.062, 0.000), (0.094, 0.012, 0.084), bevel=0.003, mat_idx=mat_bronze)
-    # Leather inner glove palm
-    make_box((-0.006, 0.022, -0.006), (0.072, 0.072, 0.064), bevel=0.007, mat_idx=mat_leather)
-    # Dorsal steel metacarpal plate & raised Gothic knuckle guard ridge
-    make_box((0.012, 0.024, 0.014), (0.078, 0.076, 0.034), bevel=0.006, mat_idx=mat_steel)
-    make_box((0.014, 0.056, 0.016), (0.082, 0.018, 0.024), bevel=0.004, mat_idx=mat_iron)
+def _import_cleaned_meshy_gauntlet_bmesh(target_tris=12000):
+    """Imports Meshy fp_gauntlet_v1 FBX, cleans & decimates preserving UVs, returns a bmesh in raw coords."""
+    if not os.path.exists(MESHY_GAUNTLET_FBX):
+        raise FileNotFoundError(f"Missing Meshy gauntlet FBX: {MESHY_GAUNTLET_FBX}")
+    before = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.fbx(filepath=MESHY_GAUNTLET_FBX)
+    qa.set_metric_scene(bpy.context.scene)
+    bpy.context.scene.render.fps = 60
+    bpy.context.scene.render.fps_base = 1.0
 
-    # 4 Curled articulated plate fingers wrapping cleanly around weapon/shield grip
-    for fi in range(4):
-        fz = 0.026 - fi * 0.019
-        make_box((0.008, 0.076, fz), (0.044, 0.032, 0.016), bevel=0.003, mat_idx=mat_steel, rot_euler=(0.0, 0.0, -0.45))
-        make_box((-0.016, 0.082, fz), (0.036, 0.022, 0.015), bevel=0.003, mat_idx=mat_iron, rot_euler=(0.0, 0.0, -1.25))
+    added = [o for o in bpy.context.scene.objects if o not in before]
+    meshes = [o for o in added if o.type == "MESH"]
+    for o in added:
+        if o.type != "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    if not meshes:
+        raise RuntimeError("No mesh imported from Meshy gauntlet FBX")
 
-    # Articulated armored thumb locking over upper grip
-    make_box((-0.026, 0.046, 0.036), (0.042, 0.032, 0.018), bevel=0.004, mat_idx=mat_steel, rot_euler=(0.25, -0.35, -0.65))
-    return all_verts
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    g_obj = bpy.context.active_object
+    qa.apply_all_transforms([g_obj])
+
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=0.0002)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    g_obj.data.calc_loop_triangles()
+    tris = len(g_obj.data.loop_triangles)
+    if tris > target_tris:
+        dec = g_obj.modifiers.new(name="MeshyDecimate", type="DECIMATE")
+        dec.decimate_type = "COLLAPSE"
+        dec.ratio = float(target_tris) / float(tris)
+        dec.use_collapse_triangulate = False
+        bpy.ops.object.modifier_apply(modifier=dec.name)
+
+    bm = bmesh.new()
+    bm.from_mesh(g_obj.data)
+    bpy.data.objects.remove(g_obj, do_unlink=True)
+    return bm
 
 
 # ==============================================================================
@@ -141,19 +196,32 @@ def add_gauntlet_hand(bm, hand_origin, side_sign=1.0, mat_steel=0, mat_iron=1, m
 SHOULDER_R = Vector((0.24, -0.16, 0.28))
 ELBOW_R    = Vector((0.34,  0.08, 0.08))
 WRIST_R    = Vector((0.22,  0.42, 0.24))
-HAND_END_R = Vector((0.22,  0.52, 0.25))
+HAND_END_R = WRIST_R + (WRIST_R - ELBOW_R).normalized() * 0.10
 WEAPON_R   = Vector((0.22,  0.47, 0.25))
 
 SHOULDER_L = Vector((-0.24, -0.16, 0.28))
 ELBOW_L    = Vector((-0.36,  0.06, 0.06))
 WRIST_L    = Vector((-0.34,  0.34, 0.12))
-HAND_END_L = Vector((-0.34,  0.44, 0.13))
+HAND_END_L = WRIST_L + (WRIST_L - ELBOW_L).normalized() * 0.10
 SHIELD_L   = Vector((-0.40,  0.34, 0.12))
 
 L_UPPER_R = (ELBOW_R - SHOULDER_R).length
 L_LOWER_R = (WRIST_R - ELBOW_R).length
 L_UPPER_L = (ELBOW_L - SHOULDER_L).length
 L_LOWER_L = (WRIST_L - ELBOW_L).length
+
+FINGER_BONE_SUFFIXES = []
+for _fn in FINGER_NAMES:
+    for _ph in ("01", "02", "03"):
+        FINGER_BONE_SUFFIXES.append(f"{_fn}_{_ph}")
+
+
+def _gauntlet_mount_matrix(elbow_pos, wrist_pos):
+    fwd = (wrist_pos - elbow_pos).normalized()
+    m3 = build_basis_y_up(fwd, Vector((0.0, 0.0, 1.0)))
+    m4 = m3.to_4x4()
+    m4.translation = elbow_pos
+    return m4
 
 
 def build_armature_and_mesh():
@@ -197,84 +265,307 @@ def build_armature_and_mesh():
     # shield_l points straight +Z with roll=0 (clean orthonormal basis: +Y = Shield UP, -Z = Shield Front, +X = Right!)
     b_shld_l = add_bone("shield_l",   SHIELD_L, SHIELD_L + Vector((0.0, 0.0, 0.22)), b_larm_l, roll=0.0)
 
-    bone_pts = {b.name: (b.head.copy(), b.tail.copy()) for b in eb}
+    # 5x3 articulated finger phalanges on both hands (parented under hand_r / hand_l)
+    finger_local_segs = {"r": {}, "l": {}}
+    mount_r = _gauntlet_mount_matrix(ELBOW_R, WRIST_R)
+    mount_l = _gauntlet_mount_matrix(ELBOW_L, WRIST_L)
+
+    for side_str, hand_bone, l_lower, mount_m, sgn in (
+        ("r", b_hand_r, L_LOWER_R, mount_r, 1.0),
+        ("l", b_hand_l, L_LOWER_L, mount_l, -1.0),
+    ):
+        for fname, raw_pts in RAW_FINGER_CHAINS.items():
+            loc_pts = []
+            for rp in raw_pts:
+                pl = raw_to_gauntlet_local(Vector(rp), l_lower)
+                pl.x *= sgn
+                loc_pts.append(pl)
+            parent_b = hand_bone
+            for pi in range(3):
+                bname = f"{fname}_0{pi + 1}_{side_str}"
+                w0 = mount_m @ loc_pts[pi]
+                w1 = mount_m @ loc_pts[pi + 1]
+                parent_b = add_bone(bname, w0, w1, parent_b)
+                finger_local_segs[side_str][bname] = (loc_pts[pi].copy(), loc_pts[pi + 1].copy())
+
     bpy.ops.object.mode_set(mode="OBJECT")
 
     for pb in arm_obj.pose.bones:
         pb.rotation_mode = "QUATERNION"
 
-    # Build sculpted Gothic plate armored arms mesh
-    bm = bmesh.new()
-    bone_names = ["upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "lowerarm_l", "hand_l"]
-    bone_id_layer = bm.verts.layers.int.new("ashen_bone_id")
-
-    def tag_verts(verts, bname):
-        bid = bone_names.index(bname)
-        for v in verts:
-            if v.is_valid:
-                v[bone_id_layer] = bid
-
-    for side_str, sgn in (("r", 1.0), ("l", -1.0)):
-        ua0, ua1 = bone_pts[f"upperarm_{side_str}"]
-        la0, la1 = bone_pts[f"lowerarm_{side_str}"]
-        ha0, ha1 = bone_pts[f"hand_{side_str}"]
-
-        # Sleek Rerebrace + Compact Pauldron (clean silhouette, zero lens blocking!)
-        v_ua = []
-        v_ua.extend(add_plate_limb_segment(bm, ua0, ua0.lerp(ua1, 0.36), 0.078, 0.064, segs=16, mat_idx=0, flutes=True))
-        v_ua.extend(add_plate_limb_segment(bm, ua0.lerp(ua1, 0.32), ua0.lerp(ua1, 0.40), 0.068, 0.066, segs=16, mat_idx=3, flutes=False))
-        v_ua.extend(add_plate_limb_segment(bm, ua0.lerp(ua1, 0.34), ua1, 0.058, 0.048, segs=14, mat_idx=1, flutes=False))
-        tag_verts(v_ua, f"upperarm_{side_str}")
-
-        # Couter + Fluted Steel Vambrace + Leather Straps
-        v_la = []
-        res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.066)
-        bmesh.ops.transform(bm, matrix=Matrix.Translation(la0) @ Matrix.Diagonal((1.05, 1.15, 0.95, 1.0)), verts=res["verts"])
-        for f in {f for v in res["verts"] for f in v.link_faces}:
-            f.material_index = 1
-        v_la.extend(res["verts"])
-        v_la.extend(add_plate_limb_segment(bm, la0, la1, 0.054, 0.042, segs=16, mat_idx=2, flutes=False))
-        v_la.extend(add_plate_limb_segment(bm, la0.lerp(la1, 0.08), la0.lerp(la1, 0.94), 0.064, 0.048, segs=16, mat_idx=0, flutes=True))
-        v_la.extend(add_plate_limb_segment(bm, la0.lerp(la1, 0.28), la0.lerp(la1, 0.36), 0.066, 0.064, segs=16, mat_idx=2, flutes=False))
-        v_la.extend(add_plate_limb_segment(bm, la0.lerp(la1, 0.68), la0.lerp(la1, 0.76), 0.056, 0.054, segs=16, mat_idx=2, flutes=False))
-        tag_verts(v_la, f"lowerarm_{side_str}")
-
-        # Articulated Hourglass Plate Gauntlet
-        v_ha = add_gauntlet_hand(bm, ha0 + Vector((0.0, 0.02, 0.0)), side_sign=sgn, mat_steel=0, mat_iron=1, mat_leather=2, mat_bronze=3)
-        tag_verts(v_ha, f"hand_{side_str}")
-
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.verts.ensure_lookup_table()
-    vert_bone_ids = [v[bone_id_layer] for v in bm.verts]
+    # Build combined mesh: Meshy sculpted gauntlets/vambraces (L+R) + Gothic rerebraces/pauldrons
+    raw_bm = _import_cleaned_meshy_gauntlet_bmesh(target_tris=12000)
 
     mesh = bpy.data.meshes.new("SKM_FP_KnightArms")
-    bm.to_mesh(mesh)
-    bm.free()
-
     mesh_obj = bpy.data.objects.new("SKM_FP_KnightArms", mesh)
     scene.collection.objects.link(mesh_obj)
 
-    mesh_obj.data.materials.append(bay.make_preview_mat("MI_Ashen_ForgedSteel", (0.36, 0.37, 0.40), 0.28, 0.92, 32.0, 0.10))
+    # Assign all MI_Ashen_* materials BEFORE writing bmesh so material indices 0..3 stay intact
+    calibrated_d = os.path.join(REPO_ROOT, "ArtSource", "Textures", "T_Ashen_GauntletMeshy_D.png")
+    mat_steel = qa.make_pbr_texture_mat(
+        "MI_Ashen_FP_Gauntlet",
+        base_color_path=calibrated_d if os.path.exists(calibrated_d) else os.path.join(MESHY_GAUNTLET_DIR, "Meshy_AI_model_20261203_image-to-3d-texture.png"),
+        normal_path=os.path.join(MESHY_GAUNTLET_DIR, "Meshy_AI_model_20261203_image-to-3d-texture_normal.png"),
+        roughness_path=os.path.join(MESHY_GAUNTLET_DIR, "Meshy_AI_model_20261203_image-to-3d-texture_roughness.png"),
+        metallic_path=os.path.join(MESHY_GAUNTLET_DIR, "Meshy_AI_model_20261203_image-to-3d-texture_metallic.png"),
+        fallback_color=(0.14, 0.145, 0.16),
+        fallback_roughness=0.34,
+        fallback_metallic=0.90,
+    )
+    mesh_obj.data.materials.append(mat_steel)
     mesh_obj.data.materials.append(bay.make_preview_mat("MI_Ashen_WroughtIron", (0.07, 0.07, 0.075), 0.38, 0.88, 28.0, 0.14))
     mesh_obj.data.materials.append(bay.make_preview_mat("MI_Ashen_WornLeather", (0.06, 0.04, 0.028), 0.65, 0.0, 36.0, 0.16))
     mesh_obj.data.materials.append(bay.make_preview_mat("MI_Ashen_AgedBronze",  (0.32, 0.25, 0.14), 0.36, 0.88, 30.0, 0.10))
 
-    bpy.ops.object.select_all(action="DESELECT")
-    mesh_obj.select_set(True)
-    bpy.context.view_layer.objects.active = mesh_obj
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.cube_project(cube_size=0.45)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    # Prepare skinning weight dictionary: vertex_index -> {bone_name: weight}
+    bm = bmesh.new()
+    uv_dst = bm.loops.layers.uv.new("UVMap")
+    vert_weights = []
 
+    def add_gauntlet_side(side_str, l_lower, mount_m, sgn):
+        side_bm = raw_bm.copy()
+        side_bm.verts.ensure_lookup_table()
+        uv_src = side_bm.loops.layers.uv.active
+        loc_coords = []
+        for v in side_bm.verts:
+            pl = raw_to_gauntlet_local(v.co, l_lower)
+            pl.x *= sgn
+            loc_coords.append(pl)
+            v.co = mount_m @ pl
+
+        if sgn < 0.0:
+            # Mirroring flips handedness: reverse faces & recalc normals so Left arm normals point outward!
+            bmesh.ops.reverse_faces(side_bm, faces=side_bm.faces)
+        bmesh.ops.recalc_face_normals(side_bm, faces=side_bm.faces)
+
+        # Copy into master bm preserving UVs and recording clean smooth-blended weights in rest pose
+        v_map = {}
+        f_segs = finger_local_segs[side_str]
+
+        def _chain_weights(pl_pt, fname):
+            """Smoothly blend along the 3 phalanx segments of a single finger chain (max 2 adjacent bones, zero spiking)."""
+            s0 = f_segs[f"{fname}_01_{side_str}"]
+            s1 = f_segs[f"{fname}_02_{side_str}"]
+            s2 = f_segs[f"{fname}_03_{side_str}"]
+            knots = [s0[0], s0[1], s1[1], s2[1]]
+            # Project onto overall chain axis from MCP to Tip to get continuous parameter u in [0, 3]
+            best_u = 0.0
+            best_d = 1e9
+            for k in range(3):
+                a, b = knots[k], knots[k + 1]
+                ab = b - a
+                ab2 = max(ab.length_squared, 1e-10)
+                t = max(0.0, min(1.0, (pl_pt - a).dot(ab) / ab2))
+                d = (pl_pt - (a + ab * t)).length
+                if d < best_d:
+                    best_d = d
+                    best_u = k + t
+            # Smoothly transition across joint creases (band +/-0.25 around u=0, 1, 2)
+            out_w = {}
+            b_hand = f"hand_{side_str}"
+            b1 = f"{fname}_01_{side_str}"
+            b2 = f"{fname}_02_{side_str}"
+            b3 = f"{fname}_03_{side_str}"
+            if best_u < 0.25:
+                t = max(0.0, min(1.0, best_u / 0.25))
+                out_w[b_hand] = 1.0 - t
+                out_w[b1] = t
+            elif best_u < 0.80:
+                out_w[b1] = 1.0
+            elif best_u < 1.20:
+                t = (best_u - 0.80) / 0.40
+                out_w[b1] = 1.0 - t
+                out_w[b2] = t
+            elif best_u < 1.80:
+                out_w[b2] = 1.0
+            elif best_u < 2.20:
+                t = (best_u - 1.80) / 0.40
+                out_w[b2] = 1.0 - t
+                out_w[b3] = t
+            else:
+                out_w[b3] = 1.0
+            return {k: v for k, v in out_w.items() if v > 1e-4}
+
+        for vi, v in enumerate(side_bm.verts):
+            nv = bm.verts.new(v.co)
+            v_map[v] = nv
+            pl = loc_coords[vi]
+            w = {}
+            y = pl.y
+            z = pl.z
+            z_raw = z / 0.33  # exact inverse of radial_scale=0.33
+            if y < 0.045:
+                # Smoothly blend elbow cuff rim into upperarm so elbow never splits/detaches during deep bends!
+                te = max(0.0, min(1.0, y / 0.045))
+                w_lo = 0.55 + 0.45 * te
+                w[f"lowerarm_{side_str}"] = w_lo
+                if w_lo < 0.999:
+                    w[f"upperarm_{side_str}"] = 1.0 - w_lo
+            elif y < l_lower - 0.015:
+                w[f"lowerarm_{side_str}"] = 1.0
+            elif y < l_lower + 0.012:
+                t = (y - (l_lower - 0.015)) / 0.027
+                w[f"lowerarm_{side_str}"] = 1.0 - t
+                w[f"hand_{side_str}"] = t
+            elif (z_raw > 0.155 and y > l_lower + 0.010 and y < l_lower + 0.135):
+                # Strict thumb envelope (z_raw > +0.155 & x_raw > -0.70): NEVER steals index finger vertices!
+                w = _chain_weights(pl, "thumb")
+            elif y > l_lower + 0.088:
+                # Strict measured Z-lane partition for the 4 fingers (zero cross-finger spiking!)
+                if z_raw >= 0.035:
+                    fname = "index"
+                elif z_raw >= -0.095:
+                    fname = "middle"
+                elif z_raw >= -0.205:
+                    fname = "ring"
+                else:
+                    fname = "pinky"
+                w = _chain_weights(pl, fname)
+            else:
+                w[f"hand_{side_str}"] = 1.0
+            vert_weights.append(w)
+
+        for f in side_bm.faces:
+            try:
+                nf = bm.faces.new([v_map[v] for v in f.verts])
+                nf.material_index = 0
+                nf.smooth = True
+                if uv_src is not None:
+                    for sl, dl in zip(f.loops, nf.loops):
+                        dl[uv_dst].uv = sl[uv_src].uv
+            except ValueError:
+                pass
+        side_bm.free()
+
+    add_gauntlet_side("r", L_LOWER_R, mount_r, 1.0)
+    add_gauntlet_side("l", L_LOWER_L, mount_l, -1.0)
+    raw_bm.free()
+
+    # Add continuous dark leather/maille inner sleeve + articulated Gothic elbow couter + layered Gothic pauldrons!
+    # (slots 1=WroughtIron/Steel, 2=WornLeather/Gambeson, 3=AgedBronze so slot 0 Meshy gauntlet UVs stay untouched)
+    def add_weighted_sleeve(p0, p1, p2, r0, r1, r2, side_str, mat_idx=2, segs=16):
+        """Continuous multi-ring inner sleeve spanning upperarm -> elbow -> deep inside Meshy forearm cuff."""
+        pts = [p0.lerp(p1, t) for t in (0.0, 0.35, 0.70, 0.90)] + [p1] + [p1.lerp(p2, t) for t in (0.12, 0.32, 0.65, 1.0)]
+        rads = [r0, r0 * 0.96, r1 * 1.04, r1 * 1.02, r1, r1 * 0.98, r1 * 0.94, r2 * 1.02, r2]
+        w_up = [1.0, 1.0, 0.92, 0.72, 0.50, 0.28, 0.08, 0.0, 0.0]
+        rings = []
+        for idx, (c_pt, rad) in enumerate(zip(pts, rads)):
+            if idx == 0:
+                tang = (pts[1] - pts[0]).normalized()
+            elif idx == len(pts) - 1:
+                tang = (pts[-1] - pts[-2]).normalized()
+            else:
+                tang = (pts[idx + 1] - pts[idx - 1]).normalized()
+            up_r = Vector((0, 0, 1)) if abs(tang.z) < 0.92 else Vector((1, 0, 0))
+            xd = up_r.cross(tang).normalized()
+            yd = tang.cross(xd).normalized()
+            ring = []
+            for si in range(segs):
+                ang = 2.0 * math.pi * si / segs
+                v = bm.verts.new(c_pt + (xd * math.cos(ang) + yd * math.sin(ang)) * rad)
+                ring.append(v)
+                wu = w_up[idx]
+                wd = {}
+                if wu > 1e-4:
+                    wd[f"upperarm_{side_str}"] = wu
+                if 1.0 - wu > 1e-4:
+                    wd[f"lowerarm_{side_str}"] = 1.0 - wu
+                vert_weights.append(wd)
+            rings.append(ring)
+        for ri in range(len(rings) - 1):
+            rA, rB = rings[ri], rings[ri + 1]
+            for si in range(segs):
+                sn = (si + 1) % segs
+                try:
+                    bm.faces.new((rA[si], rA[sn], rB[sn], rB[si])).material_index = mat_idx
+                except ValueError:
+                    pass
+        for cap in (list(reversed(rings[0])), rings[-1]):
+            try:
+                bm.faces.new(cap).material_index = mat_idx
+            except ValueError:
+                pass
+
+    def add_gothic_pauldron(sh_pos, ua_dir, side_str, sgn):
+        """Sculpted 3-lame overlapping Gothic steel pauldron + bronze trim seated cleanly behind eye plane."""
+        out_dir = Vector((sgn, -0.18, 0.35)).normalized()
+        top_anchor = sh_pos + Vector((-sgn * 0.035, -0.015, 0.068))
+        # Main rounded pauldron dome wrapping shoulder cap & overlapping collarbone/torso
+        dome_verts = add_plate_limb_segment(bm, top_anchor, sh_pos + ua_dir * 0.085, 0.092, 0.098, segs=18, mat_idx=1, flutes=True)
+        for v in dome_verts:
+            if v.is_valid:
+                vert_weights.append({f"upperarm_{side_str}": 1.0})
+        # Bronze crest piping ridge on main pauldron crown
+        crest_verts = add_plate_limb_segment(bm, top_anchor + out_dir * 0.012, sh_pos + ua_dir * 0.090, 0.088, 0.102, segs=18, mat_idx=3, flutes=False)
+        for v in crest_verts:
+            if v.is_valid:
+                vert_weights.append({f"upperarm_{side_str}": 1.0})
+        # 2 cascading articulated overlapping Gothic shoulder lames descending onto upper rerebrace
+        for lame_i, (t0, t1, r0, r1) in enumerate(((0.065, 0.125, 0.092, 0.082), (0.110, 0.168, 0.080, 0.070))):
+            lv = add_plate_limb_segment(bm, sh_pos + ua_dir * t0, sh_pos + ua_dir * t1, r0, r1, segs=16, mat_idx=1, flutes=True)
+            for v in lv:
+                if v.is_valid:
+                    vert_weights.append({f"upperarm_{side_str}": 1.0})
+            tv = add_plate_limb_segment(bm, sh_pos + ua_dir * (t1 - 0.012), sh_pos + ua_dir * (t1 + 0.004), r1 * 1.02, r1 * 1.00, segs=16, mat_idx=3, flutes=False)
+            for v in tv:
+                if v.is_valid:
+                    vert_weights.append({f"upperarm_{side_str}": 1.0})
+
+    for side_str, ua0, ua1, wr1, sgn in (
+        ("r", SHOULDER_R, ELBOW_R, WRIST_R, +1.0),
+        ("l", SHOULDER_L, ELBOW_L, WRIST_L, -1.0),
+    ):
+        ua_dir = (ua1 - ua0).normalized()
+        la_dir = (wr1 - ua1).normalized()
+
+        # 1) Continuous dark padded-leather/maille inner sleeve plugging elbow + deep inside gauntlet cuff (+13cm)
+        add_weighted_sleeve(
+            ua0 + ua_dir * 0.04,
+            ua1,
+            ua1 + la_dir * 0.135,
+            r0=0.052, r1=0.046, r2=0.036,
+            side_str=side_str, mat_idx=2, segs=16,
+        )
+
+        # 2) Layered 3-lame Gothic pauldron over shoulder cap
+        add_gothic_pauldron(ua0, ua_dir, side_str, sgn)
+
+        # 3) Fluted upper-arm rerebrace cannon connecting pauldron down into elbow couter
+        v_ua = []
+        v_ua.extend(add_plate_limb_segment(bm, ua0.lerp(ua1, 0.36), ua1 - ua_dir * 0.015, 0.064, 0.056, segs=16, mat_idx=1, flutes=True))
+        v_ua.extend(add_plate_limb_segment(bm, ua1 - ua_dir * 0.035, ua1 - ua_dir * 0.010, 0.060, 0.062, segs=16, mat_idx=3, flutes=False))
+        for v in v_ua:
+            if v.is_valid:
+                vert_weights.append({f"upperarm_{side_str}": 1.0})
+
+        # 4) Sculpted Gothic elbow couter (cop + flared protective wing) bridging rerebrace -> Meshy vambrace cuff!
+        couter_axis = (ua_dir + la_dir).normalized()
+        v_ct = []
+        v_ct.extend(add_plate_limb_segment(bm, ua1 - couter_axis * 0.042, ua1 + couter_axis * 0.048, 0.062, 0.064, segs=16, mat_idx=1, flutes=True))
+        v_ct.extend(add_plate_limb_segment(bm, ua1 - couter_axis * 0.008, ua1 + couter_axis * 0.014, 0.068, 0.068, segs=16, mat_idx=3, flutes=False))
+        for v in v_ct:
+            if v.is_valid:
+                vert_weights.append({f"upperarm_{side_str}": 0.50, f"lowerarm_{side_str}": 0.50})
+
+    bm.verts.ensure_lookup_table()
+    bm.to_mesh(mesh)
+    bm.free()
+
+    # Smooth normals on rerebraces; keep Meshy gauntlet shading smooth
     mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
     mesh.update()
 
-    for bname in bone_names:
+    all_vg_names = [
+        "upperarm_r", "lowerarm_r", "hand_r",
+        "upperarm_l", "lowerarm_l", "hand_l",
+    ] + [f"{s}_r" for s in FINGER_BONE_SUFFIXES] + [f"{s}_l" for s in FINGER_BONE_SUFFIXES]
+    for bname in all_vg_names:
         mesh_obj.vertex_groups.new(name=bname)
-    for vi, bid in enumerate(vert_bone_ids):
-        if 0 <= bid < len(bone_names):
-            mesh_obj.vertex_groups[bone_names[bid]].add([vi], 1.0, "REPLACE")
+
+    for vi, wdict in enumerate(vert_weights):
+        for bname, wval in wdict.items():
+            if wval > 1e-5:
+                mesh_obj.vertex_groups[bname].add([vi], wval, "REPLACE")
 
     mesh_obj.parent = arm_obj
     mod = mesh_obj.modifiers.new(name="Armature", type="ARMATURE")
@@ -420,22 +711,67 @@ def apply_ik_pose_frame(arm_obj, frame, state):
     else:
         edge_u.normalize()
 
-    # Gauntlet palm points forward along edge_u (so knuckles wrap cleanly around the hilt!)
-    # Forearm-to-hand blend keeps gauntlet wrist natural without twisting like taffy
+    # Gauntlet wrist stays anatomically STRAIGHT in line with the forearm (plate hourglass cuff
+    # restricts wrist droop to ~20 deg max), letting the sword sit in a natural handshake grip!
     forearm_dir = (wri_r - elb_r).normalized()
-    hand_fwd = (forearm_dir * 0.55 + edge_u * 0.45).normalized()
+    straight_w = float(state.get("wrist_straight", 0.72))
+    # Project edge_u within a realistic +/-22 deg cone of forearm_dir so the wrist never kinks downward!
+    dot_fe = max(-1.0, min(1.0, forearm_dir.dot(edge_u)))
+    ang_fe = math.acos(dot_fe)
+    max_wrist_rad = math.radians(22.0)
+    if ang_fe > 1e-4:
+        target_ang = min(ang_fe * (1.0 - straight_w), max_wrist_rad)
+        t_w = target_ang / ang_fe
+        hand_fwd = slerp_vec(forearm_dir, edge_u, t_w)
+    else:
+        hand_fwd = forearm_dir
     hand_r_m = build_basis_y_up(hand_fwd, blade_u).to_4x4()
     hand_r_m.translation = wri_r
     set_bone_world("hand_r", hand_r_m, allow_loc=False)
 
     # weapon_r bone: local +Y = blade_u (Hilt->Tip), local -Z = edge_u (Cutting Edge Forward!)
-    # (So z_hint = -edge_u -> bone local -Z = +edge_u, bone local +Y = +blade_u!)
-    # In UE5: weapon_r_socket with Roll=-90, Pitch=0, Yaw=0 maps Mesh +Z (Blade) -> Bone +Y,
-    # and Mesh +Y -> Bone +Z, Mesh +X (Crossguard/Edge) -> Bone +X; rotating Pitch=90 maps Mesh +X -> Bone -Z (edge_u)!
-    weap_pos = wri_r + hand_fwd * 0.055
+    # Seat grip cleanly against inner leather palm (-X_hand) at y_hand = +6.0cm
+    hand_dorsal_r = hand_r_m.col[0].xyz.normalized()
+    weap_pos = wri_r + hand_fwd * 0.060 - hand_dorsal_r * 0.024
     weap_r_m = build_basis_y_up(blade_u, -edge_u).to_4x4()
     weap_r_m.translation = weap_pos
     set_bone_world("weapon_r", weap_r_m, allow_loc=True)
+
+    # Helper to curl a 3-bone finger chain cleanly around weapon or shield strap
+    def pose_finger_chain(side_str, fname, curl_axis_world, phalanx_angles_deg):
+        hand_name = f"hand_{side_str}"
+        hand_curr = world_mats[hand_name]
+        hand_rest = bones[hand_name].matrix_local
+        cum_rad = 0.0
+        for pi in range(3):
+            bname = f"{fname}_0{pi + 1}_{side_str}"
+            b = bones[bname]
+            p_name = b.parent.name
+            p_curr = world_mats[p_name]
+            p_rest = bones[p_name].matrix_local
+            uncurl_m = p_curr @ p_rest.inverted() @ b.matrix_local
+            cum_rad += math.radians(phalanx_angles_deg[pi])
+            rot_curl = Matrix.Rotation(cum_rad, 3, curl_axis_world)
+            # Also compute uncurled rotation relative to hand for clean curl axis application
+            uncurl_from_hand = hand_curr @ hand_rest.inverted() @ b.matrix_local
+            tgt_m3 = rot_curl @ uncurl_from_hand.to_3x3()
+            tgt_m4 = tgt_m3.to_4x4()
+            tgt_m4.translation = uncurl_m.translation
+            set_bone_world(bname, tgt_m4, allow_loc=False)
+
+    # Right Hand Finger Curl onto weapon_r Longsword grip:
+    # Meshy fp_gauntlet_v1 already has ~35 deg natural curve in rest pose, so moderate curl closes
+    # cleanly around the leather hilt without crumpling palm plates or clipping fingertips!
+    curl_axis_r = hand_r_m.col[2].xyz.normalized()
+    for fname, angs in (
+        ("index",  (24.0, 32.0, 20.0)),
+        ("middle", (26.0, 34.0, 22.0)),
+        ("ring",   (28.0, 36.0, 22.0)),
+        ("pinky",  (26.0, 32.0, 20.0)),
+    ):
+        pose_finger_chain("r", fname, curl_axis_r, angs)
+    thumb_axis_r = (-0.45 * hand_r_m.col[1].xyz + 0.85 * hand_r_m.col[2].xyz - 0.25 * hand_dorsal_r).normalized()
+    pose_finger_chain("r", "thumb", thumb_axis_r, (16.0, 20.0, 14.0))
 
     # ---------------- LEFT ARM (HEATER SHIELD) ----------------
     sh_l_shift = state.get("shoulder_l_shift", Vector((0, 0, 0)))
@@ -457,16 +793,30 @@ def apply_ik_pose_frame(arm_obj, frame, state):
     larm_l_m.translation = elb_l
     set_bone_world("lowerarm_l", larm_l_m, allow_loc=False)
 
-    hand_l_fwd = (wri_l - elb_l).normalized()
-    hand_l_m = build_basis_y_up(hand_l_fwd, Vector((0, 0, 1))).to_4x4()
+    # Orient hand_l tangentially along the shield back (shld_fwd x shld_up) and offset shld_pos
+    # outward along +shld_fwd (~8.8cm) so fingers curl around rear enarmes with ZERO shield-face clipping!
+    shld_up = state["shield_up"].normalized()
+    shld_fwd = state["shield_fwd"].normalized()
+    hand_l_fwd = shld_fwd.cross(shld_up).normalized()
+    hand_l_m = build_basis_y_up(hand_l_fwd, shld_up).to_4x4()
     hand_l_m.translation = wri_l
     set_bone_world("hand_l", hand_l_m, allow_loc=False)
 
-    # shield_l bone sits cleanly on left gauntlet/outer forearm grip:
+    # Left Hand Finger Curl around rear enarmes (moderate curl matching rest curvature)
+    curl_axis_l = hand_l_m.col[2].xyz.normalized()
+    for fname, angs in (
+        ("index",  (-22.0, -28.0, -18.0)),
+        ("middle", (-24.0, -30.0, -20.0)),
+        ("ring",   (-24.0, -30.0, -20.0)),
+        ("pinky",  (-22.0, -26.0, -18.0)),
+    ):
+        pose_finger_chain("l", fname, curl_axis_l, angs)
+    thumb_axis_l = (0.45 * hand_l_m.col[1].xyz - 0.85 * hand_l_m.col[2].xyz - 0.25 * hand_l_m.col[0].xyz).normalized()
+    pose_finger_chain("l", "thumb", thumb_axis_l, (14.0, 18.0, 12.0))
+
+    # shield_l bone sits cleanly outside forearm & gauntlet knuckles:
     # local +Y = shield_up (Shield top), local -Z = shield_fwd (Convex front face pointing toward enemy!)
-    shld_up = state["shield_up"].normalized()
-    shld_fwd = state["shield_fwd"].normalized()
-    shld_pos = elb_l.lerp(wri_l, 0.94) + shld_fwd * 0.048
+    shld_pos = elb_l.lerp(wri_l, 0.90) + shld_fwd * 0.088
     shld_l_m = build_basis_y_up(shld_up, -shld_fwd).to_4x4()
     shld_l_m.translation = shld_pos
     set_bone_world("shield_l", shld_l_m, allow_loc=True)
@@ -528,6 +878,8 @@ def eval_track(frame, keyframes):
             for k in s0:
                 if k in ("blade_dir", "blade_edge", "shield_up", "shield_fwd"):
                     out[k] = slerp_vec(s0[k], s1[k], t)
+                elif isinstance(s0[k], (int, float)):
+                    out[k] = float(s0[k]) * (1.0 - t) + float(s1[k]) * t
                 else:
                     out[k] = s0[k].lerp(s1[k], t)
             return out
@@ -538,291 +890,348 @@ def build_all_animations(arm_obj):
     """
     Authors all 7 60FPS First-Person Knight combat animations sampled cleanly at every frame
     via our Analytical 2-Bone IK + Camera-Space Blade/Shield solver!
-    Eye sits at (0.00, -0.10, 0.46) looking +Y (92 deg horizontal FOV).
-    Visible sweet-spot box in front of camera at Y = 0.36..0.58m:
-      X in [-0.38, +0.38],  Z in [0.16, 0.62]
+    Eye sits at (0.00, -0.104, 0.458) looking +Y (92 deg horizontal FOV).
+    Pass 2 Design Goals:
+      - Lower, forward-extended, aggressive dark-fantasy Knight Guard Stance (~82-88% arm reach,
+        blade angled menacingly forward ~40 deg above horizontal instead of upright/cramped).
+      - Full anatomical shoulder/torso protraction & rotation so every Slash, Thrust, Overhead,
+        Block, and Parry achieves wide, extended, weighty, readable arcs away from the body.
+      - Zero crosshair obstruction during Idle/Block and zero shield-blade clipping.
     """
-    # Grounded Knight Ready Stance (matches our verified pie_arms_final.png framing!)
+    # Classic Right-Shoulder / Outward-Right Knight Resting Guard (Skyrim / Vermintide / Elden Ring style):
+    # Forearm & straight wrist align naturally (~12 deg!) with the forward-up cutting edge while the blade
+    # tilts back & outward-right toward the shoulder, keeping the entire center 80% of screen crystal clear!
     READY = {
-        "hand_r":           Vector((0.18, 0.42, 0.28)),
-        "blade_dir":        Vector((-0.24, 0.22, 0.94)).normalized(),  # Tall heroic guard leaning subtly inward
-        "blade_edge":       Vector((-0.36, 0.92, -0.14)).normalized(), # Cutting edge angled forward-left
-        "elbow_r_pole":     Vector((0.46, 0.14, 0.04)),
-        "shoulder_r_shift": Vector((0.00, 0.00, 0.00)),
+        "hand_r":           Vector((0.30, 0.46, 0.21)),
+        "blade_dir":        Vector((0.38, -0.16, 0.91)).normalized(),  # Natural outward-right & back shoulder cant!
+        "blade_edge":       Vector((-0.24, 0.95, 0.20)).normalized(),  # Cutting edge forward-left aligned with straight forearm!
+        "elbow_r_pole":     Vector((0.50, 0.14, 0.02)),                # Relaxed athletic elbow, straight wrist line!
+        "shoulder_r_shift": Vector((0.00, 0.06, -0.01)),
+        "wrist_straight":   0.92,
 
-        "hand_l":           Vector((-0.34, 0.32, 0.10)),
-        "shield_up":        Vector((0.14, 0.08, 0.98)).normalized(),
-        "shield_fwd":       Vector((-0.55, 0.82, 0.12)).normalized(),
-        "elbow_l_pole":     Vector((-0.52, 0.08, -0.04)),
-        "shoulder_l_shift": Vector((0.00, 0.00, 0.00)),
+        "hand_l":           Vector((-0.36, 0.44, 0.04)),
+        "shield_up":        Vector((0.18, 0.10, 0.98)).normalized(),
+        "shield_fwd":       Vector((-0.64, 0.76, 0.08)).normalized(),
+        "elbow_l_pole":     Vector((-0.56, 0.14, -0.10)),
+        "shoulder_l_shift": Vector((-0.01, 0.07, -0.02)),
     }
 
     def pose(**kw):
-        p = {k: v.copy() for k, v in READY.items()}
+        p = {k: (v.copy() if hasattr(v, "copy") else v) for k, v in READY.items()}
         for k, v in kw.items():
-            p[k] = Vector(v).normalized() if k in ("blade_dir", "blade_edge", "shield_up", "shield_fwd") else Vector(v)
+            if k in ("blade_dir", "blade_edge", "shield_up", "shield_fwd"):
+                p[k] = Vector(v).normalized()
+            elif k == "wrist_straight":
+                p[k] = float(v)
+            else:
+                p[k] = Vector(v)
         return p
 
-    # Braced Heater Shield Guard (raises shield smoothly into lower-left/mid-left, crosshair clear!)
+    # Braced Heater Shield Guard: pushed forward away from face, crisp sightline gap to crosshair
+    # while keeping center sightline clear; sword stays coiled outward-right ready to riposte!
     BLOCK_BRACE = pose(
-        hand_r=(0.24, 0.40, 0.26),
-        blade_dir=(-0.18, 0.28, 0.94),
-        blade_edge=(-0.32, 0.94, -0.10),
-        hand_l=(-0.16, 0.44, 0.27),
-        shield_up=(0.10, -0.10, 0.99),
-        shield_fwd=(-0.22, 0.96, 0.16),
-        elbow_l_pole=(-0.48, 0.18, 0.04),
-        shoulder_l_shift=(0.04, 0.04, 0.02),
+        hand_r=(0.33, 0.44, 0.22),
+        blade_dir=(0.32, -0.12, 0.94),
+        blade_edge=(-0.24, 0.96, 0.16),
+        elbow_r_pole=(0.52, 0.12, 0.02),
+        shoulder_r_shift=(0.02, 0.04, -0.01),
+        wrist_straight=0.92,
+
+        hand_l=(-0.25, 0.54, 0.13),
+        shield_up=(0.15, -0.14, 0.98),
+        shield_fwd=(-0.30, 0.94, 0.14),
+        elbow_l_pole=(-0.52, 0.24, -0.04),
+        shoulder_l_shift=(0.03, 0.13, 0.00),
     )
 
     anim_specs = {}
 
     # ------------------------------------------------------------------
-    # 1. A_FP_Knight_Idle (120 frames = 2.00s calm steel weight breathing)
+    # 1. A_FP_Knight_Idle (120 frames = 2.00s grounded steel-weight breathing)
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_Idle"] = (1, 120, [
         (1,   READY, None),
         (60,  pose(
-            hand_r=(0.185, 0.425, 0.292),
-            blade_dir=(-0.22, 0.24, 0.945),
-            hand_l=(-0.34, 0.325, 0.112),
+            hand_r=(0.305, 0.466, 0.222),
+            blade_dir=(0.37, -0.15, 0.916),
+            hand_l=(-0.365, 0.448, 0.052),
+            shoulder_r_shift=(0.00, 0.065, -0.004),
+            shoulder_l_shift=(-0.01, 0.075, -0.014),
         ), ease_smooth),
         (120, READY, ease_smooth),
     ])
 
     # ------------------------------------------------------------------
-    # 2. A_FP_Knight_SlashRight (56 frames = 0.93s)
-    #    Chambered on RIGHT (> chevron) -> Sweeping full-blade diagonal-horizontal cleave RIGHT-to-LEFT!
-    #    Blade stays ~35-55 deg angled across the viewport plane so you see the FULL gleaming steel arc!
+    # 2. A_FP_Knight_SlashRight (56 frames = 0.93s: R -> L wide horizontal-diagonal cleave!)
+    #    Windup: 1-21 (0.35s) | Active: 22-35 (0.23s) | Recovery: 36-56 (0.35s)
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_SlashRight"] = (1, 56, [
         (1,  READY, None),
-        # Windup draw wide-right (entire sword & gauntlet crisp on right third!)
-        (18, pose(
-            hand_r=(0.30, 0.40, 0.36),
-            blade_dir=(0.72, 0.14, 0.68),       # Tall diagonal cock up-right, full blade visible!
-            blade_edge=(-0.68, 0.24, 0.69),     # Cutting edge aimed cleanly left-forward!
-            elbow_r_pole=(0.56, 0.04, 0.08),
-            shoulder_r_shift=(0.02, -0.02, 0.01),
-            hand_l=(-0.38, 0.30, 0.08),
+        # Wide-right torso coil: crossguard & steel clearly readable cocked on right third of FP view!
+        (17, pose(
+            hand_r=(0.42, 0.35, 0.32),
+            blade_dir=(0.76, 0.24, 0.60),
+            blade_edge=(-0.62, 0.44, 0.65),
+            elbow_r_pole=(0.64, 0.04, 0.08),
+            shoulder_r_shift=(0.05, -0.04, 0.02),
+            hand_l=(-0.38, 0.46, 0.04),
+            shield_fwd=(-0.54, 0.83, 0.08),
+            shoulder_l_shift=(0.01, 0.08, -0.02),
         ), ease_inout_cubic),
-        # Heavy steel apex poise hang (4 frames)
-        (22, pose(
-            hand_r=(0.32, 0.39, 0.37),
-            blade_dir=(0.76, 0.10, 0.64),
-            blade_edge=(-0.65, 0.26, 0.71),
-            elbow_r_pole=(0.58, 0.02, 0.10),
-            shoulder_r_shift=(0.03, -0.03, 0.01),
-            hand_l=(-0.38, 0.30, 0.08),
+        # Heavy steel apex poise hang (4 frames of coiled torque — readable during Heavy charge hold!)
+        (21, pose(
+            hand_r=(0.44, 0.33, 0.34),
+            blade_dir=(0.80, 0.18, 0.57),
+            blade_edge=(-0.58, 0.46, 0.67),
+            elbow_r_pole=(0.66, 0.02, 0.10),
+            shoulder_r_shift=(0.06, -0.06, 0.03),
+            hand_l=(-0.38, 0.46, 0.04),
+            shield_fwd=(-0.54, 0.83, 0.08),
+            shoulder_l_shift=(0.01, 0.08, -0.02),
         ), ease_smooth),
-        # Early active entry: blade flashing across upper-right toward crosshair!
-        (26, pose(
-            hand_r=(0.20, 0.47, 0.34),
-            blade_dir=(0.26, 0.48, 0.84),       # High sweeping arc entering center-right (ZERO end-on foreshortening!)
-            blade_edge=(-0.94, 0.28, 0.18),     # Razor edge slicing LEFT!
-            elbow_r_pole=(0.48, 0.14, 0.08),
-            shoulder_r_shift=(0.01, 0.03, 0.00),
-            hand_l=(-0.38, 0.28, 0.06),
+        # Early active: explosive wide-extended launch sweeping at chest/crosshair height!
+        (25, pose(
+            hand_r=(0.30, 0.56, 0.34),
+            blade_dir=(0.58, 0.72, 0.38),       # Full gleaming blade entering upper-right!
+            blade_edge=(-0.80, 0.56, -0.20),    # Cutting edge leading hard LEFT!
+            elbow_r_pole=(0.56, 0.22, 0.08),
+            shoulder_r_shift=(0.02, 0.09, 0.01),
+            hand_l=(-0.42, 0.36, 0.00),
+            shield_fwd=(-0.66, 0.74, 0.06),
+            shoulder_l_shift=(-0.02, 0.02, -0.03),
         ), ease_in_quad),
-        # Mid-cleave: FULL LONGSWORD slashing diagonally right across the crosshair!!
-        (30, pose(
-            hand_r=(0.00, 0.48, 0.27),
-            blade_dir=(-0.64, 0.42, 0.64),      # Massive gleaming steel diagonal right across center screen!
-            blade_edge=(-0.72, 0.10, -0.68),    # Cutting edge driving down-left through target!
-            elbow_r_pole=(0.34, 0.20, 0.04),
-            shoulder_r_shift=(-0.02, 0.04, 0.00),
-            hand_l=(-0.38, 0.26, 0.05),
+        # Mid-cleave: FULL EXTENDED ARM + TORSO LUNGE slicing right across crosshair & enemy chest!
+        (29, pose(
+            hand_r=(-0.02, 0.63, 0.33),
+            blade_dir=(-0.68, 0.68, 0.26),      # Wide gleaming horizontal steel bar ripping dead across crosshair!
+            blade_edge=(-0.70, -0.68, -0.22),   # Edge cleaving hard LEFT-DOWN through enemy chest!
+            elbow_r_pole=(0.34, 0.30, 0.08),
+            shoulder_r_shift=(-0.06, 0.17, 0.01),
+            hand_l=(-0.44, 0.26, -0.05),        # Shield drops cleanly out of sword's path!
+            shield_fwd=(-0.74, 0.66, 0.06),
+            shoulder_l_shift=(-0.05, -0.04, -0.04),
         ), None),
-        # Late active follow-through: blade sweeping left-mid, clearly visible above shield!
+        # Late active wide-left follow-through (clearly visible above shield, wide crescent finish!)
         (35, pose(
-            hand_r=(-0.14, 0.45, 0.25),
-            blade_dir=(-0.92, 0.36, 0.14),      # Wide horizontal finish clearly visible above shield!
-            blade_edge=(-0.36, -0.82, -0.45),
-            elbow_r_pole=(0.22, 0.20, 0.02),
-            shoulder_r_shift=(-0.03, 0.02, 0.00),
-            hand_l=(-0.38, 0.26, 0.05),
+            hand_r=(-0.25, 0.50, 0.26),
+            blade_dir=(-0.92, 0.34, 0.20),
+            blade_edge=(-0.34, -0.92, -0.18),
+            elbow_r_pole=(0.14, 0.28, 0.03),
+            shoulder_r_shift=(-0.09, 0.13, 0.00),
+            hand_l=(-0.44, 0.24, -0.05),
+            shield_fwd=(-0.76, 0.64, 0.06),
+            shoulder_l_shift=(-0.05, -0.05, -0.04),
         ), ease_out_cubic),
-        # Weighty deceleration settle on left
+        # Weighty steel deceleration settle on left
         (41, pose(
-            hand_r=(-0.12, 0.43, 0.24),
-            blade_dir=(-0.86, 0.46, 0.22),
-            blade_edge=(-0.44, -0.78, -0.44),
-            elbow_r_pole=(0.24, 0.18, 0.02),
-            shoulder_r_shift=(-0.02, 0.01, 0.00),
-            hand_l=(-0.36, 0.29, 0.08),
+            hand_r=(-0.21, 0.48, 0.23),
+            blade_dir=(-0.86, 0.48, 0.16),
+            blade_edge=(-0.46, -0.86, -0.22),
+            elbow_r_pole=(0.18, 0.26, 0.01),
+            shoulder_r_shift=(-0.07, 0.10, -0.01),
+            hand_l=(-0.40, 0.32, 0.00),
+            shoulder_l_shift=(-0.03, 0.01, -0.03),
         ), ease_out_cubic),
         (56, READY, ease_inout_cubic),
     ])
 
     # ------------------------------------------------------------------
-    # 3. A_FP_Knight_SlashLeft (56 frames = 0.93s)
-    #    Chambered on LEFT (< chevron) -> Sweeping full-blade diagonal-horizontal cleave LEFT-to-RIGHT!
+    # 3. A_FP_Knight_SlashLeft (56 frames = 0.93s: L -> R wide horizontal-diagonal backhand cleave!)
+    #    Windup: 1-21 (0.35s) | Active: 22-35 (0.23s) | Recovery: 36-56 (0.35s)
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_SlashLeft"] = (1, 56, [
         (1,  READY, None),
-        # Windup drawn cleanly across left-center (entire blade crisp & unmistakable on left!)
-        (18, pose(
-            hand_r=(-0.14, 0.41, 0.34),
-            blade_dir=(-0.74, 0.18, 0.65),      # Tall diagonal cock up-left!
-            blade_edge=(0.66, 0.24, 0.71),      # Cutting edge aimed cleanly RIGHT-forward!
-            elbow_r_pole=(0.18, 0.16, 0.02),
-            shoulder_r_shift=(-0.02, 0.00, 0.01),
-            hand_l=(-0.40, 0.26, 0.04),
+        # Deep cross-body left coil above dropped shield — crisp diagonal steel silhouette on left!
+        (17, pose(
+            hand_r=(-0.22, 0.42, 0.29),
+            blade_dir=(-0.82, 0.24, 0.52),
+            blade_edge=(0.54, 0.48, 0.69),
+            elbow_r_pole=(0.14, 0.24, 0.02),
+            shoulder_r_shift=(-0.09, 0.09, 0.01),
+            hand_l=(-0.44, 0.24, -0.05),
+            shield_fwd=(-0.76, 0.64, 0.06),
+            shoulder_l_shift=(-0.05, -0.05, -0.04),
         ), ease_inout_cubic),
         # Heavy steel apex poise hang (4 frames)
-        (22, pose(
-            hand_r=(-0.16, 0.40, 0.35),
-            blade_dir=(-0.78, 0.14, 0.61),
-            blade_edge=(0.64, 0.26, 0.72),
-            elbow_r_pole=(0.16, 0.16, 0.02),
-            shoulder_r_shift=(-0.03, -0.01, 0.01),
-            hand_l=(-0.40, 0.26, 0.04),
+        (21, pose(
+            hand_r=(-0.24, 0.40, 0.31),
+            blade_dir=(-0.85, 0.18, 0.50),
+            blade_edge=(0.50, 0.52, 0.69),
+            elbow_r_pole=(0.12, 0.24, 0.03),
+            shoulder_r_shift=(-0.10, 0.08, 0.02),
+            hand_l=(-0.44, 0.24, -0.05),
+            shield_fwd=(-0.76, 0.64, 0.06),
+            shoulder_l_shift=(-0.05, -0.05, -0.04),
         ), ease_smooth),
-        # Early active cleave sweeping up-left into center!
-        (26, pose(
-            hand_r=(-0.04, 0.47, 0.34),
-            blade_dir=(-0.24, 0.48, 0.84),
-            blade_edge=(0.94, 0.28, 0.18),      # Razor edge slicing RIGHT!
-            elbow_r_pole=(0.28, 0.20, 0.04),
-            shoulder_r_shift=(0.00, 0.03, 0.00),
-            hand_l=(-0.38, 0.28, 0.06),
+        # Early active: explosive extended cleave launching across left-center at chest height!
+        (25, pose(
+            hand_r=(-0.04, 0.58, 0.33),
+            blade_dir=(-0.48, 0.78, 0.40),
+            blade_edge=(0.86, 0.46, -0.22),
+            elbow_r_pole=(0.28, 0.28, 0.06),
+            shoulder_r_shift=(-0.04, 0.15, 0.01),
+            hand_l=(-0.42, 0.32, -0.01),
+            shoulder_l_shift=(-0.03, 0.00, -0.03),
         ), ease_in_quad),
-        # Mid-cleave: FULL LONGSWORD slashing diagonally LEFT-to-RIGHT right through crosshair!!
-        (30, pose(
-            hand_r=(0.14, 0.48, 0.28),
-            blade_dir=(0.62, 0.44, 0.65),       # Massive gleaming diagonal bar sweeping right!
-            blade_edge=(0.72, 0.12, -0.68),     # Edge driving down-right!
-            elbow_r_pole=(0.46, 0.18, 0.04),
-            shoulder_r_shift=(0.02, 0.04, 0.00),
-            hand_l=(-0.36, 0.30, 0.08),
+        # Mid-cleave: FULL EXTENDED ARM sweeping L -> R dead across crosshair & enemy chest!
+        (29, pose(
+            hand_r=(0.22, 0.63, 0.33),
+            blade_dir=(0.70, 0.66, 0.26),       # Wide gleaming horizontal steel flash ripping L -> R!
+            blade_edge=(0.68, -0.70, -0.22),
+            elbow_r_pole=(0.52, 0.26, 0.08),
+            shoulder_r_shift=(0.04, 0.15, 0.01),
+            hand_l=(-0.36, 0.42, 0.04),
+            shoulder_l_shift=(0.00, 0.06, -0.02),
         ), None),
-        # Late active wide-right finish (clearly visible on right third!)
+        # Late active wide-right extended follow-through (clearly readable on right third!)
         (35, pose(
-            hand_r=(0.26, 0.45, 0.26),
-            blade_dir=(0.90, 0.40, 0.16),
-            blade_edge=(0.38, -0.82, -0.44),
-            elbow_r_pole=(0.54, 0.12, 0.02),
-            shoulder_r_shift=(0.03, 0.02, 0.00),
-            hand_l=(-0.35, 0.31, 0.09),
+            hand_r=(0.38, 0.49, 0.27),
+            blade_dir=(0.90, 0.36, 0.24),
+            blade_edge=(0.36, -0.90, -0.22),
+            elbow_r_pole=(0.62, 0.16, 0.04),
+            shoulder_r_shift=(0.07, 0.08, 0.00),
+            hand_l=(-0.36, 0.45, 0.05),
+            shoulder_l_shift=(0.01, 0.08, -0.02),
         ), ease_out_cubic),
-        # Momentum settle rebound
+        # Momentum settle rebound on far right
         (41, pose(
-            hand_r=(0.25, 0.43, 0.25),
-            blade_dir=(0.82, 0.48, 0.30),
-            blade_edge=(0.44, -0.78, -0.44),
-            elbow_r_pole=(0.52, 0.10, 0.02),
-            shoulder_r_shift=(0.02, 0.00, 0.00),
+            hand_r=(0.36, 0.48, 0.24),
+            blade_dir=(0.82, 0.54, 0.18),
+            blade_edge=(0.52, -0.82, -0.24),
+            elbow_r_pole=(0.58, 0.16, 0.02),
+            shoulder_r_shift=(0.05, 0.06, -0.01),
+            hand_l=(-0.36, 0.44, 0.04),
         ), ease_out_cubic),
         (56, READY, ease_inout_cubic),
     ])
 
     # ------------------------------------------------------------------
     # 4. A_FP_Knight_Thrust (50 frames = 0.83s — Wheel Up / Thumb 1)
-    #    Gauntlet chambers low-right so the FULL tapered blade converges dead-center onto the crosshair!
+    #    Windup: 1-14 (0.23s) | Active: 15-28 (0.23s) | Recovery: 29-50 (0.37s)
+    #    Coils low-right with crisp crossguard silhouette -> Explodes straight through crosshair!
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_Thrust"] = (1, 50, [
         (1,  READY, None),
-        # Chamber back low-right: entire 118cm tapered blade & tip aimed straight at the yellow crosshair!
+        # Chamber back low-right: gauntlet, crossguard & full tapered blade aligned like a lance!
         (14, pose(
-            hand_r=(0.22, 0.30, 0.25),
-            blade_dir=(-0.34, 0.89, 0.30),      # Whole gleaming blade shaft visible converging dead-on crosshair!
-            blade_edge=(0.32, -0.24, 0.92),     # Crossguard angled heroically for strong visual silhouette!
-            elbow_r_pole=(0.48, 0.02, 0.02),
-            shoulder_r_shift=(0.01, -0.03, -0.01),
-            hand_l=(-0.28, 0.38, 0.18),         # Shield guards lower-left chest cleanly
-            shield_fwd=(-0.42, 0.90, 0.14),
+            hand_r=(0.29, 0.30, 0.22),
+            blade_dir=(-0.22, 0.96, 0.18),
+            blade_edge=(0.46, -0.06, 0.88),
+            elbow_r_pole=(0.54, 0.00, -0.02),
+            shoulder_r_shift=(0.04, -0.07, -0.02),
+            hand_l=(-0.30, 0.48, 0.12),         # Shield guards forward-left cleanly while center stays open
+            shield_fwd=(-0.40, 0.91, 0.12),
+            shoulder_l_shift=(0.02, 0.10, -0.01),
         ), ease_inout_cubic),
-        # Mid-lunge explosive spear drive forward!
+        # Explosive mid-lunge forward drive!
         (19, pose(
-            hand_r=(0.18, 0.46, 0.29),
-            blade_dir=(-0.32, 0.91, 0.25),
-            blade_edge=(0.55, -0.10, 0.83),
-            elbow_r_pole=(0.44, 0.14, 0.06),
-            shoulder_r_shift=(0.01, 0.03, 0.00),
-            hand_l=(-0.26, 0.40, 0.20),
-            shield_fwd=(-0.38, 0.91, 0.14),
+            hand_r=(0.19, 0.52, 0.25),
+            blade_dir=(-0.18, 0.98, 0.12),
+            blade_edge=(0.76, 0.04, 0.65),
+            elbow_r_pole=(0.46, 0.20, 0.00),
+            shoulder_r_shift=(0.00, 0.09, 0.00),
+            hand_l=(-0.33, 0.44, 0.10),
+            shield_fwd=(-0.48, 0.87, 0.10),
+            shoulder_l_shift=(0.00, 0.06, -0.02),
         ), ease_in_quad),
-        # Full-extension piercing lunge right through center crosshair!
+        # FULL-EXTENSION SPEAR PIERCE straight through crosshair into enemy chest!
         (24, pose(
-            hand_r=(0.19, 0.58, 0.28),
-            blade_dir=(-0.36, 0.89, 0.27),      # Whole gleaming tapered blade converging straight onto crosshair!
-            blade_edge=(0.76, 0.06, 0.65),      # Authentic wrist twist on penetration!
-            elbow_r_pole=(0.44, 0.22, 0.08),
-            shoulder_r_shift=(0.01, 0.06, 0.00),
-            hand_l=(-0.26, 0.40, 0.20),
-            shield_fwd=(-0.38, 0.91, 0.14),
+            hand_r=(0.13, 0.66, 0.27),
+            blade_dir=(-0.14, 0.985, 0.10),     # Dead-center piercing line!
+            blade_edge=(0.92, 0.10, 0.38),      # Authentic corkscrew wrist twist on penetration!
+            elbow_r_pole=(0.42, 0.28, 0.02),
+            shoulder_r_shift=(-0.03, 0.16, 0.01),
+            hand_l=(-0.36, 0.36, 0.07),         # Counter-rotating left shoulder for fencing power!
+            shield_fwd=(-0.58, 0.81, 0.08),
+            shoulder_l_shift=(-0.02, 0.01, -0.02),
         ), ease_out_cubic),
-        # Crisp penetration hold at full extension (7 frames)
-        (31, pose(
-            hand_r=(0.20, 0.56, 0.28),
-            blade_dir=(-0.36, 0.89, 0.27),
-            blade_edge=(0.74, 0.06, 0.67),
-            elbow_r_pole=(0.44, 0.20, 0.08),
-            shoulder_r_shift=(0.01, 0.05, 0.00),
-            hand_l=(-0.28, 0.38, 0.18),
-            shield_fwd=(-0.42, 0.90, 0.14),
+        # Brief penetration hold (4 frames)
+        (28, pose(
+            hand_r=(0.14, 0.65, 0.27),
+            blade_dir=(-0.14, 0.985, 0.10),
+            blade_edge=(0.90, 0.10, 0.42),
+            elbow_r_pole=(0.42, 0.27, 0.02),
+            shoulder_r_shift=(-0.03, 0.15, 0.01),
+            hand_l=(-0.36, 0.37, 0.07),
+            shield_fwd=(-0.58, 0.81, 0.08),
+            shoulder_l_shift=(-0.02, 0.02, -0.02),
         ), ease_smooth),
+        # Weighty extraction pull-back before settling smoothly into READY
+        (36, pose(
+            hand_r=(0.25, 0.42, 0.18),
+            blade_dir=(-0.22, 0.90, 0.38),
+            blade_edge=(-0.10, 0.38, -0.92),
+            elbow_r_pole=(0.48, 0.12, -0.05),
+            shoulder_r_shift=(0.01, 0.04, -0.02),
+            hand_l=(-0.36, 0.42, 0.05),
+        ), ease_inout_cubic),
         (50, READY, ease_inout_cubic),
     ])
 
     # ------------------------------------------------------------------
     # 5. A_FP_Knight_Overhead (64 frames = 1.07s — Wheel Down / Thumb 2)
-    #    High Vom Tag crown hoist (upper-right!) -> Crushing vertical downward chop right down crosshair!
+    #    Windup: 1-27 (0.45s) | Active: 28-40 (0.22s) | Recovery: 41-64 (0.40s)
+    #    High Vom Tag crown hoist -> Crushing extended downward vertical chop with visible low stop!
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_Overhead"] = (1, 64, [
         (1,  READY, None),
-        # Towering Vom Tag hoist: hilt climbs high upper-right, blade angled boldly up-left overhead!
+        # Hoist high over right brow with clear gauntlet & blade silhouette
         (22, pose(
-            hand_r=(0.18, 0.44, 0.44),
-            blade_dir=(-0.38, 0.22, 0.90),      # Looming high across top-right frame — dramatic steel silhouette!
-            blade_edge=(-0.18, 0.95, -0.25),    # Cutting edge aimed straight forward-down!
-            elbow_r_pole=(0.48, 0.16, 0.20),
-            shoulder_r_shift=(0.01, 0.01, 0.04),
-            hand_l=(-0.36, 0.30, 0.09),
+            hand_r=(0.24, 0.37, 0.47),
+            blade_dir=(-0.26, -0.06, 0.96),
+            blade_edge=(-0.12, 0.99, 0.06),
+            elbow_r_pole=(0.54, 0.14, 0.22),
+            shoulder_r_shift=(0.03, -0.04, 0.07),
+            hand_l=(-0.38, 0.40, 0.02),
+            shoulder_l_shift=(-0.02, 0.04, -0.03),
         ), ease_inout_cubic),
-        # Heavy steel apex hang-time (5 frames)
+        # Heavy steel apex poise hang coiled BACK over crown (5 frames)
         (27, pose(
-            hand_r=(0.17, 0.43, 0.46),
-            blade_dir=(-0.36, 0.16, 0.92),
-            blade_edge=(-0.16, 0.97, -0.18),
-            elbow_r_pole=(0.48, 0.16, 0.22),
-            shoulder_r_shift=(0.01, 0.00, 0.05),
-            hand_l=(-0.36, 0.30, 0.09),
+            hand_r=(0.22, 0.33, 0.50),
+            blade_dir=(-0.22, -0.24, 0.94),
+            blade_edge=(-0.10, 0.96, 0.24),
+            elbow_r_pole=(0.54, 0.12, 0.26),
+            shoulder_r_shift=(0.04, -0.06, 0.08),
+            hand_l=(-0.38, 0.38, 0.01),
+            shoulder_l_shift=(-0.02, 0.03, -0.03),
         ), ease_smooth),
-        # Early plunge: blade sweeping vertically through upper crosshair!
+        # Early plunge: extending FAR forward over top of screen!
         (31, pose(
-            hand_r=(0.12, 0.50, 0.39),
-            blade_dir=(-0.22, 0.62, 0.75),      # Towering vertical blade diving right into center crosshair!
-            blade_edge=(-0.10, 0.76, -0.64),
-            elbow_r_pole=(0.44, 0.20, 0.16),
-            shoulder_r_shift=(0.00, 0.04, 0.02),
-            hand_l=(-0.36, 0.30, 0.08),
+            hand_r=(0.14, 0.56, 0.43),
+            blade_dir=(-0.14, 0.56, 0.82),
+            blade_edge=(-0.08, 0.82, -0.57),
+            elbow_r_pole=(0.48, 0.24, 0.18),
+            shoulder_r_shift=(0.00, 0.09, 0.04),
+            hand_l=(-0.38, 0.36, 0.01),
         ), ease_in_quad),
-        # Mid-cleave impact right across crosshair!
+        # Mid-cleave: FULL EXTENDED ARM slamming vertically through skull & crosshair!
         (35, pose(
-            hand_r=(0.08, 0.52, 0.29),
-            blade_dir=(-0.18, 0.94, 0.28),      # Full blade slamming down straight through the crosshair!
-            blade_edge=(-0.08, 0.28, -0.96),    # Cutting edge straight DOWN!
-            elbow_r_pole=(0.40, 0.22, 0.10),
-            shoulder_r_shift=(0.00, 0.05, 0.00),
-            hand_l=(-0.36, 0.29, 0.08),
+            hand_r=(0.06, 0.64, 0.28),
+            blade_dir=(-0.10, 0.94, 0.32),
+            blade_edge=(-0.06, 0.32, -0.95),
+            elbow_r_pole=(0.42, 0.28, 0.08),
+            shoulder_r_shift=(-0.04, 0.16, 0.00),
+            hand_l=(-0.38, 0.34, 0.01),
+            shoulder_l_shift=(-0.02, 0.00, -0.03),
         ), None),
-        # Crushing low impact stop (blade stays visible lower-center — NEVER drops off-screen!)
+        # Deep crushing low follow-through stop — kept cleanly visible inside lower-center frame!
         (40, pose(
-            hand_r=(0.08, 0.48, 0.22),
-            blade_dir=(-0.18, 0.92, -0.34),     # Tip slams low-center cleanly inside viewport!
-            blade_edge=(-0.08, -0.34, -0.94),
-            elbow_r_pole=(0.40, 0.18, 0.04),
-            shoulder_r_shift=(0.00, 0.04, -0.02),
-            hand_l=(-0.36, 0.29, 0.08),
+            hand_r=(0.02, 0.58, 0.19),
+            blade_dir=(-0.12, 0.88, -0.46),
+            blade_edge=(-0.06, -0.46, -0.89),
+            elbow_r_pole=(0.38, 0.24, -0.01),
+            shoulder_r_shift=(-0.06, 0.13, -0.02),
+            hand_l=(-0.38, 0.34, 0.01),
+            shoulder_l_shift=(-0.02, 0.00, -0.03),
         ), ease_out_cubic),
-        # Heavy recoil settle at bottom (6 frames)
+        # Heavy recoil bounce at bottom (6 frames)
         (46, pose(
-            hand_r=(0.09, 0.47, 0.24),
-            blade_dir=(-0.18, 0.94, -0.24),
-            blade_edge=(-0.08, -0.24, -0.97),
-            elbow_r_pole=(0.40, 0.18, 0.05),
-            shoulder_r_shift=(0.00, 0.03, -0.01),
+            hand_r=(0.04, 0.56, 0.21),
+            blade_dir=(-0.12, 0.91, -0.40),
+            blade_edge=(-0.06, -0.40, -0.91),
+            elbow_r_pole=(0.39, 0.24, 0.00),
+            shoulder_r_shift=(-0.05, 0.11, -0.01),
+            hand_l=(-0.37, 0.38, 0.03),
         ), ease_smooth),
         (64, READY, ease_inout_cubic),
     ])
@@ -833,46 +1242,59 @@ def build_all_animations(arm_obj):
     anim_specs["A_FP_Knight_Block"] = (1, 60, [
         (1,  BLOCK_BRACE, None),
         (30, pose(
-            hand_r=(0.245, 0.405, 0.27),
-            blade_dir=(-0.17, 0.29, 0.94),
-            blade_edge=(-0.32, 0.94, -0.10),
-            hand_l=(-0.155, 0.445, 0.28),
-            shield_up=(0.10, -0.10, 0.99),
-            shield_fwd=(-0.22, 0.96, 0.16),
-            elbow_l_pole=(-0.48, 0.18, 0.05),
-            shoulder_l_shift=(0.04, 0.045, 0.025),
+            hand_r=(0.335, 0.446, 0.232),
+            blade_dir=(0.31, -0.11, 0.944),
+            blade_edge=(-0.24, 0.96, 0.16),
+            elbow_r_pole=(0.52, 0.12, 0.03),
+            shoulder_r_shift=(0.02, 0.045, -0.005),
+            wrist_straight=0.92,
+
+            hand_l=(-0.245, 0.548, 0.142),
+            shield_up=(0.15, -0.14, 0.98),
+            shield_fwd=(-0.30, 0.94, 0.14),
+            elbow_l_pole=(-0.52, 0.24, -0.03),
+            shoulder_l_shift=(0.03, 0.135, 0.006),
         ), ease_smooth),
         (60, BLOCK_BRACE, ease_smooth),
     ])
 
     # ------------------------------------------------------------------
     # 7. A_FP_Knight_ParrySnap (36 frames = 0.60s explosive Timed-Parry deflect snap!)
+    #    Active Parry Window: 1-14 (0.23s) | Settle into Block: 15-36
     # ------------------------------------------------------------------
     anim_specs["A_FP_Knight_ParrySnap"] = (1, 36, [
         (1,  READY, None),
-        # Explosive 8-frame forward-inward Heater Shield punch & deflect angle!
+        # Explosive 8-frame forward-and-across Heater Shield deflect bash (clear of crosshair!) + sword riposte coil!
         (9,  pose(
-            hand_r=(0.24, 0.40, 0.28),
-            blade_dir=(-0.14, 0.30, 0.94),
-            blade_edge=(-0.30, 0.95, -0.08),
-            hand_l=(-0.08, 0.50, 0.32),
-            shield_up=(0.22, -0.14, 0.96),      # Angled deflect cant to glance enemy steel aside!
-            shield_fwd=(-0.10, 0.98, 0.18),
-            elbow_l_pole=(-0.44, 0.24, 0.10),
-            shoulder_l_shift=(0.06, 0.08, 0.03),
+            hand_r=(0.37, 0.40, 0.22),
+            blade_dir=(0.50, -0.20, 0.84),      # Right sword coils further outward-right in coordinated torque!
+            blade_edge=(-0.28, 0.94, 0.20),
+            elbow_r_pole=(0.58, 0.06, 0.02),
+            shoulder_r_shift=(0.05, -0.03, -0.01),
+            wrist_straight=0.88,
+
+            hand_l=(-0.18, 0.62, 0.155),        # Explosive forward-right ram deflect leaving crosshair 100% clear!
+            shield_up=(0.34, -0.18, 0.92),      # Bold deflecting cant glancing enemy steel aside!
+            shield_fwd=(0.18, 0.96, 0.22),
+            elbow_l_pole=(-0.47, 0.30, 0.01),
+            shoulder_l_shift=(0.06, 0.18, 0.005),
         ), ease_whip),
-        # Steel-clash deflect hold (7 frames)
-        (16, pose(
-            hand_r=(0.24, 0.40, 0.27),
-            blade_dir=(-0.16, 0.29, 0.94),
-            blade_edge=(-0.31, 0.94, -0.09),
-            hand_l=(-0.10, 0.48, 0.30),
-            shield_up=(0.18, -0.12, 0.97),
-            shield_fwd=(-0.14, 0.97, 0.17),
-            elbow_l_pole=(-0.45, 0.22, 0.08),
-            shoulder_l_shift=(0.05, 0.06, 0.025),
+        # Crisp steel-clash deflect hold (6 frames)
+        (15, pose(
+            hand_r=(0.35, 0.42, 0.22),
+            blade_dir=(0.40, -0.16, 0.90),
+            blade_edge=(-0.26, 0.95, 0.18),
+            elbow_r_pole=(0.55, 0.09, 0.02),
+            shoulder_r_shift=(0.03, 0.00, -0.01),
+            wrist_straight=0.90,
+
+            hand_l=(-0.20, 0.59, 0.145),
+            shield_up=(0.26, -0.16, 0.95),
+            shield_fwd=(0.00, 0.98, 0.19),
+            elbow_l_pole=(-0.49, 0.28, -0.01),
+            shoulder_l_shift=(0.05, 0.16, 0.00),
         ), ease_smooth),
-        # Smooth settle into steady BLOCK_BRACE
+        # Smooth weighty settle into braced BLOCK_BRACE
         (36, BLOCK_BRACE, ease_inout_cubic),
     ])
 
@@ -946,7 +1368,7 @@ def render_fp_filmstrips(arm_obj, created_actions):
     # Heater Shield: +Z up, -Y convex front -> rotate Z +180 so convex front faces +Y (bone -Z = shield_fwd!)
     attach_mesh_to_bone(
         os.path.join(REPO_ROOT, "ArtSource", "Exports", "SM_Shield_KnightHeater_01.fbx"),
-        "shield_l", local_loc=(0.0, 0.0, 0.0), local_rot_deg=(0, 0, 180), local_scale=0.86
+        "shield_l", local_loc=(0.0, 0.0, 0.0), local_rot_deg=(0, 0, 0), local_scale=0.86
     )
 
     scene.render.engine = "BLENDER_EEVEE"
@@ -1044,85 +1466,46 @@ def render_fp_filmstrips(arm_obj, created_actions):
 # ==============================================================================
 def export_skeletal_and_anims(arm_obj, mesh_obj, created_actions):
     export_root = os.path.join(REPO_ROOT, "ArtSource", "Exports")
+    qa_dir = os.path.join(REPO_ROOT, "ArtSource", "QA")
     os.makedirs(export_root, exist_ok=True)
+    os.makedirs(qa_dir, exist_ok=True)
 
-    # CRITICAL: Restore true 60 FPS after FBX preview imports (which reset scene.render.fps to 24!)
-    bpy.context.scene.render.fps = 60
-    bpy.context.scene.render.fps_base = 1.0
-    bpy.context.scene.unit_settings.system = "METRIC"
-    bpy.context.scene.unit_settings.scale_length = 0.01
-    bpy.context.scene.unit_settings.length_unit = "CENTIMETERS"
+    req_bones = [
+        "root", "spine_fp",
+        "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "weapon_r",
+        "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "shield_l",
+    ] + [f"{s}_r" for s in FINGER_BONE_SUFFIXES] + [f"{s}_l" for s in FINGER_BONE_SUFFIXES]
 
-    arm_obj.animation_data.action = None
-    for pb in arm_obj.pose.bones:
-        pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
-        pb.location = Vector((0.0, 0.0, 0.0))
-
-    # Scale mesh vertices 100x (meters -> cm)
-    mesh_obj.data.transform(Matrix.Diagonal((100.0, 100.0, 100.0, 1.0)))
-    mesh_obj.data.update()
-
-    # Scale armature edit bones 100x (meters -> cm)
-    bpy.ops.object.select_all(action="DESELECT")
-    arm_obj.select_set(True)
-    bpy.context.view_layer.objects.active = arm_obj
-    bpy.ops.object.mode_set(mode="EDIT")
-    for eb in arm_obj.data.edit_bones:
-        eb.head *= 100.0
-        eb.tail *= 100.0
-    bpy.ops.object.mode_set(mode="OBJECT")
-
-    # Scale all bone .location F-curves 100x across all 7 Actions (Blender 5.2 layered actions compatible)
-    for aname, (act, _, _) in created_actions.items():
-        fcurves = []
-        if hasattr(act, "fcurves"):
-            fcurves.extend(act.fcurves)
-        if hasattr(act, "layers"):
-            for layer in act.layers:
-                for strip in layer.strips:
-                    for cb in getattr(strip, "channelbags", []):
-                        fcurves.extend(cb.fcurves)
-        for fc in fcurves:
-            if fc.data_path.endswith(".location"):
-                for kp in fc.keyframe_points:
-                    kp.co.y *= 100.0
-                    kp.handle_left.y *= 100.0
-                    kp.handle_right.y *= 100.0
-
-    # Set scene frame range to max action length (120) so nothing truncates
-    bpy.context.scene.frame_start = 1
-    bpy.context.scene.frame_end = 120
-
-    skm_path = os.path.join(export_root, "SKM_FP_KnightArms.fbx")
-    bpy.ops.object.select_all(action="DESELECT")
-    arm_obj.select_set(True)
-    mesh_obj.select_set(True)
-    bpy.context.view_layer.objects.active = arm_obj
-
-    bpy.ops.export_scene.fbx(
-        filepath=skm_path,
-        use_selection=True,
-        object_types={"ARMATURE", "MESH"},
-        global_scale=1.0,
-        apply_unit_scale=True,
-        apply_scale_options="FBX_SCALE_NONE",
-        axis_forward="-Y",
-        axis_up="Z",
-        mesh_smooth_type="FACE",
-        add_leaf_bones=False,
-        bake_anim=True,
-        bake_anim_use_all_bones=True,
-        bake_anim_use_nla_strips=False,
-        bake_anim_use_all_actions=True,
-        bake_anim_force_startend_keying=True,
-        bake_anim_step=1.0,
-        bake_anim_simplify_factor=0.0,
-        armature_nodetype="NULL",
+    actions_list = [act for act, _, _ in created_actions.values()]
+    report = qa.run_skeletal_qa_gate(
+        asset_name="SKM_FP_KnightArms",
+        arm_obj=arm_obj,
+        mesh_objs=[mesh_obj],
+        required_bones=req_bones,
+        expected_height_cm=None,
+        expected_z_min_cm=None,
+        export_dir=export_root,
+        qa_dir=qa_dir,
+        render_qa_sheet=True,
+        do_export=True,
+        scale_to_cm=True,
+        actions=actions_list,
+        frame_end=120,
+        pose_action=created_actions["A_FP_Knight_Idle"][0],
     )
-    print(f"[AshenFP] Exported 1:1 cm Analytical-IK SkeletalMesh + 7 60FPS Actions -> {skm_path}")
+    print(f"[AshenFP] Exported 1:1 cm Analytical-IK SkeletalMesh + 7 60FPS Actions -> {report['fbx_path']} ({report['status']})")
 
 
 def main():
+    argv = sys.argv
+    argv = argv[argv.index("--") + 1 :] if "--" in argv else []
+    parser = argparse.ArgumentParser(description="Build Ashen Spire FP Knight Arms + 60 FPS Animations")
+    parser.add_argument("--reel-out", default=os.path.join(REPO_ROOT, "ArtSource", "QA", "fp_knight_motion_reel.mp4"))
+    parser.add_argument("--pass-label", default="PASS 1")
+    parser.add_argument("--skip-export", action="store_true")
+    parser.add_argument("--with-strips", action="store_true")
+    args = parser.parse_args(argv)
+
     clear_scene()
     arm_obj, mesh_obj = build_armature_and_mesh()
     created_actions = build_all_animations(arm_obj)
@@ -1131,9 +1514,20 @@ def main():
     os.makedirs(blend_dir, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(blend_dir, "SKM_FP_KnightArms.blend"))
 
-    # Render exact 92-deg FOV First-Person 6-frame filmstrips for EVERY combat animation!
-    render_fp_filmstrips(arm_obj, created_actions)
-    export_skeletal_and_anims(arm_obj, mesh_obj, created_actions)
+    # Render split-screen 60 FPS H.264 MP4 Motion Review Reel (FP 92-deg FOV + 3/4 Side View)
+    reel.render_split_screen_motion_reel(
+        arm_obj,
+        created_actions,
+        REPO_ROOT,
+        out_mp4=args.reel_out,
+        pass_label=args.pass_label,
+    )
+
+    if args.with_strips:
+        render_fp_filmstrips(arm_obj, created_actions)
+
+    if not args.skip_export:
+        export_skeletal_and_anims(arm_obj, mesh_obj, created_actions)
 
 
 if __name__ == "__main__":

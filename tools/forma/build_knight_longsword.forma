@@ -1,0 +1,109 @@
+units("cm")
+
+# ------------------------------------------------------------------
+# 1. OAKESHOTT TYPE XVIIIb FORGED STEEL BLADE (Z = 9.5 .. 100.5 cm)
+# ------------------------------------------------------------------
+def blade_ring(hw, ht, fd) = [
+    (hw, 0),
+    (hw * 0.52, ht * 0.68),
+    (hw * 0.22, ht * 1.04),
+    (0, ht - fd),
+    (-hw * 0.22, ht * 1.04),
+    (-hw * 0.52, ht * 0.68),
+    (-hw, 0),
+    (-hw * 0.52, -ht * 0.68),
+    (-hw * 0.22, -ht * 1.04),
+    (0, -(ht - fd)),
+    (hw * 0.22, -ht * 1.04),
+    (hw * 0.52, -ht * 0.68)
+]
+
+blade = loft([
+    (9.5,   blade_ring(2.45, 0.34, 0.14)),
+    (18.0,  blade_ring(2.36, 0.32, 0.14)),
+    (28.0,  blade_ring(2.24, 0.30, 0.14)),
+    (38.0,  blade_ring(2.11, 0.27, 0.14)),
+    (48.0,  blade_ring(1.98, 0.25, 0.13)),
+    (53.0,  blade_ring(1.91, 0.24, 0.06)),
+    (57.5,  blade_ring(1.85, 0.23, 0.00)),
+    (68.0,  blade_ring(1.69, 0.20, 0.00)),
+    (79.5,  blade_ring(1.44, 0.17, 0.00)),
+    (87.0,  blade_ring(1.06, 0.15, 0.00)),
+    (93.5,  blade_ring(0.64, 0.13, 0.00)),
+    (98.0,  blade_ring(0.28, 0.11, 0.00)),
+    (100.5, blade_ring(0.06, 0.04, 0.00))
+]) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_ForgedSteel", color=(0.48, 0.49, 0.52), metallic=0.96, roughness=0.24)
+
+# ------------------------------------------------------------------
+# 2. GOTHIC CRUCIFORM CROSSGUARD (22.8 cm span, forward arch + finials)
+# ------------------------------------------------------------------
+# Built along local Z (-11.4 .. +11.4) with -X mapping to world +Z after rot(0,90,0)
+def guard_oct(zm, hy, hz) = [
+    (-(zm - hz * 0.68),  hy),
+    (-(zm - hz),         hy * 0.68),
+    (-(zm - hz),        -hy * 0.68),
+    (-(zm - hz * 0.68), -hy),
+    (-(zm + hz * 0.68), -hy),
+    (-(zm + hz),        -hy * 0.68),
+    (-(zm + hz),         hy * 0.68),
+    (-(zm + hz * 0.68),  hy)
+]
+
+_guard_bar = loft([
+    (-11.4, guard_oct(9.70, 0.45, 0.45)),
+    (-10.6, guard_oct(9.55, 1.12, 1.18)),
+    ( -9.2, guard_oct(9.32, 0.85, 0.78)),
+    ( -6.0, guard_oct(8.92, 0.90, 0.85)),
+    ( -2.6, guard_oct(8.20, 1.25, 1.35)),
+    (  0.0, guard_oct(8.20, 1.25, 1.35)),
+    (  2.6, guard_oct(8.20, 1.25, 1.35)),
+    (  6.0, guard_oct(8.92, 0.90, 0.85)),
+    (  9.2, guard_oct(9.32, 0.85, 0.78)),
+    ( 10.6, guard_oct(9.55, 1.12, 1.18)),
+    ( 11.4, guard_oct(9.70, 0.45, 0.45))
+]) | rot(0, 90, 0)
+
+_ecusson = box(4.4, 2.5, 2.4, at=(0, 0, 9.4)) | bevel(all, 0.4, segs=2)
+
+crossguard = _guard_bar | add(_ecusson) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.38)
+
+# ------------------------------------------------------------------
+# 3. OVAL RIBBED LEATHER-OVER-CORD GRIP (Z = -11.2 .. +7.4 cm)
+# ------------------------------------------------------------------
+def oval_ring(rx, ry, n=20) = [(rx * cos(2 * pi * k / n), ry * sin(2 * pi * k / n)) for k in range(n)]
+
+def grip_station(i) = (
+    -11.2 + (i / 26) * 18.6,
+    oval_ring(
+        1.55 * (0.82 + 0.24 * sin(pi * (0.15 + 0.72 * (i / 26)))) * (1.0 + 0.028 * sin((i / 26) * 28.0 * pi)),
+        1.22 * (0.84 + 0.20 * sin(pi * (0.15 + 0.72 * (i / 26)))) * (1.0 + 0.028 * sin((i / 26) * 28.0 * pi))
+    )
+)
+
+grip = loft([grip_station(i) for i in range(27)]) | smooth(angle=45, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.09, 0.06, 0.04), metallic=0.0, roughness=0.62)
+
+# ------------------------------------------------------------------
+# 4. AGED-BRONZE FERRULES, TWIN RISERS & 8-SIDED SCENT-STOPPER POMMEL
+# ------------------------------------------------------------------
+def collar(cz, rx, ry, ch) = loft([
+    (cz - ch * 0.50, oval_ring(rx * 0.94, ry * 0.94)),
+    (cz - ch * 0.25, oval_ring(rx * 1.03, ry * 1.03)),
+    (cz + ch * 0.25, oval_ring(rx * 1.03, ry * 1.03)),
+    (cz + ch * 0.50, oval_ring(rx * 0.94, ry * 0.94))
+])
+
+_c1 = collar( 6.8, 1.72, 1.38, 1.1)
+_c2 = collar(-1.2, 1.82, 1.48, 0.8)
+_c3 = collar(-2.2, 1.78, 1.44, 0.8)
+_c4 = collar(-10.8, 1.50, 1.22, 1.0)
+
+_pommel = revolve([
+    (0.65, -17.5),
+    (1.25, -16.9),
+    (2.15, -16.0),
+    (2.25, -14.6),
+    (1.45, -12.0),
+    (1.30, -11.2)
+], segs=8) | rot(0, 0, 22.5) | scale(1.0, 0.87, 1.0)
+
+bronze_fittings = _c1 | add(_c2) | add(_c3) | add(_c4) | add(_pommel) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedBronze", color=(0.38, 0.30, 0.16), metallic=0.88, roughness=0.36)

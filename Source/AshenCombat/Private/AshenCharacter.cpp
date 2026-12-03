@@ -3,14 +3,18 @@
 #include "AshenCharacter.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimSequence.h"
+#include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenCombatComponent.h"
 #include "AshenCombatModule.h"
+#include "AshenEnemyCharacter.h"
+#include "AshenGameMode.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -18,6 +22,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Misc/PackageName.h"
 #include "WeaponDataAsset.h"
 
 AAshenCharacter::AAshenCharacter()
@@ -99,6 +104,7 @@ void AAshenCharacter::BeginPlay()
 	{
 		CombatComponent->InitializeCombat(AbilitySystemComponent, AttributeSet);
 		CombatComponent->OnHitImpact.AddUObject(this, &AAshenCharacter::HandleHitImpact);
+		CombatComponent->OnReceivedHit.AddUObject(this, &AAshenCharacter::HandleReceivedHit);
 		CombatComponent->OnCombatPhaseChanged.AddUObject(this, &AAshenCharacter::HandleCombatPhaseChanged);
 	}
 
@@ -126,10 +132,16 @@ void AAshenCharacter::RefreshWeaponVisuals()
 	}
 
 	// Attempt to load rigged First-Person Armored Knight Arms SkeletalMesh
-	USkeletalMesh* ArmsSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms.SKM_FP_KnightArms"));
+	USkeletalMesh* ArmsSKM = FPackageName::DoesPackageExist(TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms"))
+		? LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms.SKM_FP_KnightArms"))
+		: nullptr;
 	if (ArmsSKM && FirstPersonArmsMesh)
 	{
 		FirstPersonArmsMesh->SetSkeletalMeshAsset(ArmsSKM);
+		if (FirstPersonArmsMesh->GetAnimClass() != UAshenAnimInstance::StaticClass())
+		{
+			FirstPersonArmsMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
+		}
 		FirstPersonArmsMesh->SetVisibility(true);
 		bUsingSkeletalArms = true;
 
@@ -151,10 +163,10 @@ void AAshenCharacter::RefreshWeaponVisuals()
 			ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
 		}
 
-		// Start looping Idle combat stance animation
-		if (UAnimSequence* IdleAnim = Weapon->AnimIdle.LoadSynchronous())
+		// Initialize smooth C++ AnimInstance locomotion stance
+		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
 		{
-			FirstPersonArmsMesh->PlayAnimation(IdleAnim, true);
+			AnimInst->SetLocomotionState(Weapon->AnimIdle.LoadSynchronous(), nullptr, 0.f);
 		}
 	}
 	else
@@ -166,7 +178,16 @@ void AAshenCharacter::RefreshWeaponVisuals()
 		}
 	}
 
-	if (UStaticMesh* SwordMesh = Weapon->WeaponMesh.LoadSynchronous())
+	UStaticMesh* SwordMesh = nullptr;
+	if (bUseFormaTestSword)
+	{
+		SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_FormaTest.SM_Weapon_KnightLongsword_FormaTest"));
+	}
+	if (!SwordMesh)
+	{
+		SwordMesh = Weapon->WeaponMesh.LoadSynchronous();
+	}
+	if (SwordMesh)
 	{
 		WeaponMeshComp->SetStaticMesh(SwordMesh);
 	}
@@ -197,6 +218,16 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		return;
 	}
 
+	if (FirstPersonArmsMesh->GetAnimClass() != UAshenAnimInstance::StaticClass())
+	{
+		FirstPersonArmsMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
+	}
+	UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance());
+	if (!AnimInst)
+	{
+		return;
+	}
+
 	const float SpeedMult = AttributeSet ? AttributeSet->GetAttackSpeedMultiplier() : 1.0f;
 
 	if (NewPhase == EAshenCombatPhase::Windup)
@@ -220,23 +251,23 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			const float SyncedRate = AnimDuration / TargetDuration;
 
 			FirstPersonArmsMesh->bPauseAnims = false;
-			FirstPersonArmsMesh->PlayAnimation(AnimToPlay, false);
-			FirstPersonArmsMesh->SetPlayRate(SyncedRate);
+			AnimInst->PlayCombatAction(AnimToPlay, 0.08f, 0.14f, false, SyncedRate, false);
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
 		// Resume synced play rate cleanly on Heavy charge release + add crisp camera torque punch!
 		FirstPersonArmsMesh->bPauseAnims = false;
-		if (UAnimSequence* ActiveAnim = Cast<UAnimSequence>(FirstPersonArmsMesh->AnimationData.AnimToPlay))
+		AnimInst->SetHoldAtApex(false);
+		if (UAnimSequence* ActiveAnim = AnimInst->GetActiveActionSequence())
 		{
 			const FAshenAttackProfile& Prof = Weapon->GetAttackProfile(AttackVector);
 			const float TargetDuration = FMath::Max(0.15f, (Prof.WindupTime + Prof.ActiveTime + Prof.RecoveryTime) / FMath::Max(0.25f, SpeedMult));
-			FirstPersonArmsMesh->SetPlayRate(FMath::Max(0.05f, ActiveAnim->GetPlayLength()) / TargetDuration);
+			AnimInst->SetActiveActionPlayRate(FMath::Max(0.05f, ActiveAnim->GetPlayLength()) / TargetDuration);
 		}
 		else
 		{
-			FirstPersonArmsMesh->SetPlayRate(SpeedMult);
+			AnimInst->SetActiveActionPlayRate(SpeedMult);
 		}
 
 		if (AttackVector == EAshenAttackVector::SlashRight)      { CameraPunchRoll = +2.8f; CameraPunchPitch = -0.8f; }
@@ -246,22 +277,19 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 	}
 	else if (NewPhase == EAshenCombatPhase::Blocking)
 	{
-		UAnimSequence* BlockAnim = CombatComponent->IsInParryWindow()
+		const bool bParrySnap = CombatComponent->IsInParryWindow();
+		UAnimSequence* BlockAnim = bParrySnap
 			? Weapon->AnimParrySnap.LoadSynchronous()
 			: Weapon->AnimBlock.LoadSynchronous();
 		if (BlockAnim)
 		{
-			FirstPersonArmsMesh->PlayAnimation(BlockAnim, !CombatComponent->IsInParryWindow());
-			FirstPersonArmsMesh->SetPlayRate(1.0f);
+			AnimInst->PlayCombatAction(BlockAnim, 0.08f, 0.14f, !bParrySnap, 1.0f, false);
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Idle)
 	{
-		if (UAnimSequence* IdleAnim = Weapon->AnimIdle.LoadSynchronous())
-		{
-			FirstPersonArmsMesh->PlayAnimation(IdleAnim, true);
-			FirstPersonArmsMesh->SetPlayRate(1.0f);
-		}
+		AnimInst->SetHoldAtApex(false);
+		AnimInst->ReturnToLocomotion(0.14f);
 	}
 }
 
@@ -287,9 +315,11 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	IA_Thrust   = MakeAction(TEXT("IA_Ashen_Thrust"),   EInputActionValueType::Boolean);
 	IA_Overhead = MakeAction(TEXT("IA_Ashen_Overhead"), EInputActionValueType::Boolean);
 	IA_Block    = MakeAction(TEXT("IA_Ashen_Block"),    EInputActionValueType::Boolean);
-	IA_Feint    = MakeAction(TEXT("IA_Ashen_Feint"),    EInputActionValueType::Boolean);
-	IA_Kick     = MakeAction(TEXT("IA_Ashen_Kick"),     EInputActionValueType::Boolean);
-	IA_Dodge    = MakeAction(TEXT("IA_Ashen_Dodge"),    EInputActionValueType::Boolean);
+	IA_Feint       = MakeAction(TEXT("IA_Ashen_Feint"),       EInputActionValueType::Boolean);
+	IA_Kick        = MakeAction(TEXT("IA_Ashen_Kick"),        EInputActionValueType::Boolean);
+	IA_Dodge         = MakeAction(TEXT("IA_Ashen_Dodge"),         EInputActionValueType::Boolean);
+	IA_RespawnDuel   = MakeAction(TEXT("IA_Ashen_RespawnDuel"),   EInputActionValueType::Boolean);
+	IA_ToggleSwordAB = MakeAction(TEXT("IA_Ashen_ToggleSwordAB"), EInputActionValueType::Boolean);
 
 	DefaultMappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_AshenKnight"));
 
@@ -327,6 +357,8 @@ void AAshenCharacter::BuildDefaultInputBindings()
 
 	DefaultMappingContext->MapKey(IA_Block, EKeys::RightMouseButton);
 	DefaultMappingContext->MapKey(IA_Feint, EKeys::MiddleMouseButton);
+	DefaultMappingContext->MapKey(IA_RespawnDuel, EKeys::G);
+	DefaultMappingContext->MapKey(IA_ToggleSwordAB, EKeys::T);
 }
 
 void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -360,6 +392,8 @@ void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		EIC->BindAction(IA_Feint, ETriggerEvent::Started, this, &AAshenCharacter::OnFeintPressed);
 		EIC->BindAction(IA_Kick, ETriggerEvent::Started, this, &AAshenCharacter::OnKickPressed);
 		EIC->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AAshenCharacter::OnDodgePressed);
+		EIC->BindAction(IA_RespawnDuel, ETriggerEvent::Started, this, &AAshenCharacter::OnRespawnDuelPressed);
+		EIC->BindAction(IA_ToggleSwordAB, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleSwordABPressed);
 	}
 }
 
@@ -384,10 +418,14 @@ void AAshenCharacter::Tick(float DeltaTime)
 	// Freeze skeletal animation frames cleanly during Hitstop micro-freeze, OR poise-hold at peak Heavy Windup!
 	if (bUsingSkeletalArms && FirstPersonArmsMesh && CombatComponent)
 	{
-		const bool bHoldingHeavyApex = CombatComponent->IsHeavyAttack()
-			&& CombatComponent->GetPhase() == EAshenCombatPhase::Windup
-			&& FirstPersonArmsMesh->GetPosition() >= 0.34f;
-		FirstPersonArmsMesh->bPauseAnims = CombatComponent->IsInHitstop() || bHoldingHeavyApex;
+		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
+		{
+			const bool bHoldingHeavyApex = CombatComponent->IsHeavyAttack()
+				&& CombatComponent->GetPhase() == EAshenCombatPhase::Windup
+				&& AnimInst->GetActiveActionTime() >= 0.34f;
+			AnimInst->SetHoldAtApex(bHoldingHeavyApex);
+		}
+		FirstPersonArmsMesh->bPauseAnims = CombatComponent->IsInHitstop();
 	}
 
 	UpdateViewmodelPose(DeltaTime);
@@ -446,6 +484,96 @@ void AAshenCharacter::HandleHitImpact(AActor* HitActor, const FHitResult& HitRes
 {
 	CameraPunchPitch = bHeavy ? -5.8f : -3.4f;
 	CameraPunchRoll = FMath::RandRange(-2.8f, 2.8f) * (bHeavy ? 1.5f : 1.0f);
+}
+
+void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome)
+{
+	if (Outcome == EAshenHitOutcome::Parried)
+	{
+		// Triumphant crisp parry snap recoil!
+		CameraPunchPitch = +3.2f;
+		CameraPunchRoll = -4.2f;
+	}
+	else if (Outcome == EAshenHitOutcome::Blocked || Outcome == EAshenHitOutcome::Clashed)
+	{
+		// Solid heavy shield-block thud
+		CameraPunchPitch = -2.4f;
+		CameraPunchRoll = +2.8f;
+	}
+	else if (Outcome == EAshenHitOutcome::LethalHit)
+	{
+		// In the Combat Gauntlet, reset HP cleanly after a heavy knockdown punch so player can keep practicing!
+		CameraPunchPitch = -9.0f;
+		CameraPunchRoll = +7.5f;
+		if (CombatComponent)
+		{
+			CombatComponent->ResetCombatState();
+		}
+	}
+	else
+	{
+		// Clean enemy blow landed — visceral directional flinch punch
+		CameraPunchPitch = -5.5f;
+		CameraPunchRoll = (HitInfo.AttackVector == EAshenAttackVector::SlashRight) ? -5.0f : +5.0f;
+	}
+}
+
+void AAshenCharacter::OnRespawnDuelPressed()
+{
+	if (UWorld* World = GetWorld())
+	{
+		AAshenGameMode* GM = World->GetAuthGameMode<AAshenGameMode>();
+		if (!GM)
+		{
+			for (TActorIterator<AAshenGameMode> It(World); It; ++It)
+			{
+				GM = *It;
+				break;
+			}
+		}
+
+		if (GM)
+		{
+			if (GM->GetGauntletState() == EAshenGauntletState::GauntletVictory)
+			{
+				GM->RestartGauntlet();
+			}
+			else
+			{
+				GM->RestartCurrentWave();
+			}
+			return;
+		}
+	}
+
+	if (CombatComponent)
+	{
+		CombatComponent->ResetCombatState();
+	}
+
+	int32 ResetCount = 0;
+	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		It->RespawnForNewDuel();
+		ResetCount++;
+	}
+
+	if (ResetCount == 0 && GetWorld())
+	{
+		const FVector SpawnLoc = GetActorLocation() + GetActorForwardVector() * 480.f;
+		const FRotator SpawnRot = (GetActorLocation() - SpawnLoc).Rotation();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		GetWorld()->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), SpawnLoc, FRotator(0.f, SpawnRot.Yaw, 0.f), Params);
+	}
+}
+
+void AAshenCharacter::OnToggleSwordABPressed()
+{
+	bUseFormaTestSword = !bUseFormaTestSword;
+	RefreshWeaponVisuals();
+	UE_LOG(LogAshenCombat, Log, TEXT("Sword A/B Swap -> %s"),
+		bUseFormaTestSword ? TEXT("Forma 0.4.4 (SM_Weapon_KnightLongsword_FormaTest)") : TEXT("Blender 5.2 (SM_Weapon_KnightLongsword_01)"));
 }
 
 // --- Input Handlers ---

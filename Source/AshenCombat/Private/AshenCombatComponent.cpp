@@ -21,7 +21,6 @@ void UAshenCombatComponent::BeginPlay()
 
 	if (!EquippedWeapon)
 	{
-		// Instantiate default Knight Longsword DataAsset so combat works out of the box
 		EquippedWeapon = NewObject<UWeaponDataAsset>(this, TEXT("DefaultKnightLongsword"));
 	}
 }
@@ -34,11 +33,55 @@ void UAshenCombatComponent::InitializeCombat(UAbilitySystemComponent* InASC, UAs
 	OnCombatPhaseChanged.Broadcast(CurrentPhase, CurrentAttack);
 }
 
+void UAshenCombatComponent::SetDead(bool bInDead)
+{
+	bIsDead = bInDead;
+	if (bIsDead)
+	{
+		bSlashButtonHeld = false;
+		bBlockButtonHeld = false;
+		bInParryWindow = false;
+		bIsPostureBrokenStagger = false;
+		CurrentAttack = EAshenAttackVector::None;
+		QueuedAttack = EAshenAttackVector::None;
+		CurrentPhase = EAshenCombatPhase::Idle;
+		SyncCombatTags();
+	}
+}
+
+void UAshenCombatComponent::ResetCombatState()
+{
+	bIsDead = false;
+	bSlashButtonHeld = false;
+	bBlockButtonHeld = false;
+	bIsHeavyAttack = false;
+	bInParryWindow = false;
+	bIsPostureBrokenStagger = false;
+	HitstopTimer = 0.f;
+	DodgeCooldownRemaining = 0.f;
+	CurrentAttack = EAshenAttackVector::None;
+	QueuedAttack = EAshenAttackVector::None;
+	HitActorsThisSwing.Reset();
+	bHasPrevSweepTip = false;
+	if (Attributes)
+	{
+		Attributes->SetHealth(Attributes->GetMaxHealth());
+		Attributes->SetStamina(Attributes->GetMaxStamina());
+		Attributes->SetPosture(Attributes->GetMaxPosture());
+	}
+	TransitionPhase(EAshenCombatPhase::Idle);
+}
+
 void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	LastEventAge += DeltaTime;
+	if (bIsDead)
+	{
+		return;
+	}
+
 	if (DodgeCooldownRemaining > 0.f)
 	{
 		DodgeCooldownRemaining = FMath::Max(0.f, DodgeCooldownRemaining - DeltaTime);
@@ -95,7 +138,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		PhaseElapsed += DeltaTime;
 		PerformActiveBladeSweep();
 
-		if (PhaseElapsed >= PhaseDuration)
+		if (CurrentPhase == EAshenCombatPhase::Active && PhaseElapsed >= PhaseDuration)
 		{
 			TransitionPhase(EAshenCombatPhase::Recovery);
 		}
@@ -129,6 +172,14 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		PhaseElapsed += DeltaTime;
 		if (PhaseElapsed >= PhaseDuration)
 		{
+			const bool bWasBroken = bIsPostureBrokenStagger;
+			bIsPostureBrokenStagger = false;
+			if (bWasBroken && Attributes)
+			{
+				// Restore posture cleanly once enemy/player recovers from a Posture Break
+				Attributes->SetPosture(Attributes->GetMaxPosture() * 0.75f);
+			}
+			CurrentAttack = EAshenAttackVector::None;
 			TransitionPhase(EAshenCombatPhase::Idle);
 		}
 	}
@@ -138,30 +189,28 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 void UAshenCombatComponent::UpdateGuardStanceFromMouse(float MouseDeltaX)
 {
-	// Only update neutral guard direction while Idle (never flip mid-combo!)
-	if (CurrentPhase != EAshenCombatPhase::Idle)
+	if (CurrentPhase != EAshenCombatPhase::Idle || bIsDead)
 	{
 		return;
 	}
 
-	// Clean hysteresis deadzone so small camera drifts never randomly flip swing side.
-	// Move mouse RIGHT -> chevron > on RIGHT (chambers on right side, cleaves Right-to-Left);
-	// Move mouse LEFT  -> chevron < on LEFT  (chambers on left side, cleaves Left-to-Right)!
 	if (MouseDeltaX > 0.32f)
 	{
-		bNextSlashIsRight = true;  // SlashRight (> chevron on right, swings Right-to-Left)
+		bNextSlashIsRight = true;
 	}
 	else if (MouseDeltaX < -0.32f)
 	{
-		bNextSlashIsRight = false; // SlashLeft (< chevron on left, swings Left-to-Right)
+		bNextSlashIsRight = false;
 	}
 }
 
 void UAshenCombatComponent::RequestSlashPressed()
 {
+	if (bIsDead)
+	{
+		return;
+	}
 	bSlashButtonHeld = true;
-
-	// Always strictly obeys the visible live Guard Stance chevron (100% deterministic!)
 	const EAshenAttackVector Chosen = bNextSlashIsRight ? EAshenAttackVector::SlashRight : EAshenAttackVector::SlashLeft;
 	RequestAttackVector(Chosen);
 }
@@ -169,8 +218,7 @@ void UAshenCombatComponent::RequestSlashPressed()
 void UAshenCombatComponent::RequestSlashReleased()
 {
 	bSlashButtonHeld = false;
-	// If player was charging a Heavy Slash and releases past minimum windup, release the strike immediately
-	if (CurrentPhase == EAshenCombatPhase::Windup && PhaseElapsed >= PhaseDuration)
+	if (!bIsDead && CurrentPhase == EAshenCombatPhase::Windup && PhaseElapsed >= PhaseDuration)
 	{
 		TransitionPhase(EAshenCombatPhase::Active);
 	}
@@ -178,7 +226,7 @@ void UAshenCombatComponent::RequestSlashReleased()
 
 void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
 {
-	if (!EquippedWeapon || Vector == EAshenAttackVector::None)
+	if (bIsDead || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return;
 	}
@@ -189,21 +237,19 @@ void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
 	}
 	else if (CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
 	{
-		// Buffer next combo strike cleanly
 		QueuedAttack = Vector;
 	}
 }
 
 void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 {
-	if (!EquippedWeapon)
+	if (bIsDead || !EquippedWeapon)
 	{
 		return;
 	}
 
 	const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(Vector);
 
-	// Check stamina
 	if (Attributes)
 	{
 		if (Attributes->GetStamina() < 4.f)
@@ -223,7 +269,6 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
 
-	// Flip next default slash side for fluid left-right combo alternation
 	if (Vector == EAshenAttackVector::SlashLeft)
 	{
 		bNextSlashIsRight = true;
@@ -240,9 +285,13 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::StartBlock()
 {
+	if (bIsDead || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return;
+	}
+
 	bBlockButtonHeld = true;
 
-	// Allow snappy block-cancel out of Idle or late Recovery
 	if (CurrentPhase == EAshenCombatPhase::Idle ||
 		(CurrentPhase == EAshenCombatPhase::Recovery && PhaseElapsed >= PhaseDuration * 0.55f))
 	{
@@ -263,7 +312,7 @@ void UAshenCombatComponent::StopBlock()
 {
 	bBlockButtonHeld = false;
 	bInParryWindow = false;
-	if (CurrentPhase == EAshenCombatPhase::Blocking)
+	if (!bIsDead && CurrentPhase == EAshenCombatPhase::Blocking)
 	{
 		TransitionPhase(EAshenCombatPhase::Idle);
 	}
@@ -271,12 +320,11 @@ void UAshenCombatComponent::StopBlock()
 
 bool UAshenCombatComponent::RequestFeint()
 {
-	if (CurrentPhase != EAshenCombatPhase::Windup || !EquippedWeapon)
+	if (bIsDead || CurrentPhase != EAshenCombatPhase::Windup || !EquippedWeapon)
 	{
 		return false;
 	}
 
-	// Refund half the stamina cost on a clean Windup feint
 	if (Attributes)
 	{
 		const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(CurrentAttack);
@@ -296,7 +344,7 @@ bool UAshenCombatComponent::RequestFeint()
 
 bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 {
-	if (DodgeCooldownRemaining > 0.f || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || DodgeCooldownRemaining > 0.f || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return false;
 	}
@@ -319,7 +367,6 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 		TimeSinceStaminaUse = 0.f;
 	}
 
-	// Cancel Windup cleanly if dodging defensively
 	if (CurrentPhase == EAshenCombatPhase::Windup || CurrentPhase == EAshenCombatPhase::Blocking)
 	{
 		bInParryWindow = false;
@@ -331,7 +378,6 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 	Dir.Z = 0.f;
 	if (Dir.IsNearlyZero())
 	{
-		// Default neutral Dodge-Step hops cleanly backward out of enemy swing arc
 		Dir = -OwnerChar->GetActorForwardVector();
 		Dir.Z = 0.f;
 	}
@@ -344,6 +390,219 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 	DodgeCooldownRemaining = 0.55f;
 	RecordCombatEvent(TEXT("DODGE-STEP"));
 	return true;
+}
+
+void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner)
+{
+	if (bIsDead)
+	{
+		return;
+	}
+
+	bSlashButtonHeld = false;
+	bBlockButtonHeld = false;
+	bIsHeavyAttack = false;
+	bInParryWindow = false;
+	bIsPostureBrokenStagger = bPostureBroken;
+	CurrentAttack = EAshenAttackVector::None;
+	QueuedAttack = EAshenAttackVector::None;
+	PhaseDuration = FMath::Max(0.25f, DurationSeconds);
+	TransitionPhase(EAshenCombatPhase::Staggered);
+
+	if (!EventBanner.IsEmpty())
+	{
+		RecordCombatEvent(EventBanner);
+	}
+}
+
+EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo)
+{
+	if (bIsDead)
+	{
+		return EAshenHitOutcome::CleanHit;
+	}
+
+	// Check if defender is facing roughly toward the attacker (within 120-deg front arc) for Block/Parry
+	bool bFacingAttacker = true;
+	if (AActor* Owner = GetOwner())
+	{
+		if (HitInfo.Attacker)
+		{
+			FVector ToAttacker = HitInfo.Attacker->GetActorLocation() - Owner->GetActorLocation();
+			ToAttacker.Z = 0.f;
+			if (!ToAttacker.IsNearlyZero())
+			{
+				ToAttacker.Normalize();
+				FVector OwnerFwd = Owner->GetActorForwardVector();
+				OwnerFwd.Z = 0.f;
+				OwnerFwd.Normalize();
+				bFacingAttacker = FVector::DotProduct(OwnerFwd, ToAttacker) > 0.25f;
+			}
+		}
+	}
+
+	// 1. TIMED PARRY (Zero damage, stamina reward, shatters attacker into wide-open Riposte stagger!)
+	if (bFacingAttacker && bInParryWindow && HitInfo.AttackVector != EAshenAttackVector::Kick)
+	{
+		ApplyHitstop(0.085f);
+		if (Attributes)
+		{
+			Attributes->SetStamina(FMath::Min(Attributes->GetMaxStamina(), Attributes->GetStamina() + 18.f));
+		}
+		RecordCombatEvent(TEXT("TIMED PARRY! — RIPOSTE OPEN!"));
+		if (HitInfo.AttackerCombat)
+		{
+			HitInfo.AttackerCombat->ApplyHitstop(0.085f);
+			if (HitInfo.AttackerCombat->Attributes)
+			{
+				HitInfo.AttackerCombat->Attributes->SetPosture(0.f);
+			}
+			const float BreakDur = (HitInfo.AttackerCombat->PostureBreakDurationOverride > 0.f)
+				? HitInfo.AttackerCombat->PostureBreakDurationOverride
+				: 2.15f;
+			HitInfo.AttackerCombat->TriggerStagger(BreakDur, true, TEXT("PARRIED — POSTURE BROKEN!"));
+		}
+		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Parried);
+		return EAshenHitOutcome::Parried;
+	}
+
+	// 2. SWORD CLASH / CHAMBER (Both combatants swinging Active simultaneously!)
+	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Active && HitInfo.AttackVector != EAshenAttackVector::Kick && CurrentAttack != EAshenAttackVector::Kick)
+	{
+		ApplyHitstop(0.075f);
+		TriggerStagger(0.36f, false, TEXT("STEEL CLASH!"));
+		if (HitInfo.AttackerCombat)
+		{
+			HitInfo.AttackerCombat->ApplyHitstop(0.075f);
+			HitInfo.AttackerCombat->TriggerStagger(0.36f, false, TEXT("STEEL CLASH!"));
+		}
+		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Clashed);
+		return EAshenHitOutcome::Clashed;
+	}
+
+	// 3. SHIELD BLOCK (or KICK GUARD-BREAK!)
+	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Blocking)
+	{
+		TimeSincePostureHit = 0.f;
+		TimeSinceStaminaUse = 0.f;
+
+		if (HitInfo.AttackVector == EAshenAttackVector::Kick)
+		{
+			// Kick shatters held shield blocks for massive posture damage!
+			const float KickPosture = FMath::Max(HitInfo.PostureDamage, 52.f);
+			if (Attributes)
+			{
+				Attributes->SetPosture(FMath::Max(0.f, Attributes->GetPosture() - KickPosture));
+			}
+			ApplyHitstop(0.065f);
+			const bool bBroke = !Attributes || Attributes->GetPosture() <= 0.f;
+			const float BreakDur = (PostureBreakDurationOverride > 0.f) ? PostureBreakDurationOverride : 2.10f;
+			TriggerStagger(bBroke ? BreakDur : 0.85f, bBroke, bBroke ? TEXT("GUARD SHATTERED — RIPOSTE!") : TEXT("GUARD KICKED OPEN!"));
+			OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::GuardBroken);
+			return EAshenHitOutcome::GuardBroken;
+		}
+
+		// Standard steel-on-shield block
+		const float BlockStaminaDrain = HitInfo.PostureDamage * 0.55f;
+		const float BlockPostureDrain = HitInfo.PostureDamage * (HitInfo.bIsHeavy ? 0.95f : 0.65f);
+		if (Attributes)
+		{
+			Attributes->SetStamina(FMath::Max(0.f, Attributes->GetStamina() - BlockStaminaDrain));
+			Attributes->SetPosture(FMath::Max(0.f, Attributes->GetPosture() - BlockPostureDrain));
+			if (HitInfo.bIsHeavy || HitInfo.AttackVector == EAshenAttackVector::Overhead)
+			{
+				// Heavy overhead bleeds a sliver of blunt chip damage through shield
+				Attributes->SetHealth(FMath::Max(1.f, Attributes->GetHealth() - HitInfo.BaseDamage * 0.14f));
+			}
+		}
+
+		ApplyHitstop(0.045f);
+		if (Attributes && Attributes->GetPosture() <= 0.f)
+		{
+			const float BreakDur = (PostureBreakDurationOverride > 0.f) ? PostureBreakDurationOverride : 2.10f;
+			TriggerStagger(BreakDur, true, TEXT("POSTURE BROKEN!"));
+			OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::GuardBroken);
+			return EAshenHitOutcome::GuardBroken;
+		}
+
+		RecordCombatEvent(TEXT("SHIELD BLOCK"));
+		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Blocked);
+		return EAshenHitOutcome::Blocked;
+	}
+
+	// 4. CLEAN HIT / RIPOSTE / LETHAL BLOW
+	TimeSincePostureHit = 0.f;
+	const bool bIsRiposte = IsPostureBroken();
+	const float RiposteMult = bIsRiposte ? 2.25f : 1.0f;
+	const float FinalDamage = HitInfo.BaseDamage * RiposteMult;
+	const float FinalPosture = HitInfo.PostureDamage * (bIsRiposte ? 0.f : 1.0f);
+
+	bool bLethal = false;
+	bool bJustBrokePosture = false;
+	if (Attributes)
+	{
+		const float NewHp = FMath::Max(0.f, Attributes->GetHealth() - FinalDamage);
+		Attributes->SetHealth(NewHp);
+		bLethal = (NewHp <= 0.f);
+
+		if (!bLethal && FinalPosture > 0.f)
+		{
+			const float NewPosture = FMath::Max(0.f, Attributes->GetPosture() - FinalPosture);
+			Attributes->SetPosture(NewPosture);
+			bJustBrokePosture = (NewPosture <= 0.f);
+		}
+	}
+
+	ApplyHitstop(bLethal ? 0.085f : (bIsRiposte ? 0.080f : HitInfo.HitstopSeconds));
+
+	// Directional knockback impulse on live target
+	if (!bLethal)
+	{
+		if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
+		{
+			FVector Push = HitInfo.SwingDirection;
+			Push.Z = 0.f;
+			if (!Push.IsNearlyZero())
+			{
+				Push.Normalize();
+				OwnerChar->LaunchCharacter(Push * (HitInfo.bIsHeavy ? 260.f : 145.f), false, false);
+			}
+		}
+	}
+
+	EAshenHitOutcome Outcome = EAshenHitOutcome::CleanHit;
+	if (bLethal)
+	{
+		Outcome = EAshenHitOutcome::LethalHit;
+		SetDead(true);
+		if (Attributes)
+		{
+			Attributes->OnHealthDepleted.Broadcast(HitInfo.Attacker);
+		}
+	}
+	else if (bJustBrokePosture)
+	{
+		Outcome = EAshenHitOutcome::GuardBroken;
+		const float BreakDur = (PostureBreakDurationOverride > 0.f) ? PostureBreakDurationOverride : 2.20f;
+		TriggerStagger(BreakDur, true, TEXT("POSTURE BROKEN!"));
+		if (Attributes)
+		{
+			Attributes->OnPostureBroken.Broadcast(HitInfo.Attacker);
+		}
+	}
+	else if (bIsRiposte)
+	{
+		Outcome = EAshenHitOutcome::RiposteHit;
+		TriggerStagger(0.42f, false, TEXT("RIPOSTE IMPACT!"));
+	}
+	else if (CurrentPhase != EAshenCombatPhase::Active || HitInfo.bIsHeavy || HitInfo.AttackVector == EAshenAttackVector::Overhead)
+	{
+		// Interrupt idle/windup/recovery into a crisp directional flinch (heavy blows interrupt active too!)
+		TriggerStagger(0.38f, false, TEXT(""));
+	}
+
+	OnReceivedHit.Broadcast(HitInfo, Outcome);
+	return Outcome;
 }
 
 void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
@@ -361,7 +620,6 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 			PhaseDuration = Profile.ActiveTime / SpeedMult;
 			bHasPrevSweepTip = false;
 
-			// Subtle forward footwork lunge on release for grounded combat weight
 			if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 			{
 				if (OwnerChar->GetCharacterMovement() && OwnerChar->GetCharacterMovement()->IsMovingOnGround())
@@ -433,13 +691,22 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	}
 
 	const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(CurrentAttack);
-	const float Alpha = GetPhaseAlpha(); // 0..1 across Active window
+	const float Alpha = GetPhaseAlpha();
 
 	FVector EyeLoc;
 	FRotator EyeRot;
 	OwnerChar->GetActorEyesViewPoint(EyeLoc, EyeRot);
 
-	// Compute directional blade arc offset in camera space so Slash/Thrust/Overhead trace true paths
+	// For AI combatants with an explicit target, aim sweep cleanly toward target chest height
+	if (AActor* Target = CombatTargetActor.Get())
+	{
+		const FVector ToTarget = (Target->GetActorLocation() + FVector(0.f, 0.f, 22.f)) - EyeLoc;
+		if (!ToTarget.IsNearlyZero())
+		{
+			EyeRot = ToTarget.Rotation();
+		}
+	}
+
 	FVector LocalDir = FVector::ForwardVector;
 	if (CurrentAttack == EAshenAttackVector::SlashLeft)
 	{
@@ -470,6 +737,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const FVector BladeTip = EyeLoc + WorldDir * Profile.ReachCm;
 
 	const FVector SweepStart = bHasPrevSweepTip ? PrevSweepTipWorld : BladeStart;
+	const FVector SwingVelocityDir = (BladeTip - SweepStart).GetSafeNormal(SMALL_NUMBER, WorldDir);
 	PrevSweepTipWorld = BladeTip;
 	bHasPrevSweepTip = true;
 
@@ -493,58 +761,82 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* HitActor = Hit.GetActor();
-		if (!HitActor || HitActor == OwnerChar)
+		if (!HitActor || HitActor == OwnerChar || HitActorsThisSwing.Contains(HitActor))
 		{
 			continue;
 		}
-		if (HitActorsThisSwing.Contains(HitActor))
-		{
-			continue;
-		}
-
 		HitActorsThisSwing.Add(HitActor);
 
-		// Compute damage scaled by Strength & Heavy charge
 		const float StrMult = Attributes ? (1.0f + FMath::Max(0.f, Attributes->GetStrength() - 10.f) * 0.04f) : 1.0f;
 		const float HeavyDmgMult = bIsHeavyAttack ? Profile.HeavyDamageMultiplier : 1.0f;
 		const float HeavyPosMult = bIsHeavyAttack ? Profile.HeavyPostureMultiplier : 1.0f;
-
 		const float FinalDamage = Profile.BaseDamage * StrMult * HeavyDmgMult;
 		const float FinalPostureDmg = Profile.PostureDamage * StrMult * HeavyPosMult;
 
-		// Route damage into GAS if target implements IAbilitySystemInterface
-		if (IAbilitySystemInterface* TargetASI = Cast<IAbilitySystemInterface>(HitActor))
+		// Route through target's UAshenCombatComponent for full Parry / Block / Clash / Riposte / Lethal resolution!
+		if (UAshenCombatComponent* TargetCombat = HitActor->FindComponentByClass<UAshenCombatComponent>())
 		{
-			if (UAbilitySystemComponent* TargetASC = TargetASI->GetAbilitySystemComponent())
+			if (TargetCombat->IsDead())
 			{
-				if (UAshenAttributeSet* TargetAttrs = const_cast<UAshenAttributeSet*>(TargetASC->GetSet<UAshenAttributeSet>()))
-				{
-					TargetAttrs->SetHealth(FMath::Max(0.f, TargetAttrs->GetHealth() - FinalDamage));
-					TargetAttrs->SetPosture(FMath::Max(0.f, TargetAttrs->GetPosture() - FinalPostureDmg));
-					if (TargetAttrs->GetHealth() <= 0.f)
-					{
-						TargetAttrs->OnHealthDepleted.Broadcast(OwnerChar);
-					}
-					else if (TargetAttrs->GetPosture() <= 0.f)
-					{
-						TargetAttrs->OnPostureBroken.Broadcast(OwnerChar);
-					}
-				}
+				continue;
 			}
-			ApplyHitstop(Profile.HitstopSeconds);
-			RecordCombatEvent(FString::Printf(TEXT("HIT %s (%.0f DMG)"), *HitActor->GetName(), FinalDamage));
+
+			FAshenMeleeHitInfo Info;
+			Info.Attacker = OwnerChar;
+			Info.AttackerCombat = this;
+			Info.AttackVector = CurrentAttack;
+			Info.BaseDamage = FinalDamage;
+			Info.PostureDamage = FinalPostureDmg;
+			Info.HitstopSeconds = Profile.HitstopSeconds;
+			Info.bIsHeavy = bIsHeavyAttack;
+			Info.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
+			Info.SwingDirection = SwingVelocityDir;
+			Info.HitBoneName = Hit.BoneName;
+
+			const EAshenHitOutcome Outcome = TargetCombat->ReceiveMeleeHit(Info);
+			switch (Outcome)
+			{
+			case EAshenHitOutcome::Parried:
+				RecordCombatEvent(TEXT("PARRIED!"));
+				break;
+			case EAshenHitOutcome::Clashed:
+				RecordCombatEvent(TEXT("STEEL CLASH!"));
+				break;
+			case EAshenHitOutcome::Blocked:
+				ApplyHitstop(0.048f);
+				RecordCombatEvent(TEXT("BLOCKED BY SHIELD"));
+				break;
+			case EAshenHitOutcome::GuardBroken:
+				ApplyHitstop(0.072f);
+				RecordCombatEvent(TEXT("POSTURE BROKEN! — RIPOSTE!"));
+				break;
+			case EAshenHitOutcome::RiposteHit:
+				ApplyHitstop(0.080f);
+				RecordCombatEvent(FString::Printf(TEXT("RIPOSTE! (%.0f DMG)"), FinalDamage * 2.25f));
+				break;
+			case EAshenHitOutcome::LethalHit:
+				ApplyHitstop(0.090f);
+				RecordCombatEvent(TEXT("LETHAL BLOW!"));
+				break;
+			default:
+				ApplyHitstop(Profile.HitstopSeconds);
+				RecordCombatEvent(FString::Printf(TEXT("HIT (%.0f DMG)"), FinalDamage));
+				break;
+			}
+
+			OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack || Outcome == EAshenHitOutcome::LethalHit || Outcome == EAshenHitOutcome::RiposteHit);
+			// If our swing was Parried or Clashed, stop sweeping immediately
+			if (CurrentPhase != EAshenCombatPhase::Active)
+			{
+				break;
+			}
 		}
 		else
 		{
 			// World stone/iron impact — crisp shorter steel-clang hitstop!
 			ApplyHitstop(Profile.HitstopSeconds * 0.45f);
-			RecordCombatEvent(TEXT("STEEL CLANG (WORLD IMPACT)"));
-		}
-
-		OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack);
-		// Stop after hitting solid world geometry so blade doesn't cleave through thick Gothic stone pillars
-		if (!Cast<IAbilitySystemInterface>(HitActor))
-		{
+			RecordCombatEvent(TEXT("STEEL CLANG (WORLD)"));
+			OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack);
 			break;
 		}
 	}
@@ -552,30 +844,27 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 
 void UAshenCombatComponent::TickRegeneration(float DeltaTime)
 {
-	if (!Attributes)
+	if (!Attributes || bIsDead)
 	{
 		return;
 	}
 
-	// Stamina regeneration (delayed briefly after swinging/dodging, slowed while holding shield guard)
 	if (TimeSinceStaminaUse >= 0.65f &&
 		CurrentPhase != EAshenCombatPhase::Windup &&
 		CurrentPhase != EAshenCombatPhase::Active &&
 		Attributes->GetStamina() < Attributes->GetMaxStamina())
 	{
 		const float BlockPenalty = (CurrentPhase == EAshenCombatPhase::Blocking) ? 0.35f : 1.0f;
-		const float NewStam = FMath::Min(Attributes->GetMaxStamina(), Attributes->GetStamina() + Attributes->GetStaminaRegen() * BlockPenalty * DeltaTime);
-		Attributes->SetStamina(NewStam);
+		Attributes->SetStamina(FMath::Min(Attributes->GetMaxStamina(), Attributes->GetStamina() + Attributes->GetStaminaRegen() * BlockPenalty * DeltaTime));
 	}
 
-	// Posture recovery
-	if (TimeSincePostureHit >= 1.25f && Attributes->GetPosture() < Attributes->GetMaxPosture())
+	if (TimeSincePostureHit >= 1.25f &&
+		CurrentPhase != EAshenCombatPhase::Staggered &&
+		Attributes->GetPosture() < Attributes->GetMaxPosture())
 	{
-		const float NewPost = FMath::Min(Attributes->GetMaxPosture(), Attributes->GetPosture() + Attributes->GetPostureRegen() * DeltaTime);
-		Attributes->SetPosture(NewPost);
+		Attributes->SetPosture(FMath::Min(Attributes->GetMaxPosture(), Attributes->GetPosture() + Attributes->GetPostureRegen() * DeltaTime));
 	}
 
-	// Passive Health regeneration (Vitality-driven; lays foundation for capstones like Paragon of Physical Will)
 	if (Attributes->GetHealth() > 0.f && Attributes->GetHealth() < Attributes->GetMaxHealth())
 	{
 		Attributes->SetHealth(FMath::Min(Attributes->GetMaxHealth(), Attributes->GetHealth() + Attributes->GetHealthRegen() * DeltaTime));
