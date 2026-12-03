@@ -1,0 +1,28 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenGameplayTags.h"
+
+namespace AshenGameplayTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Attacking,   "Combat.State.Attacking");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Windup,      "Combat.State.Windup");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Active,      "Combat.State.Active");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Recovery,    "Combat.State.Recovery");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Blocking,    "Combat.State.Blocking");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_ParryWindow, "Combat.State.ParryWindow");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Feinted,     "Combat.State.Feinted");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Dodging,     "Combat.State.Dodging");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Staggered,   "Combat.State.Staggered");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Dead,        "Combat.State.Dead");
+
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_SlashLeft,  "Combat.Attack.SlashLeft");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_SlashRight, "Combat.Attack.SlashRight");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Thrust,     "Combat.Attack.Thrust");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Overhead,   "Combat.Attack.Overhead");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Kick,       "Combat.Attack.Kick");
+
+	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Darkvision,   "Sense.Sight.Darkvision");
+	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Zoom,         "Sense.Sight.Zoom");
+	UE_DEFINE_GAMEPLAY_TAG(Sense_Hearing_Radar,      "Sense.Hearing.Radar");
+	UE_DEFINE_GAMEPLAY_TAG(Sense_Perception_Danger,  "Sense.Perception.Danger");
+}

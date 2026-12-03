@@ -1,0 +1,34 @@
+{
+  "asset_name": "SM_Gothic_Brazier_01",
+  "status": "PASS",
+  "issues": [],
+  "pivot_mode": "bottom_center",
+  "dimensions_cm": {
+    "width_x": 107.06,
+    "depth_y": 107.06,
+    "height_z": 146.5
+  },
+  "bounds_min_cm": [
+    -53.53,
+    -53.53,
+    0.0
+  ],
+  "bounds_max_cm": [
+    53.53,
+    53.53,
+    146.5
+  ],
+  "triangles": 3964,
+  "vertices": 2134,
+  "uv_channels": [
+    "UVMap"
+  ],
+  "material_slots": [
+    "MI_Ashen_EmberGlow",
+    "MI_Ashen_StoneTrim",
+    "MI_Ashen_WroughtIron"
+  ],
+  "collision_hulls": 1,
+  "fbx_path": "e:\\AshenSpire\\ArtSource\\Exports\\SM_Gothic_Brazier_01.fbx",
+  "qa_sheet_path": "e:\\AshenSpire\\ArtSource\\QA\\SM_Gothic_Brazier_01_qa_sheet.png"
+}

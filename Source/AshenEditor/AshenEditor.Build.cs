@@ -1,0 +1,28 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class AshenEditor : ModuleRules
+{
+	public AshenEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"AshenCore",
+			"AshenCombat",
+			"AshenWorld"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"UnrealEd",
+			"AssetTools",
+			"EditorScriptingUtilities"
+		});
+	}
+}

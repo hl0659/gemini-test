@@ -1,0 +1,35 @@
+{
+  "asset_name": "SM_Shield_KnightHeater_01",
+  "status": "PASS",
+  "issues": [],
+  "pivot_mode": "grip",
+  "dimensions_cm": {
+    "width_x": 51.8,
+    "depth_y": 13.2,
+    "height_z": 79.2
+  },
+  "bounds_min_cm": [
+    -25.9,
+    -7.7,
+    -38.4
+  ],
+  "bounds_max_cm": [
+    25.9,
+    5.5,
+    40.8
+  ],
+  "triangles": 4120,
+  "vertices": 2142,
+  "uv_channels": [
+    "UVMap"
+  ],
+  "material_slots": [
+    "MI_Ashen_AgedOak",
+    "MI_Ashen_ShieldFace",
+    "MI_Ashen_WornLeather",
+    "MI_Ashen_WroughtIron"
+  ],
+  "collision_hulls": 1,
+  "fbx_path": "e:\\AshenSpire\\ArtSource\\Exports\\SM_Shield_KnightHeater_01.fbx",
+  "qa_sheet_path": "e:\\AshenSpire\\ArtSource\\QA\\SM_Shield_KnightHeater_01_qa_sheet.png"
+}

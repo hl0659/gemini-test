@@ -1,9 +1,10 @@
 # Ashen Spire — Asset Specification & Pipeline Standards
 
-## 1. Visual Compass: Elden Ring × Dishonored
-- **Silhouettes (No Low-Poly Boxes):** Every piece of architecture and furniture must have real beveled profiles, chunky carved proportions, and organic wear/damage variants. Never ship raw 6-cube primitives.
-- **Surface Style:** Painterly-controlled dark realism—clean albedo value grouping, strong roughness contrast (damp slate vs. matte ash vs. worn brass/iron), baked crevice AO & edge wear. Avoid noisy, high-frequency raw photogrammetry static.
-- **Asset Harmonization Rule:** Regardless of origin (Blender, Fab/Quixel, Poly Haven, Meshy), **all assets route through our shared UE5 Biome Master Materials** (or Blender albedo/roughness normalization) so lighting response, saturation, and texel density stay unified.
+## 1. Visual Compass: Grounded Photorealistic Dark Fantasy (*Elden Ring* × *Demon's Souls* × *Dishonored 2*)
+- **Silhouettes & Proportions (Authentic Historical Scale — No Cartoon Boxes):** Every piece of architecture, furniture, and weaponry must use grounded historical medieval proportions with genuine architectural mouldings, carved tracery, clustered shafts, and refined joinery—never 6-cube primitives and never chunky/cartoon stylized proportions or dark ink outlines.
+- **Surface Style:** Grounded photorealistic dark-fantasy UE5 PBR—disciplined dark albedo value grouping, physically accurate roughness contrast (dry dusty limestone vs. damp mineral-streaked plinths vs. worn antique oak sheen vs. blackened forged iron & ground steel), natural crevice AO, and real wear. Avoid flat plastic shading, cartoon edge painting, or noisy uncalibrated scans.
+- **Approved v2 Look-Dev Reference Plates:** Stored in `docs/concept/` (`concept_gothic_bay.jpg`, `concept_gothic_pew.jpg`, `concept_knight_arms.jpg`).
+- **Asset Harmonization Rule:** Regardless of origin (Blender, Fab/Quixel, Poly Haven, or future hero sculpts), **all assets route through our shared UE5 Biome Master Material (`M_AshenMaster`)** so lighting response, grime/dampness grounding, saturation, and texel density stay unified under Lumen.
 
 ---
 
@@ -17,7 +18,7 @@
   - Weapons: **Grip Center** aligned to hand socket forward axis (`+X` forward, `+Z` up).
 - **Geometry & Nanite:**
   - Enable **Nanite** on static architecture, rocks, and hero props.
-  - Explicit **Weighted Normals** / hard-edge shading cleanly baked; bevels sized to read at gameplay distance (minimum `1.5–3 cm` chamfer on furniture/masonry edges, never invisible `8mm` bevels).
+  - Explicit **Weighted Normals** / smooth-by-angle shading cleanly set; realistic micro-bevels (`0.4–1.0 cm` natural masonry/carpentry chamfers + normal map detail—never razor-sharp 0mm CG edges and never chunky cartoon 3cm bars).
   - Provide clean simplified collision hulls (`UCX_<MeshName>_01`) for all playable geometry.
 - **Characters & Animation:**
   - Shared **UE5 Humanoid Skeleton** (`IK Retargeter`) for all humanoids (player arms, knights, bandits, NPCs) + reusable creature archetypes (quadruped, brute, caster).
@@ -33,6 +34,12 @@
 2. **UE5 Look-Dev Gallery Map:**
    - Neutral + dark-fantasy gothic lighting test room.
    - Verify scale next to a 180cm human reference mannequin, roughness under Lumen lighting, and floor contact grounding with decals.
+3. **MP4 Video Motion Review Gate (Mandatory for Animations & Overnight `/goal` Runs):**
+   - Never approve animations from static thumbnails alone. Render a real-time **60 FPS split-screen H.264 `.mp4`** review reel and watch it directly via `read_file` before importing into UE 5.8:
+     - **Left panel:** Exact `92°` horizontal FOV First-Person camera with crosshair, real attached weapons/shield, and phase labels (`WINDUP` / `ACTIVE` / `RECOVERY`).
+     - **Right panel:** Side or 3/4 view to verify arm extension, torso reach, distance from body, and weapon edge alignment.
+   - **Toolchain verified locally:** Blender 5.2 native headless video (`scene.render.image_settings.media_type = 'VIDEO'`, `ffmpeg.format = 'MPEG4'`, `ffmpeg.codec = 'H264'`) AND `ffmpeg` on PATH (`C:\Program Files\ffmpeg-2025-03-31-git-35c091f4b7-full_build\bin\ffmpeg.exe`) for stitching UE 5.8 Sequencer / `CaptureViewport` frames.
+   - **Mandatory Blender → UE 5.8 Skeletal Export Rules:** Always convert scene to `scale_length = 0.01`, scale mesh/edit-bones/location-curves `100x` to cm (`apply_unit_scale = True`), and **explicitly restore `scene.render.fps = 60` (`fps_base = 1.0`) right before `export_scene.fbx`** (importing preview weapon FBXs silently resets Blender FPS to `24`!).
 
 ---
 

@@ -14,6 +14,7 @@ Plugins/*/Intermediate/
 *.opendb
 *.sdf
 *.sln
+*.slnx
 *.suo
 *.xcodeproj
 *.xcworkspace
@@ -33,6 +34,9 @@ Plugins/*/Intermediate/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Raw downloaded texture PNGs (already imported into Content/Art/Textures/*.uasset)
+ArtSource/Textures/
 
 # OS clutter
 .DS_Store

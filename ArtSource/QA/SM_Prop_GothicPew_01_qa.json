@@ -1,0 +1,33 @@
+{
+  "asset_name": "SM_Prop_GothicPew_01",
+  "status": "PASS",
+  "issues": [],
+  "pivot_mode": "bottom_center",
+  "dimensions_cm": {
+    "width_x": 266.8,
+    "depth_y": 62.0,
+    "height_z": 117.6
+  },
+  "bounds_min_cm": [
+    -133.4,
+    -31.0,
+    0.0
+  ],
+  "bounds_max_cm": [
+    133.4,
+    31.0,
+    117.6
+  ],
+  "triangles": 11348,
+  "vertices": 5976,
+  "uv_channels": [
+    "UVMap"
+  ],
+  "material_slots": [
+    "MI_Ashen_AgedOak",
+    "MI_Ashen_WroughtIron"
+  ],
+  "collision_hulls": 4,
+  "fbx_path": "e:\\AshenSpire\\ArtSource\\Exports\\SM_Prop_GothicPew_01.fbx",
+  "qa_sheet_path": "e:\\AshenSpire\\ArtSource\\QA\\SM_Prop_GothicPew_01_qa_sheet.png"
+}

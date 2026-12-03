@@ -1,27 +1,28 @@
 # Ashen Spire — Development Roadmap & Progress Tracker
 
-> **Current Phase:** Milestone 0 — UE 5.8 Bootstrap & Toolchain Setup  
+> **Current Phase:** Milestone 1 — Combat Gauntlet & Look-Dev Proof (Knight Only)  
 > **Active Class Focus:** Knight (First & only class until Combat Gauntlet + Look-Dev are proven fun)
 
 ---
 
-## Milestone 0: Repo Reset, Docs & UE 5.8 Bootstrap
+## Milestone 0: Repo Reset, Docs & UE 5.8 Bootstrap (COMPLETE)
 - [x] Archive/clear legacy Godot prototype from `e:\AshenSpire`
 - [x] Establish UE 5.8 `.gitignore` and persistent in-repo docs (`AGENTS.md`, `TECH_BLUEPRINT.md`, `DESIGN_BIBLE.md`, `ASSET_SPEC.md`, `ROADMAP.md`, `DEVLOG.md`)
 - [x] Verify local UE 5.8 installation (`D:\UE5\UE_5.8`) and built-in plugins (`ModelContextProtocol`, `AllToolsets`, `GameplayAbilities`, `PCG`, `StateTree`, `PythonScriptPlugin`)
-- [ ] Bootstrap fresh `AshenSpire.uproject` + C++ module skeletons (`AshenCore`, `AshenCombat`, `AshenWorld`, `AshenEditor`) and verify clean UBT compile
-- [ ] Confirm UE 5.8 Native MCP server connection (`http://localhost:8000/mcp`)
-- [ ] Build **Art Style / Look-Dev Proof** first: **Blender 5.2 Normalization & Turnaround Gate** + **UE5 Look-Dev Gallery Map** + **Elden Ring × Dishonored Master Material** + 1 Hero Architectural Bay & Hero Gothic Furniture Piece (proving non-low-poly quality before full combat coding)
+- [x] Bootstrap fresh `AshenSpire.uproject` + C++ module skeletons (`AshenCore`, `AshenCombat`, `AshenWorld`, `AshenEditor`) and verify clean UBT compile
+- [x] Confirm UE 5.8 Native MCP server connection (`http://localhost:8000/mcp`)
+- [x] Build **Art Style / Look-Dev Proof** first: **Blender 5.2 Normalization & Turnaround Gate** + **UE5 Look-Dev Gallery Map** + **Elden Ring × Dishonored Master Material** + 1 Hero Architectural Bay & Hero Gothic Furniture Piece (proving non-low-poly quality before full combat coding)
 
 ---
 
 ## Milestone 1: Combat Gauntlet & Look-Dev Proof (Knight Only)
-*Goal: Prove that First-Person Knight combat feels heavy, lethal, readable, and genuinely fun, and that our Elden Ring × Dishonored look-dev holds up.*
-- [ ] Build **Elden Ring × Dishonored Master Material** (stone, timber, iron, grime/wetness, decal grounding) & validate with 1 hero gothic furniture piece (redemption pew!) + architectural bay in Look-Dev Gallery
-- [ ] Implement `UAshenAttributeSet` (all 10 stats + HP/Stamina/Mana/Posture/Regen) in GAS
-- [ ] Implement First-Person Character + Viewmodel anti-clipping + EnhancedInput **4-Vector Combat** (Slash w/ optional mouse-nudge, Thrust, Overhead, Block/Timed Parry, Feint, Kick, Dodge-Step)
-- [ ] Implement `UWeaponDataAsset` & Knight Longsword + Shield/Two-Handed moveset (hitstop, directional flinch, posture break, lethal ragdoll + dismemberment)
-- [ ] Build **Combat Gauntlet Map** with 2 distinct enemy archetypes:
+*Goal: Prove that First-Person Knight combat feels heavy, lethal, readable, and genuinely fun, and that our grounded photorealistic dark-fantasy look-dev holds up.*
+- [x] Build **Master Material (`M_AshenMaster`)** (stone, timber, iron, world-space dampness/grime grounding, ARM PBR) & validate with 1 hero gothic furniture piece (redemption pew!) + architectural bay in Look-Dev Gallery (`/Game/Maps/L_LookDevGallery`)
+- [x] Implement `UAshenAttributeSet` (all 10 stats + HP/Stamina/Mana/Posture/Regen) in GAS
+- [x] Implement First-Person Character (`AAshenCharacter`) + Anti-Clipping Viewmodel + EnhancedInput **Pure-Mouse 4-Vector Combat** (`LMB` Slash/Heavy following live chevron, `Wheel Up`/Thumb 1 Thrust, `Wheel Down`/Thumb 2 Overhead, `RMB` Timed Parry/Block, `MMB` Feint; `C` Kick, `Left Alt` Dodge-Step; keyboard `Q/E/1-5` reserved for Skills & Senses)
+- [ ] **Polish First-Person Knight Animations (Active — Video-Review Loop):** Iterate via headless split-screen `60 FPS` `.mp4` Motion Review Gate (or real mocap retarget from Paragon: Greystone / Mixamo) to achieve extended arm reach, natural non-upright combat posture, and wide sweeping arcs before locking Knight feel
+- [ ] Implement `UWeaponDataAsset` (Knight Longsword + Shield + 60 FPS anim sync implemented; remaining: directional enemy flinch, posture break, lethal ragdoll + dismemberment)
+- [ ] Build **Combat Gauntlet Map** (`/Game/Maps/L_CombatGauntlet` Coliseum Arena built & NavMesh-ready) with 2 distinct enemy archetypes:
   - [ ] Humanoid Swordsman (StateTree AI: directional attacks, guard, clash/chamber, parryable tells)
   - [ ] Predator / Armored Beast (lunges/weak-point positioning, non-humanoid combat rhythm)
 - [ ] Implement 1 vertical proof of each Sensory Stat in FP:
