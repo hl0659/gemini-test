@@ -23,5 +23,6 @@
 - Confirmed **UE 5.8** (`D:\UE5\UE_5.8` + built-in `ModelContextProtocol`, `AllToolsets`, `GameplayAbilities`, `PCG`, `PCGBiomeCore`, `StateTree`, `PythonScriptPlugin`), **Blender 5.2** (`C:\Program Files\Blender Foundation\Blender 5.2`), and **Visual Studio v18 Community** (`C:\Program Files\Microsoft Visual Studio\18\Community`).
 
 ### Exact Next Step
-1. Bootstrap `AshenSpire.uproject` + initial C++ modules and verify a clean compile against `D:\UE5\UE_5.8`.
-2. Connect Antigravity to UE 5.8's native MCP server (`http://localhost:8000/mcp`) and immediately tackle **Art Style & Look-Dev Proof** (Blender Normalization/Turnaround Gate + UE5 Look-Dev Gallery + *Elden Ring × Dishonored* Master Material + first hero gothic bay & redemption pew).
+1. Bootstrap `AshenSpire.uproject` + initial C++ modules (`AshenCore`, `AshenCombat`, `AshenWorld`, `AshenEditor`) against `D:\UE5\UE_5.8` and verify a clean compile.
+2. Generate 2–3 free concept look-dev plates (0 Meshy tokens) to lock the exact **Elden Ring × Dishonored** proportions, chunkiness, and color/roughness contrast (gothic bay, carved/broken pew, Knight longsword/shield).
+3. Connect UE 5.8's native MCP server (`http://localhost:8000/mcp`) and build the **Art Style & Look-Dev Proof** (Blender 5.2 Normalization/Turnaround Gate + UE5 Look-Dev Gallery + *Elden Ring × Dishonored* Master Material + first hero gothic bay & redemption pew).
