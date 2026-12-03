@@ -1,10 +1,40 @@
-# Godot 4 + .NET build caches (auto-regenerated on project open/build)
-.godot/
-.vs/
-bin/
-obj/
-**/bin/
-**/obj/
-*.user
+# Unreal Engine 5
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Script/
+Platforms/*/Binaries/
+Platforms/*/Intermediate/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.sln
+*.suo
+*.xcodeproj
+*.xcworkspace
+*.log
 *.tmp
-logs/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.DotSettings.user
+
+# Blender backups & caches
+*.blend1
+*.blend2
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
