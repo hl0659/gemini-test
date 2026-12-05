@@ -4,13 +4,13 @@
   (Side-by-Side Method 1 OpenVDB 3D SVT Volume vs Method 2 4K Optical-Flow Layered Fire).
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $Proj  = "e:\AshenSpire\AshenSpire.uproject"
 $Py    = "e:\AshenSpire\tools\ue5_build_dungeon_gym.py"
 $Log   = "e:\AshenSpire\Saved\Logs\DungeonGym.log"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
-Write-Host "[DNG_GYM] Running UE 5.8 DX12 Lumen Build & Side-by-Side Fire Capture (/Game/Maps/L_DungeonGym)..."
+Write-Host "[DNG_GYM] Running UE 5.9 DX12 Lumen Build & Capture (/Game/Maps/L_DungeonGym)..."
 & $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null
 
 $saveErrors = Select-String -Path $Log -Pattern "LogSavePackage: Error|failed to save|Error moving file"

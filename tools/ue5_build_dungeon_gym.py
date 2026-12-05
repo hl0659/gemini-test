@@ -394,15 +394,19 @@ def import_rival_gate3_assets_and_calibrate():
             gym.EAL.save_loaded_asset(skm_obj, only_if_is_dirty=False)
             print(f"[GATE3_SKM] Re-imported fixed {skm_name} ({len(mats)} slots)")
 
-    # 3. Import all 8 upgraded cinematic 60 FPS Rival Knight animations
+    # 3. Import all 8 Rival Knight 60 FPS animations (prefer Phase 2C SOMA-retargeted clips over Gate 3 fallback!)
+    phase2c_dir = os.path.join(REPO, "ArtSource", "Exports", "Phase2C_RivalKnight")
     dest_anim = "/Game/Art/Animations/Enemy_Swordsman"
+    root_motion_clips = {"A_Enemy_Overhead", "A_Enemy_SlashRight", "A_Enemy_SlashLeft", "A_Enemy_Thrust"}
     clips = [
         "A_Enemy_IdleGuard", "A_Enemy_WalkCombat", "A_Enemy_Overhead",
         "A_Enemy_SlashRight", "A_Enemy_SlashLeft", "A_Enemy_Thrust",
         "A_Enemy_Block", "A_Enemy_CastEmber",
     ]
     for cname in clips:
-        afbx = os.path.join(rival_dir, f"{cname}.fbx")
+        p2c_fbx = os.path.join(phase2c_dir, f"{cname}.fbx")
+        afbx = p2c_fbx if os.path.exists(p2c_fbx) else os.path.join(rival_dir, f"{cname}.fbx")
+        src_tag = "PHASE2C_SOMA" if os.path.exists(p2c_fbx) else "GATE3_FALLBACK"
         if not os.path.exists(afbx):
             continue
         target = f"{dest_anim}/{cname}"
@@ -439,8 +443,13 @@ def import_rival_gate3_assets_and_calibrate():
         gym.AT.import_asset_tasks([atask])
         anim_obj = gym.EAL.load_asset(target)
         if anim_obj:
+            want_rm = (cname in root_motion_clips) and (src_tag == "PHASE2C_SOMA")
+            try:
+                anim_obj.set_editor_property("enable_root_motion", want_rm)
+            except Exception:
+                pass
             gym.EAL.save_loaded_asset(anim_obj, only_if_is_dirty=False)
-            print(f"[GATE3_ANIM] Imported {cname} ({anim_obj.get_play_length():.2f}s @ 60fps)")
+            print(f"[{src_tag}] Imported {cname} ({anim_obj.get_play_length():.2f}s @ 60fps, RootMotion={want_rm})")
 
 
 def main():
@@ -469,17 +478,19 @@ def main():
     gym.add_rect_light(actor_sub, "Neutral_Fill", unreal.Vector(460, 95, 185), unreal.Vector(235, 255, 95), 95.0, 280, 220, (0.94, 0.97, 1.0), cast_shadows=False)
     gym.add_point_light(actor_sub, "Neutral_LowRim", unreal.Vector(135, 165, 220), 42.0, 900.0, (0.96, 0.98, 1.0), source_r=30.0, cast_shadows=False, vol_scatter=0.0)
 
-    # Bay B: Clean Canonical Floor 1 Survival Chamber + 16m Corridor + Gate 3 Live Rival Knight!
+    # Bay B: Clean Canonical Floor 1 Survival Chamber + 16m Corridor + Gate 3 Live Rival Knight + Phase 2B Look-Dev Rig!
     BAY_B_Y = 2400.0
     gym.build_survival_chamber_and_corridor(actor_sub, meshes, BAY_B_Y, "Dungeon", corr_bays=4, interactive_crates=True)
-    gym.spawn_gym_walkway_and_env(actor_sub, meshes, BAY_B_Y, "CANONICAL")
+    ppv, _fog = gym.spawn_gym_walkway_and_env(actor_sub, meshes, BAY_B_Y, "CANONICAL")
     gym.spawn_navmesh_bounds(actor_sub, unreal.Vector(-400.0, BAY_B_Y + 400.0, 120.0), unreal.Vector(14.0, 6.0, 3.0), "NavMeshBounds_DungeonGym")
 
     gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(28.0, BAY_B_Y + 345.0, 206.0), 0.0, "Dungeon_DoorwayTorch", lit=True, intensity_cd=24.0, radius=900.0, temp_k=2040.0, vol_scatter=1.35, source_r=18.0, flame_scale=1.25, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
     gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(-1596.0, BAY_B_Y + 215.0, 210.0), 0.0, "Dungeon_FarHallwayTorch", lit=True, intensity_cd=20.0, radius=980.0, temp_k=1950.0, vol_scatter=2.55, source_r=18.0, flame_scale=1.15, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
-    # Cool subterranean chamber bounce placed on knight's shield side (viewer-right, Y=BAY_B_Y+140) so the Heater Shield
-    # embossed boss & trim catch crisp cool slate relief contrasting against the warm orange doorway torchlight!
-    gym.add_point_light(actor_sub, "Dungeon_ColdSeepage", unreal.Vector(425.0, BAY_B_Y + 140.0, 245.0), 36.0, 1550.0, (0.42, 0.62, 0.94), source_r=65.0, vol_scatter=0.72)
+    # Strict Motivated-Lights-Only Rule (Phase 2B User Direction): NO fake floating blue fill lights in Mood B!
+    # True shadows are core gameplay and dark visibility scales via player Sight / Perception (Phase 2F).
+
+    # Phase 2B Live PIE Look-Dev Rig ([F6] / [L] Slider Panel + Save JSON) + dormant Mood A Highland Sun/Sky/Atmosphere
+    lookdev_rig, _sun, _sky, _atmo = gym.spawn_lookdev_rig_and_sky(actor_sub, BAY_B_Y)
 
     # Gate 3 Live Playable Rival Knight: stationed inside the foggy backlit corridor (LOS aggro waits until you approach the portal!)
     corridor_spawn_loc = unreal.Vector(-740.0, BAY_B_Y + 205.0, 92.0)
@@ -487,12 +498,12 @@ def main():
 
     fp_char = gym.spawn_playable_knight(actor_sub, unreal.Vector(460.0, BAY_B_Y + 345.0, 96.0), unreal.Vector(28.0, BAY_B_Y + 320.0, 175.0), "PlayerKnight_FP")
 
-    # Save the CLEAN live-PIE level BEFORE headless animation posing / showcase staging!
+    # Save the CLEAN live-PIE level BEFORE headless animation posing / mood showcase staging!
     level_sub.save_current_level()
-    print(f"[GYM] Saved clean canonical {MAP_PATH} (Gates 1-3 ready for live PIE)")
+    print(f"[GYM] Saved clean canonical {MAP_PATH} (Phase 2B Look-Dev Rig + Mood A/B presets ready for live PIE)")
 
     # =========================================================================
-    # GATE 3 HEADLESS DX12 LUMEN QA: STILLS + 3 SYNCED SPLIT-SCREEN COMBAT REELS
+    # PHASE 2B HEADLESS DX12 LUMEN QA: FLOOR 1 MOOD B vs. MOOD A COMPARISON
     # =========================================================================
     os.makedirs(OUT_DIR, exist_ok=True)
     for old_f in os.listdir(OUT_DIR):
@@ -502,36 +513,69 @@ def main():
             except Exception:
                 pass
 
-    anim_idle = gym.EAL.load_asset("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard")
-    anim_walk = gym.EAL.load_asset("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat")
-    anim_overhead = gym.EAL.load_asset("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead")
+    anim_idle = gym.EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04")
+    anim_walk = gym.EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Walk_01")
+    anim_overhead = gym.EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_01")
     anim_fp_idle = gym.EAL.load_asset("/Game/Art/Animations/FP_Knight/A_FP_Knight_Idle")
 
-    # Phase A: Neutral 6500K Full-Body Head-to-Boot PBR Reference + Backlit 16m Corridor Silhouette
+    # Initialize Look-Dev Rig from canonical Config/LookDev/Floor1_ArtDirection_Presets.json
+    lookdev_rig.refresh_scene_targets()
+    lookdev_rig.load_presets_from_json(unreal.AshenLookDevRig.get_default_presets_file_path())
+
     if anim_idle and rival_knight and rival_knight.mesh:
         unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_idle, 0.35)
 
-    shots_phase_a = [
-        ("01_neutral_knight_studio.png",              unreal.Vector(630.0, 295.0, 102.0),           unreal.Vector(235.0, 255.0, 92.0)),
-        ("02_dungeon_knight_corridor_silhouette.png", unreal.Vector(140.0, BAY_B_Y + 205.0, 168.0), unreal.Vector(-740.0, BAY_B_Y + 205.0, 118.0)),
-    ]
-    gym.capture_shots(world, OUT_DIR, shots_phase_a, fp_char=fp_char, fov=54.0, pass_token="GATE3_PHASE_A_STILLS_PASS")
+    # 1. Layer 1 Neutral 6500K PBR Studio Reference
+    lookdev_rig.select_preset_by_id("Floor1_Neutral_6500K")
+    gym.capture_shots(
+        world, OUT_DIR,
+        [("01_neutral_6500k_studio.png", unreal.Vector(630.0, 295.0, 102.0), unreal.Vector(235.0, 255.0, 92.0))],
+        fp_char=fp_char, fov=54.0, pass_token="PHASE2B_NEUTRAL_PASS", pp_volume=ppv, run_health=False,
+    )
 
-    # Phase B: Stage Rival Knight inside the doorway torchlight pool (X=145, Y=BAY_B_Y+285, yaw=+8 deg)
-    # Warm doorway torch rakes sword arm/helm/cuirass while cool chamber seepage rakes the angled Heater Shield & flagstones!
+    # 2. Mood B: Subterranean Dungeon (Corridor Silhouette + Torchlit Chamber Wide)
+    lookdev_rig.select_preset_by_id("Floor1_MoodB_SubterraneanDungeon")
+    gym.capture_shots(
+        world, OUT_DIR,
+        [("02_moodB_dungeon_corridor.png", unreal.Vector(140.0, BAY_B_Y + 205.0, 168.0), unreal.Vector(-740.0, BAY_B_Y + 205.0, 118.0))],
+        fp_char=fp_char, fov=54.0, pass_token="PHASE2B_MOODB_CORR_PASS", pp_volume=ppv, run_health=False,
+    )
+
+    # Stage Rival Knight in doorway torchlight pool for direct Mood B vs. Mood A comparison on identical geometry & steel PBR!
     torch_engage_loc = unreal.Vector(145.0, BAY_B_Y + 285.0, 92.0)
     rival_knight.set_actor_location_and_rotation(torch_engage_loc, unreal.Rotator(0.0, 0.0, 8.0), False, True)
     if anim_idle and rival_knight.mesh:
         unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_idle, 0.35)
 
-    shots_phase_b = [
-        ("03_dungeon_knight_torchlit_front.png",    unreal.Vector(445.0, BAY_B_Y + 355.0, 134.0), unreal.Vector(145.0, BAY_B_Y + 285.0, 90.0)),
-        ("04_dungeon_knight_torchlit_3qtr.png",     unreal.Vector(370.0, BAY_B_Y + 495.0, 132.0), unreal.Vector(145.0, BAY_B_Y + 285.0, 88.0)),
-        ("05_dungeon_chamber_wide.png",             unreal.Vector(575.0, BAY_B_Y + 455.0, 178.0), unreal.Vector(110.0, BAY_B_Y + 275.0, 112.0)),
-    ]
-    gym.capture_shots(world, OUT_DIR, shots_phase_b, fp_char=fp_char, fov=60.0, pass_token="GATE3_PHASE_B_STILLS_PASS")
+    cam_chamber = (unreal.Vector(545.0, BAY_B_Y + 445.0, 172.0), unreal.Vector(135.0, BAY_B_Y + 280.0, 102.0))
+    gym.capture_shots(
+        world, OUT_DIR,
+        [("03_moodB_dungeon_chamber.png", cam_chamber[0], cam_chamber[1])],
+        fp_char=fp_char, fov=60.0, pass_token="PHASE2B_MOODB_CHAMBER_PASS", pp_volume=ppv, run_health=False,
+    )
 
-    # Phase C: Real First-Person Player POV facing Rival Knight in doorway torchlight (checks FP gauntlets/sword/shield!)
+    # 3. Mood A1: Highland Overland (Roof Lifted -> Real UE 5.9 SkyAtmosphere + 5900K Sun + Cool Slate SkyLight!)
+    lookdev_rig.select_preset_by_id("Floor1_MoodA_HighlandOverland")
+    for _ in range(3):
+        unreal.AshenPillar2AssetBuilder.advance_world_for_video_capture(world, 0.05)
+    gym.capture_shots(
+        world, OUT_DIR,
+        [("04_moodA_highland_overland.png", cam_chamber[0], cam_chamber[1])],
+        fp_char=fp_char, fov=60.0, pass_token="PHASE2B_MOODA_OVERLAND_PASS", pp_volume=ppv, run_health=False,
+    )
+
+    # 4. Mood A2: Village Hearth / Highland Dusk (Twilight Cobalt Sky + Warm Hearth Torches)
+    lookdev_rig.select_preset_by_id("Floor1_MoodA_VillageDusk")
+    for _ in range(3):
+        unreal.AshenPillar2AssetBuilder.advance_world_for_video_capture(world, 0.05)
+    gym.capture_shots(
+        world, OUT_DIR,
+        [("05_moodA_village_dusk.png", cam_chamber[0], cam_chamber[1])],
+        fp_char=fp_char, fov=60.0, pass_token="PHASE2B_MOODA_DUSK_PASS", pp_volume=ppv, run_health=False,
+    )
+
+    # 5. Mood B First-Person Player POV facing Rival Knight (final shot runs deterministic QA exposure gate across all 6 PNGs)
+    lookdev_rig.select_preset_by_id("Floor1_MoodB_SubterraneanDungeon")
     if fp_char:
         fp_duel_loc = unreal.Vector(385.0, BAY_B_Y + 345.0, 90.0)
         cam_loc = fp_duel_loc + unreal.Vector(0.0, 0.0, 78.0)
@@ -567,70 +611,66 @@ def main():
                     unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(arms_c, anim_fp_idle, 0.25)
         except Exception as exc:
             print(f"[GYM_WARN] FP arms preview note: {exc}")
-        gym.capture_shots(world, OUT_DIR, [("06_fp_knight_pov_duel.png", cam_loc, cam_tgt)], fp_char=None, fov=92.0, pass_token="GATE3_FP_POV_PASS")
+        gym.capture_shots(
+            world, OUT_DIR,
+            [("06_moodB_fp_pov_duel.png", cam_loc, cam_tgt)],
+            fp_char=None, fov=92.0, pass_token="PHASE2B_FP_POV_PASS", pp_volume=ppv, run_health=True,
+        )
 
-    # 1. SYNCED SPLIT-SCREEN .MP4 REEL #1: 4.00s Living IdleGuard (Athletic Guard, Breathing, Weight-Shift, Visor Scan)
-    if anim_idle and rival_knight.mesh:
-        unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_idle, 0.0)
-    gym.capture_splitscreen_video_clip(
-        world,
-        os.path.join(OUT_DIR, "Gate3_Knight_IdleGuard_SplitScreen.mp4"),
-        cam_a_start=unreal.Vector(455.0, BAY_B_Y + 365.0, 134.0),
-        cam_a_end=unreal.Vector(430.0, BAY_B_Y + 345.0, 134.0),
-        target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 90.0),
-        cam_b_start=unreal.Vector(375.0, BAY_B_Y + 515.0, 130.0),
-        cam_b_end=unreal.Vector(240.0, BAY_B_Y + 540.0, 130.0),
-        target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 88.0),
-        num_frames=96,
-        fps=24,
-        panel_w=640,
-        panel_h=360,
-        fov_a=58.0,
-        fov_b=58.0,
-        fp_char=fp_char,
-    )
-
-    # 2. SYNCED SPLIT-SCREEN .MP4 REEL #2: Heavy Plate-Armored WalkCombat (Full 58cm Stride, Boot Lift, Hip Sway, Counter-Twist)
-    if anim_walk and rival_knight.mesh:
-        unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_walk, 0.0)
-    gym.capture_splitscreen_video_clip(
-        world,
-        os.path.join(OUT_DIR, "Gate3_Knight_WalkCombat_SplitScreen.mp4"),
-        cam_a_start=unreal.Vector(455.0, BAY_B_Y + 365.0, 132.0),
-        cam_a_end=unreal.Vector(440.0, BAY_B_Y + 350.0, 132.0),
-        target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 86.0),
-        cam_b_start=unreal.Vector(360.0, BAY_B_Y + 530.0, 122.0),
-        cam_b_end=unreal.Vector(250.0, BAY_B_Y + 545.0, 122.0),
-        target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 84.0),
-        num_frames=72,
-        fps=24,
-        panel_w=640,
-        panel_h=360,
-        fov_a=58.0,
-        fov_b=56.0,
-        fp_char=fp_char,
-    )
-
-    # 3. SYNCED SPLIT-SCREEN .MP4 REEL #3: Martial Oberhau Overhead Cleave (Clear High-Right Hoist, 12f Poise, Step-Lunge & Diagonal Cleave)
-    if anim_overhead and rival_knight.mesh:
-        unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_overhead, 0.0)
-    gym.capture_splitscreen_video_clip(
-        world,
-        os.path.join(OUT_DIR, "Gate3_Knight_AttackTell_SplitScreen.mp4"),
-        cam_a_start=unreal.Vector(460.0, BAY_B_Y + 370.0, 138.0),
-        cam_a_end=unreal.Vector(440.0, BAY_B_Y + 355.0, 138.0),
-        target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 98.0),
-        cam_b_start=unreal.Vector(370.0, BAY_B_Y + 520.0, 136.0),
-        cam_b_end=unreal.Vector(255.0, BAY_B_Y + 535.0, 136.0),
-        target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 94.0),
-        num_frames=78,
-        fps=24,
-        panel_w=640,
-        panel_h=360,
-        fov_a=60.0,
-        fov_b=60.0,
-        fp_char=fp_char,
-    )
+    # Optional heavy .mp4 combat reels (enable via ASHEN_CAPTURE_REELS=1 during animation phases)
+    if os.environ.get("ASHEN_CAPTURE_REELS", "0") == "1":
+        anim_slash = gym.EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_03")
+        anim_thrust = gym.EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Attack_04")
+        if anim_idle and rival_knight.mesh:
+            unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_idle, 0.0)
+        gym.capture_splitscreen_video_clip(
+            world, os.path.join(OUT_DIR, "Phase2C_Manny_IdleGuard_SplitScreen.mp4"),
+            cam_a_start=unreal.Vector(455.0, BAY_B_Y + 365.0, 134.0), cam_a_end=unreal.Vector(430.0, BAY_B_Y + 345.0, 134.0),
+            target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 90.0),
+            cam_b_start=unreal.Vector(375.0, BAY_B_Y + 515.0, 130.0), cam_b_end=unreal.Vector(240.0, BAY_B_Y + 540.0, 130.0),
+            target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 88.0),
+            num_frames=72, fps=24, panel_w=640, panel_h=360, fov_a=58.0, fov_b=58.0, fp_char=fp_char,
+        )
+        if anim_walk and rival_knight.mesh:
+            unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_walk, 0.0)
+        gym.capture_splitscreen_video_clip(
+            world, os.path.join(OUT_DIR, "Phase2C_Manny_WalkCombat_SplitScreen.mp4"),
+            cam_a_start=unreal.Vector(455.0, BAY_B_Y + 365.0, 132.0), cam_a_end=unreal.Vector(440.0, BAY_B_Y + 350.0, 132.0),
+            target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 86.0),
+            cam_b_start=unreal.Vector(360.0, BAY_B_Y + 530.0, 122.0), cam_b_end=unreal.Vector(250.0, BAY_B_Y + 545.0, 122.0),
+            target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 84.0),
+            num_frames=72, fps=24, panel_w=640, panel_h=360, fov_a=58.0, fov_b=56.0, fp_char=fp_char,
+        )
+        if anim_overhead and rival_knight.mesh:
+            unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_overhead, 0.0)
+        gym.capture_splitscreen_video_clip(
+            world, os.path.join(OUT_DIR, "Phase2C_Manny_OverheadSlash_SplitScreen.mp4"),
+            cam_a_start=unreal.Vector(460.0, BAY_B_Y + 370.0, 138.0), cam_a_end=unreal.Vector(440.0, BAY_B_Y + 355.0, 138.0),
+            target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 96.0),
+            cam_b_start=unreal.Vector(370.0, BAY_B_Y + 520.0, 136.0), cam_b_end=unreal.Vector(255.0, BAY_B_Y + 535.0, 136.0),
+            target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 94.0),
+            num_frames=72, fps=24, panel_w=640, panel_h=360, fov_a=60.0, fov_b=60.0, fp_char=fp_char,
+        )
+        if anim_slash and rival_knight.mesh:
+            unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_slash, 0.0)
+        gym.capture_splitscreen_video_clip(
+            world, os.path.join(OUT_DIR, "Phase2C_Manny_SlashRight_SplitScreen.mp4"),
+            cam_a_start=unreal.Vector(460.0, BAY_B_Y + 370.0, 138.0), cam_a_end=unreal.Vector(440.0, BAY_B_Y + 355.0, 138.0),
+            target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 96.0),
+            cam_b_start=unreal.Vector(370.0, BAY_B_Y + 520.0, 136.0), cam_b_end=unreal.Vector(255.0, BAY_B_Y + 535.0, 136.0),
+            target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 94.0),
+            num_frames=72, fps=24, panel_w=640, panel_h=360, fov_a=60.0, fov_b=60.0, fp_char=fp_char,
+        )
+        if anim_thrust and rival_knight.mesh:
+            unreal.AshenPillar2AssetBuilder.start_skeletal_anim_loop(rival_knight.mesh, anim_thrust, 0.0)
+        gym.capture_splitscreen_video_clip(
+            world, os.path.join(OUT_DIR, "Phase2C_Manny_Thrust_SplitScreen.mp4"),
+            cam_a_start=unreal.Vector(460.0, BAY_B_Y + 370.0, 138.0), cam_a_end=unreal.Vector(440.0, BAY_B_Y + 355.0, 138.0),
+            target_a=unreal.Vector(145.0, BAY_B_Y + 285.0, 96.0),
+            cam_b_start=unreal.Vector(370.0, BAY_B_Y + 520.0, 136.0), cam_b_end=unreal.Vector(255.0, BAY_B_Y + 535.0, 136.0),
+            target_b=unreal.Vector(145.0, BAY_B_Y + 285.0, 94.0),
+            num_frames=72, fps=24, panel_w=640, panel_h=360, fov_a=60.0, fov_b=60.0, fp_char=fp_char,
+        )
     print("DUNGEON_GYM_CAPTURE_PASS")
 
 

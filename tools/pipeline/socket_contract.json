@@ -1,15 +1,76 @@
 {
-  "$schema_note": "Canonical UE 5.8 coordinate, pivot, scale, and socket axis contract for Ashen Spire. 1 UU = 1 cm.",
+  "$schema_note": "Canonical UE 5.9 coordinate, pivot, scale, Grip Archetype, and Single-Source-of-Truth socket contract for Ashen Spire. 1 UU = 1 cm. Apply via tools/ue5_apply_socket_contract.py ONLY — never hardcode conflicting socket transforms in other scripts.",
+  "version": 2,
   "units": "cm",
   "ue_axes": {
     "forward": "+X",
     "right": "+Y",
     "up": "+Z"
   },
+  "master_mannequin": {
+    "male_blend": "ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend",
+    "skeleton_asset": "/Game/MetaHumans/Common/SK_Ashen_MetaHuman",
+    "body_mesh_asset": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+    "height_cm": 193.0,
+    "clearance_layers_mm": {
+      "layer_0_skin": 0,
+      "layer_1_under": 4,
+      "layer_2_outer": 10,
+      "layer_3_over": 18
+    },
+    "seam_planes_m": {
+      "collar_min_z": 1.545,
+      "waist_belt_z": 1.020,
+      "wrist_proximal_offset_m": 0.090,
+      "calf_boot_top_z": 0.395
+    }
+  },
+  "sk_ashen_metahuman_sockets": {
+    "weapon_r_socket": {
+      "archetype": "1H_Primary",
+      "bone": "hand_r",
+      "location_cm": [-10.9, 4.2, 4.6],
+      "axis_x": [-0.9272, 0.0, -0.3746],
+      "axis_y": [0.0, -1.0, 0.0],
+      "axis_z": [-0.3746, 0.0, 0.9272],
+      "scale": [1.0, 1.0, 1.0],
+      "notes": "22-deg martial handshake cant in hand_r space. Seats right hand squarely on upper-middle leather grip (clears crossguard cleanly above thumb/index AND keeps pommel cleanly below pinky)."
+    },
+    "shield_l_socket": {
+      "archetype": "Strapped_Forearm_Shield",
+      "bone": "lowerarm_l",
+      "location_cm": [35.0, -1.0, -1.7],
+      "axis_x": [1.0, 0.0, 0.0],
+      "axis_y": [0.0, 0.0, -1.0],
+      "axis_z": [0.0, 1.0, 0.0],
+      "scale": [1.0, 1.0, 1.0],
+      "notes": "Parented to lowerarm_l so forearm strap never decouples when wrist moves. Origin (0,0,0) = central iron handle centered inside curled left fist (+35.4cm); Z=+2.2cm clears forearm/glove cuff completely from shield front face."
+    },
+    "shield_hand_l_socket": {
+      "archetype": "Center_Grip_Shield",
+      "bone": "hand_l",
+      "location_cm": [9.5, 0.3, -2.2],
+      "axis_x": [1.0, 0.0, 0.0],
+      "axis_y": [0.0, 0.0, -1.0],
+      "axis_z": [0.0, 1.0, 0.0],
+      "scale": [1.0, 1.0, 1.0],
+      "notes": "Parented to hand_l for center-grip bucklers and Viking round shields (zero forearm strap)."
+    },
+    "scabbard_hip_l": {
+      "archetype": "Hip_Belt_Scabbard",
+      "bone": "pelvis",
+      "location_cm": [-4.2, -13.0, -24.8],
+      "axis_x": [0.664, -0.748, 0.0],
+      "axis_y": [0.075, 0.066, 0.995],
+      "axis_z": [0.744, 0.661, -0.100],
+      "scale": [1.0, 1.0, 1.0],
+      "notes": "Hugs outer-left waist belt cleanly outside Gambeson skirt hem; +X rings & leather frog straps rise UPWARD (+pelvis.X) to waist belt; chape sweeps backward-and-slightly-outward cleanly clear of both skirt hem and hanging left hand."
+    }
+  },
   "categories": {
     "weapon_r_socket": {
-      "description": "One-handed/two-handed melee weapons held in right hand (Longsword, Mace, Dagger).",
-      "pivot": "grip_center (0, 0, 0) where palm closes around handle",
+      "description": "1H Primary weapons (Longsword, Arming Sword, Axe, Mace, Club) + primary hand of 2H weapons (which add a mesh-authored Grip_Offhand socket for 2-Bone Hand IK).",
+      "pivot": "primary_grip_center (0, 0, 0) where right palm closes around handle; crossguard/head base >= +7.5 cm above origin",
       "blade_axis": "+Z (tip points +Z from pommel -Z)",
       "cutting_edge_axis": "+X (primary striking edge faces +X forward)",
       "flat_normal_axis": "+Y / -Y",
@@ -17,13 +78,18 @@
       "material_slot_prefix": "MI_Ashen_"
     },
     "shield_l_socket": {
-      "description": "Heater/Kite/Tower shields strapped to left forearm.",
-      "pivot": "forearm_strap_center (0, 0, 0)",
-      "front_face_normal": "+Y (embossed armor face points OUTWARD toward enemy along +Y in Blender/FBX import -> UE shield_l_socket outward)",
-      "rear_straps_normal": "-Y (leather enarmes & arm pad face INWARD toward wearer's forearm)",
+      "description": "Strapped forearm shields (Heater, Kite, Tower) authored at true 1:1 cm scale.",
+      "pivot": "hand_grip_center (0, 0, 0) inside the central/front vertical handle bar",
+      "forearm_strap_center_cm": [-15.5, 0.0, 0.0],
+      "front_face_normal_blender": "+Y (becomes -Y in UE5 FBX import -> maps to +lowerarm_l.Z outward toward enemy)",
+      "rear_straps_normal_blender": "-Y (becomes +Y in UE5 FBX import -> maps to -lowerarm_l.Z inward toward arm)",
       "top_axis": "+Z (shield crown/top at +Z, bottom point at -Z)",
-      "expected_height_cm": [65, 115],
-      "known_regression": "Session 4 bug: Meshy shield exported with front at -Y caused both player & enemy shields to face 180 deg backwards in PIE. Always verify front_face_normal == +Y in mounted QA render."
+      "expected_height_cm": [62, 115]
+    },
+    "scabbard_hip_l": {
+      "description": "Hip-mounted sword scabbard with integrated leather belt frog/hanger straps.",
+      "pivot": "belt_frog_anchor (0, 0, 0) where upper belt loop wraps waist belt; throat extends +Z, blade cavity extends -Z",
+      "expected_length_cm": [75, 110]
     },
     "modular_architecture": {
       "description": "Gothic wall bays, pillars, arches, floor tiles, dungeon room modules.",
@@ -41,20 +107,12 @@
       "enable_nanite": true
     },
     "character_humanoid": {
-      "description": "Shared canonical UE 5.8 humanoid skeleton (Enemy Swordsman, Climbers, NPCs).",
+      "description": "Canonical UE 5.9 MetaHuman + Mutable humanoid skeleton (Player & Rival Climbers).",
       "pivot": "root_at_floor (0, 0, 0)",
       "facing_axis": "+X (or -Y in Blender pre-FBX export -> +X in UE5)",
       "height_cm": [168, 195],
-      "eye_height_cm": 168,
       "fps": 60,
-      "armor_binding_rule": "Rigid plate armor (Helm, Cuirass, Pauldrons, Vambraces, Greaves, Gauntlet cuff/knuckle plates) MUST use rigid 1-bone binding or strict max-2-bone clean weights — never soft nearest-vertex auto-skinning across articulated joints."
-    },
-    "fp_viewmodel": {
-      "description": "First-person arms + gauntlets anchored to AAshenCharacter eye space.",
-      "fps": 60,
-      "fov_deg": 92,
-      "sockets": ["weapon_r_socket", "shield_l_socket"],
-      "lumen_albedo_max_mean_luma": 0.32
+      "armor_binding_rule": "No Rubber Steel: Soft fabrics take smooth Master Mannequin body-transferred weights; rigid islands (boot soles/heels, gauntlets, plate pauldrons, cuirasses, buckles) MUST use hard 1-2 bone rigid weights."
     }
   }
 }

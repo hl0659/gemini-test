@@ -31,7 +31,16 @@ public class AshenEditor : ModuleRules
 			"MetasoundEngine",
 			"MetasoundFrontend",
 			"MetasoundGraphCore",
-			"MetasoundEditor"
+			"MetasoundEditor",
+			"CustomizableObject",
+			"CustomizableObjectEditor",
+			"ClothingSystemRuntimeInterface",
+			"ClothingSystemRuntimeCommon",
+			"ClothingSystemEditorInterface",
+			"ClothingSystemEditor",
+			"ChaosCloth",
+			"Json",
+			"JsonUtilities"
 		});
 	}
 }

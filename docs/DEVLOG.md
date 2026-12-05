@@ -4,70 +4,44 @@
 
 ---
 
-## 2026-12-04 — Session 19: Visual Baseline Gates 1 & 2 — Enclosed Ceiling/Portal (`L_DungeonGym_v3`) + Forged Iron/Wood Props & 16 m Backlit Corridor (`L_DungeonGym_v4`)
+## 2026-12-05 — Session 30: 5-Pillar Modular Equipment Foundation (Steps A & B) & MetaHuman Metacarpal Lock
 
 ### What Changed
-- Established a 3-gate Visual Baseline sequence with user alignment (preserving genuinely oppressive early-level darkness to reward future `Perception` / darkvision progression).
-- **Gate 1 — Enclosure (`tools/blender/build_dungeon_enclosure_v3.py`, `tools/ue5_build_dungeon_gym_v3.py`, `/Game/Maps/L_DungeonGym_v3`, `$0` Meshy credits):**
-  - Sculpted & verified `SM_DungeonV3_Ceiling_400` (`10,906` tris, tileable Voronoi bedrock soffit + sagging cracked transverse megalith vault rib + `MI_DungeonV3_CeilingBedrock`) and `SM_DungeonV3_DoorArch_400` (`13,812` tris, `74 cm` thick crumbling megalith portal, slipped keystone, iron hinge pintles, `0` walkable-core obstructions) with an auto-possessed playable `AAshenCharacter` (`GameModeBase`). **User Live PIE Sign-Off PASSED (2026-12-04).**
-- **Gate 2 — Non-Stone Material Baseline, Real 3D Mantaflow Torch Fire Flipbook, Destructible Physics Crates & Lean Iteration Harness (`tools/lib/ue5_gym_common.py`, `tools/blender/sim_torch_fire_flipbook.py`, `tools/ue5_build_dungeon_gym_v6.py`, `/Game/Maps/L_DungeonGym_v6`, `$0` Meshy credits):**
-  - Codified 4 Look-Dev & VFX iteration guardrails in `AGENTS.md` and extracted shared gym boilerplate into `tools/lib/ue5_gym_common.py` (shrinking `ue5_build_dungeon_gym_v6.py` from `851 → 154` lines).
-  - Replaced procedural scrolling-ribbon fire with a real **Blender 5.2 Mantaflow `res=96` 3D fluid-simulated looping `8×8` (`2048×2048` RGBA) torch fire flipbook** (`T_Ashen_VFX_TorchFire_8x8`) rendered noise-free on RTX 4080 Cycles OptiX (`Emission + Volume Absorption`), driven by **`M_Ashen_TorchFire_Flipbook`** (2 compact HLSL `Custom` nodes: smooth dual-frame SubUV blending + cylindrical Z-axis camera billboarding on 2-tri `SM_DungeonV6_TorchFlameQuad`) mounted on **`AAshenTorchActor`** (`Source/AshenWorld/`) with blackened forged-iron sconce, 9 jagged charred coals (`M_Ashen_CharredCoals`), `NS_Ashen_Torch_Embers`, organic flicker, and soft `16 cm` non-blowout lights (`13.5 cd @ 2040K` doorway, `11.0 cd @ 1950K` spooky far end of `16 m` corridor).
-  - Built **`AAshenDestructibleProp`** (`Source/AshenCombat/`, wired into `UAshenCombatComponent` & `AAshenFireballProjectile`) with Chaos `UCX` physics collision on `SM_DungeonV5_WoodenCrate_01` and 4 sculpted splintered oak/iron debris chunks (`SM_DungeonV5_CrateDebris_01..04`) spawning 7 physical splinters on shatter.
+- **Step A — 5-Pillar Plug-and-Play Modular Equipment Foundation (`docs/ASSET_SPEC.md` §5):**
+  - Built canonical Master Male Mannequin (`tools/blender/build_master_mannequin.py` → `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend`, 193 cm John body, 3 clearance shells `+4/+10/+18 mm`, 4 anatomical seam rings, 4 stress poses).
+  - Unified all Grip Archetype sockets (`weapon_r_socket`, `shield_l_socket`, `shield_hand_l_socket`, `scabbard_hip_l`) into ONE Single Source of Truth (`tools/pipeline/socket_contract.json` v2 + `tools/ue5_apply_socket_contract.py`), removing the `0.86f` shield scale hack in `AshenCharacter.cpp`.
+  - Added fast 4-second Blender fit gate (`tools/blender/verify_weapon_shield_fit.py`) using exact UE5↔Blender Y-conjugation (`F @ M_ue @ F`).
+- **Root-Cause Bug Solved — MetaHuman Metacarpal Lock (`Source/AshenCombat/Private/AshenAnimInstance.cpp`):**
+  - Locked all 16 `*_metacarpal*` + `*_metacarpal_slide*` bones to `RefBonePose` in `ApplyHandPoseLayer`, eliminating the 9–12 cm collapsed-knuckle retarget bug across all 24 `A_John_Combat_*` clips.
+- **Step B — Option 1 Heater Shield & Forma Weapons:**
+  - Rebuilt `SM_Shield_KnightHeater_01` (`tools/blender/build_knight_shield.py`) at 1:1 `46 × 70 cm` with sculpted central forged-iron handle + 1 smooth curved oiled-leather forearm strap; rebuilt seamless Forma `SM_Weapon_KnightLongsword_01` and `SM_Gear_StarterScabbard_01`.
 
 ### How It Was Verified
-- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests**, including `AshenCombat.DestructiblePhysicsPropShatter`).
-- `tools/blender/sim_torch_fire_flipbook.py` + `tools/run_dungeon_gym_v6.ps1`: **PASS** (`0` SM6 / `0` save errors; directly verified both the 4-frame fluid motion strip `Saved/QA/TorchFireFlipbook_4frame_strip.png` and 5 DX12 Lumen shots in `Saved/QA/DungeonGymV6/` incl. front & side close-ups). Ready for user live PIE check.
-
-### Exact Next Step
-- In a **fresh chat**, review `/Game/Maps/L_DungeonGym_v6` in PIE (relaunching Editor once if needed for `AAshenTorchActor` / `AAshenDestructibleProp` DLLs), sign off on Gate 2, and start **Gate 3** (1 character/creature readability baseline inside this exact torchlit enclosure, built cleanly on `tools/lib/ue5_gym_common.py`).
+- `tools/run_checks.ps1`: **21/21 PASS**. Blind Visual Critic confirmed fingers no longer clip shield front boss, duplicate shield handle gone, and scabbard no longer stabs hanging hand; escalated remaining armor/wrist issues into Step C.
 
 ---
 
-## 2026-12-04 — Session 20: Reusable `/Game/Maps/L_DungeonGym`, Method 2 4K Optical-Flow Torch Pipeline & Live In-Engine UE 5.8 `.mp4` QA
+## 2026-12-05 — Session 31: ROG Purge, Rule 7 Codification, ONE Data-Driven Gear Pipeline & 2-Iteration Visual Escalation
 
 ### What Changed
-- **Map & Script Consolidation:** Deleted all 5 redundant `Content/Maps/L_DungeonGym_v2..v6.umap` maps and `tools/*_dungeon_gym_v2..v6.*` scripts, consolidating into **one canonical reusable `/Game/Maps/L_DungeonGym`** (`tools/ue5_build_dungeon_gym.py`, `tools/run_dungeon_gym.ps1` on `tools/lib/ue5_gym_common.py`).
-- **Side-by-Side Evaluation → Standardized Method 2 (`AAshenTorchActor`):** Evaluated OpenVDB 3D SVT vs. 4K Optical-Flow side-by-side in PIE/DX12, removed the OpenVDB SVT experiment (blobby at `62×62×96` voxel res + GPU PageFault risk), and wired all 4 **Method 2** layers natively into `AAshenTorchActor` (`Source/AshenWorld/`): `SM_TorchFlame_4KQuad` (`T_Ashen_VFX_TorchFire_4K_8x8` 64-sample OptiX-denoised `512px/tile` `TC_BC7` + 2K pyramidal optical-flow `M_Ashen_TorchFire_OptFlow` zero-halo `BLEND_ADDITIVE` + `DepthFade`), `SM_TorchSmoke_Quad` (2K curling dark soot smoke), `SM_TorchHeatHaze_Quad` (upward-rippling `MP_REFRACTION` shimmer), and `NS_Ashen_Torch_Embers` + organic flickering light + crackle audio.
-- **4-Part In-Engine Self-Iteration QA Suite (`AshenPillar2AssetBuilder`, `ue5_gym_common.py`, `qa_video_health.py`, `AshenWorldTests.cpp`, `run_pie_verify.ps1`):**
-  1. **Skeletal Anim Loop Ticking:** Added `StartSkeletalAnimLoop()` and extended `AdvanceWorldForVideoCapture()` to tick SingleNode `USkeletalMeshComponent` animations alongside shaders, torches, and Niagara VFX.
-  2. **Synced Split-Screen `.mp4` Reels:** Added `capture_splitscreen_video_clip()` rendering two synchronized DX12 Lumen views side-by-side (`Saved/QA/DungeonGym/TorchFire_SplitScreen.mp4`: 85 cm Front Close-Up + 3/4 Side Orbit).
-  3. **Deterministic Exposure & Temporal Freeze Gate (`tools/pipeline/qa_video_health.py`):** Auto-computes luminance percentiles, highlight clipping (`0.0%`), black crush, and per-frame temporal motion delta (`0` frozen frames) into `*_qa_health.json`.
-  4. **Real DX12 Live-PIE Scripted Telemetry (`AshenPIE.LiveDungeonGymSmoke` + `tools/run_pie_verify.ps1`):** Boots `/Game/Maps/L_DungeonGym` in real DX12 PIE (`-Windowed -ResX=960 -ResY=540`), walks player (`222.6 cm`), swings sword at Chaos crate, verifies live torch flicker (`2.148 cd`), and outputs `Saved/QA/PIEVerify/pie_telemetry.json` (`97.4 FPS`, `10.27 ms` avg, `11.79 ms` p95).
+- **Codified Rule 7 ("Zero Band-Aids & One Repeatable Pipeline Only"):** Permanently added to `.agents/rules/asset-discipline.md` and `AGENTS.md`; deleted 10 obsolete one-off scripts (`build_ashen_wool_cloak.py`, `rig_cloak_type1_bonechain.py`, `conform_rog_to_john.py`, `conform_meshy_gambeson_to_john.py`, `fix_fp_knight_thumb_weights.py`, `ue5_import_conformed_rog.py`, `ue5_import_meshy_gambeson_and_ab.py`, `build_starter_armor_foundation.py`, `ue5_build_stepC_foundation.py`, `ue5_build_step3_mutable_and_cloth.py`) and gitignored abandoned `Content/ROG_Modular_Assets/` (687 MB).
+- **ONE Canonical Data-Driven Pipeline (`Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py` → `tools/ue5_sync_gear_catalog.py`):**
+  - Created `Source/AshenCombat/Public/AshenGearTypes.h` (`EAshenGearSlot`, `FAshenGearTableRow`), refactored `UAshenEquipmentComponent` & `AshenEnemyCharacter` to resolve all default slots dynamically from `/Game/Data/DT_AshenGear` (zero hardcoded `ROG_*` options/paths), and upgraded `AshenMutableBuilder` (`SyncGearDataTableFromJson()`, multi-material `WireSkeletalMeshV2`, dynamic `BuildHeroMutableObject()`).
+  - Fixed UE 5.9 FBX Armature container-name bug (exporting Blender Armature as `"Armature"` eliminates the extra root bone → `CO_Ashen_Hero_Base` compiles with **0 warnings / 0 errors** across all 5 slots: `Chest`, `Legs`, `Feet`, `Hands`, `Waist`).
+  - Built native Master-Mannequin **Constructed Leather Gauntlets** (`Starter_Gloves`: matte pebbled oiled leather, smooth rounded fingertips, beveled wrist cinch strap, forged wrought-iron buckle — 2 materials wired into Mutable), **Tailored Dark-Brown Wool Trousers** (`Starter_Trousers` with `MI_Ashen_WoolTrousers`), contoured leather `Starter_Belt` + forged buckle, cleanly sleeve-trimmed `Meshy_Gambeson` (raised collar `>=1.545m`, zero bare shoulder skin, distal sleeve trimmed 5.2 cm proximal to wrist), and temporary flat-sole rigid 6-bone `Starter_Boots`.
+  - Generated free Starter Boots concept preview (`docs/concept/concept_starter_boots_v1.jpg`, 0 Meshy tokens spent) awaiting user approval for 35-token Meshy generation + 1-line `GearCatalog.json` swap.
+- **Exported Live UE5 Combat Pose:** Saved `ArtSource/Characters/MasterRig/live_combat_pose.json` for exact Blender calibration against `A_John_Combat_Idle_01` (confirmed `hand_l` rolls `-90°` relative to `lowerarm_l`).
 
 ### How It Was Verified
-- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests)**.
-- `tools/run_dungeon_gym.ps1`: **PASS (`0` SM6 errors, `0` save errors)** — watched `TorchFire_SplitScreen.mp4` directly + verified `TorchFire_SplitScreen_qa_health.json` (`0.0%` clipped, `0` frozen frames) and `stills_qa_health.json`.
-- `tools/run_pie_verify.ps1`: **PASS** — real DX12 live-PIE telemetry (`97.4 FPS`, `p95=11.79 ms`, `222.6 cm` movement, `2.148 cd` live torch flicker, crate hit confirmed).
+- **C++ Build & Automation:** `tools/run_checks.ps1` → **`[BUILD] PASS` | `21/21` C++ tests PASS** (`AshenCombat` + `AshenWorld`).
+- **UE 5.9 Mutable Sync:** `tools/ue5_sync_gear_catalog.py` → `GEAR_CATALOG_SYNC_SUMMARY={"dt_ok": true, "mut_ok": true, "co_compiled": true}` (`0` Mutable warnings).
+- **Blind Visual Critic (`AshenPIE.WhiteLightShieldGlovesAudit`, fresh zero-context passes — STOPPED AT 2-ITERATION CAP, NOT PIE-READY):**
+  - *Verified clean:* `Starter_Gloves` palm/fingers/matte leather/zero skin poke-through, `Starter_Trousers` dark brown wool, `Meshy_Gambeson` collar, zero bare fingernails, zero `ROG` artifacts.
+  - *Open Blockers (awaiting user go-ahead on structural fix pass):*
+    1. **`SHOT_01`/`SHOT_02` (Shield Rim & Rear Handle):** Meshy shield's low-poly baked rear handle (`10 cm` behind deeply curved shell) forces a tradeoff between white sleeve nicking the right shield rim (`SHOT_01`) and handle clipping index/middle fingers (`SHOT_02`); `+2.2 cm` gauntlet cuff flare shows a dark cavity underneath. **Fix:** Replace baked Meshy rear handle with a smooth forged-iron + leather-wrapped handle `12 cm` behind rim + tighten gauntlet cuff flare `2.2 cm → 1.4 cm`.
+    2. **`SHOT_03` (Longsword Crossguard & Grip):** Intersecting `_blade_seat` loft created a black seam band across the crossguard, Forma `unwrap(angle=45)` shows patchy metal UV tiles, and `weapon_r_socket` is `~1.5 cm` too close to the crossguard. **Fix:** Pure single-loft crossguard (remove `_blade_seat`), clean continuous planar UVs, shift `weapon_r_socket` `1.5 cm` lower on grip.
+    3. **`SHOT_01`/`SHOT_04` (Hip Scabbard & Belt/Buckle):** Left-hip belt slightly touches a Gambeson fold, scabbard throat shows a small gap in `SHOT_01` while hanger touches side-lacing in `SHOT_04`, and gauntlet wrist buckle sits slightly sunk into the leather strap. **Fix:** `+3 mm` belt clearance, move `scabbard_hip_l` `2 cm` outer-lateral with closed belt loop, lift wrist buckle `+2.5 mm`.
 
 ### Exact Next Step
-- Ready to start **Gate 3** (character/creature visual readability & full in-engine split-screen `.mp4` animation verification inside `/Game/Maps/L_DungeonGym`).
-
-
----
-
-## 2026-12-04 — Session 21: Visual Baseline Gate 3 — Rival Knight Readability, Left-Greave Fix, Forged-Steel PBR & Cinematic 60 FPS Animation Polish (`/Game/Maps/L_DungeonGym`)
-
-### What Changed
-- **Modular Skeletal Video Capture & Live-PIE Enemy Verification (`AshenPillar2AssetBuilder.cpp`, `AshenWorldTests.cpp`):**
-  - Extended `StartSkeletalAnimLoop` & `AdvanceWorldForVideoCapture` to call `UpdateChildTransforms()` and `UpdateFollowerComponent()` on modular `LeaderPose` armor slots (`SKM_Rival_Helm/Cuirass/Arms/Greaves`) so socketed weapons/shields and modular armor animate frame-for-frame in headless DX12 `.mp4` captures.
-  - Extended `AshenPIE.LiveDungeonGymSmoke` to assert Gate 3 live `AAshenEnemyCharacter` presence, anim instance, modular visuals, and weapon attachment alongside torches, movement, Chaos crate combat, and frame pacing.
-- **Root-Cause Mesh, PBR & Shield Fixes (`tools/blender/polish_rival_knight_gate3.py`, `AshenEnemyCharacter.cpp`, `tools/ue5_build_dungeon_gym.py`, `$0` Meshy credits):**
-  - Discovered and fixed inverted (inside-out) face winding on the mirrored left greave of `SKM_Rival_Greaves` & `SKM_Enemy_Swordsman` (`mean_ny: -0.102 → +0.102`), restoring symmetrical fluted Gothic leg plate on both legs (zero backface-culled inner tube).
-  - Diagnosed dark steel crush (`T_Ashen_EnemyKnightMeshy_D` `p50=0.023` linear with `0.85` metalness + chalky Meshy edge-paint stripes) and generated tone-calibrated `T_Ashen_EnemyKnight_ForgedSteel_D.png` (`0.25–0.40` sRGB gunmetal steel), recalibrating `MI_Ashen_RivalArmor` (`AlbedoGain=1.25, MetallicMax=0.62, RoughnessBias=+0.10`) and `MI_Ashen_FP_Gauntlet`, easing `film_toe` (`0.68 → 0.56`), and placing `Dungeon_ColdSeepage` on the shield side (`Y=BAY_B_Y+140`) for warm-torch vs. cool-slate rim contrast while keeping the 16 m corridor dark and haunting.
-  - Scaled enemy Heater Shield cleanly to `0.86×` and lowered the guard to open up the visor/cuirass silhouette.
-- **5-Iteration Cinematic 60 FPS Animation Upgrade (`tools/blender/polish_rival_knight_gate3.py`):**
-  - Re-authored all 8 Rival Knight animations at 60 FPS: athletic coiled `GUARD` (`pelvis -8.8 cm`, `44 cm` stance), 4.00s asymmetrical living `A_Enemy_IdleGuard` (2-breath cycle, lateral weight-shift, visor scan, delayed blade/shield poise), 1.20s heavy armored `A_Enemy_WalkCombat` (58 cm stride, 12 cm boot lift, double-support drop, `±14°` opposite thoracic twist, weapon/shield inertia), and 1.60s martial *Oberhau* `A_Enemy_Overhead` (crouch gather → clear high-right Vom Tag hoist → 12f parry poise → bold forward step-lunge diagonal cleave outside the left knee → grounded recovery), plus matching weighted `SlashRight`, `SlashLeft`, `Thrust`, `Block`, and `CastEmber`.
-- **Canonical `/Game/Maps/L_DungeonGym` Gate 3 Integration (`tools/lib/ue5_gym_common.py`, `tools/ue5_build_dungeon_gym.py`):**
-  - Placed peaceful `Neutral_RivalKnight_Ref` in Bay A (6500K studio) and a real playable `Dungeon_RivalKnight` (`AAshenEnemyCharacter`, LOS aggro, `NavMeshBounds_DungeonGym`) stationed down the foggy backlit corridor in Bay B so the player can inspect the chamber undisturbed and engage him at the doorway/corridor.
-
-### How It Was Verified
-- Iterated 5 rounds through `tools/run_dungeon_gym.ps1` (`0` SM6 errors, `0` save errors), directly inspecting all 6 full-res DX12 Lumen stills (`Saved/QA/DungeonGym/01..06_*.png`, `0.0%` highlight clipping) AND watching all 3 synced split-screen `.mp4` reels (`0` frozen frames, `gate_pass: true`).
-- `tools/run_pie_verify.ps1`: **PASS** (`115.9 FPS`, `avg=8.63 ms`, `p95=9.83 ms`, `lit_torches=2`, `flicker=4.201 cd`, `moved=208.7 cm`, `crates_damaged=1`, `enemies_valid_visuals=1`).
-- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests)**.
-- **User Live PIE Feedback & Animation Pipeline Pivot:** User confirmed the Rival Knight still moves and stands like a **robot in a steel suit** because Python-scripted 4–8 keyframe 2-bone IK cannot replicate real human biomechanics (and 1-FPS `.mp4` viewer thumbnails hid the stiff interpolation). Reviewed *Can It Code?*'s AI animation benchmark (`youtube.com/watch?v=7XuwPzNAYts`) and installed **`NVlabs/GEM-X`** + **SOMA v0.3.3** + `yolox_humanart.onnx` locally in `e:\Tools\local_ai_repos\gem-x` (`tools/local_ai/.venv`, `torch 2.14.1+cu126`, RTX 4080, `google-genai>=2.30.1` ready for `gemini-omni-1.2-flash` first-frame-to-video; note local `Kimodo` is currently blocked on gated HF `meta-llama/Meta-Llama-3-8B-Instruct` 403) and rendered the clean neutral-studio start frame `ArtSource/Motion/gemx_test/knight_start.png` (`tools/blender/render_knight_start_frame.py`).
-- **UE 5.8 Safety Checkpoint Locked:** Committed working UE 5.8 state at `1d38639` + backup tag `ue5.8-pre-5.9-backup` before upgrading to **UE 5.9 Preview** (user is currently downloading UE 5.9 Preview via Epic Games Launcher for its native Unreal MCP, `GraphDsl`, expanded Python APIs, and Lumen World Cache).
-
-### Exact Next Step (Start Here in Fresh Chat)
-1. **Migrate Project UE 5.8 → UE 5.9 Preview** (once `D:\UE5\UE_5.9` finishes installing): update `AshenSpire.uproject`, `Source/*.Target.cs`, and the 6 `tools/*.ps1` runners (`run_checks.ps1`, `run_dungeon_gym.ps1`, `run_pie_verify.ps1`, `run_lookdev_studio.ps1`, `run_kit_gym.ps1`, `verify_visuals.ps1`), enable UE 5.9's new AI/MCP/GraphDsl plugins, check `Plugins/EngineWire` compatibility, rebuild all 4 C++ modules, and verify `run_checks.ps1` (`17/17`) + `run_pie_verify.ps1` pass cleanly on 5.9.
-2. **Run the Rival Knight `Start Frame → gemini-omni-1.2-flash → NVlabs/GEM-X → Floor-Clamped & Smoothed Retarget` Test:** Generate locked-camera looping idle + walk/attack videos from `ArtSource/Motion/gemx_test/knight_start.png`, extract 77-joint SOMA 3D motion locally with `GEM-X` (`--postprocess`), retarget onto our humanoid rig with proper T/A-pose rest-offset subtraction, per-frame lowest-foot `Z=0` clamping, and head/chest smoothing, and inspect **dense multi-frame strips + foot-slide metrics** (never relying on 1-FPS `.mp4` thumbnails) before PIE review!
+1. User decision on: (a) running the 3-item **Structural Fix Pass** above to clear `AshenPIE.WhiteLightShieldGlovesAudit` (`blockers=0`), and (b) optionally approving `35` Meshy tokens for [concept_starter_boots_v1.jpg](file:///e:/AshenSpire/docs/concept/concept_starter_boots_v1.jpg).
+2. Wire **Option B Unified Mutable 1P Arms/Gloves** + 1P Head+UpperNeck culling (`WhiteLight` `13`) + fix bare-chest horizontal UV seam (`WhiteLight` `04`), then pass full `AshenPIE.WhiteLightCharacterAudit` (`prep_visual_audit.py verify` exiting `0`, `blockers=0`) + `run_checks.ps1` + `run_pie_verify.ps1` before inviting the user to UE5 PIE.

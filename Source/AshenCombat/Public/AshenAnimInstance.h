@@ -10,6 +10,50 @@
 
 class UAnimSequence;
 
+UENUM(BlueprintType)
+enum class EAshenHandPose : uint8
+{
+	None        UMETA(DisplayName = "Animation Driven"),
+	RelaxedOpen UMETA(DisplayName = "Relaxed Open"),
+	FistClosed  UMETA(DisplayName = "Closed Fist"),
+	SwordGrip   UMETA(DisplayName = "Sword Hilt Grip"),
+	ShieldGrip  UMETA(DisplayName = "Shield Strap Grip"),
+	CastOpen    UMETA(DisplayName = "Spellcast Open")
+};
+
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenDirectionalLocomotionSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UAnimSequence> Idle = nullptr;
+
+	// 8-direction Walk loops (Game Animation Sample)
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkF  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkFL = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkFR = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkB  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkBL = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkBR = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkL  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkR  = nullptr;
+
+	// 8-direction Run loops (Game Animation Sample)
+	UPROPERTY() TObjectPtr<UAnimSequence> RunF  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunFL = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunFR = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunB  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunBL = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunBR = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunL  = nullptr;
+	UPROPERTY() TObjectPtr<UAnimSequence> RunR  = nullptr;
+
+	// Sprint forward loop
+	UPROPERTY() TObjectPtr<UAnimSequence> SprintF = nullptr;
+
+	bool IsValid() const { return Idle != nullptr && WalkF != nullptr; }
+};
+
 USTRUCT()
 struct ASHENCOMBAT_API FAshenAnimSlotSnapshot
 {
@@ -33,11 +77,25 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	float WalkTime = 0.f;
 	float LocomotionBlendAlpha = 0.f;
 
+	/** Previous directional movement clip blended out smoothly on direction/gait changes. */
+	const UAnimSequence* PrevWalkSeq = nullptr;
+	float PrevWalkTime = 0.f;
+	float PrevWalkBlendOutAlpha = 0.f;
+
 	TArray<FAshenAnimSlotSnapshot> ActionSlots;
 
 	/** Optional captured ragdoll pose blended smoothly out during knockdown get-up recovery. */
 	FPoseSnapshot RecoveryPoseSnapshot;
 	float RecoveryBlendAlpha = 0.f;
+
+	/** Layered 30-finger Hand Pose override applied cleanly over locomotion & combat poses. */
+	EAshenHandPose LeftHandPose = EAshenHandPose::None;
+	EAshenHandPose RightHandPose = EAshenHandPose::None;
+	float HandPoseBlendWeight = 0.f;
+
+	/** Step 3: Shoulder-Rest / Weapon Clearance Control bulk [0..1] + armed flag. */
+	float WeaponClearanceBulk = 0.f;
+	bool bWeaponClearanceArmed = false;
 };
 
 USTRUCT()
@@ -58,13 +116,16 @@ struct ASHENCOMBAT_API FAshenAnimInstanceProxy : public FAnimInstanceProxy
 
 private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
+	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight);
+	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
 
 	FAshenAnimEvalSnapshot EvalSnapshot;
 };
 
 /**
- * Pure-C++ UAnimInstance with smooth multi-slot action crossfading (0.08-0.18s),
- * Idle <-> Walk locomotion blending, Heavy Windup apex hold, and bPauseAnims hitstop support.
+ * Pure-C++ UAnimInstance with 8-direction velocity-matched locomotion crossfading,
+ * smooth multi-slot combat action blending (0.08-0.18s), 30-finger Hand Pose layering,
+ * Heavy Windup apex hold, ragdoll recovery pose blending, and bPauseAnims hitstop support.
  */
 UCLASS()
 class ASHENCOMBAT_API UAshenAnimInstance : public UAnimInstance
@@ -77,8 +138,28 @@ public:
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
-	/** Sets the Idle & Walk locomotion clips and normalized movement speed [0..1]. */
-	void SetLocomotionState(UAnimSequence* InIdleAnim, UAnimSequence* InWalkAnim, float InMoveSpeedNorm);
+	/** Sets the Idle & Walk locomotion clips, normalized movement speed [0..1], and stride-matched walk play rate. */
+	void SetLocomotionState(UAnimSequence* InIdleAnim, UAnimSequence* InWalkAnim, float InMoveSpeedNorm, float InWalkPlayRate = 1.0f);
+
+	/** Configures an 8-direction Walk/Run/Sprint locomotion set (e.g. Game Animation Sample retargeted to SK_Ashen_MetaHuman). */
+	void SetDirectionalLocomotionSet(const FAshenDirectionalLocomotionSet& InSet);
+
+	/** Selects & crossfades the best directional Walk/Run/Sprint clip from actor-local velocity (cm/s). */
+	void UpdateDirectionalLocomotion(float ForwardSpeed, float RightSpeed, float WalkRefSpeed = 240.f, float RunRefSpeed = 430.f, float SprintRefSpeed = 620.f);
+
+	/** Configures the layered 30-finger Hand Pose override for left & right MetaHuman hands. */
+	void SetHandPoses(EAshenHandPose InLeftHandPose, EAshenHandPose InRightHandPose, float InBlendWeight = 1.0f);
+
+	/** Configures Shoulder-Rest / Weapon Clearance Control based on equipped armor bulk [0..1] & armed state. */
+	void SetWeaponClearanceConfig(float InShoulderBulk, bool bInArmed);
+	float GetWeaponClearanceBulk() const { return WeaponClearanceBulk; }
+	bool IsWeaponClearanceArmed() const { return bWeaponClearanceArmed; }
+
+	EAshenHandPose GetLeftHandPose() const { return LeftHandPose; }
+	EAshenHandPose GetRightHandPose() const { return RightHandPose; }
+	float GetHandPoseBlendWeight() const { return HandPoseBlendWeight; }
+	UAnimSequence* GetCurrentMoveAnim() const { return WalkAnim.Get(); }
+	UAnimSequence* GetCurrentIdleAnim() const { return IdleAnim.Get(); }
 
 	/** Smoothly blends a combat action clip over any active locomotion/previous action. */
 	void PlayCombatAction(UAnimSequence* Sequence, float BlendInSeconds = 0.10f, float BlendOutSeconds = 0.14f, bool bLoop = false, float PlayRate = 1.0f, bool bAutoBlendOut = false);
@@ -118,6 +199,15 @@ public:
 	/** Returns current ragdoll get-up pose blend weight [0..1]. */
 	float GetRagdollRecoveryAlpha() const { return RecoveryBlendAlpha; }
 
+	/** Returns true when the active primary combat action sequence drives capsule translation via Root Motion. */
+	bool IsPrimaryActionUsingRootMotion() const;
+
+	/** Consumes and clears the accumulated root motion delta (mesh-local space) from the latest tick. */
+	FTransform ConsumeRootMotionDelta();
+
+	/** Returns current stride-matched walk playback rate. */
+	float GetWalkPlayRate() const { return WalkPlayRate; }
+
 	/** Resets all action slots, locomotion timers, and apex hold cleanly (used on respawn). */
 	void ResetAnimState();
 
@@ -147,6 +237,12 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> WalkAnim;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> PrevWalkAnim;
+
+	UPROPERTY(Transient)
+	FAshenDirectionalLocomotionSet DirectionalLocomotionSet;
+
 	/** Keeps all UAnimSequence pointers currently referenced by Proxy snapshot alive from GC. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> KeptAliveActionRefs;
@@ -155,9 +251,23 @@ protected:
 
 	float IdleTime = 0.f;
 	float WalkTime = 0.f;
+	float PrevWalkTime = 0.f;
+	float PrevWalkBlendOutAlpha = 0.f;
+	float WalkPlayRate = 1.0f;
 	float MoveSpeedAlpha = 0.f;
 	float TargetMoveSpeedNorm = 0.f;
 	bool bHoldAtApex = false;
+
+	EAshenHandPose LeftHandPose = EAshenHandPose::None;
+	EAshenHandPose RightHandPose = EAshenHandPose::None;
+	float HandPoseBlendWeight = 0.f;
+	float TargetHandPoseBlendWeight = 0.f;
+
+	float WeaponClearanceBulk = 0.f;
+	bool bWeaponClearanceArmed = false;
+
+	FTransform PendingRootMotionDelta = FTransform::Identity;
+	bool bHasPendingRootMotion = false;
 
 	FPoseSnapshot SavedRecoveryPose;
 	float RecoveryBlendAlpha = 0.f;

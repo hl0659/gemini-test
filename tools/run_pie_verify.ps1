@@ -6,7 +6,7 @@
   live torch flicker, and real GPU frame pacing before human PIE handoff.
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $Proj  = "e:\AshenSpire\AshenSpire.uproject"
 $Log   = "e:\AshenSpire\Saved\Logs\PIEVerify.log"
 $Json  = "e:\AshenSpire\Saved\QA\PIEVerify\pie_telemetry.json"

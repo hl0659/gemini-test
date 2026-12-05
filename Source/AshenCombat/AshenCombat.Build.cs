@@ -23,6 +23,8 @@ public class AshenCombat : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"Niagara",
+			"AnimGraphRuntime",
+			"CustomizableObject",
 			"AshenCore"
 		});
 

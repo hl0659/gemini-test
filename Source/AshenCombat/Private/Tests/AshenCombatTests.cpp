@@ -6,18 +6,21 @@
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
 #include "AshenAnimInstance.h"
+#include "AshenHeadAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "AshenDestructibleProp.h"
 #include "AshenDuelWaveDataAsset.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "AshenGameMode.h"
 #include "AshenGameplayAbility.h"
 #include "AshenGameplayTags.h"
 #include "AshenSkillComponent.h"
 #include "AshenSkillDataAsset.h"
+#include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -1242,7 +1245,13 @@ bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameter
 	{
 		WorldWrapper.TickTestWorld(0.02f);
 	}
-	TestTrue(TEXT("Live Enemy blade sweep physically connected and damaged Player Knight"), Knight->GetAttributeSet()->GetHealth() < StartHP - 10.f);
+	const float EndHP = Knight->GetAttributeSet()->GetHealth();
+	const FString DiagMsg = FString::Printf(
+		TEXT("Live Enemy blade sweep physically connected and damaged Player Knight (StartHP=%.1f EndHP=%.1f Dist=%.1f EnemyLoc=%s KnightLoc=%s Phase=%d)"),
+		StartHP, EndHP, FVector::Dist(Enemy->GetActorLocation(), Knight->GetActorLocation()),
+		*Enemy->GetActorLocation().ToCompactString(), *Knight->GetActorLocation().ToCompactString(),
+		static_cast<int32>(Enemy->GetCombatComponent()->GetPhase()));
+	TestTrue(*DiagMsg, EndHP < StartHP - 10.f);
 
 	// 2. 3D Elevation Guard: enemy 200 cm below player (e.g. Sunken Atrium cistern vs. Upper Gallery) must NOT swing at the ceiling!
 	Knight->SetActorLocation(FVector(0.f, 0.f, 300.f), false, nullptr, ETeleportType::TeleportPhysics);
@@ -1361,6 +1370,7 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(FString::Printf(TEXT("Niagara loads: %s"), *Pkg), NS);
 		if (NS)
 		{
+			NS->WaitForCompilationComplete();
 			TestTrue(FString::Printf(TEXT("Niagara system valid: %s"), *Pkg), NS->IsValid());
 		}
 	}
@@ -1528,6 +1538,287 @@ bool FAshenDestructiblePropTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Crate reports destroyed"), Crate->IsDestroyed());
 	TestEqual(TEXT("Intact mesh collision disabled after shatter"), Crate->PropMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
 	TestEqual(TEXT("Spawned 7 sculpted physics debris chunks"), Crate->GetSpawnedDebrisCount(), 7);
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenJohnAshenSpireDualMeshTest,
+	"AshenCombat.JohnAshenSpireDualMeshAndPerspective",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Created test world"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	WorldWrapper.BeginPlayInTestWorld();
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Valid world"), World);
+	if (!World) { return false; }
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* John = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Rival = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(320.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Spawned Player John AshenSpire"), John);
+	TestNotNull(TEXT("Spawned Rival Climber"), Rival);
+	if (!John || !Rival) { return false; }
+
+	USkeletalMeshComponent* BodyMesh = John->GetMesh();
+	TestNotNull(TEXT("Player has full-body GetMesh()"), BodyMesh);
+	TestNotNull(TEXT("Player GetMesh() loaded canonical SkeletalMesh"), BodyMesh ? BodyMesh->GetSkeletalMeshAsset() : nullptr);
+	if (BodyMesh && BodyMesh->GetSkeletalMeshAsset())
+	{
+		// Combined Body + synchronized Head height is ~193 cm (6'4")
+		USkeletalMeshComponent* HeadComp = John->GetFullBodyHeadMeshComp();
+		const bool bHasSplitHead = (HeadComp && HeadComp->GetSkeletalMeshAsset() != nullptr);
+		FBoxSphereBounds CombinedBounds = BodyMesh->GetSkeletalMeshAsset()->GetBounds();
+		if (bHasSplitHead)
+		{
+			CombinedBounds = CombinedBounds + HeadComp->GetSkeletalMeshAsset()->GetBounds();
+		}
+		const float HeightCm = CombinedBounds.BoxExtent.Z * 2.f;
+		TestTrue(FString::Printf(TEXT("John AshenSpire height ~193 cm (6'4\"), got %.1f cm"), HeightCm), HeightCm >= 188.f && HeightCm <= 198.f);
+
+		// Verify 10 ring sockets + bracelets + earrings + scabbards + weapon sockets
+		const TCHAR* ExpectedSockets[] = {
+			TEXT("weapon_r_socket"), TEXT("shield_l_socket"),
+			TEXT("scabbard_hip_l"), TEXT("scabbard_back"),
+			TEXT("ring_thumb_l"), TEXT("ring_index_l"), TEXT("ring_middle_l"), TEXT("ring_ring_l"), TEXT("ring_pinky_l"),
+			TEXT("ring_thumb_r"), TEXT("ring_index_r"), TEXT("ring_middle_r"), TEXT("ring_ring_r"), TEXT("ring_pinky_r"),
+			TEXT("bracelet_l"), TEXT("bracelet_r"), TEXT("earring_l"), TEXT("earring_r"), TEXT("amulet_socket")
+		};
+		for (const TCHAR* Sock : ExpectedSockets)
+		{
+			TestTrue(FString::Printf(TEXT("John socket exists: %s"), Sock), BodyMesh->DoesSocketExist(FName(Sock)));
+		}
+
+		// 1st-Person: full body + collarbone cape visible to owner; ONLY 'head' bone hidden on leader BodyMesh (zero collar cutout tear!)
+		TestFalse(TEXT("Starts in First-Person mode"), John->IsThirdPersonMode());
+		TestFalse(TEXT("Full body mesh visible to owner in 1P look-down"), BodyMesh->bOwnerNoSee);
+		TestTrue(TEXT("Head bone hidden in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+		if (bHasSplitHead)
+		{
+			TestFalse(TEXT("Split MetaHuman Head collarbone cape stays visible in 1P"), HeadComp->bOwnerNoSee);
+			TestEqual(TEXT("Split Head attached to BodyMesh"), HeadComp->GetAttachParent(), static_cast<USceneComponent*>(BodyMesh));
+			TestEqual(TEXT("Split Head driven by C++ CopyPoseFromMesh AnimInstance"), HeadComp->GetAnimClass(), UAshenMetaHumanHeadAnimInstance::StaticClass());
+		}
+		TestFalse(TEXT("Clavicle_r never hidden/pinched in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
+		TestFalse(TEXT("Pelvis/legs remain visible in 1P look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
+	}
+
+	// Toggle manually into Third-Person (free 360-orbit camera detached from character yaw!)
+	John->ToggleThirdPersonCamera();
+	TestTrue(TEXT("Entered Third-Person mode outside combat"), John->IsThirdPersonMode());
+	TestFalse(TEXT("3P free-orbit camera detaches controller yaw from character"), John->bUseControllerRotationYaw);
+	for (int32 i = 0; i < 30; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("Third-Person camera active"), John->GetThirdPersonCamera() && John->GetThirdPersonCamera()->IsActive());
+	TestTrue(TEXT("Camera transition blended near 1.0"), John->GetCameraTransitionAlpha() > 0.90f);
+	if (BodyMesh)
+	{
+		TestFalse(TEXT("Head bone unhidden in 3P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+		TestFalse(TEXT("Upperarm_r unhidden in 3P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+	}
+
+	// Entering combat forces smooth snap back to First-Person & re-locks controller yaw!
+	John->ForceFirstPersonForCombat();
+	TestFalse(TEXT("Combat snap exits Third-Person mode immediately"), John->IsThirdPersonMode());
+	TestTrue(TEXT("1P combat re-locks controller yaw"), John->bUseControllerRotationYaw);
+	for (int32 i = 0; i < 25; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("First-Person camera restored after combat snap"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->IsActive());
+	TestTrue(TEXT("Camera transition returned near 0.0"), John->GetCameraTransitionAlpha() < 0.05f);
+	if (BodyMesh)
+	{
+		TestTrue(TEXT("Head bone re-hidden in 1P after combat snap"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+	}
+
+	// Rival Knight also shares John AshenSpire canonical body + synchronized head
+	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
+	TestNotNull(TEXT("Rival mounted canonical body mesh"), Rival->GetMesh() ? Rival->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+	TestNotNull(TEXT("Rival mounted synchronized MetaHuman head"), Rival->GetRivalHeadMeshComp() ? Rival->GetRivalHeadMeshComp()->GetSkeletalMeshAsset() : nullptr);
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenJohnStep2LocomotionAndHandPosesTest,
+	"AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAshenJohnStep2LocomotionAndHandPosesTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Created test world"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	WorldWrapper.BeginPlayInTestWorld();
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Valid world"), World);
+	if (!World) { return false; }
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* John = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Rival = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(320.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Spawned Player John"), John);
+	TestNotNull(TEXT("Spawned Rival Knight"), Rival);
+	if (!John || !Rival) { return false; }
+
+	UAshenAnimInstance* JohnAnim = Cast<UAshenAnimInstance>(John->GetMesh() ? John->GetMesh()->GetAnimInstance() : nullptr);
+	TestNotNull(TEXT("John has UAshenAnimInstance"), JohnAnim);
+	if (JohnAnim)
+	{
+		// Verify armed default selects upright Combat Idle (A_John_Combat_Idle_01) and sheathing switches cleanly to Neutral Stand Idle!
+		TestNotNull(TEXT("Loaded upright Idle"), JohnAnim->GetCurrentIdleAnim());
+		if (JohnAnim->GetCurrentIdleAnim())
+		{
+			const FString ArmedIdleName = JohnAnim->GetCurrentIdleAnim()->GetName();
+			TestTrue(TEXT("Armed Idle clip is A_John_Combat_Idle_01 or Neutral Stand"),
+				ArmedIdleName.Contains(TEXT("A_John_Combat_Idle_01")) || ArmedIdleName.Contains(TEXT("A_John_Neutral_Stand_Idle_Loop")));
+		}
+		if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
+		{
+			Equip->SetWeaponSheathed(true);
+			John->Tick(0.016f);
+			TestTrue(TEXT("Sheathed Idle clip switches to A_John_Neutral_Stand_Idle_Loop"),
+				JohnAnim->GetCurrentIdleAnim() && JohnAnim->GetCurrentIdleAnim()->GetName().Contains(TEXT("A_John_Neutral_Stand_Idle_Loop")));
+			Equip->SetWeaponSheathed(false);
+			John->Tick(0.016f);
+		}
+
+		// Verify 8-direction velocity selection (Walk F, Strafe R, Backpedal B, Run F, Sprint F)
+		JohnAnim->UpdateDirectionalLocomotion(200.f, 0.f, 220.f, 430.f, 660.f);
+		TestTrue(TEXT("Forward walk selects Walk_Loop_F"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Walk_Loop_F")));
+
+		JohnAnim->UpdateDirectionalLocomotion(0.f, 200.f, 220.f, 430.f, 660.f);
+		TestTrue(TEXT("Right strafe selects Walk_Loop_RL"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Walk_Loop_RL")));
+
+		JohnAnim->UpdateDirectionalLocomotion(-200.f, 0.f, 220.f, 430.f, 660.f);
+		TestTrue(TEXT("Backpedal selects Walk_Loop_B"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Walk_Loop_B")));
+
+		JohnAnim->UpdateDirectionalLocomotion(420.f, 0.f, 220.f, 430.f, 660.f);
+		TestTrue(TEXT("Run forward selects Run_Loop_F"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Run_Loop_F")));
+
+		JohnAnim->UpdateDirectionalLocomotion(640.f, 0.f, 220.f, 430.f, 660.f);
+		TestTrue(TEXT("Sprint forward selects Sprint_Loop_F"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Sprint_Loop_F")));
+
+		// Verify 30-finger Hand Pose layer state transitions (armed default -> ShieldGrip/SwordGrip; sheathed -> RelaxedOpen)
+		TestEqual(TEXT("Player armed defaults to ShieldGrip left hand"), JohnAnim->GetLeftHandPose(), EAshenHandPose::ShieldGrip);
+		TestEqual(TEXT("Player armed defaults to SwordGrip right hand"), JohnAnim->GetRightHandPose(), EAshenHandPose::SwordGrip);
+
+		JohnAnim->SetHandPoses(EAshenHandPose::RelaxedOpen, EAshenHandPose::RelaxedOpen, 1.0f);
+		TestEqual(TEXT("Left hand switches to RelaxedOpen"), JohnAnim->GetLeftHandPose(), EAshenHandPose::RelaxedOpen);
+		TestEqual(TEXT("Right hand switches to RelaxedOpen"), JohnAnim->GetRightHandPose(), EAshenHandPose::RelaxedOpen);
+		TestTrue(TEXT("HandPoseBlendWeight active"), JohnAnim->GetHandPoseBlendWeight() > 0.9f);
+	}
+
+	// Verify Agility-scaled grounded turn rate (Level 1 AGI=10 -> ~200 deg/s; high AGI=40 -> faster!)
+	const float BaseTurnRate = John->ComputeAgilityTurnRateDegPerSec();
+	TestTrue(FString::Printf(TEXT("Level 1 AGI=10 turn rate is grounded (~200 deg/s), got %.1f"), BaseTurnRate), BaseTurnRate >= 185.f && BaseTurnRate <= 215.f);
+	John->GetAttributeSet()->SetAgility(40.f);
+	const float HighAgiTurnRate = John->ComputeAgilityTurnRateDegPerSec();
+	TestTrue(FString::Printf(TEXT("High AGI=40 turn rate scales faster than Level 1 (%.1f > %.1f)"), HighAgiTurnRate, BaseTurnRate), HighAgiTurnRate > BaseTurnRate + 100.f);
+	John->GetAttributeSet()->SetAgility(10.f);
+
+	// Verify 1P Turn-In-Place triggers when player yaw rotates >36 deg while standing still
+	John->SetActorRotation(FRotator(0.f, 65.f, 0.f));
+	WorldWrapper.TickTestWorld(0.02f);
+	TestTrue(TEXT("1P sharp yaw rotation triggers Turn-In-Place footwork"), John->IsTurningInPlace());
+	TestTrue(TEXT("BodyRootYawOffset resists instant turntable spin"), FMath::Abs(John->GetBodyRootYawOffset()) > 20.f);
+
+	// Verify Rival Knight has Sword & Shield visible + 30-finger SwordGrip/ShieldGrip + retargeted SK_Ashen_MetaHuman clips
+	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
+	TestTrue(TEXT("Rival Knight weapon visible in Step 2"), Rival->GetWeaponMeshComp() && Rival->GetWeaponMeshComp()->IsVisible());
+	UAshenAnimInstance* RivalAnim = Cast<UAshenAnimInstance>(Rival->GetMesh() ? Rival->GetMesh()->GetAnimInstance() : nullptr);
+	TestNotNull(TEXT("Rival has UAshenAnimInstance"), RivalAnim);
+	if (RivalAnim)
+	{
+		TestEqual(TEXT("Rival left hand uses ShieldGrip"), RivalAnim->GetLeftHandPose(), EAshenHandPose::ShieldGrip);
+		TestEqual(TEXT("Rival right hand uses SwordGrip"), RivalAnim->GetRightHandPose(), EAshenHandPose::SwordGrip);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenStep3MutableEquipmentScabbardClearanceTest,
+	"AshenCombat.Step3MutableEquipmentScabbardAndClearance",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Created test world"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	WorldWrapper.BeginPlayInTestWorld();
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Valid world"), World);
+	if (!World) { return false; }
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* John = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Rival = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(320.f, 0.f, 120.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Spawned Player John"), John);
+	TestNotNull(TEXT("Spawned Rival Knight"), Rival);
+	if (!John || !Rival) { return false; }
+
+	UAshenEquipmentComponent* PlayerEquip = John->GetEquipmentComponent();
+	TestNotNull(TEXT("Player has UAshenEquipmentComponent"), PlayerEquip);
+	if (PlayerEquip)
+	{
+		// 1. Default loadout: Meshy Quilted Gambeson + Pants + Boots + Gloves + Forma Hip Scabbard (Cloak banked OFF until Phase 2D hero cloak)
+		TestEqual(TEXT("Player defaults to MeshyGambeson chest"), PlayerEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
+		TestTrue(TEXT("Player has Forma Hip Scabbard attached & visible"), PlayerEquip->GetHipScabbardComp() && PlayerEquip->GetHipScabbardComp()->IsVisible());
+		TestFalse(TEXT("Player defaults to no cloak while hero cloak is deferred to Phase 2D"), PlayerEquip->GetLoadout().bCloak);
+		TestFalse(TEXT("Player starts drawn (not sheathed)"), PlayerEquip->IsWeaponSheathed());
+
+		// 2. Live Chest Toggle [J]: MeshyGambeson -> None -> MeshyGambeson (ROG assets purged)
+		TestEqual(TEXT("CycleChestAB #1 -> None"), PlayerEquip->CycleChestAB(), EAshenChestGear::None);
+		TestEqual(TEXT("CycleChestAB #2 -> MeshyGambeson"), PlayerEquip->CycleChestAB(), EAshenChestGear::MeshyGambeson);
+
+		// 3. Full Starter Armor Toggle [K]: ON -> OFF -> ON
+		TestFalse(TEXT("ToggleFullStarterSet strips armor to bare body"), PlayerEquip->ToggleFullStarterSet());
+		TestEqual(TEXT("Bare body chest is None"), PlayerEquip->GetLoadout().Chest, EAshenChestGear::None);
+		TestTrue(TEXT("ToggleFullStarterSet re-equips starter set"), PlayerEquip->ToggleFullStarterSet());
+		TestEqual(TEXT("Restored chest is MeshyGambeson"), PlayerEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
+
+		// 4. Physical Hip Scabbard Sheathe/Draw [U] + Pendulum Sway Impulse
+		TestTrue(TEXT("ToggleWeaponSheathed -> true"), PlayerEquip->ToggleWeaponSheathed());
+		TestTrue(TEXT("Sheathed sword visible inside Forma scabbard"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
+		WorldWrapper.TickTestWorld(0.05f);
+		TestTrue(TEXT("Physical scabbard pendulum reacts to sheathe impulse"), PlayerEquip->GetScabbardSwayAngles().Size() > 0.1f);
+		TestFalse(TEXT("ToggleWeaponSheathed -> false (drawn)"), PlayerEquip->ToggleWeaponSheathed());
+		TestFalse(TEXT("Sheathed sword hidden when drawn"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
+	}
+
+	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance
+	WorldWrapper.TickTestWorld(0.02f);
+	if (UAshenAnimInstance* JohnAnim = Cast<UAshenAnimInstance>(John->GetMesh() ? John->GetMesh()->GetAnimInstance() : nullptr))
+	{
+		TestTrue(TEXT("John WeaponClearanceBulk > 0.5 when wearing Gambeson+Cloak"), JohnAnim->GetWeaponClearanceBulk() >= 0.5f);
+		TestTrue(TEXT("John WeaponClearanceArmed == true when drawn"), JohnAnim->IsWeaponClearanceArmed());
+	}
+
+	// 6. Shared Gear Rule: Rival Knight mounts the exact same UAshenEquipmentComponent with shared Starter Gear + Scabbard!
+	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
+	UAshenEquipmentComponent* RivalEquip = Rival->GetEquipmentComponent();
+	TestNotNull(TEXT("Rival Knight has shared UAshenEquipmentComponent"), RivalEquip);
+	if (RivalEquip)
+	{
+		TestEqual(TEXT("Rival wears shared MeshyGambeson"), RivalEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
+		TestTrue(TEXT("Rival wears shared Forma Hip Scabbard"), RivalEquip->GetHipScabbardComp() && RivalEquip->GetHipScabbardComp()->IsVisible());
+		TestTrue(TEXT("Rival wears shared Starter Belt"), RivalEquip->GetLoadout().bBelt);
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

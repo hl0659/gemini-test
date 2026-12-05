@@ -1,16 +1,16 @@
 ﻿<#
 .SYNOPSIS
   Builds /Game/Maps/L_KitGym (Kit v1 PBR + 3 Forma Modular Blocks + Neutral & Torchlight Bays)
-  under real UE 5.8 DX12 Lumen (-RenderOffScreen -NoTextureStreaming) and enforces 0 SM6 errors.
+  under real UE 5.9 DX12 Lumen (-RenderOffScreen -NoTextureStreaming) and enforces 0 SM6 errors.
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $Proj  = "e:\AshenSpire\AshenSpire.uproject"
 $Py    = "e:\AshenSpire\tools\ue5_build_kit_gym.py"
 $Log   = "e:\AshenSpire\Saved\Logs\KitGym.log"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
-Write-Host "[KIT_GYM] Running UE 5.8 DX12 Lumen Kit v1 Importer & Dual-Lighting Capture..."
+Write-Host "[KIT_GYM] Running UE 5.9 DX12 Lumen Kit v1 Importer & Dual-Lighting Capture..."
 & $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null
 
 $saveErrors = Select-String -Path $Log -Pattern "LogSavePackage: Error|failed to save|Error moving file"

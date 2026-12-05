@@ -200,7 +200,7 @@ void AAshenHUD::DrawHUD()
 		DrawText(TEXT("Press [G] to Reset Enemy & Refresh Cooldowns / Mana"), FLinearColor(0.75f, 0.80f, 0.84f, 0.88f), 36.f, 166.f, GEngine->GetSmallFont(), 0.90f);
 	}
 
-	DrawText(TEXT("[H] Weapon Inspect   |   Stage 2 Pillar 2 (MetaSounds + Niagara VFX)"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, bIsGauntletMode ? 190.f : 170.f, GEngine->GetSmallFont(), 0.95f);
+	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, bIsGauntletMode ? 190.f : 170.f, GEngine->GetSmallFont(), 0.90f);
 
 	// 4b. Top-Center Gauntlet Wave Status & Transition / Victory Banners
 	if (bIsGauntletMode)

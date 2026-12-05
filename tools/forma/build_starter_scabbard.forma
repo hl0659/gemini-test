@@ -1,0 +1,137 @@
+units("cm")
+
+# ==============================================================================
+# Ashen Spire — Floor 1 Starter Longsword Hip Scabbard (Forma-Pipe Hard-Surface)
+# Engineered to match SM_Weapon_KnightLongsword_01 (Oakeshott Type XVIIIb):
+#   - Blade Z = 9.5 .. 100.5 cm (length 91.0 cm, root half-width 2.45 cm)
+#   - Local coordinate convention:
+#       Origin (0, 0, 0) = upper suspension locket ring center (mounts to scabbard_hip_l)
+#       Blade cavity extends along -Z (Z = +6.0 throat mouth down to Z = -87.5 chape tip)
+#       Blade flat width along X, thickness along Y
+# ==============================================================================
+
+def scabbard_ring(hw, ht, n=20) = [
+    (hw * cos(2 * pi * k / n), ht * sin(2 * pi * k / n))
+    for k in range(n)
+]
+
+def rounded_lens(hw, ht) = [
+    (hw,          0.0),
+    (hw * 0.88,   ht * 0.56),
+    (hw * 0.54,   ht * 0.90),
+    (0.0,         ht),
+    (-hw * 0.54,  ht * 0.90),
+    (-hw * 0.88,  ht * 0.56),
+    (-hw,         0.0),
+    (-hw * 0.88, -ht * 0.56),
+    (-hw * 0.54, -ht * 0.90),
+    (0.0,        -ht),
+    (hw * 0.54,  -ht * 0.90),
+    (hw * 0.88,  -ht * 0.56)
+]
+
+# ------------------------------------------------------------------
+# 1. WOOD-CORE OILED LEATHER SCABBARD BODY (Z = +4.5 down to -85.0 cm)
+#    Subtle longitudinal ridge + stitched leather wrap taper matching XVIIIb blade
+# ------------------------------------------------------------------
+scabbard_leather = loft([
+    (  4.5, rounded_lens(3.10, 0.98)),
+    (  2.0, rounded_lens(3.06, 0.96)),
+    ( -4.0, rounded_lens(2.98, 0.94)),
+    (-14.0, rounded_lens(2.86, 0.90)),
+    (-26.0, rounded_lens(2.72, 0.86)),
+    (-38.0, rounded_lens(2.58, 0.82)),
+    (-50.0, rounded_lens(2.40, 0.77)),
+    (-62.0, rounded_lens(2.14, 0.70)),
+    (-72.0, rounded_lens(1.76, 0.62)),
+    (-80.0, rounded_lens(1.30, 0.52)),
+    (-85.0, rounded_lens(0.86, 0.42))
+]) | smooth(angle=40, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.14, 0.10, 0.07), metallic=0.0, roughness=0.60)
+
+# Darkened recessed throat lip interior cap (so mouth looks hollowed, not solid)
+mouth_recess = loft([
+    ( 5.8, rounded_lens(2.68, 0.68)),
+    ( 5.4, rounded_lens(2.60, 0.62)),
+    ( 4.0, rounded_lens(2.45, 0.50))
+]) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.04, 0.04, 0.045), metallic=0.35, roughness=0.88)
+
+# ------------------------------------------------------------------
+# 2. AGED BRONZE THROAT LOCKET, MID-BAND & CHAPE TIP FINIAL
+# ------------------------------------------------------------------
+# Upper throat locket collar (Z = +1.0 .. +6.0 cm) with subtle flared rain-guard lip
+_locket = loft([
+    ( 0.8, rounded_lens(3.22, 1.12)),
+    ( 1.2, rounded_lens(3.32, 1.20)),
+    ( 5.2, rounded_lens(3.36, 1.22)),
+    ( 5.9, rounded_lens(3.52, 1.32)),
+    ( 6.2, rounded_lens(3.40, 1.24))
+])
+
+# Upper suspension band around Z = -4.0 cm (origin band)
+_upper_band = loft([
+    (-5.6, rounded_lens(3.14, 1.06)),
+    (-5.2, rounded_lens(3.24, 1.16)),
+    (-2.8, rounded_lens(3.26, 1.17)),
+    (-2.4, rounded_lens(3.16, 1.08))
+])
+
+# Lower suspension band around Z = -28.0 cm (for angled two-point belt hang)
+_lower_band = loft([
+    (-29.5, rounded_lens(2.84, 0.98)),
+    (-29.1, rounded_lens(2.95, 1.08)),
+    (-26.9, rounded_lens(2.97, 1.09)),
+    (-26.5, rounded_lens(2.86, 0.99))
+])
+
+# Lower tapered metal chape protecting the tip (Z = -71.5 .. -88.2 cm) + faceted terminal knob
+_chape_sleeve = loft([
+    (-71.5, rounded_lens(1.94, 0.72)),
+    (-72.0, rounded_lens(2.02, 0.78)),
+    (-78.0, rounded_lens(1.62, 0.66)),
+    (-83.5, rounded_lens(1.14, 0.54)),
+    (-86.8, rounded_lens(0.72, 0.44)),
+    (-88.2, rounded_lens(0.32, 0.28))
+])
+
+_chape_finial = revolve([
+    (0.18, -90.4),
+    (0.52, -89.9),
+    (0.76, -89.1),
+    (0.62, -88.3),
+    (0.36, -87.9)
+], segs=8) | scale(1.0, 0.85, 1.0)
+
+bronze_fittings = _locket | add(_upper_band) | add(_lower_band) | add(_chape_sleeve) | add(_chape_finial) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedBronze", color=(0.38, 0.30, 0.16), metallic=0.86, roughness=0.38)
+
+# ------------------------------------------------------------------
+# 3. WROUGHT IRON THROAT REINFORCEMENT (Clean, zero dangling unconnected rings!)
+# ------------------------------------------------------------------
+# Subtle decorative wrought-iron throat ridge fitting flush on the brass locket
+_throat_strap = box(1.0, 2.38, 4.2, at=(0.0, 0.0, 3.4)) | bevel(all, 0.2, segs=2)
+
+iron_hardware = _throat_strap | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.14, 0.15, 0.16), metallic=0.88, roughness=0.44)
+
+# Twin boiled-leather suspension loops wrapping the locket & lower band
+_wrap_top = loft([
+    (-6.4, rounded_lens(3.22, 1.15)),
+    (-5.8, rounded_lens(3.26, 1.18)),
+    (-1.8, rounded_lens(3.29, 1.20)),
+    (-1.2, rounded_lens(3.22, 1.14))
+])
+_wrap_bot = loft([
+    (-30.2, rounded_lens(2.92, 1.05)),
+    (-29.7, rounded_lens(2.98, 1.10)),
+    (-26.3, rounded_lens(3.00, 1.11)),
+    (-25.8, rounded_lens(2.92, 1.05))
+])
+
+# ------------------------------------------------------------------
+# 4. COMPACT LEATHER BELT-FROG SLEEVE (Wraps cleanly from upper band straight up to Waist Belt!)
+# ------------------------------------------------------------------
+_frog_loop = loft([
+    (-5.8, [(2.5, -0.50), (3.9, -0.50), (3.9, 0.50), (2.5, 0.50)]),
+    ( 0.0, [(2.8, -0.52), (4.4, -0.52), (4.4, 0.52), (2.8, 0.52)]),
+    ( 6.8, [(2.6, -0.50), (4.3, -0.50), (4.3, 0.50), (2.6, 0.50)])
+])
+
+leather_wraps = _wrap_top | add(_wrap_bot) | add(_frog_loop) | smooth(angle=40, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.11, 0.08, 0.06), metallic=0.0, roughness=0.68)

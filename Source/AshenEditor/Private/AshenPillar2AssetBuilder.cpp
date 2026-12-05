@@ -1,6 +1,8 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenPillar2AssetBuilder.h"
+#include "Containers/Ticker.h"
+#include "Tickable.h"
 #include "EngineUtils.h"
 #include "NiagaraComponent.h"
 
@@ -12,6 +14,9 @@
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "Animation/Skeleton.h"
 #include "EditorAssetLibrary.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Materials/Material.h"
@@ -1393,7 +1398,10 @@ void UAshenPillar2AssetBuilder::AdvanceWorldForVideoCapture(UWorld* World, float
 		return;
 	}
 
-	// Advance UWorld clocks driving MaterialExpressionTime (flipbooks, optical flow, heat haze, spells)
+	// Advance UWorld clocks & frame counter so MaterialExpressionTime AND MetaHuman GPUSkinCache
+	// update on every offscreen frame (GPUSkinCache deduplicates updates when GFrameNumber is unchanged!)
+	++GFrameNumber;
+	++GFrameCounter;
 	World->TimeSeconds += DeltaSeconds;
 	World->UnpausedTimeSeconds += DeltaSeconds;
 	World->RealTimeSeconds += DeltaSeconds;
@@ -1401,6 +1409,11 @@ void UAshenPillar2AssetBuilder::AdvanceWorldForVideoCapture(UWorld* World, float
 	World->DeltaTimeSeconds = DeltaSeconds;
 	World->DeltaRealTimeSeconds = DeltaSeconds;
 
+	// Pump core ticker + Game TickableObjects (never recurse FTickableEditorObject::TickObjects from inside Python Executer!)
+	FTSTicker::GetCoreTicker().Tick(DeltaSeconds);
+	FTickableGameObject::TickObjects(World, LEVELTICK_All, false, DeltaSeconds);
+
+	TArray<USkeletalMeshComponent*> AllTickedLeaders;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
@@ -1428,7 +1441,6 @@ void UAshenPillar2AssetBuilder::AdvanceWorldForVideoCapture(UWorld* World, float
 
 		// Advance looping SingleNode skeletal animations (Gate 3 monsters, rivals, FP Knight arms)
 		TInlineComponentArray<USkeletalMeshComponent*> SkelComps(Actor);
-		TArray<USkeletalMeshComponent*, TInlineAllocator<4>> TickedLeaders;
 		for (USkeletalMeshComponent* Skel : SkelComps)
 		{
 			if (Skel && Skel->IsVisible() && Skel->GetAnimationMode() == EAnimationMode::AnimationSingleNode && Skel->IsPlaying())
@@ -1438,18 +1450,46 @@ void UAshenPillar2AssetBuilder::AdvanceWorldForVideoCapture(UWorld* World, float
 				Skel->UpdateComponentToWorld();
 				Skel->UpdateChildTransforms();
 				Skel->MarkRenderDynamicDataDirty();
-				TickedLeaders.Add(Skel);
+				AllTickedLeaders.Add(Skel);
 			}
 		}
+	}
 
-		// Sync any modular LeaderPose follower armor slots (e.g. SKM_Rival_Helm/Cuirass/Arms/Greaves)
-		if (TickedLeaders.Num() > 0)
+	// Second pass across ALL actors so multi-actor LeaderPose followers AND CopyPoseFromMesh heads stay locked!
+	if (AllTickedLeaders.Num() > 0)
+	{
+		for (TActorIterator<AActor> It(World); It; ++It)
 		{
+			AActor* Actor = *It;
+			if (!Actor || Actor->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			TInlineComponentArray<USkeletalMeshComponent*> SkelComps(Actor);
 			for (USkeletalMeshComponent* Follower : SkelComps)
 			{
-				if (Follower && Follower->LeaderPoseComponent.IsValid() && TickedLeaders.Contains(Follower->LeaderPoseComponent.Get()))
+				if (!Follower)
+				{
+					continue;
+				}
+				if (Follower->LeaderPoseComponent.IsValid() && AllTickedLeaders.Contains(Follower->LeaderPoseComponent.Get()))
 				{
 					Follower->UpdateFollowerComponent();
+					Follower->UpdateComponentToWorld();
+					Follower->MarkRenderDynamicDataDirty();
+				}
+				else if (Follower->GetAnimationMode() == EAnimationMode::AnimationBlueprint && Follower->GetAttachParent() && AllTickedLeaders.Contains(Cast<USkeletalMeshComponent>(Follower->GetAttachParent())))
+				{
+					Follower->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+					Follower->bEnableUpdateRateOptimizations = false;
+					Follower->SetForcedLOD(1);
+					Follower->SetUpdateAnimationInEditor(true);
+					if (!Follower->GetAnimInstance() && Follower->GetAnimClass())
+					{
+						Follower->InitAnim(true);
+					}
+					Follower->TickAnimation(DeltaSeconds, false);
+					Follower->RefreshBoneTransforms();
 					Follower->UpdateComponentToWorld();
 					Follower->MarkRenderDynamicDataDirty();
 				}
@@ -1458,4 +1498,64 @@ void UAshenPillar2AssetBuilder::AdvanceWorldForVideoCapture(UWorld* World, float
 	}
 
 	World->SendAllEndOfFrameUpdates();
+}
+
+bool UAshenPillar2AssetBuilder::UpsertSkeletalMeshSocket(
+	USkeletalMesh* Mesh,
+	FName SocketName,
+	FName BoneName,
+	FVector RelativeLocation,
+	FRotator RelativeRotation,
+	FVector RelativeScale)
+{
+	if (!Mesh || SocketName.IsNone() || BoneName.IsNone())
+	{
+		return false;
+	}
+
+	USkeleton* Skeleton = Mesh->GetSkeleton();
+	if (!Skeleton)
+	{
+		return false;
+	}
+
+	Skeleton->Modify();
+	USkeletalMeshSocket* SkelSock = Skeleton->FindSocket(SocketName);
+	if (!SkelSock)
+	{
+		SkelSock = NewObject<USkeletalMeshSocket>(Skeleton, SocketName);
+		SkelSock->SocketName = SocketName;
+		Skeleton->Sockets.Add(SkelSock);
+	}
+	SkelSock->BoneName = BoneName;
+	SkelSock->RelativeLocation = RelativeLocation;
+	SkelSock->RelativeRotation = RelativeRotation;
+	SkelSock->RelativeScale = RelativeScale;
+	Skeleton->MarkPackageDirty();
+
+	// Also sync any mesh-level override socket if present, or remove duplicates so Skeleton socket is authoritative
+	Mesh->Modify();
+	if (USkeletalMeshSocket* MeshSock = Mesh->FindSocket(SocketName))
+	{
+		MeshSock->BoneName = BoneName;
+		MeshSock->RelativeLocation = RelativeLocation;
+		MeshSock->RelativeRotation = RelativeRotation;
+		MeshSock->RelativeScale = RelativeScale;
+	}
+	Mesh->RebuildSocketMap();
+	Mesh->MarkPackageDirty();
+	return Mesh->FindSocket(SocketName) != nullptr;
+}
+
+bool UAshenPillar2AssetBuilder::AssignSkeletalMeshSkeleton(USkeletalMesh* Mesh, USkeleton* NewSkeleton)
+{
+	if (!Mesh || !NewSkeleton)
+	{
+		return false;
+	}
+	Mesh->Modify();
+	Mesh->SetSkeleton(NewSkeleton);
+	Mesh->RebuildSocketMap();
+	Mesh->MarkPackageDirty();
+	return Mesh->GetSkeleton() == NewSkeleton;
 }

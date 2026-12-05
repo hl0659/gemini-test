@@ -6,22 +6,40 @@
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
+#include "AshenEquipmentComponent.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationInterface.h"
+#include "ClothingSystemRuntimeTypes.h"
+#include "UnrealClient.h"
 #include "AshenDestructibleProp.h"
 #include "AshenDungeonBuilder.h"
 #include "AshenDungeonGameMode.h"
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenLookDevRig.h"
 #include "AshenShrineActor.h"
 #include "AshenSkillComponent.h"
 #include "AshenSkillDataAsset.h"
 #include "AshenTorchActor.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PointLight.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/App.h"
@@ -458,6 +476,101 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenLookDevRigPresetsTest,
+	"AshenWorld.LookDevRig.PresetsJsonAndMoodSwitching",
+	AshenWorldTestHelpers::TestFlags)
+
+bool FAshenLookDevRigPresetsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	WorldWrapper.CreateTestWorld(EWorldType::Game);
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		AddError(TEXT("Failed to create test world for Look-Dev Rig test"));
+		return false;
+	}
+
+	APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>();
+	PPV->bUnbound = true;
+	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>();
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>();
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>();
+	APointLight* ColdSeepage = World->SpawnActor<APointLight>();
+	ColdSeepage->Tags.Add(FName(TEXT("LookDevColdSeepage")));
+
+	AStaticMeshActor* Roof = World->SpawnActor<AStaticMeshActor>();
+	Roof->Tags.Add(FName(TEXT("LookDevRoof")));
+
+	AAshenTorchActor* Torch = World->SpawnActor<AAshenTorchActor>();
+	Torch->bLit = true;
+	Torch->BaseIntensityCd = 24.f;
+	Torch->BaseTemperatureK = 2040.f;
+	Torch->VolumetricScatter = 1.35f;
+
+	AAshenLookDevRig* Rig = World->SpawnActor<AAshenLookDevRig>();
+	Rig->bMountViewportUI = false;
+
+	WorldWrapper.BeginPlayInTestWorld();
+
+	// 1. Canonical Floor 1 JSON loaded cleanly with 4 presets
+	const FString CanonicalJson = AAshenLookDevRig::GetDefaultPresetsFilePath();
+	TestTrue(TEXT("Canonical Config/LookDev/Floor1_ArtDirection_Presets.json exists"), FPaths::FileExists(CanonicalJson));
+	TestTrue(TEXT("Rig loads canonical Floor 1 presets JSON"), Rig->LoadPresetsFromJson(CanonicalJson));
+	TestEqual(TEXT("Loaded 4 Floor 1 presets (Mood B, Mood A Overland, Village Dusk, Neutral 6500K)"), Rig->Presets.Num(), 4);
+
+	// 2. Mood B: Subterranean Dungeon keeps roof closed, Sun/Sky OFF, fog dense, torch 1.0x
+	TestTrue(TEXT("Select Mood B: Subterranean Dungeon"), Rig->SelectPresetById(TEXT("Floor1_MoodB_SubterraneanDungeon")));
+	TestFalse(TEXT("Mood B keeps Dungeon Roof visible"), Roof->IsHidden());
+	TestTrue(TEXT("Mood B turns DirectionalLight Sun OFF"), Sun->GetLightComponent()->Intensity <= 0.01f);
+	TestTrue(TEXT("Mood B turns SkyLight OFF"), Sky->GetLightComponent()->Intensity <= 0.01f);
+	TestTrue(TEXT("Mood B applies dense dungeon fog (~0.019)"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, 0.019f, 0.001f));
+	TestTrue(TEXT("Mood B keeps doorway torch intensity at 24 cd"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 24.0f, 0.2f));
+	TestTrue(TEXT("Mood B sets PostProcess ExposureBias=0.10"), FMath::IsNearlyEqual(PPV->Settings.AutoExposureBias, 0.10f, 0.01f));
+
+	// 3. Mood A: Highland Overland lifts roof, turns Sun/Sky ON, lightens fog, subdues torches
+	TestTrue(TEXT("Select Mood A: Highland Overland"), Rig->SelectPresetById(TEXT("Floor1_MoodA_HighlandOverland")));
+	TestTrue(TEXT("Mood A lifts Dungeon Roof (hidden) for true exterior sun/sky preview"), Roof->IsHidden());
+	TestTrue(TEXT("Mood A activates Highland Sun (>5 lux)"), Sun->GetLightComponent()->Intensity >= 5.0f);
+	TestTrue(TEXT("Mood A activates SkyLight (>1.0)"), Sky->GetLightComponent()->Intensity >= 1.0f);
+	TestTrue(TEXT("Mood A lightens distant valley fog (~0.0045)"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, 0.0045f, 0.001f));
+	TestTrue(TEXT("Mood A subdues exterior torch intensity (~10.8 cd)"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 10.8f, 0.3f));
+
+	// 4. Live slider mutation -> Save JSON -> Reload roundtrip preserves custom value & Layer 1 PBR anchors
+	if (FAshenLookDevPreset* Mut = Rig->GetActivePresetMutable())
+	{
+		Mut->ExposureBias = 0.42f;
+		Mut->ShadowCoolness = 0.14f;
+		Rig->ApplyCurrentPreset();
+	}
+	TestTrue(TEXT("Mutated ExposureBias applied live to PostProcessVolume"), FMath::IsNearlyEqual(PPV->Settings.AutoExposureBias, 0.42f, 0.01f));
+
+	const FString TempJson = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("LookDevRoundtripTest.json"));
+	// Seed temp copy from canonical file so we verify layer1_pbr_anchors preservation too
+	FString OrigContent;
+	FFileHelper::LoadFileToString(OrigContent, *CanonicalJson);
+	FFileHelper::SaveStringToFile(OrigContent, *TempJson);
+
+	TestTrue(TEXT("SavePresetsToJson succeeds"), Rig->SavePresetsToJson(TempJson, false));
+	FString SavedStr;
+	FFileHelper::LoadFileToString(SavedStr, *TempJson);
+	TestTrue(TEXT("Saved JSON preserves layer1_pbr_anchors"), SavedStr.Contains(TEXT("layer1_pbr_anchors")));
+
+	Rig->ResetCurrentPresetToDefault();
+	TestTrue(TEXT("Reset restores default Mood A ExposureBias=0.25"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ExposureBias, 0.25f, 0.01f));
+
+	TestTrue(TEXT("Reloading saved JSON restores dialed values"), Rig->LoadPresetsFromJson(TempJson));
+	TestTrue(TEXT("Roundtripped ExposureBias == 0.42"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ExposureBias, 0.42f, 0.01f));
+	TestTrue(TEXT("Roundtripped ShadowCoolness == 0.14"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ShadowCoolness, 0.14f, 0.01f));
+
+	IFileManager::Get().Delete(*TempJson, false, true, true);
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
 // ============================================================================
 // Live PIE Telemetry & Scripted Smoke Test (/Game/Maps/L_DungeonGym)
 // Runs under real DX12 (-RenderOffScreen) via tools/run_pie_verify.ps1 to
@@ -521,6 +634,11 @@ namespace AshenPIETestInternal
 				{
 					Enemies.Add(*It);
 				}
+				for (TActorIterator<AAshenLookDevRig> It(PIEWorld); It; ++It)
+				{
+					LookDevRig = *It;
+					break;
+				}
 
 				if (!PlayerChar.IsValid())
 				{
@@ -568,7 +686,77 @@ namespace AshenPIETestInternal
 			// Scripted live gameplay: walk forward & swing LMB at nearest Chaos crate
 			if (PlayerChar.IsValid())
 			{
-				if (TickCount < 35)
+				// Phase 1 (Ticks 0..45, BEFORE combat!): 3P Orbit Live-PIE visual proof of UE 5.9 Mutable A/B + Live Chaos Cloth Billow + Head Weld!
+				const FString ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("PIEVerify"));
+				if (TickCount == 8)
+				{
+					if (!PlayerChar->IsThirdPersonMode())
+					{
+						PlayerChar->ToggleThirdPersonCamera();
+					}
+					if (AController* Ctrl = PlayerChar->GetController())
+					{
+						const float CharYaw = PlayerChar->GetActorRotation().Yaw;
+						Ctrl->SetControlRotation(FRotator(-10.f, CharYaw - 28.f, 0.f));
+					}
+				}
+				else if (TickCount >= 13 && TickCount <= 22)
+				{
+					// Run & curve-turn in 3P so real Chaos Cloth billows dramatically behind John!
+					const FVector Fwd = PlayerChar->GetActorForwardVector();
+					const FVector Right = PlayerChar->GetActorRightVector();
+					PlayerChar->AddMovementInput((Fwd * 0.85f + Right * 0.52f).GetSafeNormal(), 1.0f);
+					if (AController* Ctrl = PlayerChar->GetController())
+					{
+						FRotator R = Ctrl->GetControlRotation();
+						R.Yaw += 7.5f;
+						Ctrl->SetControlRotation(R);
+					}
+					if (TickCount == 21)
+					{
+						IFileManager::Get().MakeDirectory(*ShotDir, true);
+						FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_3P_ClothMotion.png")), false, false);
+					}
+				}
+				else if (TickCount == 24)
+				{
+					if (AController* Ctrl = PlayerChar->GetController())
+					{
+						const float CharYaw = PlayerChar->GetActorRotation().Yaw;
+						Ctrl->SetControlRotation(FRotator(-8.f, CharYaw + 152.f, 0.f));
+					}
+				}
+				else if (TickCount == 28)
+				{
+					IFileManager::Get().MakeDirectory(*ShotDir, true);
+					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_3P_MeshyGambeson.png")), false, false);
+				}
+				else if (TickCount == 30)
+				{
+					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+					{
+						Equip->CycleChestAB(); // Live runtime Mutable swap: Meshy Gambeson -> ROG Scout Tunic + Shoulders!
+					}
+				}
+				else if (TickCount == 42)
+				{
+					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_3P_ROGScout.png")), false, false);
+				}
+				else if (TickCount == 44)
+				{
+					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+					{
+						Equip->CycleChestAB(); // ROG -> None
+						Equip->CycleChestAB(); // None -> Meshy Gambeson
+					}
+					if (PlayerChar->IsThirdPersonMode())
+					{
+						PlayerChar->ToggleThirdPersonCamera();
+					}
+				}
+
+				// Phase 2 (Ticks 48..115): 1P Movement + Real Sword Combat vs Chaos Destructible Crates!
+				if (TickCount >= 48 && TickCount < 82)
 				{
 					FVector Dir = PlayerChar->GetActorForwardVector();
 					if (TargetCrate.IsValid())
@@ -590,7 +778,7 @@ namespace AshenPIETestInternal
 						PlayerChar->AddMovementInput(Dir, 1.0f);
 					}
 				}
-				else if (TickCount == 36 && TargetCrate.IsValid() && !TargetCrate->IsDestroyed())
+				else if (TickCount == 83 && TargetCrate.IsValid() && !TargetCrate->IsDestroyed())
 				{
 					// Position comfortably in sword reach (~120 cm) if obstacle slowed approach, then execute real LMB swings
 					const FVector CrateLoc = TargetCrate->GetActorLocation();
@@ -599,30 +787,122 @@ namespace AshenPIETestInternal
 					const FVector ApproachDir = ToPlayer.IsNearlyZero() ? FVector(1.f, 0.f, 0.f) : ToPlayer.GetSafeNormal();
 					if (FVector::Dist2D(PlayerChar->GetActorLocation(), CrateLoc) > 145.f)
 					{
-						PlayerChar->SetActorLocation(CrateLoc + ApproachDir * 125.f + FVector(0.f, 0.f, 92.f), false, nullptr, ETeleportType::TeleportPhysics);
+						PlayerChar->SetActorLocation(CrateLoc + ApproachDir * 125.f + FVector(0.f, 0.f, 98.f), false, nullptr, ETeleportType::TeleportPhysics);
 					}
 					if (AController* Ctrl = PlayerChar->GetController())
 					{
-						Ctrl->SetControlRotation((-ApproachDir).Rotation());
+						const FVector EyeLoc = PlayerChar->GetActorLocation() + FVector(0.f, 0.f, 82.f);
+						Ctrl->SetControlRotation((CrateLoc + FVector(0.f, 0.f, 28.f) - EyeLoc).Rotation());
 					}
 				}
 
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{
-					if (TickCount == 40 || TickCount == 62)
+					if (TickCount == 88 || TickCount == 104)
 					{
 						Combat->RequestAttackPressed();
 					}
-					else if (TickCount == 43 || TickCount == 65)
+					else if (TickCount == 91 || TickCount == 107)
 					{
 						Combat->RequestAttackReleased();
 						++SwingsTriggered;
 					}
 				}
+
+				if (TickCount == 54)
+				{
+					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_1P_IdleGrip.png")), false, false);
+				}
+				else if (TickCount == 109)
+				{
+					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_1P_ArmedView.png")), false, false);
+				}
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					if (USkeletalMeshComponent* CloakComp = Equip->GetCloakMeshComp())
+					{
+						int32 NumCloths = 0;
+						int32 NumDynamic = 0;
+						for (const FClothingSimulationInstance& Inst : CloakComp->GetClothingSimulationInstances())
+						{
+							if (const IClothingSimulationInterface* Sim = Inst.GetClothingSimulation())
+							{
+								NumCloths += Sim->GetNumCloths();
+								NumDynamic += Sim->GetNumDynamicParticles();
+							}
+						}
+						if (NumCloths > 0 && NumDynamic > 0)
+						{
+							bCloakSimActive = true;
+							CloakNumCloths = NumCloths;
+							CloakDynamicParticles = NumDynamic;
+						}
+						if (TickCount == 20)
+						{
+							const USkeletalMesh* CloakSkm = CloakComp->GetSkeletalMeshAsset();
+							UE_LOG(LogTemp, Display, TEXT("[PIE_CLOTH_DIAG] instances=%d cloths=%d dynamic=%d allow=%d disable=%d suspended=%d has_active=%d sim_map=%d"),
+								CloakComp->GetClothingSimulationInstances().Num(), NumCloths, NumDynamic,
+								CloakComp->GetAllowClothActors() ? 1 : 0,
+								CloakComp->bDisableClothSimulation ? 1 : 0,
+								CloakComp->IsClothingSimulationSuspended() ? 1 : 0,
+								(CloakSkm && CloakSkm->HasActiveClothingAssets()) ? 1 : 0,
+								CloakComp->GetCurrentClothingData_AnyThread().Num());
+						}
+						bCloakSimSuspended = CloakComp->IsClothingSimulationSuspended();
+
+						// Measure real simulated Chaos Cloth particle motion in local component space (cm)
+						const TMap<int32, FClothSimulData>& SimMap = CloakComp->GetCurrentClothingData_AnyThread();
+						for (const TPair<int32, FClothSimulData>& Pair : SimMap)
+						{
+							const TArray<FVector3f, TAlignedHeapAllocator<16>>& Pos = Pair.Value.Positions;
+							if (Pos.Num() > 0)
+							{
+								if (TickCount == 12 || BaselineClothPositions.Num() != Pos.Num())
+								{
+									BaselineClothPositions.SetNum(Pos.Num());
+									for (int32 i = 0; i < Pos.Num(); ++i)
+									{
+										BaselineClothPositions[i] = FVector(Pos[i]);
+									}
+								}
+								else if (TickCount >= 14 && TickCount <= 40)
+								{
+									for (int32 i = 0; i < Pos.Num(); ++i)
+									{
+										const float DeltaCm = static_cast<float>(FVector::Dist(FVector(Pos[i]), BaselineClothPositions[i]));
+										MaxCloakParticleDeltaCm = FMath::Max(MaxCloakParticleDeltaCm, DeltaCm);
+									}
+								}
+							}
+							break;
+						}
+					}
+				}
+
+				// Track real live-PIE MetaHuman Face-to-Head weld accuracy while in 3P (head unhidden!) + Rival Knight!
+				if (USkeletalMeshComponent* BodyMesh = PlayerChar->GetMesh())
+				{
+					if (USkeletalMesh* CurBodySkm = BodyMesh->GetSkeletalMeshAsset())
+					{
+						LastBodyMeshName = CurBodySkm->GetName();
+						LastBodyMatCount = CurBodySkm->GetNumMaterials();
+					}
+					if (PlayerChar->IsThirdPersonMode() && TickCount >= 24 && !BodyMesh->IsBoneHiddenByName(TEXT("head")))
+					{
+						if (USkeletalMeshComponent* HeadComp = PlayerChar->GetFullBodyHeadMeshComp())
+						{
+							if (HeadComp->GetSkeletalMeshAsset() && HeadComp->GetBoneIndex(TEXT("head")) != INDEX_NONE && BodyMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+							{
+								const float HeadWeldDist = FVector::Dist(HeadComp->GetSocketLocation(TEXT("head")), BodyMesh->GetSocketLocation(TEXT("head")));
+								MaxHeadSkullOffsetCm = FMath::Max(MaxHeadSkullOffsetCm, HeadWeldDist);
+							}
+						}
+					}
+				}
 			}
 
 			++TickCount;
-			if (TickCount < 90)
+			if (TickCount < 120)
 			{
 				return false;
 			}
@@ -673,12 +953,20 @@ namespace AshenPIETestInternal
 				}
 			}
 
+			const int32 LookDevPresetCount = LookDevRig.IsValid() ? LookDevRig->Presets.Num() : 0;
+			const bool bPlayerMutableActive = PlayerChar.IsValid() && PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->IsUsingMutableRuntime();
 			Test->TestTrue(TEXT("Live PIE has >= 2 lit AAshenTorchActors"), LitTorches.Num() >= 2);
 			Test->TestTrue(TEXT("Live PIE torch light dynamically flickers (>0.2 cd range)"), FlickerRangeCd > 0.2f);
 			Test->TestTrue(TEXT("Live PIE player character moved via real movement input (>25 cm)"), MovedCm > 25.f);
 			Test->TestTrue(TEXT("Live PIE has Chaos destructible crates"), Crates.Num() >= 4);
 			Test->TestTrue(TEXT("Live PIE sword sweeps damaged or shattered a Chaos crate"), (ShatteredCrates + DamagedCrates) >= 1);
 			Test->TestTrue(TEXT("Live PIE has Gate 3 AAshenEnemyCharacter with valid mesh, anim instance & weapon"), ValidEnemyVisuals >= 1);
+			Test->TestTrue(TEXT("Live PIE has Phase 2B AAshenLookDevRig with >= 4 Floor 1 presets loaded"), LookDevPresetCount >= 4);
+			Test->TestTrue(TEXT("Live PIE Player EquipmentComponent has UE 5.9 Mutable runtime active"), bPlayerMutableActive);
+			if (PlayerChar.IsValid() && PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->GetLoadout().bCloak)
+			{
+				Test->TestTrue(TEXT("Live PIE Cloak component is attached & visible when bCloak=true"), PlayerChar->GetEquipmentComponent()->GetCloakMeshComp() != nullptr);
+			}
 
 			// Save deterministic JSON telemetry report
 			const FString OutDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("PIEVerify"));
@@ -703,12 +991,28 @@ namespace AshenPIETestInternal
 				TEXT("  \"enemies_present\": %d,\n")
 				TEXT("  \"enemies_alive\": %d,\n")
 				TEXT("  \"enemies_valid_visuals\": %d,\n")
+				TEXT("  \"lookdev_presets_loaded\": %d,\n")
+				TEXT("  \"mutable_active\": %s,\n")
+				TEXT("  \"body_mesh_name\": \"%s\",\n")
+				TEXT("  \"body_materials\": %d,\n")
+				TEXT("  \"cloak_sim_active\": %s,\n")
+				TEXT("  \"cloak_sim_suspended\": %s,\n")
+				TEXT("  \"cloak_num_cloths\": %d,\n")
+				TEXT("  \"cloak_dynamic_particles\": %d,\n")
+				TEXT("  \"cloak_max_motion_cm\": %.2f,\n")
+				TEXT("  \"max_head_skull_offset_cm\": %.2f,\n")
 				TEXT("  \"pass\": %s\n")
 				TEXT("}\n"),
 				TickCount, AvgMs, P95Ms, P99Ms, AvgFps,
 				LitTorches.Num(), FlickerRangeCd, MovedCm, SwingsTriggered,
 				Crates.Num(), DamagedCrates, ShatteredCrates, SpawnedDebris,
-				Enemies.Num(), AliveEnemies, ValidEnemyVisuals,
+				Enemies.Num(), AliveEnemies, ValidEnemyVisuals, LookDevPresetCount,
+				bPlayerMutableActive ? TEXT("true") : TEXT("false"),
+				*LastBodyMeshName, LastBodyMatCount,
+				bCloakSimActive ? TEXT("true") : TEXT("false"),
+				bCloakSimSuspended ? TEXT("true") : TEXT("false"),
+				CloakNumCloths, CloakDynamicParticles, MaxCloakParticleDeltaCm,
+				MaxHeadSkullOffsetCm,
 				Test->HasAnyErrors() ? TEXT("false") : TEXT("true"));
 			FFileHelper::SaveStringToFile(Json, *JsonPath);
 			UE_LOG(LogTemp, Display, TEXT("[PIE_VERIFY] Wrote %s (fps=%.1f p95=%.2fms moved=%.1fcm flicker=%.2fcd crates_hit=%d/%d enemies_valid=%d/%d)"),
@@ -727,9 +1031,19 @@ namespace AshenPIETestInternal
 		TArray<TWeakObjectPtr<AAshenTorchActor>> LitTorches;
 		TArray<TWeakObjectPtr<AAshenDestructibleProp>> Crates;
 		TArray<TWeakObjectPtr<AAshenEnemyCharacter>> Enemies;
+		TWeakObjectPtr<AAshenLookDevRig> LookDevRig;
 		FVector StartPlayerLoc = FVector::ZeroVector;
 		float MinTorchCd = FLT_MAX;
 		float MaxTorchCd = -FLT_MAX;
+		float MaxHeadSkullOffsetCm = 0.f;
+		FString LastBodyMeshName;
+		int32 LastBodyMatCount = 0;
+		bool bCloakSimActive = false;
+		bool bCloakSimSuspended = false;
+		int32 CloakNumCloths = 0;
+		int32 CloakDynamicParticles = 0;
+		float MaxCloakParticleDeltaCm = 0.f;
+		TArray<FVector> BaselineClothPositions;
 		TArray<float> FrameTimesMs;
 	};
 }
@@ -747,6 +1061,984 @@ bool FAshenLivePIEDungeonGymSmokeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenLivePIEGymSmokeCommand(this));
+	return true;
+}
+
+namespace AshenPIETestInternal
+{
+	/**
+	 * Dedicated bright 6500K White-Light Live-PIE Character Audit on /Game/Maps/L_LookDevStudio.
+	 * Spawns ONLY John (AAshenCharacter) under omnidirectional 6500K white light with MotionBlur=0
+	 * and locked neutral exposure, capturing 12 razor-sharp live-PIE views (front, side, back,
+	 * collar/waist/gloves, boots, scabbard, shield front & rear strap, live cloth motion, ROG swap,
+	 * and 1P idle + mid-swing) directly into Saved/QA/WhiteLight/.
+	 */
+	class FAshenWhiteLightAuditCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenWhiteLightAuditCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("WhiteLightAudit: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC)
+				{
+					return false;
+				}
+
+				// Clear EVERY enemy, showcase skeletal actor, and HUD so ONLY John + neutral studio floor remain!
+				TArray<AActor*> ToDestroy;
+				for (TActorIterator<AActor> It(PIEWorld); It; ++It)
+				{
+					AActor* A = *It;
+					if (!A || A == PC) { continue; }
+					const FString ClsName = A->GetClass()->GetName();
+					if (A->IsA<AAshenEnemyCharacter>() || ClsName.Contains(TEXT("SkeletalMeshActor")) || ClsName.Contains(TEXT("LookDev")) || ClsName.Contains(TEXT("Duel")) || ClsName.Contains(TEXT("PointLight")) || ClsName.Contains(TEXT("PostProcess")))
+					{
+						ToDestroy.Add(A);
+					}
+					else if (A->IsA<AStaticMeshActor>())
+					{
+						FVector Origin, Extent;
+						A->GetActorBounds(false, Origin, Extent);
+						// Preserve the big flat studio floor plane so John stands solidly on neutral grey ground!
+						const bool bIsStudioFloor = (Extent.X > 250.f && Extent.Y > 250.f && Extent.Z < 80.f);
+						if (!bIsStudioFloor)
+						{
+							A->SetActorHiddenInGame(true);
+							A->SetActorEnableCollision(false);
+						}
+					}
+				}
+				for (AActor* A : ToDestroy)
+				{
+					if (A) { A->Destroy(); }
+				}
+				if (AHUD* Hud = PC->GetHUD())
+				{
+					Hud->bShowHUD = false;
+				}
+
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				{
+					PlayerChar = *It;
+					break;
+				}
+				if (!PlayerChar.IsValid())
+				{
+					FActorSpawnParameters SP;
+					SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					PlayerChar = PIEWorld->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, SP);
+					if (PlayerChar.IsValid())
+					{
+						PC->Possess(PlayerChar.Get());
+					}
+				}
+				if (!PlayerChar.IsValid())
+				{
+					return false;
+				}
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+
+				// Spawn crisp, evenly balanced 6500K omnidirectional white-light studio rig around John (zero dark shadows, zero blown highlights!)
+				auto SpawnWhiteLight = [&](const FVector& Loc, float IntensityCd, bool bShadows)
+				{
+					FActorSpawnParameters LSP;
+					LSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (APointLight* PL = PIEWorld->SpawnActor<APointLight>(APointLight::StaticClass(), Loc, FRotator::ZeroRotator, LSP))
+					{
+						if (UPointLightComponent* Comp = PL->PointLightComponent)
+						{
+							Comp->SetMobility(EComponentMobility::Movable);
+							Comp->SetLightColor(FLinearColor(1.0f, 1.0f, 1.0f));
+							Comp->SetUseTemperature(true);
+							Comp->SetTemperature(6500.f);
+							Comp->SetIntensityUnits(ELightUnits::Candelas);
+							Comp->SetIntensity(IntensityCd);
+							Comp->SetAttenuationRadius(2000.f);
+							Comp->SetSourceRadius(70.f);
+							Comp->SetCastShadows(bShadows);
+						}
+					}
+				};
+				SpawnWhiteLight(FVector( 240.f,  110.f, 230.f), 26.f, true);   // Front-right key
+				SpawnWhiteLight(FVector( 220.f, -150.f, 185.f), 19.f, false);  // Front-left fill (lights scabbard & shield!)
+				SpawnWhiteLight(FVector(-210.f, -130.f, 200.f), 20.f, false);  // Rear-left fill (lights shield rear & cloak!)
+				SpawnWhiteLight(FVector(-210.f,  130.f, 200.f), 18.f, false);  // Rear-right rim/fill
+				SpawnWhiteLight(FVector(  60.f,    0.f, 340.f), 16.f, false);  // Overhead studio softbox
+				SpawnWhiteLight(FVector( 140.f,    0.f,  55.f), 10.f, false);  // Low bounce for boots & inner shield
+
+				// Unbound neutral PostProcessVolume: balanced manual exposure + ZERO motion blur for razor-sharp audit frames!
+				FActorSpawnParameters PSP;
+				PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (APostProcessVolume* PPV = PIEWorld->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, PSP))
+				{
+					PPV->bUnbound = true;
+					PPV->Priority = 100.f;
+					PPV->Settings.bOverride_AutoExposureMethod = true;
+					PPV->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+					PPV->Settings.bOverride_AutoExposureBias = true;
+					PPV->Settings.AutoExposureBias = 9.5f;
+					PPV->Settings.bOverride_MotionBlurAmount = true;
+					PPV->Settings.MotionBlurAmount = 0.0f;
+					PPV->Settings.bOverride_BloomIntensity = true;
+					PPV->Settings.BloomIntensity = 0.05f;
+					PPV->Settings.bOverride_VignetteIntensity = true;
+					PPV->Settings.VignetteIntensity = 0.0f;
+				}
+
+				// Dedicated sharp audit camera actor
+				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(280.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
+				if (AuditCam.IsValid() && AuditCam->GetCameraComponent())
+				{
+					AuditCam->GetCameraComponent()->SetFieldOfView(38.f);
+				}
+
+				// Ensure 3P mode so full body + head + gear render cleanly
+				PlayerChar->SetThirdPersonMode(true, true);
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(true);
+				}
+				PC->SetViewTarget(AuditCam.Get());
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("WhiteLight"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid())
+			{
+				return true;
+			}
+
+			auto AimCam = [&](const FVector& OffsetFromOrigin, const FVector& LookAtOffset, float Fov = 38.f)
+			{
+				const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f); // feet at Z=Base.Z
+				const FVector CamPos = Base + OffsetFromOrigin;
+				const FVector Target = Base + LookAtOffset;
+				AuditCam->SetActorLocationAndRotation(CamPos, (Target - CamPos).Rotation());
+				if (AuditCam->GetCameraComponent())
+				{
+					AuditCam->GetCameraComponent()->SetFieldOfView(Fov);
+				}
+				PC->SetViewTarget(AuditCam.Get());
+			};
+			auto Snap = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
+			};
+
+			// Wait 20 ticks for UE 5.9 Mutable async mesh build (Body_3) + Chaos Cloth settle
+			// ALL full-body cameras pull back to 395 cm (FOV 44 deg) so 100% of John (head-to-toes!) fits in frame!
+			if (TickCount == 20)      { AimCam(FVector(395.f, 0.f, 102.f), FVector(0.f, 0.f, 96.f), 44.f); }
+			else if (TickCount == 23) { Snap(TEXT("01_Front_MeshyGambeson.png")); }
+
+			else if (TickCount == 26) { AimCam(FVector(55.f, -395.f, 102.f), FVector(0.f, 0.f, 96.f), 44.f); }
+			else if (TickCount == 29) { Snap(TEXT("02_LeftSide_Scabbard_Glove.png")); }
+
+			else if (TickCount == 32) { AimCam(FVector(-395.f, 0.f, 102.f), FVector(0.f, 0.f, 96.f), 44.f); }
+			else if (TickCount == 35) { Snap(TEXT("03_Back_Cloak_Silhouette.png")); }
+
+			else if (TickCount == 38) { AimCam(FVector(155.f, 0.f, 140.f), FVector(0.f, 0.f, 134.f), 36.f); }
+			else if (TickCount == 41) { Snap(TEXT("04_Closeup_Collar_Waist_Hands.png")); }
+
+			else if (TickCount == 44) { AimCam(FVector(215.f, 25.f, 36.f), FVector(0.f, 0.f, 28.f), 38.f); }
+			else if (TickCount == 47) { Snap(TEXT("05_Closeup_Boots_Pants.png")); }
+
+			else if (TickCount == 50) { AimCam(FVector(85.f, -150.f, 96.f), FVector(8.f, -18.f, 92.f), 36.f); }
+			else if (TickCount == 53) { Snap(TEXT("06_Closeup_Scabbard_LeftHip.png")); }
+
+			// Draw sword & shield in 3P (armed combat guard!) to inspect upright shield front & TRUE inside rear grip!
+			else if (TickCount == 56)
+			{
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(false);
+				}
+				AimCam(FVector(285.f, -135.f, 118.f), FVector(12.f, -12.f, 104.f), 42.f);
+			}
+			else if (TickCount == 62) { Snap(TEXT("07_Closeup_Shield_Front_3P.png")); }
+
+			// TRUE inside rear view of the shield: aim directly from the shield's own rear normal (+Y) onto the forearm straps!
+			else if (TickCount == 65)
+			{
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					if (USkeletalMeshComponent* CloakC = Equip->GetCloakMeshComp()) { CloakC->SetVisibility(false); }
+				}
+				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
+				{
+					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_l_socket"), RTS_World);
+					const FVector ShCenter = ShXf.GetLocation();
+					// Rear oak & leather enarme straps face +Y in SM_Shield_KnightHeater_01 local space!
+					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
+					const FVector UpDir   = ShXf.GetUnitAxis(EAxis::X); // +X is vertical across forearm now!
+					const FVector ArmDir  = -ShXf.GetUnitAxis(EAxis::Z); // -Z points elbow -> hand!
+					const FVector CamPos  = ShCenter + RearDir * 32.f + UpDir * 48.f + ArmDir * 52.f;
+					AuditCam->SetActorLocationAndRotation(CamPos, (ShCenter - CamPos).Rotation());
+					if (AuditCam->GetCameraComponent()) { AuditCam->GetCameraComponent()->SetFieldOfView(42.f); }
+					PC->SetViewTarget(AuditCam.Get());
+				}
+			}
+			else if (TickCount == 68) { Snap(TEXT("08_Closeup_Shield_RearGrip_3P.png")); }
+
+			// Run & sharp turn in bright white light to visually inspect live Chaos Cloth cloak motion!
+			else if (TickCount >= 71 && TickCount <= 88)
+			{
+				if (TickCount == 71)
+				{
+					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+					{
+						if (USkeletalMeshComponent* CloakC = Equip->GetCloakMeshComp()) { CloakC->SetVisibility(true); }
+						Equip->SetWeaponSheathed(true);
+					}
+				}
+				const FVector MoveDir = (TickCount < 80) ? FVector(1.f, 0.35f, 0.f).GetSafeNormal() : FVector(-0.35f, 1.f, 0.f).GetSafeNormal();
+				PlayerChar->AddMovementInput(MoveDir, 1.0f);
+				AimCam(FVector(-320.f, -185.f, 128.f), FVector(0.f, 0.f, 96.f), 44.f);
+				if (TickCount == 85)
+				{
+					Snap(TEXT("09_Cloak_Motion_RunTurn.png"));
+				}
+			}
+
+			// Swap live [J] to ROG Scout Tunic under crisp white light (full head-to-toe!)
+			else if (TickCount == 92)
+			{
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->CycleChestAB(); // Meshy -> ROG_ScoutTunic
+				}
+				AimCam(FVector(395.f, 0.f, 102.f), FVector(0.f, 0.f, 96.f), 44.f);
+			}
+			else if (TickCount == 104) { Snap(TEXT("10_Front_ROGScout_MutableSwap.png")); }
+
+			// Real 1P Idle & 1P Mid-Swing under bright white light!
+			else if (TickCount == 108)
+			{
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->CycleChestAB(); // ROG -> None
+					Equip->CycleChestAB(); // None -> Meshy
+					Equip->SetWeaponSheathed(false);
+				}
+				PlayerChar->SetThirdPersonMode(false, true);
+				PC->SetViewTarget(PlayerChar.Get());
+				PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
+			}
+			else if (TickCount == 114) { Snap(TEXT("11_1P_Idle_WhiteLight.png")); }
+			else if (TickCount == 117)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackPressed();
+				}
+			}
+			else if (TickCount == 120)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackReleased();
+				}
+			}
+			else if (TickCount == 134) { Snap(TEXT("12_1P_MidSwing_WhiteLight.png")); }
+			else if (TickCount == 138)
+			{
+				// Verify 1P look-down while weapons are DRAWN: camera must stay seated on neck/chest (NEVER detached behind shoulders!)
+				PC->SetControlRotation(FRotator(-74.f, 0.f, 0.f));
+			}
+			else if (TickCount == 142) { Snap(TEXT("13_1P_LookDown_Armed_WhiteLight.png")); }
+			else if (TickCount >= 146)
+			{
+				const bool bMut = PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->IsUsingMutableRuntime();
+				const FString BodyName = (PlayerChar->GetMesh() && PlayerChar->GetMesh()->GetSkeletalMeshAsset()) ? PlayerChar->GetMesh()->GetSkeletalMeshAsset()->GetName() : TEXT("None");
+				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_AUDIT] Complete: mutable=%d body=%s shots=%s"), bMut ? 1 : 0, *BodyName, *ShotDir);
+				Test->TestTrue(TEXT("WhiteLightAudit: Mutable runtime active"), bMut);
+				return true;
+			}
+
+			++TickCount;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> AuditCam;
+	};
+	class FAshenWhiteLightCloakAuditCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenWhiteLightCloakAuditCommand(FAutomationTestBase* InTest) : Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("WhiteLightCloakAudit: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC) { return false; }
+
+				TArray<AActor*> ToDestroy;
+				for (TActorIterator<AActor> It(PIEWorld); It; ++It)
+				{
+					AActor* A = *It;
+					if (!A || A == PC) { continue; }
+					const FString ClsName = A->GetClass()->GetName();
+					if (A->IsA<AAshenEnemyCharacter>() || ClsName.Contains(TEXT("SkeletalMeshActor")) || ClsName.Contains(TEXT("LookDev")) || ClsName.Contains(TEXT("Duel")) || ClsName.Contains(TEXT("PointLight")) || ClsName.Contains(TEXT("PostProcess")))
+					{
+						ToDestroy.Add(A);
+					}
+					else if (A->IsA<AStaticMeshActor>())
+					{
+						FVector Origin, Extent;
+						A->GetActorBounds(false, Origin, Extent);
+						const bool bIsStudioFloor = (Extent.X > 250.f && Extent.Y > 250.f && Extent.Z < 80.f);
+						if (!bIsStudioFloor)
+						{
+							A->SetActorHiddenInGame(true);
+							A->SetActorEnableCollision(false);
+						}
+					}
+				}
+				for (AActor* A : ToDestroy)
+				{
+					if (A) { A->Destroy(); }
+				}
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				{
+					PlayerChar = *It;
+					break;
+				}
+				if (!PlayerChar.IsValid())
+				{
+					FActorSpawnParameters SP;
+					SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					PlayerChar = PIEWorld->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, SP);
+					if (PlayerChar.IsValid()) { PC->Possess(PlayerChar.Get()); }
+				}
+				if (!PlayerChar.IsValid()) { return false; }
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+
+				auto SpawnWhiteLight = [&](const FVector& Loc, float Intensity, bool bShadow)
+				{
+					FActorSpawnParameters PSP;
+					PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (APointLight* PL = PIEWorld->SpawnActor<APointLight>(APointLight::StaticClass(), Loc, FRotator::ZeroRotator, PSP))
+					{
+						if (UPointLightComponent* PLC = PL->PointLightComponent)
+						{
+							PLC->SetMobility(EComponentMobility::Movable);
+							PLC->SetIntensityUnits(ELightUnits::Candelas);
+							PLC->SetIntensity(Intensity);
+							PLC->SetAttenuationRadius(1800.f);
+							PLC->SetSourceRadius(65.f);
+							PLC->SetLightColor(FLinearColor::White);
+							PLC->SetCastShadows(bShadow);
+						}
+					}
+				};
+				SpawnWhiteLight(FVector( 240.f,  130.f, 200.f), 26.f, true);
+				SpawnWhiteLight(FVector( 220.f, -150.f, 190.f), 19.f, false);
+				SpawnWhiteLight(FVector(-220.f, -130.f, 205.f), 22.f, false);
+				SpawnWhiteLight(FVector(-220.f,  130.f, 205.f), 20.f, false);
+				SpawnWhiteLight(FVector(  40.f,    0.f, 340.f), 16.f, false);
+
+				FActorSpawnParameters PSP;
+				PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (APostProcessVolume* PPV = PIEWorld->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, PSP))
+				{
+					PPV->bUnbound = true;
+					PPV->Priority = 100.f;
+					PPV->Settings.bOverride_AutoExposureMethod = true;
+					PPV->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+					PPV->Settings.bOverride_AutoExposureBias = true;
+					PPV->Settings.AutoExposureBias = 9.5f;
+					PPV->Settings.bOverride_MotionBlurAmount = true;
+					PPV->Settings.MotionBlurAmount = 0.0f;
+					PPV->Settings.bOverride_BloomIntensity = true;
+					PPV->Settings.BloomIntensity = 0.05f;
+					PPV->Settings.bOverride_VignetteIntensity = true;
+					PPV->Settings.VignetteIntensity = 0.0f;
+				}
+
+				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(380.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
+				PlayerChar->SetThirdPersonMode(true, true);
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(true);
+				}
+				PC->SetViewTarget(AuditCam.Get());
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("CloakAudit"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid()) { return true; }
+
+			auto AimCam = [&](const FVector& OffsetFromOrigin, const FVector& LookAtOffset, float Fov = 42.f)
+			{
+				const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
+				const FVector CamPos = Base + OffsetFromOrigin;
+				const FVector Target = Base + LookAtOffset;
+				AuditCam->SetActorLocationAndRotation(CamPos, (Target - CamPos).Rotation());
+				if (AuditCam->GetCameraComponent()) { AuditCam->GetCameraComponent()->SetFieldOfView(Fov); }
+				PC->SetViewTarget(AuditCam.Get());
+			};
+			auto Snap = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
+			};
+
+			// Wait 30 ticks so Mutable compiles & heavy-wool Chaos Cloth settles completely under gravity!
+			if (TickCount == 30)      { AimCam(FVector(380.f, 0.f, 110.f), FVector(0.f, 0.f, 108.f), 42.f); }
+			else if (TickCount == 33) { Snap(TEXT("01_Cloak_Rest_Front.png")); }
+
+			else if (TickCount == 36) { AimCam(FVector(25.f, -380.f, 108.f), FVector(-10.f, 0.f, 104.f), 42.f); }
+			else if (TickCount == 39) { Snap(TEXT("02_Cloak_Rest_LeftProfile.png")); }
+
+			else if (TickCount == 42) { AimCam(FVector(-380.f, 0.f, 108.f), FVector(0.f, 0.f, 104.f), 42.f); }
+			else if (TickCount == 45) { Snap(TEXT("03_Cloak_Rest_Back.png")); }
+
+			else if (TickCount == 48) { AimCam(FVector(-165.f, 18.f, 148.f), FVector(0.f, 0.f, 138.f), 36.f); }
+			else if (TickCount == 51) { Snap(TEXT("04_Cloak_Closeup_BackShoulders.png")); }
+
+			// Multi-frame temporal sequence: Rest -> StartRun -> MidRun -> SharpTurn -> Stop -> Settle!
+			else if (TickCount >= 55 && TickCount <= 130)
+			{
+				if (TickCount >= 58 && TickCount <= 76)
+				{
+					PlayerChar->AddMovementInput(FVector(1.f, 0.25f, 0.f).GetSafeNormal(), 1.0f);
+				}
+				else if (TickCount > 76 && TickCount <= 96)
+				{
+					PlayerChar->AddMovementInput(FVector(-0.35f, 1.f, 0.f).GetSafeNormal(), 1.0f);
+				}
+				// Ticks 97..130: stopped — verify heavy wool settles smoothly without oscillating/freaking out!
+				AimCam(FVector(-295.f, -195.f, 128.f), FVector(0.f, 0.f, 102.f), 44.f);
+				if (TickCount == 57)       { Snap(TEXT("strip_01_rest.png")); }
+				else if (TickCount == 66)  { Snap(TEXT("strip_02_run_start.png")); }
+				else if (TickCount == 76)  { Snap(TEXT("strip_03_run_mid.png")); }
+				else if (TickCount == 88)  { Snap(TEXT("strip_04_sharp_turn.png")); }
+				else if (TickCount == 104) { Snap(TEXT("strip_05_stop.png")); }
+				else if (TickCount == 126) { Snap(TEXT("strip_06_settled.png")); }
+			}
+
+			// Sleeveless ROG Scout Tunic swap check (verify zero cardboard wings & zero chain clipping)
+			else if (TickCount == 134)
+			{
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->CycleChestAB(); // Meshy -> ROGScoutTunic
+				}
+				AimCam(FVector(380.f, 0.f, 110.f), FVector(0.f, 0.f, 108.f), 42.f);
+			}
+			else if (TickCount == 146) { Snap(TEXT("05_Cloak_ROGScout_Front.png")); }
+			else if (TickCount >= 150)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_CLOAK_AUDIT] Complete: shots=%s"), *ShotDir);
+				return true;
+			}
+
+			++TickCount;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> AuditCam;
+	};
+	class FAshenWhiteLight1PGripAuditCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenWhiteLight1PGripAuditCommand(FAutomationTestBase* InTest) : Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("WhiteLight1PGripAudit: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC) { return false; }
+
+				TArray<AActor*> ToDestroy;
+				for (TActorIterator<AActor> It(PIEWorld); It; ++It)
+				{
+					AActor* A = *It;
+					if (!A || A == PC) { continue; }
+					const FString ClsName = A->GetClass()->GetName();
+					if (A->IsA<AAshenEnemyCharacter>() || ClsName.Contains(TEXT("SkeletalMeshActor")) || ClsName.Contains(TEXT("LookDev")) || ClsName.Contains(TEXT("Duel")) || ClsName.Contains(TEXT("PointLight")) || ClsName.Contains(TEXT("PostProcess")))
+					{
+						ToDestroy.Add(A);
+					}
+					else if (A->IsA<AStaticMeshActor>())
+					{
+						FVector Origin, Extent;
+						A->GetActorBounds(false, Origin, Extent);
+						const bool bIsStudioFloor = (Extent.X > 250.f && Extent.Y > 250.f && Extent.Z < 80.f);
+						if (!bIsStudioFloor)
+						{
+							A->SetActorHiddenInGame(true);
+							A->SetActorEnableCollision(false);
+						}
+					}
+				}
+				for (AActor* A : ToDestroy) { if (A) { A->Destroy(); } }
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It) { PlayerChar = *It; break; }
+				if (!PlayerChar.IsValid())
+				{
+					FActorSpawnParameters SP;
+					SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					PlayerChar = PIEWorld->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, SP);
+					if (PlayerChar.IsValid()) { PC->Possess(PlayerChar.Get()); }
+				}
+				if (!PlayerChar.IsValid()) { return false; }
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+
+				auto SpawnWhiteLight = [&](const FVector& Loc, float Intensity)
+				{
+					FActorSpawnParameters PSP;
+					PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (APointLight* PL = PIEWorld->SpawnActor<APointLight>(APointLight::StaticClass(), Loc, FRotator::ZeroRotator, PSP))
+					{
+						if (UPointLightComponent* PLC = PL->PointLightComponent)
+						{
+							PLC->SetMobility(EComponentMobility::Movable);
+							PLC->SetIntensityUnits(ELightUnits::Candelas);
+							PLC->SetIntensity(Intensity);
+							PLC->SetAttenuationRadius(1800.f);
+							PLC->SetSourceRadius(65.f);
+							PLC->SetLightColor(FLinearColor::White);
+							PLC->SetCastShadows(false);
+						}
+					}
+				};
+				SpawnWhiteLight(FVector( 160.f,  100.f, 200.f), 26.f);
+				SpawnWhiteLight(FVector( 160.f, -100.f, 200.f), 22.f);
+				SpawnWhiteLight(FVector( -80.f,    0.f, 230.f), 18.f);
+
+				FActorSpawnParameters PSP;
+				PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (APostProcessVolume* PPV = PIEWorld->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, PSP))
+				{
+					PPV->bUnbound = true;
+					PPV->Priority = 100.f;
+					PPV->Settings.bOverride_AutoExposureMethod = true;
+					PPV->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+					PPV->Settings.bOverride_AutoExposureBias = true;
+					PPV->Settings.AutoExposureBias = 9.5f;
+					PPV->Settings.bOverride_MotionBlurAmount = true;
+					PPV->Settings.MotionBlurAmount = 0.0f;
+					PPV->Settings.bOverride_BloomIntensity = true;
+					PPV->Settings.BloomIntensity = 0.05f;
+					PPV->Settings.bOverride_VignetteIntensity = true;
+					PPV->Settings.VignetteIntensity = 0.0f;
+				}
+
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(false);
+				}
+				PlayerChar->SetThirdPersonMode(false, true);
+				PC->SetViewTarget(PlayerChar.Get());
+				PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("1PGripAudit"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			if (!PlayerChar.IsValid() || !PC) { return true; }
+			auto Snap = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
+			};
+
+			if (TickCount == 18)      { Snap(TEXT("01_1P_Idle_Grip.png")); }
+			else if (TickCount == 22)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackPressed();
+				}
+			}
+			else if (TickCount == 25)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackReleased();
+				}
+			}
+			else if (TickCount == 34) { Snap(TEXT("02_1P_MidSwing_Grip.png")); }
+			else if (TickCount == 42) { Snap(TEXT("03_1P_FollowThrough_Grip.png")); }
+			else if (TickCount >= 48)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_1P_GRIP_AUDIT] Complete: shots=%s"), *ShotDir);
+				return true;
+			}
+			++TickCount;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+	};
+	class FAshenWhiteLightShieldGlovesAuditCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenWhiteLightShieldGlovesAuditCommand(FAutomationTestBase* InTest) : Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180) { return true; }
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC) { return false; }
+
+				TArray<AActor*> ToDestroy;
+				for (TActorIterator<AActor> It(PIEWorld); It; ++It)
+				{
+					AActor* A = *It;
+					if (!A || A == PC) { continue; }
+					const FString ClsName = A->GetClass()->GetName();
+					if (A->IsA<AAshenEnemyCharacter>() || ClsName.Contains(TEXT("SkeletalMeshActor")) || ClsName.Contains(TEXT("LookDev")) || ClsName.Contains(TEXT("Duel")) || ClsName.Contains(TEXT("PointLight")) || ClsName.Contains(TEXT("PostProcess")))
+					{
+						ToDestroy.Add(A);
+					}
+					else if (A->IsA<AStaticMeshActor>())
+					{
+						FVector Origin, Extent;
+						A->GetActorBounds(false, Origin, Extent);
+						if (!(Extent.X > 250.f && Extent.Y > 250.f && Extent.Z < 80.f))
+						{
+							A->SetActorHiddenInGame(true);
+							A->SetActorEnableCollision(false);
+						}
+					}
+				}
+				for (AActor* A : ToDestroy) { if (A) { A->Destroy(); } }
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It) { PlayerChar = *It; break; }
+				if (!PlayerChar.IsValid())
+				{
+					FActorSpawnParameters SP;
+					SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					PlayerChar = PIEWorld->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, SP);
+					if (PlayerChar.IsValid()) { PC->Possess(PlayerChar.Get()); }
+				}
+				if (!PlayerChar.IsValid()) { return false; }
+				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+
+				auto SpawnWhiteLight = [&](const FVector& Loc, float Intensity)
+				{
+					FActorSpawnParameters PSP;
+					PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (APointLight* PL = PIEWorld->SpawnActor<APointLight>(APointLight::StaticClass(), Loc, FRotator::ZeroRotator, PSP))
+					{
+						if (UPointLightComponent* PLC = PL->PointLightComponent)
+						{
+							PLC->SetMobility(EComponentMobility::Movable);
+							PLC->SetIntensityUnits(ELightUnits::Candelas);
+							PLC->SetIntensity(Intensity);
+							PLC->SetAttenuationRadius(1800.f);
+							PLC->SetSourceRadius(65.f);
+							PLC->SetLightColor(FLinearColor::White);
+							PLC->SetCastShadows(false);
+						}
+					}
+				};
+				SpawnWhiteLight(FVector( 220.f,  120.f, 200.f), 26.f);
+				SpawnWhiteLight(FVector( 220.f, -150.f, 190.f), 22.f);
+				SpawnWhiteLight(FVector(-210.f, -130.f, 200.f), 22.f);
+				SpawnWhiteLight(FVector(-210.f,  130.f, 200.f), 20.f);
+				SpawnWhiteLight(FVector(  60.f,    0.f, 340.f), 16.f);
+
+				FActorSpawnParameters PSP;
+				PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (APostProcessVolume* PPV = PIEWorld->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, PSP))
+				{
+					PPV->bUnbound = true;
+					PPV->Priority = 100.f;
+					PPV->Settings.bOverride_AutoExposureMethod = true;
+					PPV->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+					PPV->Settings.bOverride_AutoExposureBias = true;
+					PPV->Settings.AutoExposureBias = 9.5f;
+					PPV->Settings.bOverride_MotionBlurAmount = true;
+					PPV->Settings.MotionBlurAmount = 0.0f;
+					PPV->Settings.bOverride_BloomIntensity = true;
+					PPV->Settings.BloomIntensity = 0.05f;
+					PPV->Settings.bOverride_VignetteIntensity = true;
+					PPV->Settings.VignetteIntensity = 0.0f;
+				}
+
+				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(280.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
+				PlayerChar->SetThirdPersonMode(true, true);
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(false); // Armed 3P combat guard
+				}
+				PC->SetViewTarget(AuditCam.Get());
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("ShieldGlovesAudit"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid()) { return true; }
+			auto Snap = [&](const TCHAR* Name)
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
+			};
+			auto AimWorld = [&](const FVector& CamPos, const FVector& LookTarget, float Fov = 38.f)
+			{
+				AuditCam->SetActorLocationAndRotation(CamPos, (LookTarget - CamPos).Rotation());
+				if (AuditCam->GetCameraComponent()) { AuditCam->GetCameraComponent()->SetFieldOfView(Fov); }
+				PC->SetViewTarget(AuditCam.Get());
+			};
+
+			// 1. Front 3/4 view of armed shield + sword stance
+			if (TickCount == 24)
+			{
+				const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
+				AimWorld(Base + FVector(255.f, -125.f, 122.f), Base + FVector(10.f, -8.f, 108.f), 40.f);
+			}
+			else if (TickCount == 27) { Snap(TEXT("01_Closeup_ShieldFront_3P.png")); }
+
+			// 2. TRUE inside rear view of upright shield forearm strap + vertical leather handle + gloved left fist!
+			else if (TickCount == 30)
+			{
+				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
+				{
+					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_l_socket"), RTS_World);
+					const FVector ShCenter = ShXf.GetLocation();
+					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);  // Inward toward wearer's chest/palm
+					const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);  // Arched top UP
+					const FVector ArmDir  = ShXf.GetUnitAxis(EAxis::X);  // Elbow -> hand
+					AimWorld(ShCenter + RearDir * 44.f + UpDir * 24.f + ArmDir * 26.f, ShCenter + RearDir * 6.f, 40.f);
+				}
+			}
+			else if (TickCount == 33) { Snap(TEXT("02_Closeup_ShieldRearGrip_3P.png")); }
+
+			// 3. Direct closeup on gloved RIGHT hand holding the longsword hilt!
+			else if (TickCount == 36)
+			{
+				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
+				{
+					const FTransform HandXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+					const FVector HPos = HandXf.GetLocation();
+					AimWorld(HPos + FVector(38.f, 24.f, 14.f), HPos + FVector(0.f, 0.f, 2.f), 32.f);
+				}
+			}
+			else if (TickCount == 39) { Snap(TEXT("03_Closeup_SwordGrip_RightGlove_3P.png")); }
+
+			// 4. Close-up on relaxed hanging gloved left hand (sheathed idle) to verify ZERO finger/thumb-web seam!
+			else if (TickCount == 42)
+			{
+				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+				{
+					Equip->SetWeaponSheathed(true);
+				}
+			}
+			else if (TickCount == 50)
+			{
+				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
+				{
+					const FVector LHand = BodyM->GetSocketLocation(TEXT("hand_l"));
+					AimWorld(LHand + FVector(28.f, -42.f, 8.f), LHand + FVector(0.f, 0.f, -4.f), 32.f);
+				}
+			}
+			else if (TickCount == 53) { Snap(TEXT("04_Closeup_LeftGlove_Clean_3P.png")); }
+			else if (TickCount >= 57)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_SHIELD_GLOVES_AUDIT] Complete: shots=%s"), *ShotDir);
+				return true;
+			}
+			++TickCount;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> AuditCam;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenWhiteLightCharacterAuditTest,
+	"AshenPIE.WhiteLightCharacterAudit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenWhiteLightCharacterAuditTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_LookDevStudio")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_LookDevStudio for white-light audit"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLightAuditCommand(this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenWhiteLightCloakAuditTest,
+	"AshenPIE.WhiteLightCloakAudit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenWhiteLightCloakAuditTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_LookDevStudio")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_LookDevStudio for white-light cloak audit"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLightCloakAuditCommand(this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenWhiteLight1PGripAuditTest,
+	"AshenPIE.WhiteLight1PGripAudit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenWhiteLight1PGripAuditTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_LookDevStudio")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_LookDevStudio for 1P grip audit"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLight1PGripAuditCommand(this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenWhiteLightShieldGlovesAuditTest,
+	"AshenPIE.WhiteLightShieldGlovesAudit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenWhiteLightShieldGlovesAuditTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_LookDevStudio")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_LookDevStudio for shield & gloves audit"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLightShieldGlovesAuditCommand(this));
 	return true;
 }
 

@@ -1,0 +1,137 @@
+{
+  "$schema_note": "Single Source of Truth modular armor catalog for Ashen Spire. Drives BOTH tools/blender/onboard_gear.py AND tools/ue5_sync_gear_catalog.py -> /Game/Data/DT_AshenGear -> CO_Ashen_Hero_Base.",
+  "base_body_mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body",
+  "mutable_asset": "/Game/Art/Gear/Mutable/CO_Ashen_Hero_Base.CO_Ashen_Hero_Base",
+  "group_order": ["Chest", "Legs", "Feet", "Hands", "Waist"],
+  "items": [
+    {
+      "row_name": "Meshy_Gambeson",
+      "slot": "Chest",
+      "mutable_group": "Chest",
+      "mutable_option": "Meshy_Gambeson",
+      "equipped_mesh": "/Game/Art/Gear/StarterMeshy/SKM_Gear_Meshy_Gambeson_John.SKM_Gear_Meshy_Gambeson_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Chest.SM_ClipHull_Chest",
+      "own_tags": ["ChestSleeves"],
+      "clip_target_tags": ["BaseSkin"],
+      "shoulder_bulk": 0.45,
+      "default_option": true,
+      "blender_builder": "meshy_upper",
+      "source_fbx": "ArtSource/Exports/SM_StarterGambeson_Meshy.fbx",
+      "output_fbx": "ArtSource/Meshy/starter_gambeson_v1/SKM_Gear_Meshy_Gambeson_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/StarterMeshy",
+      "ue_asset_name": "SKM_Gear_Meshy_Gambeson_John",
+      "materials": [
+        "/Game/Art/Gear/StarterMeshy/MI_Ashen_StarterGambeson_Meshy"
+      ],
+      "params": {
+        "sleeve_trim_from_wrist_m": 0.052,
+        "collar_raise_m": 0.038
+      }
+    },
+    {
+      "row_name": "Starter_Trousers",
+      "slot": "Legs",
+      "mutable_group": "Legs",
+      "mutable_option": "Starter_Trousers",
+      "equipped_mesh": "/Game/Art/Gear/Starter/SKM_Gear_Starter_Trousers_John.SKM_Gear_Starter_Trousers_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Pants.SM_ClipHull_Pants",
+      "own_tags": ["LowerLegs"],
+      "clip_target_tags": ["BaseSkin"],
+      "shoulder_bulk": 0.0,
+      "default_option": true,
+      "blender_builder": "native_trousers",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/Starter/SKM_Gear_Starter_Trousers_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Starter",
+      "ue_asset_name": "SKM_Gear_Starter_Trousers_John",
+      "materials": [
+        "/Game/Art/Materials/MI_Ashen_WoolTrousers"
+      ],
+      "params": {
+        "top_z_m": 1.07,
+        "bottom_z_m": 0.21,
+        "calf_taper_z_m": 0.39,
+        "thigh_ease_m": 0.012
+      }
+    },
+    {
+      "row_name": "Starter_Boots",
+      "slot": "Feet",
+      "mutable_group": "Feet",
+      "mutable_option": "Starter_Boots",
+      "equipped_mesh": "/Game/Art/Gear/Starter/SKM_Gear_Starter_Boots_John.SKM_Gear_Starter_Boots_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Boots.SM_ClipHull_Boots",
+      "own_tags": [],
+      "clip_target_tags": ["BaseSkin", "LowerLegs"],
+      "shoulder_bulk": 0.0,
+      "default_option": true,
+      "blender_builder": "rigid_boots",
+      "source_fbx": "ArtSource/ROG_Starter/RawFBX/ROG_Boots_Medium.fbx",
+      "output_fbx": "ArtSource/Gear/Starter/SKM_Gear_Starter_Boots_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Starter",
+      "ue_asset_name": "SKM_Gear_Starter_Boots_John",
+      "materials": [
+        "/Game/Art/Materials/MI_Ashen_WornLeather"
+      ],
+      "params": {
+        "note": "Placeholder flat-sole rigid boots until Meshy Starter Boots concept (docs/concept/concept_starter_boots_v1.jpg) is approved for 1-line swap."
+      }
+    },
+    {
+      "row_name": "Starter_Gloves",
+      "slot": "Hands",
+      "mutable_group": "Hands",
+      "mutable_option": "Starter_Gloves",
+      "equipped_mesh": "/Game/Art/Gear/Starter/SKM_Gear_Starter_Gloves_John.SKM_Gear_Starter_Gloves_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Gloves.SM_ClipHull_Gloves",
+      "own_tags": [],
+      "clip_target_tags": ["BaseSkin", "ChestSleeves"],
+      "shoulder_bulk": 0.0,
+      "default_option": true,
+      "blender_builder": "native_gauntlets",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/Starter/SKM_Gear_Starter_Gloves_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Starter",
+      "ue_asset_name": "SKM_Gear_Starter_Gloves_John",
+      "materials": [
+        "/Game/Art/Materials/MI_Ashen_WornLeather",
+        "/Game/Art/Materials/MI_Ashen_WroughtIron"
+      ],
+      "params": {
+        "cuff_length_m": 0.095,
+        "cuff_flare_m": 0.022,
+        "palm_thick_m": 0.0034
+      }
+    },
+    {
+      "row_name": "Starter_Belt",
+      "slot": "Waist",
+      "mutable_group": "Waist",
+      "mutable_option": "Starter_Belt",
+      "equipped_mesh": "/Game/Art/Gear/StarterBelt/SKM_Gear_StarterBelt_John.SKM_Gear_StarterBelt_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "",
+      "own_tags": ["WaistBelt"],
+      "clip_target_tags": [],
+      "shoulder_bulk": 0.0,
+      "default_option": true,
+      "blender_builder": "native_belt",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/SKM_Gear_StarterBelt_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/StarterBelt",
+      "ue_asset_name": "SKM_Gear_StarterBelt_John",
+      "materials": [
+        "/Game/Art/Materials/MI_Ashen_WornLeather",
+        "/Game/Art/Materials/MI_Ashen_WroughtIron"
+      ],
+      "params": {
+        "belt_z_m": 1.025,
+        "attach_to_chest_row": "Meshy_Gambeson"
+      }
+    }
+  ]
+}

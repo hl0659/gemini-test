@@ -60,8 +60,8 @@
   - **UE5 Game Animation Sample + Mixamo:** Retargetable humanoid locomotion & combat bases.
 - **Meshy Budget (Hero Assets Only — Always Concept-Image First!):**
   - **Starting Balance:** `3,100 tokens`
-  - **Spent:** `244 tokens`
-  - **Remaining:** `2,856 tokens` (plus bonus/plan balance verified via `get_balance`: `2,961`)
+  - **Spent:** `279 tokens`
+  - **Remaining:** `2,821 tokens` (live plan balance verified via `get_balance`: `2,926` after 35-credit Gambeson)
   - **Rule:** Never spend Meshy credits on walls, floors, rocks, crates, or barrels. Reserve strictly for ornate silhouette-defining heroes (statues, altars, boss weapons/masks, carved focal furniture, monster sculpts) using **free concept image → user approval → `image_to_3d` → Blender cleanup**.
 
 ### Meshy Spend Log
@@ -75,3 +75,32 @@
 | 2026-12-04 | Floor 1 Cairn Vault Guardian (`concept_vault_guardian_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR, `pose_mode=a-pose`) | 35 | `task_id=01a23fa5-e41b-70c5-8634-0e800b80253e`; `request_id=e91a4c67-8f23-4b58-a73d-61c5f9e284b9`; Floor 1 Dungeon Mini-Boss |
 | 2026-12-04 | Highland Troll Rigging & Anims Benchmark | `remesh_model` (5) + `check_rigging` (1) + `rig_model` Mixamo biped (5) + `animate_model` × 2 (`Attack`, `Chest Pound Taunt`) (6) | 17 | User approved; downloaded to `ArtSource/Meshy/RigTest/Troll/` |
 | 2026-12-04 | Ash Hound Rigging & Anims Benchmark | `remesh_model` (5) + `check_rigging` (1) + `rig_model` quadruped (5) + `animate_model` × 2 (`Wolf-Idle02`, `Wolf-Jump-Start`) (6) | 17 | User approved; downloaded to `ArtSource/Meshy/RigTest/Hound/` |
+| 2026-12-05 | Frontier Sellsword Quilted Gambeson (`concept_starter_gambeson_crop_v1.png`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` `2k` PBR) | 35 | `task_id=01a245b1-efc9-710f-acf9-045428de1d4b`; `request_id=9c4e7b18-63d2-4f91-a805-2d71e9b4c63a`; Step 3 A/B test vs ROG Fab; extracted to `ArtSource/Meshy/starter_gambeson_v1/` |
+
+---
+
+## 5. Canonical Modular Character, Armor & Weapon Foundation (Zero Code Hacks)
+
+Every plug-and-play RPG armor piece, weapon, shield, and scabbard MUST obey this 5-pillar contract before entering UE 5.9:
+
+1. **Canonical Master Mannequin (`ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend`):**
+   - Single immutable reference body (`MHC_JohnAshenSpire_Body`, `193.0 cm`, `SK_Ashen_MetaHuman` 342-bone rig) with 4 built-in stress poses (A-Pose, Armed Guard + 30-finger grips, Closed Fist + Overhead Arms, Deep Stride/Crouch) and 3 radial clearance envelopes:
+     - **Layer 1 (`+4 mm`):** Under-layers (Gambesons, Tunics, Trousers, Wrist/Calf Tuck Zones).
+     - **Layer 2 (`+10 mm`):** Outer gear (Gloves/Gauntlets, Boots/Greaves, Plate Cuirass, Waist Belt).
+     - **Layer 3 (`+18 mm`):** Over-layers (Pauldrons, Cloaks).
+   - **"No Rubber Steel" Skinning Rule:** Soft fabrics take smooth Master Mannequin body-transferred weights; rigid islands (boot soles/heels, gauntlets, plate pauldrons, cuirasses, buckles) MUST use hard 1–2 bone rigid weights.
+2. **Universal Anatomical Seam Rules ("Outer Owns the Seam; Inner Tucks"):**
+   - **Collar Seam (`Z >= 1.545 m`):** Chest collars rise cleanly to the standardized `neck_01` line so bare trapezius/shoulder skin never pokes out.
+   - **Wrist Seam (`9 cm` proximal to `hand_l/r`):** Long sleeves taper cleanly to Layer 1 (`+3–4 mm`) inside the wrist zone (or carry a standard `Tuck_Wrist` morph/deform); Gloves sit at Layer 2 (`+10 mm`) and slide over any sleeve cleanly.
+   - **Calf Seam (`Z = 0.395 m`):** Trousers taper/tuck to Layer 1 below the knee whenever any Boots are equipped.
+   - **Waist Plane (`Z = 1.020 m`):** Standardized belt elevation where belts, pouches, and scabbard frogs anchor without floating.
+   - **Reusable Body Visibility Mask Zones:** Base skin is hidden via standardized anatomical zones (`Torso`, `NeckCollar`, `UpperArm`, `Forearm`, `Hands`, `Pelvis`, `Thighs`, `Calves`, `Feet`)—never bespoke per-shirt ClipHull hacks.
+3. **Grip Archetypes & Single-Source Socket Contract (`tools/pipeline/socket_contract.json` + `tools/ue5_apply_socket_contract.py`):**
+   - **1H Primary (`weapon_r_socket` on `hand_r`):** Origin `(0,0,0)` = primary right-hand grip center, `+Z` = blade/shaft tip, `+X` = striking edge, crossguard/head base `>= +7.5 cm`.
+   - **2H Weapons:** Same `(0,0,0)` primary grip on `weapon_r_socket` + mesh-authored `Grip_Offhand` socket for 2-Bone Hand IK.
+   - **Strapped Forearm Shields (`shield_l_socket` on `lowerarm_l`):** Author at true 1:1 cm scale (`Scale = 1.0`, zero C++ scale overrides). Origin `(0,0,0)` = central hand-grip handle center; smooth curved forearm strap at `X = -15.5 cm` (mid-forearm, clear of wrist/glove cuff); front face `+Y` in Blender (`-Y` in UE5 → outward along `+lowerarm_l.Z`).
+   - **Center-Grip Shields (`shield_hand_l_socket` on `hand_l`):** Bucklers & round shields (zero forearm strap).
+   - **Hip Scabbards (`scabbard_hip_l` on `pelvis`):** Origin `(0,0,0)` = belt-frog anchor at waist belt, swept backward behind left thigh cleanly clear of resting left hand.
+4. **Data-Driven UE 5.9 Mutable (`DT_AshenGear`) & World-Drop Pairing:**
+   - Gear slots are driven from a DataTable (`DT_AshenGear` → Mutable Table/Groups) declaring `Slot`, `EquippedSKM`, `WorldDropSM`, `CoveredBodyZones[]`, and `TuckTargets[]`—zero hardcoded item paths in C++.
+5. **Two-Stage Gate:** Every gear/weapon piece passes a fast Blender posed close-up check on `Ashen_MasterMale_Mannequin.blend` *before* UE5 import, then passes UE5 DX12 Unbiased Blind Visual Critic (`prep_visual_audit.py verify`, `blockers=0`).

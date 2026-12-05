@@ -1,20 +1,20 @@
 ﻿<#
 .SYNOPSIS
   Ashen Spire — Permanent Automated Material SM6 + Real DX12 Lumen Visual QA Gate.
-  Runs UE 5.8 WITHOUT -NullRHI (-RenderOffScreen) to:
+  Runs UE 5.9 WITHOUT -NullRHI (-RenderOffScreen) to:
     1. Force real PCD3D_SM6 shader compilation of all /Game/Art/Materials/* assets and fail on ANY fallback/error.
     2. Build L_MiniDungeon (Seed=1337) and capture 4 real DX12 Lumen 1280x720 screenshots.
     3. Run deterministic pixel-histogram & texture-energy sanity checks (catches white-on-white, flat default grey, or pitch black!).
     4. Stitch a 2x2 QA contact sheet at Saved/QA/L_MiniDungeon_lumen_qa_sheet.png for ephemeral flash Visual QA.
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $Proj  = "e:\AshenSpire\AshenSpire.uproject"
 $PyScript = "e:\AshenSpire\tools\ue5_verify_visuals.py"
 $LogPath  = "e:\AshenSpire\Saved\Logs\AshenSpire.log"
 $VenvPy   = "e:\AshenSpire\tools\pipeline\.venv\Scripts\python.exe"
 
-Write-Host "[VISUAL_QA] Running UE 5.8 DX12 SM6 Material Gate + Lumen Dungeon Capture..."
+Write-Host "[VISUAL_QA] Running UE 5.9 DX12 SM6 Material Gate + Lumen Dungeon Capture..."
 & $UECmd $Proj -ExecutePythonScript="$PyScript" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null
 
 # 1. Strict Shader & Material Log Audit (ZERO tolerance for Default Material fallbacks!)

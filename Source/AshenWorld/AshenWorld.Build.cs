@@ -23,6 +23,13 @@ public class AshenWorld : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"InputCore",
+			"Slate",
+			"SlateCore",
+			"Json",
+			"JsonUtilities",
+			"AIModule",
+			"ClothingSystemRuntimeInterface"
 		});
 	}
 }

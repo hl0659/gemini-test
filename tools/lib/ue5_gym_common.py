@@ -305,14 +305,18 @@ def build_survival_chamber_and_corridor(actor_sub, meshes: dict, origin_y: float
         (f"{prefix}_OuterNegY",  unreal.Vector(cx, origin_y - 200.0, 230.0), unreal.Vector(sx / 100.0, 1.0, 6.0)),
         (f"{prefix}_OuterPosY",  unreal.Vector(cx, origin_y + 1000.0, 230.0), unreal.Vector(sx / 100.0, 1.0, 6.0)),
     ]:
-        spawn_sm(actor_sub, cube, loc, unreal.Rotator(0, 0, 0), sc, lbl, mi_backdrop, no_collision=True)
+        a = spawn_sm(actor_sub, cube, loc, unreal.Rotator(0, 0, 0), sc, lbl, mi_backdrop, no_collision=True)
+        if prefix == "Dungeon" and not lbl.endswith("OuterFloor"):
+            a.tags = [unreal.Name("LookDevRoof")]
 
     # 2x2 Chamber floor & sagging ceiling
     for ix in range(2):
         for iy in range(2):
             px, py = 200.0 + ix * 400.0, origin_y + 200.0 + iy * 400.0
             spawn_sm(actor_sub, meshes["floor"], unreal.Vector(px, py, 0.0), unreal.Rotator(0, 0, 0), unreal.Vector(1, 1, 1), f"{prefix}_Floor_{ix}_{iy}")
-            spawn_sm(actor_sub, meshes["ceiling"], unreal.Vector(px, py, 0.0), unreal.Rotator(0, 0, 0.0 if (ix + iy) % 2 == 0 else 180.0), unreal.Vector(1, 1, 1), f"{prefix}_Ceiling_{ix}_{iy}")
+            ca = spawn_sm(actor_sub, meshes["ceiling"], unreal.Vector(px, py, 0.0), unreal.Rotator(0, 0, 0.0 if (ix + iy) % 2 == 0 else 180.0), unreal.Vector(1, 1, 1), f"{prefix}_Ceiling_{ix}_{iy}")
+            if prefix == "Dungeon":
+                ca.tags = [unreal.Name("LookDevRoof")]
 
     # Walls + Doorway Arch
     spawn_sm(actor_sub, meshes["door"], unreal.Vector(0.0, origin_y + 200.0, 0.0), unreal.Rotator(0, 0, 0), unreal.Vector(1, 1, 1), f"{prefix}_DoorArch_Main")
@@ -392,7 +396,9 @@ def spawn_gym_walkway_and_env(actor_sub, meshes: dict, bay_b_y: float, version_t
         ("Walkway_Baffle_1",  unreal.Vector(960.0, 1300.0, 220.0),  unreal.Vector(3.4, 0.4, 4.8)),
         ("Walkway_Baffle_2",  unreal.Vector(1140.0, 1850.0, 220.0), unreal.Vector(3.4, 0.4, 4.8)),
     ]:
-        spawn_sm(actor_sub, cube, bloc, unreal.Rotator(0, 0, 0), bscale, b_lbl, mi_backdrop, no_collision=True)
+        wa = spawn_sm(actor_sub, cube, bloc, unreal.Rotator(0, 0, 0), bscale, b_lbl, mi_backdrop, no_collision=True)
+        if b_lbl in ("Walkway_OuterWall", "Walkway_Ceil"):
+            wa.tags = [unreal.Name("LookDevRoof")]
 
     for lbl, txt, loc in [
         ("Sign_ToNeutral", "TO NEUTRAL 6500K STUDIO ->",        unreal.Vector(845.0, bay_b_y + 620.0, 205.0)),
@@ -419,6 +425,50 @@ def spawn_gym_walkway_and_env(actor_sub, meshes: dict, bay_b_y: float, version_t
     ppv.set_actor_label(f"DungeonGym{version_tag}_PostProcess_Dark")
     ppv.set_editor_property("unbound", True)
     ppv.settings = apply_oppressive_pp(ppv.settings)
+    return ppv, fog
+
+
+def spawn_lookdev_rig_and_sky(actor_sub, bay_b_y: float):
+    """Spawns dormant Mood A Highland sky actors + live PIE AAshenLookDevRig ([F6]/[L] slider panel)."""
+    sun = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0.0, bay_b_y, 800.0), unreal.Rotator(0.0, -48.0, -148.0))
+    sun.set_actor_label("Floor1_MoodA_HighlandSun")
+    dlc = sun.light_component
+    dlc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    dlc.set_intensity(0.0)
+    dlc.set_light_color(unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    dlc.set_use_temperature(True)
+    dlc.set_temperature(5900.0)
+    dlc.set_visibility(False, True)
+    try:
+        dlc.set_editor_property("atmosphere_sun_light", True)
+    except Exception:
+        pass
+    sun.set_actor_hidden_in_game(True)
+    sun.set_is_temporarily_hidden_in_editor(True)
+
+    sky = actor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0.0, bay_b_y, 760.0), unreal.Rotator(0.0, 0.0, 0.0))
+    sky.set_actor_label("Floor1_MoodA_HighlandSkyLight")
+    slc = sky.light_component
+    slc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    slc.set_intensity(0.0)
+    slc.set_real_time_capture(False)
+    slc.set_visibility(False, True)
+    sky.set_actor_hidden_in_game(True)
+    sky.set_is_temporarily_hidden_in_editor(True)
+
+    atmo = actor_sub.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0.0, bay_b_y, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
+    atmo.set_actor_label("Floor1_MoodA_SkyAtmosphere")
+    atmo.set_actor_hidden_in_game(True)
+    atmo.set_is_temporarily_hidden_in_editor(True)
+    try:
+        atmo.get_editor_property("component").set_visibility(False, True)
+    except Exception:
+        pass
+
+    rig = actor_sub.spawn_actor_from_class(unreal.AshenLookDevRig, unreal.Vector(200.0, bay_b_y + 200.0, 120.0), unreal.Rotator(0.0, 0.0, 0.0))
+    rig.set_actor_label("Ashen_Floor1_LookDevRig")
+    print("[GYM_LOOKDEV] Spawned Ashen_Floor1_LookDevRig + dormant Mood A Highland Sun/Sky/Atmosphere")
+    return rig, sun, sky, atmo
 
 
 def spawn_playable_knight(actor_sub, loc, look_target, label="PlayerKnight_FP"):
@@ -456,22 +506,22 @@ def spawn_navmesh_bounds(actor_sub, center_loc, scale_vec, label="NavMeshBounds_
 
 
 def spawn_neutral_knight_preview(actor_sub, loc, face_yaw_deg: float = 0.0, label="Neutral_RivalKnight_Ref"):
-    """Spawns a peaceful non-AI Rival Knight SkeletalMeshActor + socketed sword/shield for Bay A 6500K PBR reference."""
-    skm = EAL.load_asset("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman")
-    anim = EAL.load_asset("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard")
+    """Spawns a peaceful non-AI Rival Knight SkeletalMeshActor (canonical UE5 Manny) + socketed sword/shield for Bay A 6500K PBR reference."""
+    skm = EAL.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
+    anim = EAL.load_asset("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04")
     sword_sm = EAL.load_asset("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")
     shield_sm = EAL.load_asset("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")
     if not skm:
-        raise RuntimeError("Missing SKM_Enemy_Swordsman")
+        raise RuntimeError("Missing SKM_Manny_Simple")
 
-    # SKM_Enemy_Swordsman faces -Y at yaw=0, so +90 deg faces +X
-    rot = unreal.Rotator(0.0, 0.0, float(face_yaw_deg) + 90.0)
+    # UE5 Manny faces +Y at yaw=0, so -90 deg faces +X
+    rot = unreal.Rotator(0.0, 0.0, float(face_yaw_deg) - 90.0)
     a = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, loc, rot)
     a.set_actor_label(label)
     smc = a.skeletal_mesh_component
     smc.set_skeletal_mesh_asset(skm)
     if anim:
-        unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(smc, anim, 0.35)
+        unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(smc, anim, 0.5)
 
     # Attach sword and heater shield preview actors snapped to exact sockets
     attached = []
@@ -499,7 +549,7 @@ def spawn_live_rival_knight(actor_sub, loc, yaw_deg: float = 0.0, label="Dungeon
     return enemy
 
 
-def capture_shots(world, out_dir: str, shots: list, fp_char=None, fov: float = 68.0, pass_token: str = "GYM_CAPTURE_PASS"):
+def capture_shots(world, out_dir: str, shots: list, fp_char=None, fov: float = 68.0, pass_token: str = "GYM_CAPTURE_PASS", pp_volume=None, run_health: bool = True):
     os.makedirs(out_dir, exist_ok=True)
     if fp_char:
         try:
@@ -525,7 +575,10 @@ def capture_shots(world, out_dir: str, shots: list, fp_char=None, fov: float = 6
     cc.set_editor_property("capture_on_movement", False)
     cc.set_editor_property("always_persist_rendering_state", True)
     cc.set_editor_property("fov_angle", float(fov))
-    cc.post_process_settings = apply_oppressive_pp(cc.post_process_settings)
+    if pp_volume is not None:
+        cc.post_process_settings = pp_volume.settings
+    else:
+        cc.post_process_settings = apply_oppressive_pp(cc.post_process_settings)
 
     for fname, loc, target in shots:
         try:
@@ -534,13 +587,14 @@ def capture_shots(world, out_dir: str, shots: list, fp_char=None, fov: float = 6
             pass
         rot = unreal.MathLibrary.find_look_at_rotation(loc, target)
         cap.set_actor_location_and_rotation(loc, rot, False, True)
-        for _ in range(8):
+        for _ in range(10):
             cc.capture_scene()
         unreal.RenderingLibrary.export_render_target(world, rt, out_dir, fname)
         print(f"[GYM_CAPTURE] Wrote {os.path.join(out_dir, fname)}")
 
     actor_sub.destroy_actor(cap)
-    run_qa_health_gate(os.path.join(out_dir, "stills_qa_health.json"), stills_dir=out_dir)
+    if run_health:
+        run_qa_health_gate(os.path.join(out_dir, "stills_qa_health.json"), stills_dir=out_dir)
     print(pass_token)
 
 

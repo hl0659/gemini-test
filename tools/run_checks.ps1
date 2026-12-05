@@ -14,8 +14,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Project = "e:\AshenSpire\AshenSpire.uproject"
-$BuildBat = "D:\UE5\UE_5.8\Engine\Build\BatchFiles\Build.bat"
-$EditorCmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$BuildBat = "D:\UE5\UE_5.9\Engine\Build\BatchFiles\Build.bat"
+$EditorCmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $LogDir = "e:\AshenSpire\Saved\Logs\Checks"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
@@ -43,7 +43,7 @@ if (-not $SkipBuild) {
 
 if (-not $SkipTests -and $exitCode -eq 0) {
     $testLog = Join-Path $LogDir "automation_tests.log"
-    Write-Host "[TESTS] Running UE 5.8 Automation: $TestFilter..."
+    Write-Host "[TESTS] Running UE 5.9 Automation: $TestFilter..."
     & $EditorCmd $Project "-ExecCmds=Automation RunTests $TestFilter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog
     $results = Select-String -Path $testLog -Pattern "Test Completed\. Result=\{"
     $passed = ($results | Where-Object { $_.Line -match "Result=\{Success\}" }).Count

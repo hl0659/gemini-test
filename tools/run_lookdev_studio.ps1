@@ -13,11 +13,11 @@ $env:ASHEN_STUDIO_NAME = $Name
 $env:ASHEN_STUDIO_FBX = $Fbx
 $env:ASHEN_STUDIO_TEX_DIR = $TexDir
 
-$UeCmd = "D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UeCmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $LogFile = "$Repo\Saved\Logs\lookdev_studio_$Name.log"
 New-Item -ItemType Directory -Force -Path "$Repo\Saved\Logs" | Out-Null
 
-Write-Host "[STUDIO] Launching UE 5.8 DX12 Controlled Look-Dev Studio for $Name..."
+Write-Host "[STUDIO] Launching UE 5.9 DX12 Controlled Look-Dev Studio for $Name..."
 & $UeCmd "$Repo\AshenSpire.uproject" `
     -ExecutePythonScript="$Repo\tools\ue5_lookdev_studio.py" `
     -RenderOffScreen -NoTextureStreaming -Unattended -NoSplash -NoSound `
@@ -28,7 +28,7 @@ $Matches = $LogLines | Select-String -Pattern "STUDIO|LOOKDEV_STUDIO_CAPTURE_PAS
 $Matches | Select-Object -Last 35 | ForEach-Object { $_.Line }
 
 if (-not ($LogLines | Select-String -Pattern "LOOKDEV_STUDIO_CAPTURE_PASS" -Quiet)) {
-    Write-Error "UE 5.8 Look-Dev Studio capture failed! Inspect $LogFile"
+    Write-Error "UE 5.9 Look-Dev Studio capture failed! Inspect $LogFile"
     exit 1
 }
 

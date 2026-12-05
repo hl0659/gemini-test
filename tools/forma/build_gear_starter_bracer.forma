@@ -1,0 +1,149 @@
+units("cm")
+
+# ==============================================================================
+# Ashen Spire — Floor 1 Frontier Sellsword Starter Bracer (Forma-Pipe Test)
+# Piece #4 from docs/concept/concept_starter_sellsword_set_v1.jpg:
+#   Boiled-leather contoured forearm cuff + 5 forged wrought-iron splints
+#   + 15 domed rivets + 2 encircling leather straps + forged iron buckles.
+# Local frame:
+#   Z = 0.0 (near elbow, t=0.22 of 29.44 cm forearm) -> Z = 20.6 cm (wrist, t=0.92)
+#   X = forearm u-axis (outer/dorsal forearm toward +X/+Y, inner laced seam at -X)
+#   Y = forearm v-axis
+# Exact fit derived from MHC_JohnAshenSpire_Body.fbx forearm cross-sections + 4.5 mm clearance
+# ==============================================================================
+
+def oval_ring(z, thick, n=32) = [
+    (
+        (5.65 - 0.088 * z + thick) * cos(2 * pi * i / n) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + thick) * sin(2 * pi * i / n) + (-0.65 + 0.026 * z)
+    )
+    for i in range(n)
+]
+
+# Inner hollow bore matching John's forearm + 3.5 mm clearance
+_bore = loft([
+    (-1.0, oval_ring(-1.0, 0.00)),
+    ( 4.0, oval_ring( 4.0, 0.00)),
+    (10.0, oval_ring(10.0, 0.00)),
+    (16.0, oval_ring(16.0, 0.00)),
+    (22.0, oval_ring(22.0, 0.00))
+])
+
+# Narrow laced inner-seam slit along -X side (inner forearm)
+_seam_slit = box(4.5, 1.35, 24.0, at=(-6.4, -0.4, 10.3))
+
+# ------------------------------------------------------------------
+# 1. CONTOURED BOILED-LEATHER BRACER SHELL (Z = 0.0 .. 20.6 cm)
+# ------------------------------------------------------------------
+_cuff_outer = loft([
+    ( 0.0, oval_ring( 0.0, 0.52)),
+    ( 1.0, oval_ring( 1.0, 0.44)),
+    ( 5.0, oval_ring( 5.0, 0.42)),
+    (10.3, oval_ring(10.3, 0.42)),
+    (15.6, oval_ring(15.6, 0.42)),
+    (19.6, oval_ring(19.6, 0.44)),
+    (20.6, oval_ring(20.6, 0.52))
+])
+
+leather_cuff = _cuff_outer | sub(_bore) | sub(_seam_slit) | smooth(angle=40, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.13, 0.09, 0.06), metallic=0.0, roughness=0.58)
+
+# Stepped rolled leather edge piping (elbow & wrist trim collars) + 2 cincher straps
+_trim_elbow = loft([
+    (-0.2, oval_ring(0.0, 0.68)),
+    ( 0.4, oval_ring(0.4, 0.76)),
+    ( 1.1, oval_ring(1.1, 0.56))
+]) | sub(_bore) | sub(_seam_slit)
+
+_trim_wrist = loft([
+    (19.5, oval_ring(19.5, 0.56)),
+    (20.2, oval_ring(20.2, 0.76)),
+    (20.8, oval_ring(20.8, 0.68))
+]) | sub(_bore) | sub(_seam_slit)
+
+_strap1 = loft([
+    (4.6, oval_ring(4.6, 0.86)),
+    (5.0, oval_ring(5.0, 1.02)),
+    (6.4, oval_ring(6.4, 1.02)),
+    (6.8, oval_ring(6.8, 0.86))
+]) | sub(_bore)
+
+_strap2 = loft([
+    (14.0, oval_ring(14.0, 0.86)),
+    (14.4, oval_ring(14.4, 1.02)),
+    (15.8, oval_ring(15.8, 1.02)),
+    (16.2, oval_ring(16.2, 0.86))
+]) | sub(_bore)
+
+leather_straps = _trim_elbow | add(_trim_wrist) | add(_strap1) | add(_strap2) | smooth(angle=40, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.09, 0.06, 0.04), metallic=0.0, roughness=0.64)
+
+# ------------------------------------------------------------------
+# 2. FIVE CONTOURED FORGED WROUGHT-IRON SPLINTS (dorsal/outer arc)
+#    Placed cleanly at angles -108, -54, 0, +54, +108 deg around +X
+# ------------------------------------------------------------------
+def splint_section(z, ang_deg, half_span_deg, base_off, peak_off) = [
+    (
+        (5.65 - 0.088 * z + base_off) * cos((ang_deg - half_span_deg) * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + base_off) * sin((ang_deg - half_span_deg) * pi / 180.0) + (-0.65 + 0.026 * z)
+    ),
+    (
+        (5.65 - 0.088 * z + peak_off * 0.88) * cos((ang_deg - half_span_deg * 0.70) * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + peak_off * 0.88) * sin((ang_deg - half_span_deg * 0.70) * pi / 180.0) + (-0.65 + 0.026 * z)
+    ),
+    (
+        (5.65 - 0.088 * z + peak_off) * cos(ang_deg * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + peak_off) * sin(ang_deg * pi / 180.0) + (-0.65 + 0.026 * z)
+    ),
+    (
+        (5.65 - 0.088 * z + peak_off * 0.88) * cos((ang_deg + half_span_deg * 0.70) * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + peak_off * 0.88) * sin((ang_deg + half_span_deg * 0.70) * pi / 180.0) + (-0.65 + 0.026 * z)
+    ),
+    (
+        (5.65 - 0.088 * z + base_off) * cos((ang_deg + half_span_deg) * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + base_off) * sin((ang_deg + half_span_deg) * pi / 180.0) + (-0.65 + 0.026 * z)
+    )
+]
+
+def make_splint(ang_deg) = loft([
+    ( 1.2, splint_section( 1.2, ang_deg, 11.0, 0.34, 0.56)),
+    ( 2.0, splint_section( 2.0, ang_deg, 15.5, 0.36, 0.82)),
+    ( 7.0, splint_section( 7.0, ang_deg, 15.5, 0.36, 0.82)),
+    (13.0, splint_section(13.0, ang_deg, 15.5, 0.36, 0.82)),
+    (18.6, splint_section(18.6, ang_deg, 15.0, 0.36, 0.82)),
+    (19.4, splint_section(19.4, ang_deg, 10.5, 0.34, 0.56))
+])
+
+_sp1 = make_splint(-108.0)
+_sp2 = make_splint( -54.0)
+_sp3 = make_splint(   0.0)
+_sp4 = make_splint(  54.0)
+_sp5 = make_splint( 108.0)
+
+# Two forged iron rectangular buckles on the inner seam (-X side)
+def make_buckle(cz) = (
+    box(0.75, 2.5, 2.6, at=(-(5.65 - 0.088 * cz + 1.04) + (-0.45 + 0.020 * cz), (-0.65 + 0.026 * cz), cz))
+    | bevel(all, 0.14, segs=1)
+)
+_bkl1 = make_buckle(5.7)
+_bkl2 = make_buckle(15.1)
+
+iron_splints = _sp1 | add(_sp2) | add(_sp3) | add(_sp4) | add(_sp5) | add(_bkl1) | add(_bkl2) | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.15, 0.16, 0.17), metallic=0.88, roughness=0.40)
+
+# ------------------------------------------------------------------
+# 3. DOMED AGED-BRONZE RIVETS ALONG EACH SPLINT (3 per splint = 15 rivets)
+# ------------------------------------------------------------------
+def make_rivet(z, ang_deg) = (
+    sphere(0.32, segs=10)
+    | move(
+        (5.65 - 0.088 * z + 0.78) * cos(ang_deg * pi / 180.0) + (-0.45 + 0.020 * z),
+        (6.45 - 0.125 * z + 0.78) * sin(ang_deg * pi / 180.0) + (-0.65 + 0.026 * z),
+        z
+    )
+)
+
+_r_set1 = make_rivet(2.6, -108.0) | add(make_rivet(10.3, -108.0)) | add(make_rivet(18.0, -108.0))
+_r_set2 = make_rivet(2.6,  -54.0) | add(make_rivet(10.3,  -54.0)) | add(make_rivet(18.0,  -54.0))
+_r_set3 = make_rivet(2.6,    0.0) | add(make_rivet(10.3,    0.0)) | add(make_rivet(18.0,    0.0))
+_r_set4 = make_rivet(2.6,   54.0) | add(make_rivet(10.3,   54.0)) | add(make_rivet(18.0,   54.0))
+_r_set5 = make_rivet(2.6,  108.0) | add(make_rivet(10.3,  108.0)) | add(make_rivet(18.0,  108.0))
+
+bronze_rivets = _r_set1 | add(_r_set2) | add(_r_set3) | add(_r_set4) | add(_r_set5) | smooth(angle=45, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedBronze", color=(0.36, 0.29, 0.16), metallic=0.86, roughness=0.38)

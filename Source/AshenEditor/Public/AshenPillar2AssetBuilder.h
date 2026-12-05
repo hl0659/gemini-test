@@ -49,4 +49,30 @@ public:
 	/** Advances world shader time, flickering torches, Niagara VFX, and skeletal animations by DeltaSeconds for live headless DX12 video capture. */
 	UFUNCTION(BlueprintCallable, Category = "AshenEditor|QA")
 	static void AdvanceWorldForVideoCapture(UWorld* World, float DeltaSeconds);
+
+	/** Creates or updates a named socket on a SkeletalMesh (and its USkeleton) with exact local offset/rotation. */
+	UFUNCTION(BlueprintCallable, Category = "AshenEditor|Rigging")
+	static bool UpsertSkeletalMeshSocket(
+		USkeletalMesh* Mesh,
+		FName SocketName,
+		FName BoneName,
+		FVector RelativeLocation,
+		FRotator RelativeRotation,
+		FVector RelativeScale = FVector(1.f, 1.f, 1.f));
+
+	/** Assigns a project-local USkeleton to a USkeletalMesh and rebuilds its socket map. */
+	UFUNCTION(BlueprintCallable, Category = "AshenEditor|Rigging")
+	static bool AssignSkeletalMeshSkeleton(USkeletalMesh* Mesh, USkeleton* NewSkeleton);
+
+	/** Step C: Syncs Config/Equipment/GearCatalog.json into /Game/Data/DT_AshenGear (Single Source of Truth DataTable). */
+	UFUNCTION(BlueprintCallable, Category = "AshenEditor|Step3")
+	static bool SyncGearDataTableFromJson();
+
+	/** Step 3: Builds & compiles /Game/Art/Gear/Mutable/CO_Ashen_Hero_Base dynamically from /Game/Data/DT_AshenGear. */
+	UFUNCTION(BlueprintCallable, Category = "AshenEditor|Step3")
+	static bool BuildHeroMutableObject();
+
+	/** Step 3: Generates & binds a real Chaos Cloth UClothingAssetCommon (with shoulder-to-hem weight gradient & PA_Ashen_MetaHuman colliders) onto SKM_Gear_ROG_Cloak_John. */
+	UFUNCTION(BlueprintCallable, Category = "AshenEditor|Step3")
+	static bool AttachChaosClothToCloak();
 };

@@ -45,8 +45,15 @@ ArtSource/Audio/
 ArtSource/CC0_Fabrics/
 ArtSource/Exports/
 ArtSource/Motion/
+ArtSource/Characters/
+ArtSource/Gear/
+ArtSource/Mutable/
+ArtSource/ROG_Starter/
 Meshy_AI_*.fbx
 waveletNoiseTile.bin
+
+# Abandoned / third-party Fab packs kept locally on disk only (purged from active pipeline per Rule 7)
+Content/ROG_Modular_Assets/
 
 # Third-party downloaded editor plugins (re-installable from release archive; EngineWire v0.6.0)
 Plugins/EngineWire/
@@ -57,6 +64,10 @@ tools/pipeline/.venv/
 tools/local_ai/.venv/
 tools/local_ai/cache/
 .venv/
+
+# Local secrets & environment variables (NEVER commit)
+.env
+.env.*
 
 # OS clutter
 .DS_Store

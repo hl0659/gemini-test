@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemInterface.h"
+#include "AshenAnimInstance.h"
 #include "AshenCombatComponent.h"
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
@@ -13,6 +14,7 @@ class UAbilitySystemComponent;
 class UAnimSequence;
 class UAshenAttributeSet;
 class UAshenCombatComponent;
+class UAshenEquipmentComponent;
 class UAshenSkillComponent;
 class UCameraComponent;
 class UInputAction;
@@ -21,6 +23,7 @@ class UPointLightComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
+class USpringArmComponent;
 class UStaticMeshComponent;
 
 UENUM(BlueprintType)
@@ -59,6 +62,7 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystemComponent; }
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
+	UAshenEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
 	UAshenSkillComponent* GetSkillComponent() const { return SkillComponent; }
 	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	void PlaySkillAnim(UAnimSequence* AnimSeq, float TargetDuration);
@@ -84,6 +88,33 @@ public:
 	bool IsInspectingWeapon() const { return bIsInspectingWeapon; }
 	bool IsPlayingIdleFidget() const { return bIsPlayingIdleFidget; }
 
+	// --- Dual-Mesh Full Body (John AshenSpire) + 1P Full-Body Look-Down + 3P Exploration Toggle ---
+	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
+	void ToggleThirdPersonCamera();
+
+	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
+	void SetThirdPersonMode(bool bEnable, bool bInstant = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
+	void ForceFirstPersonForCombat();
+
+	UFUNCTION(BlueprintPure, Category = "Camera|Perspective")
+	bool IsThirdPersonMode() const { return bThirdPersonMode; }
+
+	UFUNCTION(BlueprintPure, Category = "Camera|Perspective")
+	float GetCameraTransitionAlpha() const { return ThirdPersonBlendAlpha; }
+
+	UCameraComponent* GetThirdPersonCamera() const { return ThirdPersonCamera; }
+	USpringArmComponent* GetThirdPersonSpringArm() const { return ThirdPersonSpringArm; }
+	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
+
+	/** Computes grounded body turn rate (deg/sec) scaled by GAS Agility (Level 1 AGI=10 -> ~200 deg/s). */
+	UFUNCTION(BlueprintPure, Category = "Movement|TurnWeight")
+	float ComputeAgilityTurnRateDegPerSec() const;
+
+	float GetBodyRootYawOffset() const { return BodyRootYawOffset; }
+	bool IsTurningInPlace() const { return bTurningInPlace; }
+
 	/** Broadcast when player triggers Shrine/Dungeon actions (X Interact/Bank, V Swap Loadout, N Reroll Seed, G Reset). */
 	FAshenDungeonInputEvent OnDungeonInputAction;
 
@@ -94,6 +125,8 @@ public:
 protected:
 	void BuildDefaultInputBindings();
 	void RefreshWeaponVisuals();
+	void SetupCanonicalFullBodyMesh();
+	void UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmediate = false);
 	void UpdateViewmodelPose(float DeltaTime);
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
@@ -128,10 +161,21 @@ protected:
 	void OnShrineInteractPressed();
 	void OnShrineSwapLoadoutPressed();
 	void OnShrineRerollSeedPressed();
+	void OnToggleCameraPerspectivePressed();
+	void OnCameraZoom(const FInputActionValue& Value);
+	void OnCycleChestABPressed();
+	void OnToggleFullArmorPressed();
+	void OnToggleSheatheWeaponPressed();
 
 	// --- Core Components ---
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<USpringArmComponent> ThirdPersonSpringArm;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<UCameraComponent> ThirdPersonCamera;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
 	TObjectPtr<USceneComponent> ViewmodelRoot;
@@ -144,6 +188,17 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
 	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
+
+	/** MetaHuman Head mesh synchronized to GetMesh() via SetLeaderPoseComponent (hidden to owner in 1P, visible in 3P). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	TObjectPtr<USkeletalMeshComponent> FullBodyHeadMeshComp;
+
+	/** Third-person full-body weapon & shield visuals attached to GetMesh() sockets when in 3P mode. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonWeaponMeshComp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonShieldMeshComp;
 
 	bool bUsingSkeletalArms = false;
 
@@ -158,6 +213,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills")
 	TObjectPtr<UAshenSkillComponent> SkillComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
+	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
 
 	// Stage 1 Greybox Skill Presentation Components (Sword-Tip Gathering Flame & Frost Aura Glow)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Visuals")
@@ -231,6 +289,49 @@ protected:
 	TObjectPtr<UInputAction> IA_ShrineSwapLoadout;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ShrineRerollSeed;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_TogglePerspective;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_CameraZoom;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_CycleChestAB;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_ToggleFullArmor;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_ToggleSheatheWeapon;
+
+	// --- Dual-Mesh 1P Full-Body + 3P Camera State ---
+	/** Step 3+: Dual-Mesh Armed mode ON by default (1P combat arms + full armored Mutable look-down body + 3P toggle). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|DualMesh")
+	bool bBareBodyTestMode = false;
+
+	bool bThirdPersonMode = false;
+	bool bHasFullBodyMesh = false;
+	bool bUsingSplitBodyHead = false;
+	bool bFirstPersonBodyBonesHidden = false;
+	bool bFirstPersonArmsHidden = false;
+	float ThirdPersonBlendAlpha = 0.f;
+	float ThirdPersonTargetArmLength = 295.f;
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> FullBodyArmedIdleAnim;
+	bool bLastFullBodyArmedIdle = false;
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> FullBodyWalkAnim;
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> FullBodyTurnLeftAnim;
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> FullBodyTurnRightAnim;
+	UPROPERTY()
+	FAshenDirectionalLocomotionSet FullBodyLocomotionSet;
+
+	// --- Agility-Scaled Grounded Turning & 1P Turn-In-Place Footwork ---
+	float BodyRootYawOffset = 0.f;
+	float PrevActorYawForTurn = 0.f;
+	bool bHasPrevActorYaw = false;
+	bool bTurningInPlace = false;
+	int32 ActiveTurnInPlaceDir = 0; // -1 = Left, +1 = Right, 0 = None
 
 	// --- C++ FP Procedural Kinesthetics Rig State ---
 	bool bUseFormaTestSword = false;
@@ -262,7 +363,7 @@ protected:
 
 	// --- Stage 2 Pillar 2: Modular FP Sleeves, Inspect, Living Fidget & Hit Rattle ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewmodel|Sleeves")
-	EAshenFPSleeveStyle CurrentSleeveStyle = EAshenFPSleeveStyle::KnightPlate;
+	EAshenFPSleeveStyle CurrentSleeveStyle = EAshenFPSleeveStyle::RecruitLeather;
 
 	bool bIsInspectingWeapon = false;
 	float InspectRemainingSeconds = 0.f;

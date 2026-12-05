@@ -1,12 +1,14 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenEnemyCharacter.h"
+#include "AshenHeadAnimInstance.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
 #include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenCombatModule.h"
+#include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -29,8 +31,8 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	// 184cm Gothic Plate Swordsman capsule
-	GetCapsuleComponent()->InitCapsuleSize(40.f, 92.f);
+	// 180cm Canonical UE5 Manny Humanoid capsule (+Y mesh forward -> Yaw = -90 faces Actor +X!)
+	GetCapsuleComponent()->InitCapsuleSize(40.f, 90.f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	bUseControllerRotationPitch = false;
@@ -43,9 +45,9 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	GetCharacterMovement()->MaxWalkSpeed = 300.f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 1800.f;
 
-	// Blender +Y forward -> UE5 -Y, so Yaw = +90 faces Actor +X! Feet grounded at capsule bottom (-92cm).
-	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -92.f));
-	GetMesh()->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+	// UE5 Manny +Y forward -> Yaw = -90 faces Actor +X! Feet grounded at capsule bottom (-90cm).
+	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -90.f));
+	GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetMesh()->SetCastShadow(true);
@@ -60,10 +62,11 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 		return Comp;
 	};
 
-	HelmMeshComp    = MakeModularSlot(TEXT("HelmMeshComp"));
-	CuirassMeshComp = MakeModularSlot(TEXT("CuirassMeshComp"));
-	ArmsMeshComp    = MakeModularSlot(TEXT("ArmsMeshComp"));
-	GreavesMeshComp = MakeModularSlot(TEXT("GreavesMeshComp"));
+	HelmMeshComp      = MakeModularSlot(TEXT("HelmMeshComp"));
+	CuirassMeshComp   = MakeModularSlot(TEXT("CuirassMeshComp"));
+	ArmsMeshComp      = MakeModularSlot(TEXT("ArmsMeshComp"));
+	GreavesMeshComp   = MakeModularSlot(TEXT("GreavesMeshComp"));
+	RivalHeadMeshComp = MakeModularSlot(TEXT("RivalHeadMeshComp"));
 
 	WeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMeshComp"));
 	WeaponMeshComp->SetupAttachment(GetMesh());
@@ -87,6 +90,8 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	PyroCastLight->SetIntensity(0.f);
 	PyroCastLight->SetAttenuationRadius(320.f);
 	PyroCastLight->SetLightColor(FLinearColor(1.0f, 0.34f, 0.08f));
+
+	EquipmentComponent = CreateDefaultSubobject<UAshenEquipmentComponent>(TEXT("EquipmentComponent"));
 	PyroCastLight->SetCastShadows(false);
 	PyroCastLight->SetVisibility(false);
 
@@ -256,7 +261,37 @@ bool AAshenEnemyCharacter::SetupModularSlot(USkeletalMeshComponent* SlotComp, co
 
 void AAshenEnemyCharacter::LoadEnemyAssets()
 {
-	if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman")))
+	// Step 2 Canonical MetaHuman Base Body + synchronized Head (John AshenSpire: 6'4" / 193 cm muscular male
+	// on SK_Ashen_MetaHuman with photorealistic skin & irises, driving natively retargeted A_John_Combat_* clips!)
+	bool bUsingJohnMetaHuman = false;
+	bool bUsingCanonicalManny = false;
+	if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body")))
+	{
+		if (USkeletalMesh* JohnBodySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body")))
+		{
+			GetMesh()->SetSkeletalMeshAsset(JohnBodySKM);
+			bUsingJohnMetaHuman = true;
+			bUsingCanonicalManny = true;
+		}
+	}
+	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody")))
+	{
+		if (USkeletalMesh* JohnSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody.MHC_JohnAshenSpire_FullBody")))
+		{
+			GetMesh()->SetSkeletalMeshAsset(JohnSKM);
+			bUsingJohnMetaHuman = true;
+			bUsingCanonicalManny = true;
+		}
+	}
+	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")))
+	{
+		if (USkeletalMesh* MannySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")))
+		{
+			GetMesh()->SetSkeletalMeshAsset(MannySKM);
+			bUsingCanonicalManny = true;
+		}
+	}
+	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman")))
 	{
 		if (USkeletalMesh* EnemySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman.SKM_Enemy_Swordsman")))
 		{
@@ -269,22 +304,65 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 		GetMesh()->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
 	}
 
-	const bool bHasHelm = SetupModularSlot(
-		HelmMeshComp,
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm"),
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm.SKM_Rival_Helm"));
-	const bool bHasCuirass = SetupModularSlot(
-		CuirassMeshComp,
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass"),
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass.SKM_Rival_Cuirass"));
-	const bool bHasArms = SetupModularSlot(
-		ArmsMeshComp,
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms"),
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms.SKM_Rival_Arms"));
-	const bool bHasGreaves = SetupModularSlot(
-		GreavesMeshComp,
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves"),
-		TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves.SKM_Rival_Greaves"));
+	// Synchronize MetaHuman Head mesh onto Rival Climbers via SetLeaderPoseComponent
+	if (RivalHeadMeshComp)
+	{
+		USkeletalMesh* HeadSKM = nullptr;
+		if (bUsingJohnMetaHuman && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head")))
+		{
+			HeadSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head.MHC_JohnAshenSpire_Head"));
+		}
+		if (HeadSKM && GetMesh())
+		{
+			RivalHeadMeshComp->SetSkeletalMeshAsset(HeadSKM);
+			RivalHeadMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+			RivalHeadMeshComp->SetRelativeLocation(FVector::ZeroVector);
+			RivalHeadMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+			RivalHeadMeshComp->SetLeaderPoseComponent(nullptr);
+			RivalHeadMeshComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			RivalHeadMeshComp->SetAnimInstanceClass(UAshenMetaHumanHeadAnimInstance::StaticClass());
+			RivalHeadMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			RivalHeadMeshComp->SetVisibility(true);
+
+			// Step 3: Mount shared UE 5.9 Mutable + Hip Scabbard starter gear on Rival Climbers (Shared Gear Rule, zero ROG hacks).
+			if (EquipmentComponent && bIsRivalClimber)
+			{
+				FAshenEquipmentLoadout RivalLoadout;
+				RivalLoadout.Chest = EAshenChestGear::MeshyGambeson;
+				RivalLoadout.bPants = true;
+				RivalLoadout.bBoots = true;
+				RivalLoadout.bGloves = true;
+				RivalLoadout.bBelt = true;
+				RivalLoadout.bShoulders = false;
+				RivalLoadout.bCloak = false;
+				RivalLoadout.bHipScabbard = true;
+				EquipmentComponent->InitializeForBodyMesh(GetMesh(), RivalLoadout);
+				if (UAshenAnimInstance* RivalAnim = EnsureEnemyAnimInstance())
+				{
+					RivalAnim->SetWeaponClearanceConfig(EquipmentComponent->GetShoulderClearanceBulk(), true);
+				}
+			}
+		}
+		else
+		{
+			RivalHeadMeshComp->SetLeaderPoseComponent(nullptr);
+			RivalHeadMeshComp->SetSkeletalMeshAsset(nullptr);
+			RivalHeadMeshComp->SetVisibility(false);
+		}
+	}
+
+	// Only attach legacy 22-bone modular armor slots when falling back to legacy SKM_Enemy_Swordsman
+	const bool bHasHelm    = !bUsingCanonicalManny && SetupModularSlot(HelmMeshComp,    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm"),    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm.SKM_Rival_Helm"));
+	const bool bHasCuirass = !bUsingCanonicalManny && SetupModularSlot(CuirassMeshComp, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass"), TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass.SKM_Rival_Cuirass"));
+	const bool bHasArms    = !bUsingCanonicalManny && SetupModularSlot(ArmsMeshComp,    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms"),    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms.SKM_Rival_Arms"));
+	const bool bHasGreaves = !bUsingCanonicalManny && SetupModularSlot(GreavesMeshComp, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves"), TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves.SKM_Rival_Greaves"));
+	if (bUsingCanonicalManny)
+	{
+		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
+		{
+			if (Slot) { Slot->SetVisibility(false); }
+		}
+	}
 
 	bUsingModularArmor = bHasHelm && bHasCuirass && bHasArms && bHasGreaves;
 	if (GetMesh())
@@ -303,11 +381,12 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 		if (UStaticMesh* SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
 		{
 			WeaponMeshComp->SetStaticMesh(SwordMesh);
-			const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("weapon_r");
+			const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("hand_r");
 			WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
 			WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
 			WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+			WeaponMeshComp->SetVisibility(true);
 		}
 	}
 
@@ -316,11 +395,12 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 		if (UStaticMesh* ShieldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
 			ShieldMeshComp->SetStaticMesh(ShieldMesh);
-			const FName Sock = GetMesh()->DoesSocketExist(TEXT("shield_l_socket")) ? TEXT("shield_l_socket") : TEXT("shield_l");
+			const FName Sock = GetMesh()->DoesSocketExist(TEXT("shield_l_socket")) ? TEXT("shield_l_socket") : TEXT("lowerarm_l");
 			ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
 			ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
 			ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 			ShieldMeshComp->SetRelativeScale3D(FVector(0.86f));
+			ShieldMeshComp->SetVisibility(true);
 		}
 	}
 
@@ -329,17 +409,55 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 		return FPackageName::DoesPackageExist(PkgPath) ? LoadObject<UAnimSequence>(nullptr, ObjPath) : nullptr;
 	};
 
-	AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard.A_Enemy_IdleGuard"));
-	AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat.A_Enemy_WalkCombat"));
-	AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight.A_Enemy_SlashRight"));
-	AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft.A_Enemy_SlashLeft"));
-	AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead"),       TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead.A_Enemy_Overhead"));
-	AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust"),         TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust.A_Enemy_Thrust"));
-	AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block"),          TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block.A_Enemy_Block"));
-	AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft"),  TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft.A_Enemy_HitFlinchLeft"));
-	AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight"), TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight.A_Enemy_HitFlinchRight"));
-	AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak"),   TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak.A_Enemy_PostureBreak"));
-	AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber.A_Enemy_CastEmber"));
+	if (bUsingJohnMetaHuman && FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04")))
+	{
+		// Step 2: 60 FPS 1H Sword & Shield optical mocap natively retargeted onto 6'4" SK_Ashen_MetaHuman!
+		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04"));
+		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01.A_John_Combat_Walk_01"));
+		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03.A_John_Combat_Slash_03"));
+		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05.A_John_Combat_Slash_05"));
+		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01.A_John_Combat_Slash_01"));
+		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04.A_John_Combat_Attack_04"));
+		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle.A_John_Combat_BlockIdle"));
+		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_01"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_01.A_John_Combat_Impact_01"));
+		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_02"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_02.A_John_Combat_Impact_02"));
+		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_03"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_03.A_John_Combat_Impact_03"));
+		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01.A_John_Combat_Cast_01"));
+
+		if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+		{
+			AnimInst->SetHandPoses(EAshenHandPose::ShieldGrip, EAshenHandPose::SwordGrip, 1.0f);
+		}
+	}
+	else if (bUsingCanonicalManny)
+	{
+		// Validated 60 FPS Mixamo 1H Sword & Shield optical mocap retargeted via UE 5.9 native IKRig -> SK_Mannequin
+		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04.A_Manny_Idle_04"));
+		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Walk_01"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Walk_01.A_Manny_Walk_01"));
+		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_03"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_03.A_Manny_Slash_03"));
+		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_05"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_05.A_Manny_Slash_05"));
+		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_01"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_01.A_Manny_Slash_01"));
+		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Attack_04"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Attack_04.A_Manny_Attack_04"));
+		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_BlockIdle"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_BlockIdle.A_Manny_BlockIdle"));
+		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_01"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_01.A_Manny_Impact_01"));
+		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_02"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_02.A_Manny_Impact_02"));
+		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_03"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_03.A_Manny_Impact_03"));
+		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Cast_01"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Cast_01.A_Manny_Cast_01"));
+	}
+	else
+	{
+		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard.A_Enemy_IdleGuard"));
+		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat.A_Enemy_WalkCombat"));
+		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight.A_Enemy_SlashRight"));
+		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft.A_Enemy_SlashLeft"));
+		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead"),       TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead.A_Enemy_Overhead"));
+		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust"),         TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust.A_Enemy_Thrust"));
+		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block"),          TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block.A_Enemy_Block"));
+		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft"),  TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft.A_Enemy_HitFlinchLeft"));
+		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight"), TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight.A_Enemy_HitFlinchRight"));
+		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak"),   TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak.A_Enemy_PostureBreak"));
+		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber.A_Enemy_CastEmber"));
+	}
 
 	if (FPackageName::DoesPackageExist(TEXT("/Game/Art/VFX/NS_Ashen_ParryTell_Glint")))
 	{
@@ -396,9 +514,9 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			return false;
 		}
 
-		// Hide modular humanoid armor slots — native Floor 1 monsters are cohesive single meshes!
+		// Hide modular humanoid armor slots & MetaHuman Head — native Floor 1 monsters are cohesive single meshes!
 		bUsingModularArmor = false;
-		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
+		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get(), RivalHeadMeshComp.Get() })
 		{
 			if (Slot)
 			{
@@ -524,10 +642,15 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		return;
 	}
 
-	// Rival Climbers (RivalSwordsman / RivalPyromancer) share canonical SKM_Enemy_Swordsman + socketed class gear!
-	RoleMeshBaseZ = -92.f;
-	RoleMeshBaseYaw = 90.f;
-	if (GetCapsuleComponent()) { GetCapsuleComponent()->SetCapsuleSize(40.f, 92.f); }
+	// Rival Climbers (RivalSwordsman / RivalPyromancer) share canonical John AshenSpire (6'4" / 193 cm -> half-height 96 cm)
+	RoleMeshBaseZ = -96.f;
+	RoleMeshBaseYaw = -90.f;
+	if (GetCapsuleComponent()) { GetCapsuleComponent()->SetCapsuleSize(40.f, 96.f); }
+	if (GetMesh())
+	{
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, RoleMeshBaseZ));
+		GetMesh()->SetRelativeRotation(FRotator(0.f, RoleMeshBaseYaw, 0.f));
+	}
 	LoadEnemyAssets();
 
 	if (HeadAccessoryMeshComp && GetMesh())
@@ -578,9 +701,14 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		}
 		else if (EnemyRole == EAshenEnemyRole::RivalSwordsman)
 		{
-			if (HelmMeshComp) { HelmMeshComp->SetVisibility(true); }
-			if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(true); }
+			if (HelmMeshComp) { HelmMeshComp->SetVisibility(false); }
+			if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(ShieldMeshComp->GetStaticMesh() != nullptr); }
+			if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
 			HeadAccessoryMeshComp->SetVisibility(false);
+			if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+			{
+				AnimInst->SetHandPoses(EAshenHandPose::ShieldGrip, EAshenHandPose::SwordGrip, 1.0f);
+			}
 		}
 		else
 		{
@@ -931,8 +1059,8 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		Cfg.bUseArmorTint = true;
 		Cfg.ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
 		Cfg.TrimTint = FLinearColor(0.76f, 0.60f, 0.30f, 1.f);
-		Cfg.ApproachSpeed = 340.f;
-		Cfg.CircleSpeed = 245.f;
+		Cfg.ApproachSpeed = 220.f;
+		Cfg.CircleSpeed = 155.f;
 		Cfg.IdealDuelRangeCm = 152.f;
 		Cfg.MaxAttackRangeCm = 190.f;
 		Cfg.AttackCooldownMin = 0.36f;
@@ -944,7 +1072,8 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		Cfg.FeintChance = 0.22f;
 		Cfg.AggressiveCloseChance = 0.72f;
 
-		BaseMoveSpeed = 340.f;
+		BaseMoveSpeed = 220.f;
+		NaturalWalkSpeedCmS = 148.f;
 		KnockdownResistanceThreshold = 460.f;
 		bEquipShield = true;
 		bHyperArmorAttacks = false;
@@ -1017,12 +1146,28 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 
 	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
 	{
+		// Apply grounded Root Motion lunge delta extracted from signature melee clips (Phase 2C)
+		const FTransform RMDelta = AnimInst->ConsumeRootMotionDelta();
+		if (!RMDelta.GetTranslation().IsNearlyZero(1e-3f) && GetMesh() && !bIsDefeated && !IsKnockedDown())
+		{
+			FVector WorldDelta = GetMesh()->GetComponentTransform().TransformVectorNoScale(RMDelta.GetTranslation());
+			WorldDelta.Z = 0.f;
+			if (!WorldDelta.IsNearlyZero(1e-3f))
+			{
+				AddActorWorldOffset(WorldDelta, /*bSweep=*/true);
+			}
+		}
+
+		const float Speed2D = GetVelocity().Size2D();
 		const float MaxSpd = GetCharacterMovement() ? FMath::Max(100.f, GetCharacterMovement()->MaxWalkSpeed) : BaseMoveSpeed;
 		const float MoveNorm = (CombatComponent->GetPhase() == EAshenCombatPhase::Idle && FlinchTimer <= 0.f && EmberCastRemaining <= 0.f)
-			? FMath::Clamp(GetVelocity().Size2D() / MaxSpd, 0.f, 1.f)
+			? FMath::Clamp(Speed2D / MaxSpd, 0.f, 1.f)
 			: 0.f;
+		const float StrideRate = (NaturalWalkSpeedCmS > 40.f && Speed2D > 10.f)
+			? FMath::Clamp(Speed2D / NaturalWalkSpeedCmS, 0.70f, 1.95f)
+			: 1.0f;
 		bPlayingLocomotionWalk = (MoveNorm > 0.1f);
-		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, MoveNorm);
+		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, MoveNorm, StrideRate);
 	}
 }
 

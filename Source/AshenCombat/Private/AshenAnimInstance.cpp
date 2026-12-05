@@ -9,6 +9,88 @@
 #include "AnimationRuntime.h"
 #include "Components/SkeletalMeshComponent.h"
 
+namespace
+{
+	struct FFingerCurlProfile
+	{
+		// Inward curl degrees around MetaHuman local Z (Yaw, negative curls inward toward palm on BOTH L & R hands)
+		float IndexCurl[3];
+		float MiddleCurl[3];
+		float RingCurl[3];
+		float PinkyCurl[3];
+		float ThumbCurl[3];
+		float ThumbOpposePitch;
+		float FingerSpreadPitch;
+	};
+
+	FFingerCurlProfile GetFingerCurlProfile(EAshenHandPose Pose)
+	{
+		switch (Pose)
+		{
+		case EAshenHandPose::RelaxedOpen:
+			// Gentle natural relaxed human hand curve (zero stiff T-pose fingers, zero clenched fist)
+			return {
+				{  4.f,  8.f,  6.f },
+				{  7.f, 12.f,  9.f },
+				{ 10.f, 16.f, 12.f },
+				{ 14.f, 20.f, 14.f },
+				{  6.f,  8.f,  6.f },
+				0.f, 0.f
+			};
+		case EAshenHandPose::FistClosed:
+			// Tight closed combat punch fist with thumb tucked across index/middle phalanges
+			return {
+				{ 68.f, 84.f, 56.f },
+				{ 72.f, 86.f, 58.f },
+				{ 75.f, 86.f, 60.f },
+				{ 78.f, 84.f, 60.f },
+				{ 28.f, 40.f, 44.f },
+				16.f, 0.f
+			};
+		case EAshenHandPose::SwordGrip:
+			// Anatomical wrapped hilt grip around weapon_r_socket (~120 deg total wrap around 3.2 cm grip, zero palm collapse)
+			return {
+				{ 34.f, 48.f, 30.f },
+				{ 38.f, 52.f, 32.f },
+				{ 40.f, 54.f, 34.f },
+				{ 42.f, 54.f, 34.f },
+				{ 18.f, 24.f, 16.f },
+				10.f, 0.f
+			};
+		case EAshenHandPose::ShieldGrip:
+			// Anatomical left-hand vertical bar grip (~3.0cm cylindrical fist tunnel around forged iron handle; thumb clears index cleanly!)
+			return {
+				{ 28.f, 42.f, 26.f },
+				{ 30.f, 44.f, 28.f },
+				{ 32.f, 46.f, 28.f },
+				{ 34.f, 46.f, 30.f },
+				{  4.f,  8.f,  6.f },
+				8.f, 0.f
+			};
+		case EAshenHandPose::CastOpen:
+			// Tense open spell-channeling hand (slightly extended proximal, gentle hook at tips)
+			return {
+				{ -8.f, 16.f, 14.f },
+				{ -6.f, 18.f, 16.f },
+				{ -4.f, 20.f, 18.f },
+				{ -2.f, 22.f, 20.f },
+				{ -10.f, 12.f, 10.f },
+				-6.f, 6.f
+			};
+		case EAshenHandPose::None:
+		default:
+			return {
+				{ 0.f, 0.f, 0.f },
+				{ 0.f, 0.f, 0.f },
+				{ 0.f, 0.f, 0.f },
+				{ 0.f, 0.f, 0.f },
+				{ 0.f, 0.f, 0.f },
+				0.f, 0.f
+			};
+		}
+	}
+}
+
 bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData)
 {
 	if (!Sequence || !Sequence->GetSkeleton())
@@ -17,14 +99,148 @@ bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, 
 	}
 
 	const FBoneContainer& RequiredBones = OutPoseData.GetPose().GetBoneContainer();
-	if (!RequiredBones.IsValid() || Sequence->GetSkeleton() != RequiredBones.GetSkeletonAsset())
+	const USkeleton* TargetSkeleton = RequiredBones.GetSkeletonAsset();
+	if (!RequiredBones.IsValid() || !TargetSkeleton)
+	{
+		return false;
+	}
+	if (Sequence->GetSkeleton() != TargetSkeleton
+#if WITH_EDITOR
+		&& !TargetSkeleton->IsCompatibleForEditor(Sequence->GetSkeleton())
+#endif
+	)
 	{
 		return false;
 	}
 
-	FAnimExtractContext ExtractCtx(static_cast<double>(FMath::Max(0.f, Time)), false, FDeltaTimeRecord(), bLoop);
+	const bool bExtractRM = Sequence->bEnableRootMotion || Sequence->bForceRootLock;
+	FAnimExtractContext ExtractCtx(static_cast<double>(FMath::Max(0.f, Time)), bExtractRM, FDeltaTimeRecord(), bLoop);
 	Sequence->GetAnimationPose(OutPoseData, ExtractCtx);
 	return true;
+}
+
+void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight)
+{
+	if (Pose == EAshenHandPose::None || Weight <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const float ClampedW = FMath::Clamp(Weight, 0.f, 1.f);
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	const bool bIsFPKnightArms = (RefSkel.FindBoneIndex(TEXT("weapon_r")) != INDEX_NONE);
+	FFingerCurlProfile Profile = GetFingerCurlProfile(Pose);
+	if (bIsFPKnightArms && Pose == EAshenHandPose::SwordGrip)
+	{
+		// SKM_FP_KnightArms gauntlets already have ~30 deg RefPose pre-curl; exact measured closed-fist wrap
+		// seats all 4 steel fingers flush around the 3.4 cm leather hilt while thumb wraps cleanly BELOW crossguard!
+		Profile = {
+			{ 28.f, 44.f, 34.f },
+			{ 30.f, 46.f, 36.f },
+			{ 32.f, 48.f, 36.f },
+			{ 34.f, 48.f, 36.f },
+			{ 18.f, 28.f, 20.f },
+			-20.f, 0.f
+		};
+	}
+	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
+	const TCHAR* Suffix = bIsLeftHand ? TEXT("_l") : TEXT("_r");
+	const float SideSign = bIsLeftHand ? -1.f : 1.f;
+
+	// Anatomical MetaHuman Palm Lock: Retargeted non-MetaHuman clips (e.g. Mixamo/Manny combat sets) lack
+	// metacarpal tracks and can fold MetaHuman metacarpals 100+ deg backward into the wrist (shifting all 4
+	// knuckles 9-12 cm off weapon_r_socket / shield_l_socket!). Lock rigid palm metacarpals + slide bones to RefPose.
+	static const TCHAR* MetacarpalPrefixes[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+	for (const TCHAR* Pref : MetacarpalPrefixes)
+	{
+		for (const TCHAR* Kind : { TEXT("metacarpal"), TEXT("metacarpal_slide") })
+		{
+			const FName BoneName(*FString::Printf(TEXT("%s_%s%s"), Pref, Kind, Suffix));
+			const int32 MeshBoneIdx = RefSkel.FindBoneIndex(BoneName);
+			if (MeshBoneIdx != INDEX_NONE && RefBonePose.IsValidIndex(MeshBoneIdx))
+			{
+				const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
+				if (CompactIdx != INDEX_NONE)
+				{
+					InOutPose[CompactIdx] = RefBonePose[MeshBoneIdx];
+				}
+			}
+		}
+	}
+
+	auto ApplyPhalanx = [&](const TCHAR* Prefix, int32 JointIdx, float CurlDeg, float ExtraPitchDeg = 0.f)
+	{
+		const FName BoneName(*FString::Printf(TEXT("%s_0%d%s"), Prefix, JointIdx + 1, Suffix));
+		const int32 MeshBoneIdx = RefSkel.FindBoneIndex(BoneName);
+		if (MeshBoneIdx == INDEX_NONE || !RefBonePose.IsValidIndex(MeshBoneIdx))
+		{
+			return;
+		}
+		const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
+		if (CompactIdx == INDEX_NONE)
+		{
+			return;
+		}
+
+		// Verified from SK_Ashen_MetaHuman bone frames: negative local Yaw curls inward toward palm on BOTH L & R hands!
+		const FTransform& RefLocal = RefBonePose[MeshBoneIdx];
+		const FQuat CurlDelta(FRotator(ExtraPitchDeg * SideSign, -CurlDeg, 0.f));
+		const FQuat TargetRot = (RefLocal.GetRotation() * CurlDelta).GetNormalized();
+
+		FTransform& CurBone = InOutPose[CompactIdx];
+		CurBone.SetRotation(FQuat::Slerp(CurBone.GetRotation(), TargetRot, ClampedW).GetNormalized());
+		// Keep exact ref-pose finger bone length/translation so joints never stretch or pinch
+		CurBone.SetTranslation(FMath::Lerp(CurBone.GetTranslation(), RefLocal.GetTranslation(), ClampedW));
+	};
+
+	for (int32 J = 0; J < 3; ++J)
+	{
+		ApplyPhalanx(TEXT("index"),  J, Profile.IndexCurl[J],  (J == 0) ? -Profile.FingerSpreadPitch : 0.f);
+		ApplyPhalanx(TEXT("middle"), J, Profile.MiddleCurl[J], 0.f);
+		ApplyPhalanx(TEXT("ring"),   J, Profile.RingCurl[J],   (J == 0) ? +Profile.FingerSpreadPitch * 0.5f : 0.f);
+		ApplyPhalanx(TEXT("pinky"),  J, Profile.PinkyCurl[J],  (J == 0) ? +Profile.FingerSpreadPitch : 0.f);
+		ApplyPhalanx(TEXT("thumb"),  J, Profile.ThumbCurl[J],  (J == 0) ? Profile.ThumbOpposePitch : 0.f);
+	}
+}
+
+void FAshenAnimInstanceProxy::ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed)
+{
+	const float Bulk = FMath::Clamp(ShoulderBulk, 0.f, 1.f);
+	if (Bulk <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	auto ApplyBoneDelta = [&](const FName BoneName, const FRotator& LocalDelta)
+	{
+		const int32 MeshIdx = RefSkel.FindBoneIndex(BoneName);
+		if (MeshIdx == INDEX_NONE)
+		{
+			return;
+		}
+		const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIdx));
+		if (CompactIdx == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform& BoneTM = InOutPose[CompactIdx];
+		BoneTM.SetRotation((BoneTM.GetRotation() * FQuat(LocalDelta)).GetNormalized());
+	};
+
+	// Subtle anatomical abduction & elbow clearance proportional to Gambeson/Pauldron bulk
+	// so arms never pinch into thick quilted sleeves/shoulder pads and sword/shield clear the torso cleanly!
+	const float ArmOutDeg = (bIsArmed ? 7.5f : 4.5f) * Bulk;
+	ApplyBoneDelta(TEXT("upperarm_r"), FRotator(0.f, -ArmOutDeg, -ArmOutDeg * 0.35f));
+	ApplyBoneDelta(TEXT("upperarm_l"), FRotator(0.f, +ArmOutDeg, +ArmOutDeg * 0.35f));
+
+	if (bIsArmed)
+	{
+		// Keep weapon hand slightly rolled away from quilted shoulder/cloak clasp when armed
+		ApplyBoneDelta(TEXT("clavicle_r"), FRotator(0.f, 0.f, +2.5f * Bulk));
+		ApplyBoneDelta(TEXT("hand_r"),     FRotator(+4.0f * Bulk, 0.f, -5.0f * Bulk));
+		ApplyBoneDelta(TEXT("lowerarm_l"), FRotator(0.f, +4.5f * Bulk, 0.f));
+	}
 }
 
 bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
@@ -38,15 +254,38 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	FAnimationPoseData OutputPoseData(Output);
 
-	// 1. Evaluate base locomotion pose (Idle <-> Walk smooth blend)
+	// 1. Evaluate base locomotion pose (Idle <-> Directional Walk/Run/Sprint smooth blend + crossfade)
 	const bool bHasIdle = (EvalSnapshot.IdleSeq != nullptr);
 	const bool bHasWalk = (EvalSnapshot.WalkSeq != nullptr);
+
+	auto SampleMovePose = [&](FAnimationPoseData& MoveOut) -> bool
+	{
+		if (!SampleSequencePose(EvalSnapshot.WalkSeq, EvalSnapshot.WalkTime, true, MoveOut))
+		{
+			return false;
+		}
+		if (EvalSnapshot.PrevWalkSeq && EvalSnapshot.PrevWalkBlendOutAlpha > KINDA_SMALL_NUMBER)
+		{
+			FCompactPose PrevPose;
+			FBlendedCurve PrevCurve;
+			UE::Anim::FStackAttributeContainer PrevAttrs;
+			PrevPose.SetBoneContainer(&BoneContainer);
+			PrevCurve.InitFrom(Output.Curve);
+			FAnimationPoseData PrevData(PrevPose, PrevCurve, PrevAttrs);
+			if (SampleSequencePose(EvalSnapshot.PrevWalkSeq, EvalSnapshot.PrevWalkTime, true, PrevData))
+			{
+				const float PrevW = FMath::Clamp(EvalSnapshot.PrevWalkBlendOutAlpha, 0.f, 1.f);
+				FAnimationRuntime::BlendTwoPosesTogetherInPlace(MoveOut, PrevData, 1.f - PrevW);
+			}
+		}
+		return true;
+	};
 
 	if (bHasIdle && bHasWalk && EvalSnapshot.LocomotionBlendAlpha > 0.001f)
 	{
 		if (EvalSnapshot.LocomotionBlendAlpha >= 0.999f)
 		{
-			if (!SampleSequencePose(EvalSnapshot.WalkSeq, EvalSnapshot.WalkTime, true, OutputPoseData))
+			if (!SampleMovePose(OutputPoseData))
 			{
 				Output.ResetToRefPose();
 			}
@@ -68,7 +307,7 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			FAnimationPoseData WalkData(WalkPose, WalkCurve, WalkAttributes);
 
 			const bool bSampledIdle = SampleSequencePose(EvalSnapshot.IdleSeq, EvalSnapshot.IdleTime, true, IdleData);
-			const bool bSampledWalk = SampleSequencePose(EvalSnapshot.WalkSeq, EvalSnapshot.WalkTime, true, WalkData);
+			const bool bSampledWalk = SampleMovePose(WalkData);
 
 			if (bSampledIdle && bSampledWalk)
 			{
@@ -148,6 +387,29 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		FAnimationRuntime::BlendTwoPosesTogetherInPlace(OutputPoseData, RecoveryPoseData, 1.f - SmoothAlpha);
 	}
 
+	// 4. Layered 30-Finger Hand Pose override (Left + Right individual MetaHuman phalanges)
+	if (EvalSnapshot.HandPoseBlendWeight > KINDA_SMALL_NUMBER)
+	{
+		ApplyHandPoseLayer(Output.Pose, BoneContainer, true,  EvalSnapshot.LeftHandPose,  EvalSnapshot.HandPoseBlendWeight);
+		ApplyHandPoseLayer(Output.Pose, BoneContainer, false, EvalSnapshot.RightHandPose, EvalSnapshot.HandPoseBlendWeight);
+	}
+
+	// 5. Step 3: Shoulder-Rest / Weapon Clearance Control (bulk-aware arm/weapon clearance in idle & locomotion;
+	//    yields smoothly to optical mocap combat trajectories during active swings so blade hitboxes stay 100% exact!)
+	if (EvalSnapshot.WeaponClearanceBulk > KINDA_SMALL_NUMBER)
+	{
+		float MaxActionW = 0.f;
+		for (const FAshenAnimSlotSnapshot& Slot : EvalSnapshot.ActionSlots)
+		{
+			MaxActionW = FMath::Max(MaxActionW, Slot.Weight);
+		}
+		const float EffectiveBulk = EvalSnapshot.WeaponClearanceBulk * FMath::Clamp(1.f - MaxActionW, 0.f, 1.f);
+		if (EffectiveBulk > KINDA_SMALL_NUMBER)
+		{
+			ApplyWeaponClearanceControl(Output.Pose, BoneContainer, EffectiveBulk, EvalSnapshot.bWeaponClearanceArmed);
+		}
+	}
+
 	Output.Pose.NormalizeRotations();
 	return true;
 }
@@ -173,11 +435,122 @@ void UAshenAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy)
 	delete InProxy;
 }
 
-void UAshenAnimInstance::SetLocomotionState(UAnimSequence* InIdleAnim, UAnimSequence* InWalkAnim, float InMoveSpeedNorm)
+void UAshenAnimInstance::SetLocomotionState(UAnimSequence* InIdleAnim, UAnimSequence* InWalkAnim, float InMoveSpeedNorm, float InWalkPlayRate)
 {
 	IdleAnim = InIdleAnim;
-	WalkAnim = InWalkAnim;
+	if (InWalkAnim != WalkAnim)
+	{
+		if (WalkAnim && MoveSpeedAlpha > 0.05f)
+		{
+			PrevWalkAnim = WalkAnim;
+			PrevWalkTime = WalkTime;
+			PrevWalkBlendOutAlpha = 1.0f;
+		}
+		WalkAnim = InWalkAnim;
+		if (WalkAnim && PrevWalkAnim)
+		{
+			// Phase-match normalized cycle progress to prevent foot pop on direction change
+			const float PrevLen = FMath::Max(0.01f, PrevWalkAnim->GetPlayLength());
+			const float NewLen = FMath::Max(0.01f, WalkAnim->GetPlayLength());
+			WalkTime = FMath::Fmod(PrevWalkTime / PrevLen, 1.0f) * NewLen;
+		}
+	}
 	TargetMoveSpeedNorm = FMath::Clamp(InMoveSpeedNorm, 0.f, 1.f);
+	WalkPlayRate = FMath::Clamp(InWalkPlayRate, 0.35f, 2.0f);
+	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::SetDirectionalLocomotionSet(const FAshenDirectionalLocomotionSet& InSet)
+{
+	DirectionalLocomotionSet = InSet;
+	if (DirectionalLocomotionSet.Idle)
+	{
+		IdleAnim = DirectionalLocomotionSet.Idle;
+	}
+	if (!WalkAnim && DirectionalLocomotionSet.WalkF)
+	{
+		WalkAnim = DirectionalLocomotionSet.WalkF;
+	}
+	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::UpdateDirectionalLocomotion(float ForwardSpeed, float RightSpeed, float WalkRefSpeed, float RunRefSpeed, float SprintRefSpeed)
+{
+	if (!DirectionalLocomotionSet.IsValid())
+	{
+		return;
+	}
+
+	const float Speed2D = FMath::Sqrt(ForwardSpeed * ForwardSpeed + RightSpeed * RightSpeed);
+	if (Speed2D < 12.f)
+	{
+		SetLocomotionState(DirectionalLocomotionSet.Idle, WalkAnim ? WalkAnim.Get() : DirectionalLocomotionSet.WalkF.Get(), 0.f, 1.0f);
+		return;
+	}
+
+	// Local angle in degrees: 0 = F, +90 = R, -90 = L, +/-180 = B
+	const float AngleDeg = FMath::RadiansToDegrees(FMath::Atan2(RightSpeed, ForwardSpeed));
+	const bool bUseSprint = (Speed2D >= (RunRefSpeed + SprintRefSpeed) * 0.5f) && (FMath::Abs(AngleDeg) <= 55.f) && (DirectionalLocomotionSet.SprintF != nullptr);
+	const bool bUseRun    = !bUseSprint && (Speed2D >= (WalkRefSpeed + RunRefSpeed) * 0.5f) && (DirectionalLocomotionSet.RunF != nullptr);
+
+	auto PickOctant = [&](UAnimSequence* F, UAnimSequence* FR, UAnimSequence* R, UAnimSequence* BR,
+	                      UAnimSequence* B, UAnimSequence* BL, UAnimSequence* L, UAnimSequence* FL) -> UAnimSequence*
+	{
+		UAnimSequence* Picked = F;
+		if (AngleDeg >= -22.5f && AngleDeg < 22.5f)        { Picked = F; }
+		else if (AngleDeg >= 22.5f && AngleDeg < 67.5f)    { Picked = FR; }
+		else if (AngleDeg >= 67.5f && AngleDeg < 112.5f)   { Picked = R; }
+		else if (AngleDeg >= 112.5f && AngleDeg < 157.5f)  { Picked = BR; }
+		else if (AngleDeg >= 157.5f || AngleDeg < -157.5f) { Picked = B; }
+		else if (AngleDeg >= -157.5f && AngleDeg < -112.5f){ Picked = BL; }
+		else if (AngleDeg >= -112.5f && AngleDeg < -67.5f) { Picked = L; }
+		else                                                { Picked = FL; }
+		return Picked ? Picked : F;
+	};
+
+	UAnimSequence* DesiredMove = nullptr;
+	float RefGaitSpeed = WalkRefSpeed;
+	if (bUseSprint)
+	{
+		DesiredMove = DirectionalLocomotionSet.SprintF;
+		RefGaitSpeed = SprintRefSpeed;
+	}
+	else if (bUseRun)
+	{
+		DesiredMove = PickOctant(
+			DirectionalLocomotionSet.RunF,  DirectionalLocomotionSet.RunFR, DirectionalLocomotionSet.RunR, DirectionalLocomotionSet.RunBR,
+			DirectionalLocomotionSet.RunB,  DirectionalLocomotionSet.RunBL, DirectionalLocomotionSet.RunL, DirectionalLocomotionSet.RunFL);
+		RefGaitSpeed = RunRefSpeed;
+	}
+	else
+	{
+		DesiredMove = PickOctant(
+			DirectionalLocomotionSet.WalkF,  DirectionalLocomotionSet.WalkFR, DirectionalLocomotionSet.WalkR, DirectionalLocomotionSet.WalkBR,
+			DirectionalLocomotionSet.WalkB,  DirectionalLocomotionSet.WalkBL, DirectionalLocomotionSet.WalkL, DirectionalLocomotionSet.WalkFL);
+		RefGaitSpeed = WalkRefSpeed;
+	}
+
+	const float SpeedNorm = FMath::Clamp(Speed2D / FMath::Max(1.f, WalkRefSpeed * 0.65f), 0.f, 1.f);
+	const float PlayRate = FMath::Clamp(Speed2D / FMath::Max(1.f, RefGaitSpeed), 0.72f, 1.38f);
+	SetLocomotionState(DirectionalLocomotionSet.Idle, DesiredMove, SpeedNorm, PlayRate);
+}
+
+void UAshenAnimInstance::SetHandPoses(EAshenHandPose InLeftHandPose, EAshenHandPose InRightHandPose, float InBlendWeight)
+{
+	LeftHandPose = InLeftHandPose;
+	RightHandPose = InRightHandPose;
+	TargetHandPoseBlendWeight = FMath::Clamp(InBlendWeight, 0.f, 1.f);
+	if (HandPoseBlendWeight <= KINDA_SMALL_NUMBER && TargetHandPoseBlendWeight > 0.f)
+	{
+		HandPoseBlendWeight = TargetHandPoseBlendWeight;
+	}
+	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::SetWeaponClearanceConfig(float InShoulderBulk, bool bInArmed)
+{
+	WeaponClearanceBulk = FMath::Clamp(InShoulderBulk, 0.f, 1.f);
+	bWeaponClearanceArmed = bInArmed;
 	SyncProxySnapshot();
 }
 
@@ -307,15 +680,45 @@ void UAshenAnimInstance::CaptureRagdollRecoveryPose(float BlendSeconds)
 	SyncProxySnapshot();
 }
 
+bool UAshenAnimInstance::IsPrimaryActionUsingRootMotion() const
+{
+	for (int32 Idx = ActionSlots.Num() - 1; Idx >= 0; --Idx)
+	{
+		if (ActionSlots[Idx].bIsPrimary && ActionSlots[Idx].Sequence)
+		{
+			return ActionSlots[Idx].Sequence->bEnableRootMotion && ActionSlots[Idx].Weight > 0.1f;
+		}
+	}
+	return false;
+}
+
+FTransform UAshenAnimInstance::ConsumeRootMotionDelta()
+{
+	if (!bHasPendingRootMotion)
+	{
+		return FTransform::Identity;
+	}
+	const FTransform Out = PendingRootMotionDelta;
+	PendingRootMotionDelta = FTransform::Identity;
+	bHasPendingRootMotion = false;
+	return Out;
+}
+
 void UAshenAnimInstance::ResetAnimState()
 {
 	bHoldAtApex = false;
 	IdleTime = 0.f;
 	WalkTime = 0.f;
+	PrevWalkTime = 0.f;
+	PrevWalkBlendOutAlpha = 0.f;
+	PrevWalkAnim = nullptr;
+	WalkPlayRate = 1.0f;
 	MoveSpeedAlpha = 0.f;
 	TargetMoveSpeedNorm = 0.f;
 	RecoveryBlendAlpha = 0.f;
 	SavedRecoveryPose = FPoseSnapshot();
+	PendingRootMotionDelta = FTransform::Identity;
+	bHasPendingRootMotion = false;
 	ActionSlots.Reset();
 	KeptAliveActionRefs.Reset();
 	SyncProxySnapshot();
@@ -340,6 +743,22 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 
 	MoveSpeedAlpha = FMath::FInterpTo(MoveSpeedAlpha, TargetMoveSpeedNorm, DeltaSeconds, 10.f);
+	HandPoseBlendWeight = FMath::FInterpTo(HandPoseBlendWeight, TargetHandPoseBlendWeight, DeltaSeconds, 14.f);
+
+	if (PrevWalkBlendOutAlpha > 0.f)
+	{
+		PrevWalkBlendOutAlpha = FMath::Max(0.f, PrevWalkBlendOutAlpha - DeltaSeconds / 0.16f);
+		if (PrevWalkAnim)
+		{
+			const float PrevLen = FMath::Max(0.01f, PrevWalkAnim->GetPlayLength());
+			FAnimationRuntime::AdvanceTime(true, DeltaSeconds * WalkPlayRate, PrevWalkTime, PrevLen);
+		}
+		if (PrevWalkBlendOutAlpha <= KINDA_SMALL_NUMBER)
+		{
+			PrevWalkBlendOutAlpha = 0.f;
+			PrevWalkAnim = nullptr;
+		}
+	}
 
 	if (RecoveryBlendAlpha > 0.f)
 	{
@@ -360,7 +779,7 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (WalkAnim)
 	{
 		const float WalkLen = FMath::Max(0.01f, WalkAnim->GetPlayLength());
-		FAnimationRuntime::AdvanceTime(true, DeltaSeconds, WalkTime, WalkLen);
+		FAnimationRuntime::AdvanceTime(true, DeltaSeconds * WalkPlayRate, WalkTime, WalkLen);
 	}
 
 	for (FActionSlotState& Slot : ActionSlots)
@@ -379,7 +798,27 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		if (Slot.Sequence && !(Slot.bIsPrimary && bHoldAtApex))
 		{
 			const float PlayLen = FMath::Max(0.01f, Slot.Sequence->GetPlayLength());
-			FAnimationRuntime::AdvanceTime(Slot.bLoop, DeltaSeconds * Slot.PlayRate, Slot.Time, PlayLen);
+			const float PrevTime = Slot.Time;
+			const float DeltaAnim = DeltaSeconds * Slot.PlayRate;
+			FAnimationRuntime::AdvanceTime(Slot.bLoop, DeltaAnim, Slot.Time, PlayLen);
+
+			if (Slot.bIsPrimary && Slot.Sequence->bEnableRootMotion && Slot.Weight > KINDA_SMALL_NUMBER && DeltaAnim > KINDA_SMALL_NUMBER)
+			{
+				const double EndT = Slot.bLoop
+					? static_cast<double>(PrevTime + DeltaAnim)
+					: static_cast<double>(FMath::Min(PlayLen, PrevTime + DeltaAnim));
+				if (EndT > static_cast<double>(PrevTime) + 1e-5)
+				{
+					FAnimExtractContext RMContext(static_cast<double>(PrevTime), true, FDeltaTimeRecord(), Slot.bLoop);
+					const FTransform RawDelta = Slot.Sequence->ExtractRootMotionFromRange(static_cast<double>(PrevTime), EndT, RMContext);
+					const FVector ScaledTrans = RawDelta.GetTranslation() * FMath::Clamp(Slot.Weight, 0.f, 1.f);
+					if (!ScaledTrans.IsNearlyZero(1e-4f))
+					{
+						PendingRootMotionDelta.AddToTranslation(ScaledTrans);
+						bHasPendingRootMotion = true;
+					}
+				}
+			}
 
 			if (!Slot.bLoop && Slot.bAutoBlendOut && Slot.TargetWeight > 0.f)
 			{
@@ -412,6 +851,10 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	{
 		KeptAliveActionRefs.Add(WalkAnim);
 	}
+	if (PrevWalkAnim)
+	{
+		KeptAliveActionRefs.Add(PrevWalkAnim);
+	}
 
 	FAshenAnimEvalSnapshot Snapshot;
 	Snapshot.IdleSeq = IdleAnim.Get();
@@ -419,12 +862,20 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	Snapshot.WalkSeq = WalkAnim.Get();
 	Snapshot.WalkTime = WalkTime;
 	Snapshot.LocomotionBlendAlpha = MoveSpeedAlpha;
+	Snapshot.PrevWalkSeq = PrevWalkAnim.Get();
+	Snapshot.PrevWalkTime = PrevWalkTime;
+	Snapshot.PrevWalkBlendOutAlpha = PrevWalkBlendOutAlpha;
 	Snapshot.ActionSlots.Reserve(ActionSlots.Num());
 	Snapshot.RecoveryBlendAlpha = RecoveryBlendAlpha;
 	if (RecoveryBlendAlpha > KINDA_SMALL_NUMBER && SavedRecoveryPose.bIsValid)
 	{
 		Snapshot.RecoveryPoseSnapshot = SavedRecoveryPose;
 	}
+	Snapshot.LeftHandPose = LeftHandPose;
+	Snapshot.RightHandPose = RightHandPose;
+	Snapshot.HandPoseBlendWeight = HandPoseBlendWeight;
+	Snapshot.WeaponClearanceBulk = WeaponClearanceBulk;
+	Snapshot.bWeaponClearanceArmed = bWeaponClearanceArmed;
 
 	for (const FActionSlotState& Slot : ActionSlots)
 	{

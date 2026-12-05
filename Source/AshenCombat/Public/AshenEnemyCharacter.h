@@ -14,6 +14,7 @@ class UAnimSequence;
 class UAshenAnimInstance;
 class UAshenAttributeSet;
 class UAshenCombatComponent;
+class UAshenEquipmentComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
 class UPointLightComponent;
@@ -60,6 +61,7 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystemComponent; }
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
+	UAshenEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -115,6 +117,7 @@ public:
 	USkeletalMeshComponent* GetCuirassMeshComp() const { return CuirassMeshComp; }
 	USkeletalMeshComponent* GetArmsMeshComp() const { return ArmsMeshComp; }
 	USkeletalMeshComponent* GetGreavesMeshComp() const { return GreavesMeshComp; }
+	USkeletalMeshComponent* GetRivalHeadMeshComp() const { return RivalHeadMeshComp; }
 	bool IsUsingModularArmor() const { return bUsingModularArmor; }
 	int32 GetSpawnedDebrisCount() const;
 	FName GetLastSeveredBone() const { return LastSeveredBone; }
@@ -147,6 +150,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<UAshenCombatComponent> CombatComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
+	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<USkeletalMeshComponent> HelmMeshComp;
 
@@ -158,6 +164,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<USkeletalMeshComponent> GreavesMeshComp;
+
+	/** MetaHuman Head mesh synchronized to GetMesh() on humanoid Rival Climbers via SetLeaderPoseComponent. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
+	TObjectPtr<USkeletalMeshComponent> RivalHeadMeshComp;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
@@ -212,6 +222,7 @@ protected:
 	// --- Stage 1 Enemy Role & Live Knockdown Ragdoll Tuning ---
 	EAshenEnemyRole EnemyRole = EAshenEnemyRole::RivalSwordsman;
 	float BaseMoveSpeed = 300.f;
+	float NaturalWalkSpeedCmS = 165.f;
 	float KnockdownResistanceThreshold = 460.f;
 	bool bEquipShield = true;
 	bool bHyperArmorAttacks = false;
@@ -223,8 +234,8 @@ protected:
 	bool bIsRivalClimber = true;
 	FName RivalClassShardId = TEXT("Knight");
 	FString RivalClassDisplayName = TEXT("KNIGHT");
-	float RoleMeshBaseZ = -92.f;
-	float RoleMeshBaseYaw = 90.f;
+	float RoleMeshBaseZ = -90.f;
+	float RoleMeshBaseYaw = -90.f;
 	bool bParryGlintTriggeredThisSwing = false;
 	bool bParryTellActive = false;
 

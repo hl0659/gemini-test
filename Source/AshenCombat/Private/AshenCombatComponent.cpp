@@ -3,10 +3,12 @@
 #include "AshenCombatComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenCombatModule.h"
 #include "AshenDestructibleProp.h"
 #include "AshenGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -1179,7 +1181,15 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 
 			if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 			{
-				if (OwnerChar->GetCharacterMovement() && OwnerChar->GetCharacterMovement()->IsMovingOnGround())
+				bool bDrivenByAnimRootMotion = false;
+				if (const USkeletalMeshComponent* MeshComp = OwnerChar->GetMesh())
+				{
+					if (const UAshenAnimInstance* AshenAnim = Cast<UAshenAnimInstance>(MeshComp->GetAnimInstance()))
+					{
+						bDrivenByAnimRootMotion = AshenAnim->IsPrimaryActionUsingRootMotion();
+					}
+				}
+				if (!bDrivenByAnimRootMotion && OwnerChar->GetCharacterMovement() && OwnerChar->GetCharacterMovement()->IsMovingOnGround())
 				{
 					FVector Fwd = OwnerChar->GetActorForwardVector();
 					Fwd.Z = 0.f;
