@@ -1284,17 +1284,10 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 		CanonicalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body"));
 		bUsingSplitBodyHead = (CanonicalMesh != nullptr);
 	}
-	if (!CanonicalMesh && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody")))
-	{
-		CanonicalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody.MHC_JohnAshenSpire_FullBody"));
-	}
-	if (!CanonicalMesh && FPackageName::DoesPackageExist(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")))
-	{
-		CanonicalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	}
 
 	if (!CanonicalMesh)
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::SetupCanonicalFullBodyMesh: Missing canonical body mesh /Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body (no silent Manny fallback)."));
 		bHasFullBodyMesh = false;
 		return;
 	}
@@ -1403,29 +1396,45 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 			1.0f);
 	}
 
-	// Attach 3P weapon/shield meshes to John AshenSpire's canonical sockets
+	// Attach 3P weapon/shield meshes to John AshenSpire's canonical sockets (fail loudly if socket missing)
 	if (ThirdPersonWeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
 	{
 		if (UStaticMesh* SwordSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
 		{
-			ThirdPersonWeaponMeshComp->SetStaticMesh(SwordSM);
-			const FName Sock = BodyMesh->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("hand_r");
-			ThirdPersonWeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-			ThirdPersonWeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-			ThirdPersonWeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-			ThirdPersonWeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+			if (!BodyMesh->DoesSocketExist(TEXT("weapon_r_socket")))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'weapon_r_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
+				ThirdPersonWeaponMeshComp->SetStaticMesh(nullptr);
+				ThirdPersonWeaponMeshComp->SetVisibility(false);
+			}
+			else
+			{
+				ThirdPersonWeaponMeshComp->SetStaticMesh(SwordSM);
+				ThirdPersonWeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+				ThirdPersonWeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				ThirdPersonWeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				ThirdPersonWeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+			}
 		}
 	}
 	if (ThirdPersonShieldMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")))
 	{
 		if (UStaticMesh* ShieldSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
-			ThirdPersonShieldMeshComp->SetStaticMesh(ShieldSM);
-			const FName Sock = BodyMesh->DoesSocketExist(TEXT("shield_l_socket")) ? TEXT("shield_l_socket") : TEXT("lowerarm_l");
-			ThirdPersonShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-			ThirdPersonShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-			ThirdPersonShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-			ThirdPersonShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
+			if (!BodyMesh->DoesSocketExist(TEXT("shield_l_socket")))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'shield_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
+				ThirdPersonShieldMeshComp->SetStaticMesh(nullptr);
+				ThirdPersonShieldMeshComp->SetVisibility(false);
+			}
+			else
+			{
+				ThirdPersonShieldMeshComp->SetStaticMesh(ShieldSM);
+				ThirdPersonShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ThirdPersonShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				ThirdPersonShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				ThirdPersonShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
+			}
 		}
 	}
 

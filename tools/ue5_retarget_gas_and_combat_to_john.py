@@ -178,29 +178,14 @@ def build_pose_search_db(john_skel, loco_anims):
 
 
 def calibrate_john_weapon_sockets(john_body_skm):
-    """Install verified Manny-contract weapon_r_socket (hand_r) and shield_l_socket (lowerarm_l) onto John Body."""
-    ang = math.radians(22.0)
-    ca, sa = math.cos(ang), math.sin(ang)
-    wep_rot = unreal.MathLibrary.make_rotation_from_axes(
-        unreal.Vector(-ca, 0.0, -sa),
-        unreal.Vector(0.0, -1.0, 0.0),
-        unreal.Vector(-sa, 0.0, ca),
-    )
-    sh_rot = unreal.MathLibrary.make_rotation_from_axes(
-        unreal.Vector(1.0, 0.0, 0.0),
-        unreal.Vector(0.0, 0.0, -1.0),
-        unreal.Vector(0.0, 1.0, 0.0),
-    )
-    ok_w = unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
-        john_body_skm, "weapon_r_socket", "hand_r",
-        unreal.Vector(-8.6, 2.2, 0.2), wep_rot, unreal.Vector(1.0, 1.0, 1.0),
-    )
-    ok_s = unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
-        john_body_skm, "shield_l_socket", "lowerarm_l",
-        unreal.Vector(13.2, 0.0, 7.8), sh_rot, unreal.Vector(1.0, 1.0, 1.0),
-    )
-    eal.save_loaded_asset(john_body_skm, only_if_is_dirty=False)
-    report["steps"].append(f"John weapon/shield sockets calibrated: weapon={ok_w}, shield={ok_s}")
+    """Delegate all socket writes to the single canonical socket_contract.json applier."""
+    import sys
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import ue5_apply_socket_contract
+    results = ue5_apply_socket_contract.apply_contract(john_body_skm)
+    report["steps"].append(f"Applied canonical socket_contract.json ({len(results)} sockets)")
 
 
 def main():

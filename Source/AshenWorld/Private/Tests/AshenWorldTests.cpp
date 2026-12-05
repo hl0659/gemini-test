@@ -1236,6 +1236,7 @@ namespace AshenPIETestInternal
 			APlayerController* PC = PIEWorld->GetFirstPlayerController();
 			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid())
 			{
+				Test->AddError(TEXT("WhiteLightAudit: Missing PlayerChar, PlayerController, or AuditCam"));
 				return true;
 			}
 
@@ -1531,7 +1532,11 @@ namespace AshenPIETestInternal
 			}
 
 			APlayerController* PC = PIEWorld->GetFirstPlayerController();
-			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid()) { return true; }
+			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid())
+			{
+				Test->AddError(TEXT("WhiteLightCloakAudit: Missing PlayerChar, PlayerController, or AuditCam"));
+				return true;
+			}
 
 			auto AimCam = [&](const FVector& OffsetFromOrigin, const FVector& LookAtOffset, float Fov = 42.f)
 			{
@@ -1734,7 +1739,11 @@ namespace AshenPIETestInternal
 			}
 
 			APlayerController* PC = PIEWorld->GetFirstPlayerController();
-			if (!PlayerChar.IsValid() || !PC) { return true; }
+			if (!PlayerChar.IsValid() || !PC)
+			{
+				Test->AddError(TEXT("WhiteLight1PGripAudit: Missing PlayerChar or PlayerController"));
+				return true;
+			}
 			auto Snap = [&](const TCHAR* Name)
 			{
 				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
@@ -1795,7 +1804,11 @@ namespace AshenPIETestInternal
 			}
 			if (!PIEWorld)
 			{
-				if (++WaitTicks > 180) { return true; }
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("WhiteLightShieldGlovesAudit: PIE world never became active"));
+					return true;
+				}
 				return false;
 			}
 
@@ -1894,7 +1907,11 @@ namespace AshenPIETestInternal
 			}
 
 			APlayerController* PC = PIEWorld->GetFirstPlayerController();
-			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid()) { return true; }
+			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid())
+			{
+				Test->AddError(TEXT("WhiteLightShieldGlovesAudit: Missing PlayerChar, PlayerController, or AuditCam"));
+				return true;
+			}
 			auto Snap = [&](const TCHAR* Name)
 			{
 				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);

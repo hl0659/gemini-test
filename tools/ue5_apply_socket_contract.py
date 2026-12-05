@@ -9,7 +9,7 @@ import json
 import os
 import unreal
 
-CONTRACT_PATH = r"e:\AshenSpire\tools\pipeline\socket_contract.json"
+CONTRACT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipeline", "socket_contract.json")
 
 
 def make_ortho_rot(ax_x, ax_y, ax_z):
@@ -20,16 +20,18 @@ def make_ortho_rot(ax_x, ax_y, ax_z):
     return unreal.MathLibrary.make_rotation_from_axes(vx, vy, vz)
 
 
-def apply_contract():
+def apply_contract(target_skm=None):
     with open(CONTRACT_PATH, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     body_path = data["master_mannequin"]["body_mesh_asset"]
-    body_skm = unreal.EditorAssetLibrary.load_asset(body_path)
+    body_skm = target_skm if target_skm is not None else unreal.EditorAssetLibrary.load_asset(body_path)
     if not body_skm:
         raise RuntimeError(f"Failed to load body SkeletalMesh: {body_path}")
 
     results = {}
+    failures = []
+
     for sname, spec in data["sk_ashen_metahuman_sockets"].items():
         bone = spec["bone"]
         loc_arr = spec["location_cm"]
@@ -37,20 +39,38 @@ def apply_contract():
         loc = unreal.Vector(loc_arr[0], loc_arr[1], loc_arr[2])
         rot = make_ortho_rot(spec["axis_x"], spec["axis_y"], spec["axis_z"])
         scl = unreal.Vector(scl_arr[0], scl_arr[1], scl_arr[2])
-        ok = unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
+        ok = bool(unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
             body_skm, sname, bone, loc, rot, scl
-        )
-        results[sname] = bool(ok)
-        unreal.log(
+        ))
+        results[sname] = ok
+        if not ok:
+            failures.append(f"{sname} -> {bone}")
+        print(
             f"SOCKET_CONTRACT_APPLIED: {sname} -> {bone} "
             f"loc=({loc.x:.2f},{loc.y:.2f},{loc.z:.2f}) "
             f"rot=(P={rot.pitch:.1f},Y={rot.yaw:.1f},R={rot.roll:.1f}) ok={ok}"
         )
 
+    for sname, spec in data.get("rpg_accessory_sockets", {}).items():
+        bone = spec["bone"]
+        loc = unreal.Vector(*spec["location_cm"])
+        rot = unreal.Rotator(*spec.get("rotation_pyr", [0.0, 0.0, 0.0]))
+        scl = unreal.Vector(*spec.get("scale", [1.0, 1.0, 1.0]))
+        ok = bool(unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
+            body_skm, sname, bone, loc, rot, scl
+        ))
+        results[sname] = ok
+        if not ok:
+            failures.append(f"{sname} -> {bone}")
+
+    if failures:
+        raise RuntimeError(f"Socket contract failed on {len(failures)} socket(s): {failures}")
+
     unreal.EditorAssetLibrary.save_loaded_asset(body_skm, only_if_is_dirty=False)
     if body_skm.skeleton:
         unreal.EditorAssetLibrary.save_loaded_asset(body_skm.skeleton, only_if_is_dirty=False)
-    unreal.log(f"SOCKET_CONTRACT_SUMMARY={json.dumps(results)}")
+    print(f"SOCKET_CONTRACT_SUMMARY={json.dumps(results)}")
+    return results
 
 
 if __name__ == "__main__":

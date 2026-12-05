@@ -380,13 +380,21 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		if (UStaticMesh* SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
 		{
-			WeaponMeshComp->SetStaticMesh(SwordMesh);
-			const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("hand_r");
-			WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-			WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-			WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-			WeaponMeshComp->SetVisibility(true);
+			if (!GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'weapon_r_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+				WeaponMeshComp->SetStaticMesh(nullptr);
+				WeaponMeshComp->SetVisibility(false);
+			}
+			else
+			{
+				WeaponMeshComp->SetStaticMesh(SwordMesh);
+				WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+				WeaponMeshComp->SetVisibility(true);
+			}
 		}
 	}
 
@@ -394,13 +402,21 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		if (UStaticMesh* ShieldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
-			ShieldMeshComp->SetStaticMesh(ShieldMesh);
-			const FName Sock = GetMesh()->DoesSocketExist(TEXT("shield_l_socket")) ? TEXT("shield_l_socket") : TEXT("lowerarm_l");
-			ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-			ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-			ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-			ShieldMeshComp->SetRelativeScale3D(FVector(0.86f));
-			ShieldMeshComp->SetVisibility(true);
+			if (!GetMesh()->DoesSocketExist(TEXT("shield_l_socket")))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'shield_l_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+				ShieldMeshComp->SetStaticMesh(nullptr);
+				ShieldMeshComp->SetVisibility(false);
+			}
+			else
+			{
+				ShieldMeshComp->SetStaticMesh(ShieldMesh);
+				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
+				ShieldMeshComp->SetVisibility(true);
+			}
 		}
 	}
 
@@ -564,13 +580,24 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			{
 				if (UStaticMesh* WMesh = LoadObject<UStaticMesh>(nullptr, WeaponObj))
 				{
-					WeaponMeshComp->SetStaticMesh(WMesh);
-					const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("hand_r");
-					WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-					WeaponMeshComp->SetRelativeLocation(WeaponRelLoc);
-					WeaponMeshComp->SetRelativeRotation(WeaponRelRot);
-					WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-					WeaponMeshComp->SetVisibility(true);
+					const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket"))
+						? FName(TEXT("weapon_r_socket"))
+						: (GetMesh()->DoesSocketExist(TEXT("hand_r")) ? FName(TEXT("hand_r")) : FName(NAME_None));
+					if (Sock.IsNone())
+					{
+						UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ConfigureNativeMonster: Neither 'weapon_r_socket' nor 'hand_r' exists on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+						WeaponMeshComp->SetStaticMesh(nullptr);
+						WeaponMeshComp->SetVisibility(false);
+					}
+					else
+					{
+						WeaponMeshComp->SetStaticMesh(WMesh);
+						WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
+						WeaponMeshComp->SetRelativeLocation(WeaponRelLoc);
+						WeaponMeshComp->SetRelativeRotation(WeaponRelRot);
+						WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+						WeaponMeshComp->SetVisibility(true);
+					}
 				}
 			}
 			else
@@ -684,13 +711,21 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			{
 				if (UStaticMesh* PyroBlade = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_PyroFocusBlade_01.SM_Weapon_PyroFocusBlade_01")))
 				{
-					WeaponMeshComp->SetStaticMesh(PyroBlade);
-					const FName Sock = GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")) ? TEXT("weapon_r_socket") : TEXT("weapon_r");
-					WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Sock);
-					WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-					WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-					WeaponMeshComp->SetRelativeScale3D(FVector(1.15f));
-					WeaponMeshComp->SetVisibility(true);
+					if (!GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")))
+					{
+						UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter (RivalPyromancer): Missing required socket 'weapon_r_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+						WeaponMeshComp->SetStaticMesh(nullptr);
+						WeaponMeshComp->SetVisibility(false);
+					}
+					else
+					{
+						WeaponMeshComp->SetStaticMesh(PyroBlade);
+						WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+						WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+						WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+						WeaponMeshComp->SetRelativeScale3D(FVector(1.15f));
+						WeaponMeshComp->SetVisibility(true);
+					}
 				}
 			}
 			if (PyroCastLight)

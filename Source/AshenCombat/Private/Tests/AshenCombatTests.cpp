@@ -248,15 +248,17 @@ bool FAshenAnimInstanceBlendAndHitstopTest::RunTest(const FString& Parameters)
 	}
 	TestNotNull(TEXT("UAshenAnimInstance available"), AnimInst);
 
-	UAnimSequence* IdleSeq = FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard"))
-		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard.A_Enemy_IdleGuard"))
-		: NewObject<UAnimSequence>();
-	UAnimSequence* WalkSeq = FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat"))
-		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat.A_Enemy_WalkCombat"))
-		: NewObject<UAnimSequence>();
-	UAnimSequence* SlashSeq = FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight"))
-		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight.A_Enemy_SlashRight"))
-		: NewObject<UAnimSequence>();
+	UAnimSequence* IdleSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard.A_Enemy_IdleGuard"));
+	UAnimSequence* WalkSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat.A_Enemy_WalkCombat"));
+	UAnimSequence* SlashSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight.A_Enemy_SlashRight"));
+	TestNotNull(TEXT("A_Enemy_IdleGuard loaded"), IdleSeq);
+	TestNotNull(TEXT("A_Enemy_WalkCombat loaded"), WalkSeq);
+	TestNotNull(TEXT("A_Enemy_SlashRight loaded"), SlashSeq);
+	if (!IdleSeq || !WalkSeq || !SlashSeq)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
 
 	// 1. Locomotion smooth blend
 	AnimInst->ResetAnimState();
@@ -338,6 +340,7 @@ bool FAshenDismembermentBodyTermAndRespawnTest::RunTest(const FString& Parameter
 	TestNotNull(TEXT("ArmsMeshComp exists"), Enemy->GetArmsMeshComp());
 	TestNotNull(TEXT("GreavesMeshComp exists"), Enemy->GetGreavesMeshComp());
 
+	TestNotNull(TEXT("Enemy has skeletal mesh assigned"), Enemy->GetMesh()->GetSkeletalMeshAsset());
 	if (Enemy->GetMesh()->GetSkeletalMeshAsset())
 	{
 		TestNotNull(TEXT("Enemy uses UAshenAnimInstance"), Cast<UAshenAnimInstance>(Enemy->GetMesh()->GetAnimInstance()));
@@ -1803,7 +1806,9 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 
 	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance
 	WorldWrapper.TickTestWorld(0.02f);
-	if (UAshenAnimInstance* JohnAnim = Cast<UAshenAnimInstance>(John->GetMesh() ? John->GetMesh()->GetAnimInstance() : nullptr))
+	UAshenAnimInstance* JohnAnim = Cast<UAshenAnimInstance>(John->GetMesh() ? John->GetMesh()->GetAnimInstance() : nullptr);
+	TestNotNull(TEXT("John has UAshenAnimInstance"), JohnAnim);
+	if (JohnAnim)
 	{
 		TestTrue(TEXT("John WeaponClearanceBulk > 0.5 when wearing Gambeson+Cloak"), JohnAnim->GetWeaponClearanceBulk() >= 0.5f);
 		TestTrue(TEXT("John WeaponClearanceArmed == true when drawn"), JohnAnim->IsWeaponClearanceArmed());

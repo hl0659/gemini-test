@@ -98,42 +98,14 @@ def main():
             except Exception as ex:
                 report["errors"].append(f"compatible_skeleton: {ex}")
 
-        # Install canonical sockets on FullBody SkeletalMesh via C++ helper
-        if hasattr(unreal, "AshenPillar2AssetBuilder") and hasattr(unreal.AshenPillar2AssetBuilder, "upsert_skeletal_mesh_socket"):
-            socket_defs = [
-                # Core combat weapons (matching Manny contract)
-                ("weapon_r_socket", "hand_r", (0.0, 0.0, 0.0), (0.0, 22.0, 0.0)),
-                ("shield_l_socket", "lowerarm_l", (10.0, 0.0, 6.0), (0.0, 0.0, 0.0)),
-                # Holsters (hip + back)
-                ("scabbard_hip_l", "pelvis", (-12.0, -16.0, -6.0), (0.0, -35.0, 0.0)),
-                ("scabbard_back", "spine_04", (-14.0, 0.0, 8.0), (0.0, 0.0, -38.0)),
-                ("shield_back", "spine_04", (-16.0, 0.0, 4.0), (0.0, 0.0, 0.0)),
-                # 10 individual ring sockets
-                ("ring_thumb_l", "thumb_02_l", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_index_l", "index_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_middle_l", "middle_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_ring_l", "ring_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_pinky_l", "pinky_01_l", (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_thumb_r", "thumb_02_r", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_index_r", "index_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_middle_r", "middle_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_ring_r", "ring_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("ring_pinky_r", "pinky_01_r", (-1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                # Bracelets, Earrings, Amulet
-                ("bracelet_l", "lowerarm_twist_02_l", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("bracelet_r", "lowerarm_twist_02_r", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                ("earring_l", "head", (0.0, 8.2, 2.0), (0.0, 0.0, 0.0)),
-                ("earring_r", "head", (0.0, -8.2, 2.0), (0.0, 0.0, 0.0)),
-                ("amulet_socket", "spine_05", (11.0, 0.0, 2.0), (0.0, 0.0, 0.0)),
-            ]
-            for sname, bname, loc, rot in socket_defs:
-                ok = unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
-                    full_skm, sname, bname,
-                    unreal.Vector(*loc), unreal.Rotator(*rot), unreal.Vector(1.0, 1.0, 1.0)
-                )
-                if ok:
-                    report["sockets_installed"].append(sname)
-            unreal.EditorAssetLibrary.save_loaded_asset(full_skm, only_if_is_dirty=False)
+        # Delegate all socket writes to the sole canonical socket_contract.json applier
+        import sys
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import ue5_apply_socket_contract
+        results = ue5_apply_socket_contract.apply_contract(full_skm)
+        report["sockets_installed"] = [k for k, v in results.items() if v]
         unreal.EditorAssetLibrary.save_loaded_asset(local_skel, only_if_is_dirty=False)
 
     # Inspect materials currently on FullBody

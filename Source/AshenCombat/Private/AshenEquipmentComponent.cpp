@@ -80,6 +80,7 @@ bool UAshenEquipmentComponent::TrySetupMutable()
 	UCustomizableObject* CO = LoadObject<UCustomizableObject>(nullptr, AshenEquipmentPaths::MutableHeroCO);
 	if (!CO)
 	{
+		UE_LOG(LogTemp, Error, TEXT("UAshenEquipmentComponent::TrySetupMutable: Failed to load CustomizableObject %s."), AshenEquipmentPaths::MutableHeroCO);
 		return false;
 	}
 #if WITH_EDITOR
@@ -93,6 +94,7 @@ bool UAshenEquipmentComponent::TrySetupMutable()
 #endif
 	if (!CO->IsCompiled())
 	{
+		UE_LOG(LogTemp, Error, TEXT("UAshenEquipmentComponent::TrySetupMutable: CustomizableObject %s is not compiled."), AshenEquipmentPaths::MutableHeroCO);
 		return false;
 	}
 
@@ -100,6 +102,7 @@ bool UAshenEquipmentComponent::TrySetupMutable()
 	MutableInstance = CO->CreateInstance();
 	if (!MutableInstance)
 	{
+		UE_LOG(LogTemp, Error, TEXT("UAshenEquipmentComponent::TrySetupMutable: CreateInstance() returned null for %s."), AshenEquipmentPaths::MutableHeroCO);
 		return false;
 	}
 
@@ -353,16 +356,22 @@ void UAshenEquipmentComponent::RefreshCloakAndScabbard()
 		CloakMeshComp->SetVisibility(false);
 	}
 
-	// 2. Physical Forma Hip Scabbard attached to scabbard_hip_l socket
+	// 2. Physical Forma Hip Scabbard attached to scabbard_hip_l socket (no silent pelvis fallback)
 	if (ActiveLoadout.bHipScabbard)
 	{
+		if (!BodyMesh->DoesSocketExist(TEXT("scabbard_hip_l")))
+		{
+			UE_LOG(LogTemp, Error, TEXT("UAshenEquipmentComponent: Missing required socket 'scabbard_hip_l' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
+			if (HipScabbardComp) { HipScabbardComp->SetVisibility(false); }
+			if (SheathedSwordComp) { SheathedSwordComp->SetVisibility(false); }
+			return;
+		}
 		if (!HipScabbardComp)
 		{
 			HipScabbardComp = NewObject<UStaticMeshComponent>(Owner, TEXT("GearSlot_HipScabbard"));
 			HipScabbardComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			HipScabbardComp->SetCastShadow(true);
-			const FName ScabSocket = BodyMesh->DoesSocketExist(TEXT("scabbard_hip_l")) ? TEXT("scabbard_hip_l") : TEXT("pelvis");
-			HipScabbardComp->SetupAttachment(BodyMesh, ScabSocket);
+			HipScabbardComp->SetupAttachment(BodyMesh, TEXT("scabbard_hip_l"));
 			HipScabbardComp->SetRelativeLocation(BaseHipScabbardLoc);
 			HipScabbardComp->SetRelativeRotation(BaseHipScabbardRot);
 			HipScabbardComp->RegisterComponent();

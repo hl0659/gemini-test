@@ -39,51 +39,18 @@ def main():
     local_skel = eal.load_asset(LOCAL_SKEL_PATH)
     local_pa = eal.load_asset(LOCAL_PA_PATH)
 
-    # Re-apply SK_Ashen_MetaHuman + PA_Ashen_MetaHuman + all 20 RPG sockets
+    # Re-apply SK_Ashen_MetaHuman + PA_Ashen_MetaHuman + canonical socket_contract.json (sole socket writer)
     if body_skm and local_skel:
         unreal.AshenPillar2AssetBuilder.assign_skeletal_mesh_skeleton(body_skm, local_skel)
         if local_pa:
             body_skm.set_editor_property("physics_asset", local_pa)
 
-        ang = math.radians(22.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        wep_rot = unreal.MathLibrary.make_rotation_from_axes(
-            unreal.Vector(-ca, 0.0, -sa),
-            unreal.Vector(0.0, -1.0, 0.0),
-            unreal.Vector(-sa, 0.0, ca),
-        )
-        sh_rot = unreal.MathLibrary.make_rotation_from_axes(
-            unreal.Vector(1.0, 0.0, 0.0),
-            unreal.Vector(0.0, 0.0, -1.0),
-            unreal.Vector(0.0, 1.0, 0.0),
-        )
-        unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(body_skm, "weapon_r_socket", "hand_r", unreal.Vector(-9.8, 4.2, -0.4), wep_rot, unreal.Vector(1, 1, 1))
-        unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(body_skm, "shield_l_socket", "lowerarm_l", unreal.Vector(13.2, 0.0, 7.8), sh_rot, unreal.Vector(1, 1, 1))
-
-        extra_sockets = [
-            ("scabbard_hip_l", "pelvis", (-12.0, -16.0, -6.0), (0.0, -35.0, 0.0)),
-            ("scabbard_back", "spine_04", (-14.0, 0.0, 8.0), (0.0, 0.0, -38.0)),
-            ("shield_back", "spine_04", (-16.0, 0.0, 4.0), (0.0, 0.0, 0.0)),
-            ("ring_thumb_l", "thumb_02_l", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_index_l", "index_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_middle_l", "middle_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_ring_l", "ring_01_l", (1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_pinky_l", "pinky_01_l", (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_thumb_r", "thumb_02_r", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_index_r", "index_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_middle_r", "middle_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_ring_r", "ring_01_r", (-1.2, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("ring_pinky_r", "pinky_01_r", (-1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("bracelet_l", "lowerarm_twist_02_l", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("bracelet_r", "lowerarm_twist_02_r", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            ("earring_l", "head", (0.0, 8.2, 2.0), (0.0, 0.0, 0.0)),
-            ("earring_r", "head", (0.0, -8.2, 2.0), (0.0, 0.0, 0.0)),
-            ("amulet_socket", "spine_05", (11.0, 0.0, 2.0), (0.0, 0.0, 0.0)),
-        ]
-        for sname, bname, loc, rot in extra_sockets:
-            unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(
-                body_skm, sname, bname, unreal.Vector(*loc), unreal.Rotator(*rot), unreal.Vector(1, 1, 1)
-            )
+        import sys
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import ue5_apply_socket_contract
+        ue5_apply_socket_contract.apply_contract(body_skm)
 
         body_mi = eal.load_asset(f"{EXPORT_PATH}/MI_JohnAshenSpire_Skin")
         if body_mi:
