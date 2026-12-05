@@ -18,7 +18,6 @@ namespace AshenEquipmentPaths
 {
 	static const TCHAR* MutableHeroCO  = TEXT("/Game/Art/Gear/Mutable/CO_Ashen_Hero_Base.CO_Ashen_Hero_Base");
 	static const TCHAR* GearDataTable  = TEXT("/Game/Data/DT_AshenGear.DT_AshenGear");
-	static const TCHAR* ROGCloak       = TEXT("/Game/Art/Gear/StarterROG/SKM_Gear_ROG_Cloak_John.SKM_Gear_ROG_Cloak_John");
 	static const TCHAR* FormaScabbard  = TEXT("/Game/Art/Meshes/Weapons/SM_Gear_StarterScabbard_01.SM_Gear_StarterScabbard_01");
 	static const TCHAR* FormaLongsword = TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01");
 }
@@ -320,38 +319,8 @@ void UAshenEquipmentComponent::RefreshCloakAndScabbard()
 		return;
 	}
 
-	// 1. Dedicated Heavy-Wool Spring Bone-Chain Cloak (Elden Ring / Vermintide style):
-	//    Driven by UAshenCloakAnimInstance (copies John's live spine/shoulder pose in lockstep across Mutable swaps
-	//    and simulates the 3x5 cloak bone chain with damped heavy-wool springs + hard forward angle clamp -> ZERO
-	//    foil crumpling, ZERO back/leg clipping, ZERO turn explosion!).
-	if (ActiveLoadout.bCloak)
-	{
-		if (USkeletalMesh* CloakMesh = LoadObject<USkeletalMesh>(nullptr, AshenEquipmentPaths::ROGCloak))
-		{
-			if (!CloakMeshComp)
-			{
-				CloakMeshComp = NewObject<USkeletalMeshComponent>(Owner, TEXT("GearSlot_ChaosClothCloak"));
-				CloakMeshComp->SetupAttachment(BodyMesh);
-				CloakMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				CloakMeshComp->SetCastShadow(true);
-				CloakMeshComp->bUseAttachParentBound = false;
-				CloakMeshComp->SetBoundsScale(2.5f);
-				CloakMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-				CloakMeshComp->SetAllowClothActors(false);
-				CloakMeshComp->bDisableClothSimulation = true;
-				CloakMeshComp->RegisterComponent();
-			}
-			if (CloakMeshComp->GetSkeletalMeshAsset() != CloakMesh)
-			{
-				CloakMeshComp->SetSkeletalMeshAsset(CloakMesh);
-				CloakMeshComp->SetLeaderPoseComponent(nullptr);
-				CloakMeshComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-				CloakMeshComp->SetAnimInstanceClass(UAshenCloakAnimInstance::StaticClass());
-			}
-			CloakMeshComp->SetVisibility(true);
-		}
-	}
-	else if (CloakMeshComp)
+	// 1. Cloak slot is deferred to Phase 2D (no ROG placeholder cloak asset).
+	if (CloakMeshComp)
 	{
 		CloakMeshComp->SetVisibility(false);
 	}
@@ -486,7 +455,6 @@ FString UAshenEquipmentComponent::GetChestDisplayName() const
 	switch (ActiveLoadout.Chest)
 	{
 	case EAshenChestGear::MeshyGambeson: return TEXT("Meshy Quilted Gambeson");
-	case EAshenChestGear::ROGScoutTunic: return TEXT("ROG Frontier Scout Tunic");
 	default:                             return TEXT("Bare Torso");
 	}
 }
@@ -497,10 +465,6 @@ float UAshenEquipmentComponent::GetShoulderClearanceBulk() const
 	if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
 	{
 		Bulk = FMath::Max(Bulk, 0.55f);
-	}
-	else if (ActiveLoadout.Chest == EAshenChestGear::ROGScoutTunic)
-	{
-		Bulk = FMath::Max(Bulk, 0.45f);
 	}
 	if (ActiveLoadout.bShoulders)
 	{

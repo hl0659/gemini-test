@@ -123,11 +123,11 @@ void AAshenGameMode::StartWave(int32 WaveIndex, bool bForceRespawn)
 	const FAshenDuelWaveConfig* Config = DuelWaveData->GetWaveConfig(CurrentWaveIndex);
 	if (Duelist && Config)
 	{
-		Duelist->ApplyWaveConfig(*Config, Config->WaveNumber);
 		if (bForceRespawn || Duelist->IsDefeated() || CurrentWaveIndex > 0)
 		{
 			Duelist->RespawnForNewDuel();
 		}
+		Duelist->ApplyWaveConfig(*Config, Config->WaveNumber);
 	}
 }
 

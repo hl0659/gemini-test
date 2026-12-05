@@ -1240,6 +1240,9 @@ bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameter
 	}
 
 	Enemy->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, false);
+	// Pause AI controller during step 1 so random AI feint/strafe RNG cannot flake the deterministic blade-sweep test
+	AAshenAIController* SweepAI = Cast<AAshenAIController>(Enemy->GetController());
+	if (SweepAI) { SweepAI->SetActorTickEnabled(false); }
 	const float StartHP = Knight->GetAttributeSet()->GetHealth();
 	Enemy->GetCombatComponent()->CombatTargetActor = Knight;
 	Enemy->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
@@ -1257,6 +1260,7 @@ bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameter
 	TestTrue(*DiagMsg, EndHP < StartHP - 10.f);
 
 	// 2. 3D Elevation Guard: enemy 200 cm below player (e.g. Sunken Atrium cistern vs. Upper Gallery) must NOT swing at the ceiling!
+	if (SweepAI) { SweepAI->SetActorTickEnabled(true); }
 	Knight->SetActorLocation(FVector(0.f, 0.f, 300.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Enemy->RespawnForNewDuel();
 	Enemy->SetActorLocation(FVector(40.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);

@@ -1570,8 +1570,7 @@ void AAshenEnemyCharacter::BeginKnockdownRecovery()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, RoleMeshBaseZ));
-		GetMesh()->SetRelativeRotation(FRotator(0.f, RoleMeshBaseYaw, 0.f));
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, RoleMeshBaseZ), FRotator(0.f, RoleMeshBaseYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 		GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
 	}
 
@@ -1907,8 +1906,7 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, RoleMeshBaseZ));
-		GetMesh()->SetRelativeRotation(FRotator(0.f, RoleMeshBaseYaw, 0.f));
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, RoleMeshBaseZ), FRotator(0.f, RoleMeshBaseYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 		for (const TCHAR* BName : { TEXT("head"), TEXT("lowerarm_r"), TEXT("mixamorig:Head"), TEXT("mixamorig:RightForeArm"), TEXT("neck2"), TEXT("tail2") })
 		{
 			if (GetMesh()->GetBoneIndex(BName) != INDEX_NONE)

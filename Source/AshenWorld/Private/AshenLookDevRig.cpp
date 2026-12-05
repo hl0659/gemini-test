@@ -1366,9 +1366,13 @@ void AAshenLookDevRig::ApplyLightsAndRoof(const FAshenLookDevPreset& P)
 #if WITH_EDITOR
 		CachedSunLight->SetIsTemporarilyHiddenInEditor(!bSunOn);
 #endif
-		CachedSunLight->SetActorRotation(FRotator(P.SunPitchDeg, P.SunYawDeg, 0.f));
 		if (UDirectionalLightComponent* DLC = Cast<UDirectionalLightComponent>(CachedSunLight->GetLightComponent()))
 		{
+			if (DLC->Mobility != EComponentMobility::Movable)
+			{
+				DLC->SetMobility(EComponentMobility::Movable);
+			}
+			CachedSunLight->SetActorRotation(FRotator(P.SunPitchDeg, P.SunYawDeg, 0.f));
 			DLC->SetVisibility(bSunOn, true);
 			DLC->SetIntensity(bSunOn ? P.SunIntensityLux : 0.f);
 			DLC->SetLightColor(FLinearColor::White);

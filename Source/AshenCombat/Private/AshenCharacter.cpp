@@ -1490,15 +1490,8 @@ void AAshenCharacter::OnCycleChestABPressed()
 	{
 		return;
 	}
-	const EAshenChestGear NewChest = EquipmentComponent->CycleChestAB();
-	if (NewChest == EAshenChestGear::ROGScoutTunic)
-	{
-		SetFPSleeveStyle(EAshenFPSleeveStyle::VillageCloth);
-	}
-	else
-	{
-		SetFPSleeveStyle(EAshenFPSleeveStyle::RecruitLeather);
-	}
+	EquipmentComponent->CycleChestAB();
+	SetFPSleeveStyle(EAshenFPSleeveStyle::RecruitLeather);
 	if (CombatComponent)
 	{
 		CombatComponent->RecordCombatEvent(FString::Printf(TEXT("CHEST A/B [J]: %s"), *EquipmentComponent->GetChestDisplayName().ToUpper()));

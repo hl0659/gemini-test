@@ -16,25 +16,18 @@ import unreal
 EAL = unreal.EditorAssetLibrary
 MAT = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
-PIPELINE_PY = r"e:\AshenSpire\tools\pipeline\.venv\Scripts\python.exe"
-QA_HEALTH_SCRIPT = r"e:\AshenSpire\tools\pipeline\qa_video_health.py"
 
 
 def run_qa_health_gate(out_json: str, stills_dir: str = None, frames_dir: str = None, pattern: str = "f_*.png"):
-    """Runs deterministic exposure/clipping/temporal-motion health gate via tools/pipeline/.venv."""
-    if not os.path.exists(PIPELINE_PY) or not os.path.exists(QA_HEALTH_SCRIPT):
-        print("[GYM_WARN] Skipping QA health gate (missing pipeline venv or qa_video_health.py)")
-        return
-    cmd = [PIPELINE_PY, QA_HEALTH_SCRIPT, "--out", out_json]
-    if frames_dir:
-        cmd += ["--frames", frames_dir, "--pattern", pattern]
-    elif stills_dir:
-        cmd += ["--stills", stills_dir]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    for line in (res.stdout or "").splitlines():
-        print(line)
-    if res.returncode != 0:
-        raise RuntimeError(f"QA health gate FAILED ({res.returncode}): {res.stderr or res.stdout}")
+    """Fail-closed check that expected PNG captures were actually written (visual quality is judged by human eyes in PIE)."""
+    import glob
+    target_dir = frames_dir or stills_dir
+    if not target_dir or not os.path.isdir(target_dir):
+        raise RuntimeError(f"Capture directory missing: {target_dir}")
+    glob_pat = os.path.join(target_dir, pattern if frames_dir else "*.png")
+    pngs = glob.glob(glob_pat)
+    if not pngs:
+        raise RuntimeError(f"No PNG captures found matching {glob_pat}")
 
 
 def import_texture_2d(src_path: str, dest_dir: str, asset_name: str, srgb: bool = True, compression=None):

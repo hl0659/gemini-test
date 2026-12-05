@@ -18,8 +18,7 @@ UENUM(BlueprintType)
 enum class EAshenChestGear : uint8
 {
 	None           UMETA(DisplayName = "Bare Torso"),
-	MeshyGambeson  UMETA(DisplayName = "Meshy Quilted Gambeson"),
-	ROGScoutTunic  UMETA(DisplayName = "ROG Frontier Scout Tunic")
+	MeshyGambeson  UMETA(DisplayName = "Meshy Quilted Gambeson")
 };
 
 USTRUCT(BlueprintType)

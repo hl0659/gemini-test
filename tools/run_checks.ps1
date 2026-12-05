@@ -9,15 +9,21 @@
 param(
     [switch]$SkipBuild,
     [switch]$SkipTests,
-    [string]$TestFilter = "AshenCombat+AshenWorld"
+    [string]$TestFilter = "AshenCombat+AshenWorld",
+    [int]$ExpectedCount = 0
 )
 
 $ErrorActionPreference = "Stop"
-$Project = "e:\AshenSpire\AshenSpire.uproject"
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$Project = Join-Path $RepoRoot "AshenSpire.uproject"
 $BuildBat = "D:\UE5\UE_5.9\Engine\Build\BatchFiles\Build.bat"
 $EditorCmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$LogDir = "e:\AshenSpire\Saved\Logs\Checks"
+$LogDir = Join-Path $RepoRoot "Saved\Logs\Checks"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+
+if ($ExpectedCount -le 0 -and $TestFilter -eq "AshenCombat+AshenWorld") {
+    $ExpectedCount = 21
+}
 
 $exitCode = 0
 
@@ -43,17 +49,24 @@ if (-not $SkipBuild) {
 
 if (-not $SkipTests -and $exitCode -eq 0) {
     $testLog = Join-Path $LogDir "automation_tests.log"
-    Write-Host "[TESTS] Running UE 5.9 Automation: $TestFilter..."
+    if (Test-Path $testLog) { Remove-Item $testLog -Force }
+    Write-Host "[TESTS] Running UE 5.9 Automation: $TestFilter (Note: -NullRHI logic suite only; does NOT test Mutable rendering or visuals)..."
     & $EditorCmd $Project "-ExecCmds=Automation RunTests $TestFilter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog
     $results = Select-String -Path $testLog -Pattern "Test Completed\. Result=\{"
     $passed = ($results | Where-Object { $_.Line -match "Result=\{Success\}" }).Count
     $failed = ($results | Where-Object { $_.Line -notmatch "Result=\{Success\}" }).Count
-    if ($failed -gt 0 -or $passed -eq 0) {
-        Write-Host "[TESTS] FAIL (Passed=$passed, Failed=$failed) — log: $testLog" -ForegroundColor Red
+    $testErrors = Select-String -Path $testLog -Pattern "LogAutomationController:\s*(Error|Warning):|LogAshenCombat:\s*Error:"
+    $countMismatch = ($ExpectedCount -gt 0 -and $passed -ne $ExpectedCount)
+    if ($failed -gt 0 -or $passed -eq 0 -or $countMismatch -or $testErrors.Count -gt 0) {
+        Write-Host "[TESTS] FAIL (Passed=$passed, Expected=$ExpectedCount, Failed=$failed, LogErrors/Warnings=$($testErrors.Count)) — log: $testLog" -ForegroundColor Red
         $results | ForEach-Object { Write-Host "  $($_.Line.Trim())" }
+        if ($testErrors.Count -gt 0) {
+            Write-Host "  --- Automation Errors/Warnings ---" -ForegroundColor Red
+            $testErrors | Select-Object -First 20 | ForEach-Object { Write-Host "  $($_.Line.Trim())" }
+        }
         exit 1
     }
-    Write-Host "[TESTS] PASS ($passed/$passed succeeded)" -ForegroundColor Green
+    Write-Host "[TESTS] PASS ($passed/$ExpectedCount logic tests succeeded, 0 automation warnings/errors)" -ForegroundColor Green
     $results | ForEach-Object { Write-Host "  $($_.Line.Trim())" }
 }
 

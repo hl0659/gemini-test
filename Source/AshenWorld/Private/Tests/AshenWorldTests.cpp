@@ -735,19 +735,18 @@ namespace AshenPIETestInternal
 				{
 					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 					{
-						Equip->CycleChestAB(); // Live runtime Mutable swap: Meshy Gambeson -> ROG Scout Tunic + Shoulders!
+						Equip->CycleChestAB(); // Live runtime Mutable swap: Meshy Gambeson -> Bare Torso
 					}
 				}
 				else if (TickCount == 42)
 				{
-					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_3P_ROGScout.png")), false, false);
+					FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, TEXT("PIE_Step3_3P_BareTorso.png")), false, false);
 				}
 				else if (TickCount == 44)
 				{
 					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 					{
-						Equip->CycleChestAB(); // ROG -> None
-						Equip->CycleChestAB(); // None -> Meshy Gambeson
+						Equip->CycleChestAB(); // Bare Torso -> Meshy Gambeson
 					}
 					if (PlayerChar->IsThirdPersonMode())
 					{
@@ -778,9 +777,14 @@ namespace AshenPIETestInternal
 						PlayerChar->AddMovementInput(Dir, 1.0f);
 					}
 				}
+				else if (TickCount == 82)
+				{
+					// Measure real input-driven movement strictly BEFORE any combat-reach positioning
+					InputMovedCm = FVector::Dist2D(StartPlayerLoc, PlayerChar->GetActorLocation());
+				}
 				else if (TickCount == 83 && TargetCrate.IsValid() && !TargetCrate->IsDestroyed())
 				{
-					// Position comfortably in sword reach (~120 cm) if obstacle slowed approach, then execute real LMB swings
+					// Position in sword reach (~120 cm) if an obstacle slowed approach, then execute real LMB swings
 					const FVector CrateLoc = TargetCrate->GetActorLocation();
 					FVector ToPlayer = PlayerChar->GetActorLocation() - CrateLoc;
 					ToPlayer.Z = 0.f;
@@ -907,9 +911,8 @@ namespace AshenPIETestInternal
 				return false;
 			}
 
-			// Final telemetry aggregation & assertions
-			const FVector EndLoc = PlayerChar.IsValid() ? PlayerChar->GetActorLocation() : StartPlayerLoc;
-			const float MovedCm = FVector::Dist2D(StartPlayerLoc, EndLoc);
+			// Final telemetry aggregation & assertions (use InputMovedCm measured BEFORE any tick-83 reach placement!)
+			const float MovedCm = InputMovedCm;
 			const float FlickerRangeCd = (MaxTorchCd > MinTorchCd) ? (MaxTorchCd - MinTorchCd) : 0.f;
 
 			int32 ShatteredCrates = 0;
@@ -1033,6 +1036,7 @@ namespace AshenPIETestInternal
 		TArray<TWeakObjectPtr<AAshenEnemyCharacter>> Enemies;
 		TWeakObjectPtr<AAshenLookDevRig> LookDevRig;
 		FVector StartPlayerLoc = FVector::ZeroVector;
+		float InputMovedCm = 0.f;
 		float MinTorchCd = FLT_MAX;
 		float MaxTorchCd = -FLT_MAX;
 		float MaxHeadSkullOffsetCm = 0.f;
@@ -1331,24 +1335,23 @@ namespace AshenPIETestInternal
 				}
 			}
 
-			// Swap live [J] to ROG Scout Tunic under crisp white light (full head-to-toe!)
+			// Swap live [J] to Bare Torso under crisp white light (full head-to-toe)
 			else if (TickCount == 92)
 			{
 				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
-					Equip->CycleChestAB(); // Meshy -> ROG_ScoutTunic
+					Equip->CycleChestAB(); // Meshy -> None
 				}
 				AimCam(FVector(395.f, 0.f, 102.f), FVector(0.f, 0.f, 96.f), 44.f);
 			}
-			else if (TickCount == 104) { Snap(TEXT("10_Front_ROGScout_MutableSwap.png")); }
+			else if (TickCount == 104) { Snap(TEXT("10_Front_BareTorso_MutableSwap.png")); }
 
 			// Real 1P Idle & 1P Mid-Swing under bright white light!
 			else if (TickCount == 108)
 			{
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
-					Equip->CycleChestAB(); // ROG -> None
 					Equip->CycleChestAB(); // None -> Meshy
 					Equip->SetWeaponSheathed(false);
 				}
@@ -1586,17 +1589,17 @@ namespace AshenPIETestInternal
 				else if (TickCount == 126) { Snap(TEXT("strip_06_settled.png")); }
 			}
 
-			// Sleeveless ROG Scout Tunic swap check (verify zero cardboard wings & zero chain clipping)
+			// Bare-torso swap check
 			else if (TickCount == 134)
 			{
 				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
-					Equip->CycleChestAB(); // Meshy -> ROGScoutTunic
+					Equip->CycleChestAB(); // Meshy -> None
 				}
 				AimCam(FVector(380.f, 0.f, 110.f), FVector(0.f, 0.f, 108.f), 42.f);
 			}
-			else if (TickCount == 146) { Snap(TEXT("05_Cloak_ROGScout_Front.png")); }
+			else if (TickCount == 146) { Snap(TEXT("05_Cloak_BareTorso_Front.png")); }
 			else if (TickCount >= 150)
 			{
 				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_CLOAK_AUDIT] Complete: shots=%s"), *ShotDir);

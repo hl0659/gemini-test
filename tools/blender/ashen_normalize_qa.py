@@ -365,28 +365,33 @@ def run_qa_gate(
         if abs(dims_cm.z - eh) > max(eh * 0.12, 8.0):
             issues.append(f"Height {dims_cm.z:.1f}cm deviates from target {eh:.1f}cm")
 
-    # 3. Export clean UE5-ready FBX (visual + UCX collision)
+    # 3. Export clean UE5-ready FBX ONLY if normalization gate passed (fail-closed)
     fbx_path = os.path.abspath(os.path.join(export_dir, f"{asset_name}.fbx"))
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in list(visual_objs) + list(collision_objs):
-        obj.hide_viewport = False
-        obj.hide_render = False
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = visual_objs[0]
+    exported_fbx = ""
+    if len(issues) == 0:
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in list(visual_objs) + list(collision_objs):
+            obj.hide_viewport = False
+            obj.hide_render = False
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = visual_objs[0]
 
-    bpy.ops.export_scene.fbx(
-        filepath=fbx_path,
-        use_selection=True,
-        global_scale=1.0,
-        apply_unit_scale=True,
-        apply_scale_options="FBX_SCALE_NONE",
-        axis_forward="-Y",
-        axis_up="Z",
-        mesh_smooth_type="FACE",
-        use_mesh_modifiers=True,
-        add_leaf_bones=False,
-        bake_anim=False,
-    )
+        bpy.ops.export_scene.fbx(
+            filepath=fbx_path,
+            use_selection=True,
+            global_scale=1.0,
+            apply_unit_scale=True,
+            apply_scale_options="FBX_SCALE_NONE",
+            axis_forward="-Y",
+            axis_up="Z",
+            mesh_smooth_type="FACE",
+            use_mesh_modifiers=True,
+            add_leaf_bones=False,
+            bake_anim=False,
+        )
+        exported_fbx = fbx_path
+    else:
+        print(f"[AshenQA] BLOCKED FBX export for {asset_name} due to {len(issues)} issue(s).")
 
     # 4. Hide collision hulls & render 2x2 Turnaround QA Sheet
     for cobj in collision_objs:
@@ -507,7 +512,7 @@ def run_qa_gate(
         "uv_channels": sorted(list(uv_layers)),
         "material_slots": sorted(list(set(mat_names))),
         "collision_hulls": len(collision_objs),
-        "fbx_path": fbx_path,
+        "fbx_path": exported_fbx,
         "qa_sheet_path": qa_sheet_path,
     }
 
@@ -809,8 +814,11 @@ def run_skeletal_qa_gate(
 
     fbx_path = os.path.abspath(os.path.join(export_dir, f"{asset_name}.fbx"))
     act_list = list(actions) if actions else []
+    did_export = bool(do_export and len(issues) == 0)
+    if do_export and len(issues) > 0:
+        print(f"[AshenQA-SKM] BLOCKED FBX export for {asset_name} due to {len(issues)} issue(s).")
 
-    if do_export:
+    if did_export:
         if scale_to_cm:
             scene.unit_settings.system = "METRIC"
             scene.unit_settings.scale_length = 0.01
@@ -897,7 +905,7 @@ def run_skeletal_qa_gate(
         "actions": [a.name for a in act_list if a is not None],
         "unweighted_vertices": unweighted_total,
         "cross_bone_bleed_vertices": bleed_total,
-        "fbx_path": fbx_path if do_export else "",
+        "fbx_path": fbx_path if did_export else "",
         "qa_sheet_path": qa_sheet_path,
     }
     report_path = os.path.abspath(os.path.join(qa_dir, f"{asset_name}_qa.json"))
@@ -929,7 +937,9 @@ def _cli_main():
     bpy.ops.wm.open_mainfile(filepath=args.input)
     visual = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.startswith("UCX_")]
     colls = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.name.startswith("UCX_")]
-    run_qa_gate(args.name, visual, colls, pivot_mode=args.pivot, export_dir=args.out_dir, qa_dir=args.qa_dir)
+    report = run_qa_gate(args.name, visual, colls, pivot_mode=args.pivot, export_dir=args.out_dir, qa_dir=args.qa_dir)
+    if report.get("status") != "PASS":
+        sys.exit(1)
 
 
 if __name__ == "__main__":
