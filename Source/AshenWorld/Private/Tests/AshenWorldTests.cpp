@@ -690,10 +690,6 @@ namespace AshenPIETestInternal
 				const FString ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("PIEVerify"));
 				if (TickCount == 8)
 				{
-					if (!PlayerChar->IsThirdPersonMode())
-					{
-						PlayerChar->ToggleThirdPersonCamera();
-					}
 					if (AController* Ctrl = PlayerChar->GetController())
 					{
 						const float CharYaw = PlayerChar->GetActorRotation().Yaw;
@@ -747,10 +743,6 @@ namespace AshenPIETestInternal
 					if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 					{
 						Equip->CycleChestAB(); // Bare Torso -> Meshy Gambeson
-					}
-					if (PlayerChar->IsThirdPersonMode())
-					{
-						PlayerChar->ToggleThirdPersonCamera();
 					}
 				}
 
@@ -891,7 +883,7 @@ namespace AshenPIETestInternal
 						LastBodyMeshName = CurBodySkm->GetName();
 						LastBodyMatCount = CurBodySkm->GetNumMaterials();
 					}
-					if (PlayerChar->IsThirdPersonMode() && TickCount >= 24 && !BodyMesh->IsBoneHiddenByName(TEXT("head")))
+					if (TickCount >= 24)
 					{
 						if (USkeletalMeshComponent* HeadComp = PlayerChar->GetFullBodyHeadMeshComp())
 						{
@@ -1226,7 +1218,6 @@ namespace AshenPIETestInternal
 				}
 
 				// Ensure 3P mode so full body + head + gear render cleanly
-				PlayerChar->SetThirdPersonMode(true, true);
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
 					Equip->SetWeaponSheathed(true);
@@ -1355,7 +1346,6 @@ namespace AshenPIETestInternal
 					Equip->CycleChestAB(); // None -> Meshy
 					Equip->SetWeaponSheathed(false);
 				}
-				PlayerChar->SetThirdPersonMode(false, true);
 				PC->SetViewTarget(PlayerChar.Get());
 				PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
 			}
@@ -1523,7 +1513,6 @@ namespace AshenPIETestInternal
 				}
 
 				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(380.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
-				PlayerChar->SetThirdPersonMode(true, true);
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
 					Equip->SetWeaponSheathed(true);
@@ -1733,7 +1722,6 @@ namespace AshenPIETestInternal
 				{
 					Equip->SetWeaponSheathed(false);
 				}
-				PlayerChar->SetThirdPersonMode(false, true);
 				PC->SetViewTarget(PlayerChar.Get());
 				PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
 				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("1PGripAudit"));
@@ -1898,10 +1886,9 @@ namespace AshenPIETestInternal
 				}
 
 				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(280.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
-				PlayerChar->SetThirdPersonMode(true, true);
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
 				{
-					Equip->SetWeaponSheathed(false); // Armed 3P combat guard
+					Equip->SetWeaponSheathed(false); // Armed combat guard
 				}
 				PC->SetViewTarget(AuditCam.Get());
 				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("ShieldGlovesAudit"));

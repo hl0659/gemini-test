@@ -1305,24 +1305,17 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// 1. Modular FP Sleeve C++ Seam: canonical SKM_FP_KnightArms & skeleton load cleanly and all enum styles resolve cleanly
-	const EAshenFPSleeveStyle Styles[4] = {
-		EAshenFPSleeveStyle::KnightPlate,
-		EAshenFPSleeveStyle::RecruitLeather,
-		EAshenFPSleeveStyle::MageWraps,
-		EAshenFPSleeveStyle::VillageCloth
-	};
-	USkeleton* CanonicalSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms_Skeleton.SKM_FP_KnightArms_Skeleton"));
-	TestNotNull(TEXT("Canonical SKM_FP_KnightArms_Skeleton loads"), CanonicalSkel);
-
-	for (EAshenFPSleeveStyle Style : Styles)
+	// 1. Unified 1P Full-Body: John's single body mesh holds weapon & shield on canonical sockets at 1:1 scale
+	TestNotNull(TEXT("Player body mesh loaded"), Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+	TestNotNull(TEXT("Unified WeaponMeshComp valid"), Knight->GetWeaponMeshComp());
+	TestNotNull(TEXT("Unified ShieldMeshComp valid"), Knight->GetShieldMeshComp());
+	if (Knight->GetWeaponMeshComp() && Knight->GetShieldMeshComp())
 	{
-		const FString Pkg = AAshenCharacter::GetSleeveAssetPathForStyle(Style);
-		TestTrue(FString::Printf(TEXT("Sleeve seam asset exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
-		TestTrue(FString::Printf(TEXT("SetFPSleeveStyle(%d) succeeds"), static_cast<int32>(Style)), Knight->SetFPSleeveStyle(Style));
-		TestEqual(TEXT("Current sleeve style matches"), Knight->GetFPSleeveStyle(), Style);
+		TestEqual(TEXT("Weapon attached to canonical weapon_r_socket"), Knight->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
+		TestEqual(TEXT("Shield attached to canonical shield_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_l_socket")));
+		TestTrue(TEXT("Weapon scale is 1.0"), Knight->GetWeaponMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
+		TestTrue(TEXT("Shield scale is 1.0 (no 0.86 hack)"), Knight->GetShieldMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 	}
-	TestEqual(TEXT("CycleFPSleeveStyle wraps VillageCloth -> KnightPlate"), Knight->CycleFPSleeveStyle(), EAshenFPSleeveStyle::KnightPlate);
 
 	// 2. Pillar 2 60 FPS Animations + ShieldBash override on H1 & Push
 	const UWeaponDataAsset* Weapon = Knight->GetCombatComponent() ? Knight->GetCombatComponent()->GetEquippedWeapon() : nullptr;
@@ -1604,8 +1597,9 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("John socket exists: %s"), Sock), BodyMesh->DoesSocketExist(FName(Sock)));
 		}
 
-		// 1st-Person: full body + collarbone cape visible to owner; ONLY 'head' bone hidden on leader BodyMesh (zero collar cutout tear!)
-		TestFalse(TEXT("Starts in First-Person mode"), John->IsThirdPersonMode());
+		// 100% First-Person Unified Full Body: head bone hidden in 1P; arms, torso, pelvis & legs stay visible!
+		TestTrue(TEXT("First-Person camera active"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->IsActive());
+		TestTrue(TEXT("Controller yaw locked in 1P"), John->bUseControllerRotationYaw);
 		TestFalse(TEXT("Full body mesh visible to owner in 1P look-down"), BodyMesh->bOwnerNoSee);
 		TestTrue(TEXT("Head bone hidden in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 		if (bHasSplitHead)
@@ -1614,33 +1608,9 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Split Head attached to BodyMesh"), HeadComp->GetAttachParent(), static_cast<USceneComponent*>(BodyMesh));
 			TestEqual(TEXT("Split Head driven by C++ CopyPoseFromMesh AnimInstance"), HeadComp->GetAnimClass(), UAshenMetaHumanHeadAnimInstance::StaticClass());
 		}
-		TestFalse(TEXT("Clavicle_r never hidden/pinched in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
+		TestFalse(TEXT("Clavicle_r stays visible in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
+		TestFalse(TEXT("Upperarm_r stays visible in Unified 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
 		TestFalse(TEXT("Pelvis/legs remain visible in 1P look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
-	}
-
-	// Toggle manually into Third-Person (free 360-orbit camera detached from character yaw!)
-	John->ToggleThirdPersonCamera();
-	TestTrue(TEXT("Entered Third-Person mode outside combat"), John->IsThirdPersonMode());
-	TestFalse(TEXT("3P free-orbit camera detaches controller yaw from character"), John->bUseControllerRotationYaw);
-	for (int32 i = 0; i < 30; ++i) { WorldWrapper.TickTestWorld(0.02f); }
-	TestTrue(TEXT("Third-Person camera active"), John->GetThirdPersonCamera() && John->GetThirdPersonCamera()->IsActive());
-	TestTrue(TEXT("Camera transition blended near 1.0"), John->GetCameraTransitionAlpha() > 0.90f);
-	if (BodyMesh)
-	{
-		TestFalse(TEXT("Head bone unhidden in 3P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
-		TestFalse(TEXT("Upperarm_r unhidden in 3P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
-	}
-
-	// Entering combat forces smooth snap back to First-Person & re-locks controller yaw!
-	John->ForceFirstPersonForCombat();
-	TestFalse(TEXT("Combat snap exits Third-Person mode immediately"), John->IsThirdPersonMode());
-	TestTrue(TEXT("1P combat re-locks controller yaw"), John->bUseControllerRotationYaw);
-	for (int32 i = 0; i < 25; ++i) { WorldWrapper.TickTestWorld(0.02f); }
-	TestTrue(TEXT("First-Person camera restored after combat snap"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->IsActive());
-	TestTrue(TEXT("Camera transition returned near 0.0"), John->GetCameraTransitionAlpha() < 0.05f);
-	if (BodyMesh)
-	{
-		TestTrue(TEXT("Head bone re-hidden in 1P after combat snap"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 	}
 
 	// Rival Knight also shares John AshenSpire canonical body + synchronized head

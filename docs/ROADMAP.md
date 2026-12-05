@@ -25,9 +25,10 @@
   - Hardened `run_checks.ps1` (expected test count + fail on automation warnings/errors), `run_pie_verify.ps1` (real JSON threshold checks + stale file cleanup), and `ashen_normalize_qa.py` (block FBX export on FAIL).
   - Fixed stale 3-state `CycleChestAB` and teleport-satisfied movement check in `AshenWorldTests.cpp`.
   - Purged theater QA scripts, 36 dead one-off scripts, `Content/ROG_Modular_Assets/`, `Content/Art/Gear/StarterROG/`, dead ROG C++ paths, and bloated process rules.
-- [ ] **Commit 3 — 100% First-Person Unified John Body (No 3P Gameplay Camera):**
-  - Remove the free-roam 3P gameplay camera/orbit/toggle system and delete the legacy `0.48`-scale `SKM_FP_KnightArms` + `0.86` shield hack.
-  - Drive 1P directly from John's single real body + live Mutable gear (head hidden to owner, body/legs visible looking down, full-body camp/sit actions preserved, clean 1P upper-body framing offset).
+- [x] **Commit 3 — 100% First-Person Unified John Body (No 3P Gameplay Camera):**
+  - Removed the free-roam 3P gameplay camera/boom/orbit/toggle (`[Tab]`/`[MMB]`) and deleted the legacy `0.48`-scale `SKM_FP_KnightArms` + `0.86` shield hack + duplicate `FirstPersonArmsMesh`/`ViewmodelRoot` code from `AAshenCharacter`.
+  - Unified 1P directly onto John's single body (`GetMesh()` + live Mutable gear + `WeaponMeshComp`/`ShieldMeshComp` on canonical `weapon_r_socket` / `shield_l_socket` at `1.0` scale); head bone hides in 1P and unhides automatically for external cameras (camp/cutscene/audit), while arms/torso/legs stay visible.
+  - *(Note: `WeaponDataAsset` combat anim slots still reference legacy `A_FP_Knight_*` clips; `PlayCompatibleBodyAnim()` safely guards skeleton compatibility until Commit 4 wires John's `A_John_Combat_*` clips + hand/grip/twist fixes.)*
 - [ ] **Commit 4 — Real Hands, Shield-on-Hand Grip & Twist-Bone Check:**
   - Parent shield grip cleanly to `shield_hand_l_socket` (eliminating `lowerarm_l` vs `hand_l` fighting).
   - Verify whether Mutable's generated `SkeletalMesh` inherits `ABP_Body_PostProcess` (fix forearm twist/candy-wrap if dropped).

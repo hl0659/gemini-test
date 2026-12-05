@@ -25,7 +25,6 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
@@ -61,25 +60,7 @@ AAshenCharacter::AAshenCharacter()
 	FirstPersonCamera->bUsePawnControlRotation = true;
 	FirstPersonCamera->FieldOfView = BaseFOV;
 
-	// Third-Person Exploration Camera Boom (manual [Tab]/[MMB] toggle outside combat; auto-snaps to 1P on combat)
-	ThirdPersonSpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("ThirdPersonSpringArm"));
-	ThirdPersonSpringArm->SetupAttachment(GetCapsuleComponent());
-	ThirdPersonSpringArm->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
-	ThirdPersonSpringArm->TargetArmLength = ThirdPersonTargetArmLength;
-	ThirdPersonSpringArm->SocketOffset = FVector(0.f, 44.f, 22.f);
-	ThirdPersonSpringArm->bUsePawnControlRotation = true;
-	ThirdPersonSpringArm->bDoCollisionTest = true;
-	ThirdPersonSpringArm->ProbeSize = 14.f;
-	ThirdPersonSpringArm->bEnableCameraLag = true;
-	ThirdPersonSpringArm->CameraLagSpeed = 14.f;
-
-	ThirdPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ThirdPersonCamera"));
-	ThirdPersonCamera->SetupAttachment(ThirdPersonSpringArm, USpringArmComponent::SocketName);
-	ThirdPersonCamera->bUsePawnControlRotation = false;
-	ThirdPersonCamera->FieldOfView = 76.f;
-	ThirdPersonCamera->SetActive(false);
-
-	// Full-Body Mesh defaults (John AshenSpire MetaHuman Body + synchronized Head loaded in BeginPlay!)
+	// Single Canonical Full-Body Mesh (John AshenSpire MetaHuman Body + live Mutable gear)
 	if (GetMesh())
 	{
 		GetMesh()->SetRelativeLocation(FVector(-7.f, 0.f, -96.f));
@@ -98,46 +79,18 @@ AAshenCharacter::AAshenCharacter()
 	FullBodyHeadMeshComp->SetOwnerNoSee(false);
 	FullBodyHeadMeshComp->SetVisibility(false);
 
-	ThirdPersonWeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ThirdPersonWeaponMeshComp"));
-	ThirdPersonWeaponMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
-	ThirdPersonWeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ThirdPersonWeaponMeshComp->SetCastShadow(true);
-	ThirdPersonWeaponMeshComp->SetVisibility(false);
-
-	ThirdPersonShieldMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ThirdPersonShieldMeshComp"));
-	ThirdPersonShieldMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
-	ThirdPersonShieldMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ThirdPersonShieldMeshComp->SetCastShadow(true);
-	ThirdPersonShieldMeshComp->SetVisibility(false);
-
-	// Anti-Clipping Viewmodel Root attached to First-Person Camera
-	ViewmodelRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ViewmodelRoot"));
-	ViewmodelRoot->SetupAttachment(FirstPersonCamera);
-	ViewmodelRoot->SetRelativeLocation(FVector::ZeroVector);
-
-	// Rigged First-Person Armored Knight Arms (Blender +Y -> UE5 -Y, so Yaw=+90 points straight forward along Camera +X!)
-	FirstPersonArmsMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonArmsMesh"));
-	FirstPersonArmsMesh->SetupAttachment(ViewmodelRoot);
-	FirstPersonArmsMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FirstPersonArmsMesh->SetCastShadow(false);
-	FirstPersonArmsMesh->SetOnlyOwnerSee(true);
-	FirstPersonArmsMesh->SetRelativeLocation(FVector(8.f, -2.5f, -19.5f));
-	FirstPersonArmsMesh->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
-	FirstPersonArmsMesh->SetRelativeScale3D(FVector(0.48f));
-
-	// Right-Hand Knight Longsword Viewmodel (attaches to weapon_r socket when skeletal arms are loaded)
+	// Primary Weapon & Offhand Shield attached directly to John's canonical sockets at 1:1 scale
 	WeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMeshComp"));
-	WeaponMeshComp->SetupAttachment(ViewmodelRoot);
+	WeaponMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	WeaponMeshComp->SetCastShadow(false);
-	WeaponMeshComp->SetRelativeScale3D(FVector(0.42f));
+	WeaponMeshComp->SetCastShadow(true);
+	WeaponMeshComp->SetVisibility(false);
 
-	// Left-Hand Knight Heater Shield Viewmodel (attaches to shield_l socket when skeletal arms are loaded)
 	ShieldMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldMeshComp"));
-	ShieldMeshComp->SetupAttachment(ViewmodelRoot);
+	ShieldMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
 	ShieldMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ShieldMeshComp->SetCastShadow(false);
-	ShieldMeshComp->SetRelativeScale3D(FVector(0.42f));
+	ShieldMeshComp->SetCastShadow(true);
+	ShieldMeshComp->SetVisibility(false);
 
 	// GAS AbilitySystemComponent + 10-Stat AttributeSet
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -222,7 +175,7 @@ void AAshenCharacter::BeginPlay()
 
 	SetupCanonicalFullBodyMesh();
 	RefreshWeaponVisuals();
-	UpdatePerspectiveVisuals(0.f, true);
+	UpdateFirstPersonBodyState(0.f, true);
 
 	if (APlayerController* PC = Cast<APlayerController>(Controller))
 	{
@@ -237,51 +190,38 @@ void AAshenCharacter::BeginPlay()
 	}
 }
 
-FString AAshenCharacter::GetSleeveAssetPathForStyle(EAshenFPSleeveStyle Style)
+bool AAshenCharacter::PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const
 {
-	// Stage 2 uses our hero sculpted SKM_FP_KnightArms; non-plate gear sleeve meshes
-	// will plug straight into these enum slots during Stage 3 equipment production.
-	switch (Style)
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (!BodyMesh || !AnimSeq || !BodyMesh->GetSkeletalMeshAsset())
 	{
-	case EAshenFPSleeveStyle::RecruitLeather:
-	case EAshenFPSleeveStyle::MageWraps:
-	case EAshenFPSleeveStyle::VillageCloth:
-	case EAshenFPSleeveStyle::KnightPlate:
-	default:
-		return TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms");
+		return false;
 	}
-}
-
-FString AAshenCharacter::GetFPSleeveStyleDisplayName() const
-{
-	switch (CurrentSleeveStyle)
+	USkeleton* BodySkel = BodyMesh->GetSkeletalMeshAsset()->GetSkeleton();
+	USkeleton* AnimSkel = AnimSeq->GetSkeleton();
+	if (!BodySkel || !AnimSkel)
 	{
-	case EAshenFPSleeveStyle::RecruitLeather: return TEXT("Recruit Leather");
-	case EAshenFPSleeveStyle::MageWraps:      return TEXT("Mage Wraps");
-	case EAshenFPSleeveStyle::VillageCloth:   return TEXT("Village Cloth");
-	case EAshenFPSleeveStyle::KnightPlate:
-	default:                                  return TEXT("Knight Plate");
+		return false;
 	}
-}
-
-bool AAshenCharacter::SetFPSleeveStyle(EAshenFPSleeveStyle NewStyle)
-{
-	CurrentSleeveStyle = NewStyle;
-	SetupCanonicalFullBodyMesh();
-	RefreshWeaponVisuals();
-	UpdatePerspectiveVisuals(0.f, true);
-	return bUsingSkeletalArms;
-}
-
-EAshenFPSleeveStyle AAshenCharacter::CycleFPSleeveStyle()
-{
-	const uint8 NextIdx = (static_cast<uint8>(CurrentSleeveStyle) + 1) % 4;
-	SetFPSleeveStyle(static_cast<EAshenFPSleeveStyle>(NextIdx));
-	if (CombatComponent)
+#if WITH_EDITOR
+	if (!BodySkel->IsCompatibleForEditor(AnimSkel))
 	{
-		CombatComponent->RecordCombatEvent(FString::Printf(TEXT("FP SLEEVES: %s"), *GetFPSleeveStyleDisplayName().ToUpper()));
+		return false;
 	}
-	return CurrentSleeveStyle;
+#else
+	if (BodySkel != AnimSkel)
+	{
+		return false;
+	}
+#endif
+	if (UAshenAnimInstance* BodyAnim = Cast<UAshenAnimInstance>(BodyMesh->GetAnimInstance()))
+	{
+		BodyMesh->bPauseAnims = false;
+		BodyAnim->SetHoldAtApex(false);
+		BodyAnim->PlayCombatAction(AnimSeq, BlendIn, BlendOut, bLoop, PlayRate, false);
+		return true;
+	}
+	return false;
 }
 
 bool AAshenCharacter::TriggerWeaponInspect()
@@ -305,18 +245,10 @@ bool AAshenCharacter::TriggerWeaponInspect()
 	CalmIdleSeconds = 0.f;
 
 	float InspectLen = 3.0f;
-	if (bUsingSkeletalArms && FirstPersonArmsMesh)
+	if (UAnimSequence* InspectAnim = Weapon->AnimInspect.LoadSynchronous())
 	{
-		if (UAnimSequence* InspectAnim = Weapon->AnimInspect.LoadSynchronous())
-		{
-			InspectLen = FMath::Max(0.25f, InspectAnim->GetPlayLength());
-			if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
-			{
-				FirstPersonArmsMesh->bPauseAnims = false;
-				AnimInst->SetHoldAtApex(false);
-				AnimInst->PlayCombatAction(InspectAnim, 0.10f, 0.16f, false, 1.0f, false);
-			}
-		}
+		InspectLen = FMath::Max(0.25f, InspectAnim->GetPlayLength());
+		PlayCompatibleBodyAnim(InspectAnim, 0.10f, 0.16f, false, 1.0f);
 	}
 
 	bIsInspectingWeapon = true;
@@ -335,9 +267,9 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 	IdleFidgetRemainingSeconds = 0.f;
 	CalmIdleSeconds = 0.f;
 
-	if (bWasPlaying && bUsingSkeletalArms && FirstPersonArmsMesh)
+	if (bWasPlaying && GetMesh())
 	{
-		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
+		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(GetMesh()->GetAnimInstance()))
 		{
 			AnimInst->ReturnToLocomotion(BlendOutTime);
 		}
@@ -347,69 +279,10 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 void AAshenCharacter::RefreshWeaponVisuals()
 {
 	const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
-	if (!Weapon)
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (!Weapon || !BodyMesh || !BodyMesh->GetSkeletalMeshAsset())
 	{
 		return;
-	}
-
-	const FString DesiredPkg = GetSleeveAssetPathForStyle(CurrentSleeveStyle);
-	const FString DesiredObj = DesiredPkg + TEXT(".") + FPackageName::GetShortName(DesiredPkg);
-	USkeletalMesh* ArmsSKM = FPackageName::DoesPackageExist(DesiredPkg)
-		? LoadObject<USkeletalMesh>(nullptr, *DesiredObj)
-		: nullptr;
-	if (!ArmsSKM && FPackageName::DoesPackageExist(TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms")))
-	{
-		ArmsSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms.SKM_FP_KnightArms"));
-	}
-	if (ArmsSKM && FirstPersonArmsMesh)
-	{
-		FirstPersonArmsMesh->SetSkeletalMeshAsset(ArmsSKM);
-		if (FirstPersonArmsMesh->GetAnimClass() != UAshenAnimInstance::StaticClass())
-		{
-			FirstPersonArmsMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
-		}
-		FirstPersonArmsMesh->SetVisibility(true);
-		bUsingSkeletalArms = true;
-
-		// Attach 1P Longsword directly to hand_r (NOT weapon_r, which pivots up to 136 deg relative to hand_r
-		// during A_FP_Knight_SlashRight!) using the mathematically solved closed-fist finger tunnel in hand_r cm
-		// so the leather hilt stays 100% locked inside the curled steel gauntlet fingers across Idle AND every swing!
-		const FName WeaponSocket = FirstPersonArmsMesh->DoesSocketExist(TEXT("hand_r")) ? TEXT("hand_r") : TEXT("weapon_r");
-		if (FirstPersonArmsMesh->DoesSocketExist(WeaponSocket))
-		{
-			WeaponMeshComp->AttachToComponent(FirstPersonArmsMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponSocket);
-			const FVector GripAxis(+0.077f, -0.123f, +0.989f);    // +Z sword (pommel -> blade tip: pinky -> index)
-			const FVector EdgeForward(0.0f, -1.0f, 0.0f);         // +X sword (cutting edge forward along knuckles -Y_hand)
-			const FRotator GripRot = FRotationMatrix::MakeFromZX(GripAxis, EdgeForward).Rotator();
-			// Seated so bronze crossguard (Z=+9.5cm) sits cleanly ABOVE thumb & index knuckle while leather grip fills entire fist!
-			WeaponMeshComp->SetRelativeLocation(FVector(-1.80f, -9.40f, +2.40f));
-			WeaponMeshComp->SetRelativeRotation(GripRot);
-			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-		}
-		const FName ShieldSocket = FirstPersonArmsMesh->DoesSocketExist(TEXT("shield_l_socket")) ? TEXT("shield_l_socket") : TEXT("shield_l");
-		if (FirstPersonArmsMesh->DoesSocketExist(ShieldSocket))
-		{
-			ShieldMeshComp->AttachToComponent(FirstPersonArmsMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ShieldSocket);
-			// Rotate 90 deg in-plane (Pitch) so the heater shield rides horizontally along the lower-left forearm
-			// with REAR oak & leather straps facing the player and crisp center-screen visibility!
-			ShieldMeshComp->SetRelativeLocation(FVector(-4.0f, -2.0f, -6.5f));
-			ShieldMeshComp->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
-			ShieldMeshComp->SetRelativeScale3D(FVector(0.86f));
-		}
-
-		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
-		{
-			AnimInst->SetLocomotionState(Weapon->AnimIdle.LoadSynchronous(), nullptr, 0.f);
-			AnimInst->SetHandPoses(EAshenHandPose::None, EAshenHandPose::SwordGrip, 1.0f);
-		}
-	}
-	else
-	{
-		bUsingSkeletalArms = false;
-		if (FirstPersonArmsMesh)
-		{
-			FirstPersonArmsMesh->SetVisibility(false);
-		}
 	}
 
 	UStaticMesh* SwordMesh = nullptr;
@@ -421,21 +294,51 @@ void AAshenCharacter::RefreshWeaponVisuals()
 	{
 		SwordMesh = Weapon->WeaponMesh.LoadSynchronous();
 	}
-	if (SwordMesh)
+	if (WeaponMeshComp && SwordMesh)
 	{
-		WeaponMeshComp->SetStaticMesh(SwordMesh);
-	}
-	if (Weapon->bHasOffhandShield)
-	{
-		if (UStaticMesh* ShieldMesh = Weapon->OffhandShieldMesh.LoadSynchronous())
+		if (!BodyMesh->DoesSocketExist(TEXT("weapon_r_socket")))
 		{
-			ShieldMeshComp->SetStaticMesh(ShieldMesh);
-			ShieldMeshComp->SetVisibility(true);
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: Missing required socket 'weapon_r_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+		else
+		{
+			WeaponMeshComp->SetStaticMesh(SwordMesh);
+			WeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+			WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+			WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
 		}
 	}
-	else
+
+	if (ShieldMeshComp)
 	{
-		ShieldMeshComp->SetVisibility(false);
+		if (Weapon->bHasOffhandShield)
+		{
+			if (UStaticMesh* ShieldMesh = Weapon->OffhandShieldMesh.LoadSynchronous())
+			{
+				if (!BodyMesh->DoesSocketExist(TEXT("shield_l_socket")))
+				{
+					UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: Missing required socket 'shield_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
+					ShieldMeshComp->SetStaticMesh(nullptr);
+					ShieldMeshComp->SetVisibility(false);
+				}
+				else
+				{
+					ShieldMeshComp->SetStaticMesh(ShieldMesh);
+					ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+					ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
+					ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+					ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
+				}
+			}
+		}
+		else
+		{
+			ShieldMeshComp->SetStaticMesh(nullptr);
+			ShieldMeshComp->SetVisibility(false);
+		}
 	}
 }
 
@@ -470,17 +373,9 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		}
 	}
 
-	if (!bUsingSkeletalArms || !FirstPersonArmsMesh)
-	{
-		return;
-	}
-
-	if (FirstPersonArmsMesh->GetAnimClass() != UAshenAnimInstance::StaticClass())
-	{
-		FirstPersonArmsMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
-	}
-	UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance());
-	if (!AnimInst)
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	UAshenAnimInstance* AnimInst = BodyMesh ? Cast<UAshenAnimInstance>(BodyMesh->GetAnimInstance()) : nullptr;
+	if (!BodyMesh || !AnimInst)
 	{
 		return;
 	}
@@ -516,15 +411,12 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		{
 			const float AnimDuration = FMath::Max(0.05f, AnimToPlay->GetPlayLength());
 			const float SyncedRate = AnimDuration / TotalDuration;
-
-			FirstPersonArmsMesh->bPauseAnims = false;
-			AnimInst->SetHoldAtApex(false);
-			AnimInst->PlayCombatAction(AnimToPlay, 0.07f, 0.13f, false, SyncedRate, false);
+			PlayCompatibleBodyAnim(AnimToPlay, 0.07f, 0.13f, false, SyncedRate);
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
-		FirstPersonArmsMesh->bPauseAnims = false;
+		BodyMesh->bPauseAnims = false;
 		AnimInst->SetHoldAtApex(false);
 		if (UAnimSequence* ActiveAnim = AnimInst->GetActiveActionSequence())
 		{
@@ -553,8 +445,7 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			: Weapon->AnimBlock.LoadSynchronous();
 		if (BlockAnim)
 		{
-			AnimInst->SetHoldAtApex(false);
-			AnimInst->PlayCombatAction(BlockAnim, 0.07f, 0.13f, !bParrySnap, 1.0f, false);
+			PlayCompatibleBodyAnim(BlockAnim, 0.07f, 0.13f, !bParrySnap, 1.0f);
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Idle)
@@ -593,12 +484,9 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	IA_RespawnDuel       = MakeAction(TEXT("IA_Ashen_RespawnDuel"),       EInputActionValueType::Boolean);
 	IA_ToggleSwordAB     = MakeAction(TEXT("IA_Ashen_ToggleSwordAB"),     EInputActionValueType::Boolean);
 	IA_InspectWeapon     = MakeAction(TEXT("IA_Ashen_InspectWeapon"),     EInputActionValueType::Boolean);
-	IA_CycleSleeves      = MakeAction(TEXT("IA_Ashen_CycleSleeves"),      EInputActionValueType::Boolean);
 	IA_ShrineInteract    = MakeAction(TEXT("IA_Ashen_ShrineInteract"),    EInputActionValueType::Boolean);
 	IA_ShrineSwapLoadout = MakeAction(TEXT("IA_Ashen_ShrineSwapLoadout"), EInputActionValueType::Boolean);
 	IA_ShrineRerollSeed  = MakeAction(TEXT("IA_Ashen_ShrineRerollSeed"),  EInputActionValueType::Boolean);
-	IA_TogglePerspective = MakeAction(TEXT("IA_Ashen_TogglePerspective"), EInputActionValueType::Boolean);
-	IA_CameraZoom        = MakeAction(TEXT("IA_Ashen_CameraZoom"),        EInputActionValueType::Axis1D);
 	IA_CycleChestAB      = MakeAction(TEXT("IA_Ashen_CycleChestAB"),      EInputActionValueType::Boolean);
 	IA_ToggleFullArmor   = MakeAction(TEXT("IA_Ashen_ToggleFullArmor"),   EInputActionValueType::Boolean);
 	IA_ToggleSheatheWeapon = MakeAction(TEXT("IA_Ashen_ToggleSheatheWeapon"), EInputActionValueType::Boolean);
@@ -642,10 +530,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	DefaultMappingContext->MapKey(IA_ShrineInteract, EKeys::X);
 	DefaultMappingContext->MapKey(IA_ShrineSwapLoadout, EKeys::V);
 	DefaultMappingContext->MapKey(IA_ShrineRerollSeed, EKeys::N);
-	DefaultMappingContext->MapKey(IA_TogglePerspective, EKeys::Tab);
-	DefaultMappingContext->MapKey(IA_TogglePerspective, EKeys::MiddleMouseButton);
-	DefaultMappingContext->MapKey(IA_CameraZoom, EKeys::MouseWheelAxis);
-	// Step 3 Live Mutable Armor A/B & Physical Hip Scabbard Controls
+	// Live Mutable Armor A/B & Physical Hip Scabbard Controls
 	DefaultMappingContext->MapKey(IA_CycleChestAB, EKeys::J);
 	DefaultMappingContext->MapKey(IA_ToggleFullArmor, EKeys::K);
 	DefaultMappingContext->MapKey(IA_ToggleSheatheWeapon, EKeys::U);
@@ -690,12 +575,9 @@ void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		EIC->BindAction(IA_RespawnDuel, ETriggerEvent::Started, this, &AAshenCharacter::OnRespawnDuelPressed);
 		EIC->BindAction(IA_ToggleSwordAB, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleSwordABPressed);
 		EIC->BindAction(IA_InspectWeapon, ETriggerEvent::Started, this, &AAshenCharacter::OnInspectWeaponPressed);
-		EIC->BindAction(IA_CycleSleeves, ETriggerEvent::Started, this, &AAshenCharacter::OnCycleSleevesPressed);
 		EIC->BindAction(IA_ShrineInteract, ETriggerEvent::Started, this, &AAshenCharacter::OnShrineInteractPressed);
 		EIC->BindAction(IA_ShrineSwapLoadout, ETriggerEvent::Started, this, &AAshenCharacter::OnShrineSwapLoadoutPressed);
 		EIC->BindAction(IA_ShrineRerollSeed, ETriggerEvent::Started, this, &AAshenCharacter::OnShrineRerollSeedPressed);
-		EIC->BindAction(IA_TogglePerspective, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleCameraPerspectivePressed);
-		EIC->BindAction(IA_CameraZoom, ETriggerEvent::Triggered, this, &AAshenCharacter::OnCameraZoom);
 		EIC->BindAction(IA_CycleChestAB, ETriggerEvent::Started, this, &AAshenCharacter::OnCycleChestABPressed);
 		EIC->BindAction(IA_ToggleFullArmor, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleFullArmorPressed);
 		EIC->BindAction(IA_ToggleSheatheWeapon, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleSheatheWeaponPressed);
@@ -706,7 +588,7 @@ void AAshenCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	UpdatePerspectiveVisuals(DeltaTime, false);
+	UpdateFirstPersonBodyState(DeltaTime, false);
 
 	const FAshenSkillPresentationState SkillPres = SkillComponent ? SkillComponent->GetPresentationState() : FAshenSkillPresentationState();
 
@@ -782,23 +664,23 @@ void AAshenCharacter::Tick(float DeltaTime)
 		}
 	}
 
-	// Freeze skeletal animation frames cleanly during Hitstop micro-freeze, OR poise-hold at peak Heavy Windup!
-	if (bUsingSkeletalArms && FirstPersonArmsMesh && CombatComponent)
+	// Freeze skeletal animation frames cleanly during Hitstop micro-freeze, OR poise-hold at peak Heavy Windup
+	if (GetMesh() && CombatComponent)
 	{
-		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
+		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(GetMesh()->GetAnimInstance()))
 		{
 			const bool bHoldingHeavyApex = CombatComponent->IsHeavyAttack()
 				&& CombatComponent->GetPhase() == EAshenCombatPhase::Windup
 				&& AnimInst->GetActiveActionTime() >= 0.30f;
 			AnimInst->SetHoldAtApex(bHoldingHeavyApex);
 		}
-		FirstPersonArmsMesh->bPauseAnims = CombatComponent->IsInHitstop();
+		GetMesh()->bPauseAnims = CombatComponent->IsInHitstop();
 	}
 
-	UpdateViewmodelPose(DeltaTime);
+	UpdateCameraAndFootsteps(DeltaTime);
 }
 
-void AAshenCharacter::UpdateViewmodelPose(float DeltaTime)
+void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 {
 	const float ClampedDt = FMath::Min(DeltaTime, 0.05f);
 	const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
@@ -953,15 +835,12 @@ void AAshenCharacter::UpdateViewmodelPose(float DeltaTime)
 			{
 				CalmIdleSeconds = 0.f;
 				NextIdleFidgetThreshold = FMath::RandRange(8.5f, 13.5f);
-				if (Weapon && bUsingSkeletalArms && FirstPersonArmsMesh)
+				if (Weapon)
 				{
 					if (UAnimSequence* FidgetAnim = Weapon->AnimIdleFidget.LoadSynchronous())
 					{
-						if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
+						if (PlayCompatibleBodyAnim(FidgetAnim, 0.14f, 0.18f, false, 1.0f))
 						{
-							FirstPersonArmsMesh->bPauseAnims = false;
-							AnimInst->SetHoldAtApex(false);
-							AnimInst->PlayCombatAction(FidgetAnim, 0.14f, 0.18f, false, 1.0f, false);
 							bIsPlayingIdleFidget = true;
 							IdleFidgetRemainingSeconds = FMath::Max(0.4f, FidgetAnim->GetPlayLength());
 							PlayMovementSFX(Weapon->SFX_IdleFidget, 0.42f, 0.94f, 1.06f);
@@ -976,53 +855,8 @@ void AAshenCharacter::UpdateViewmodelPose(float DeltaTime)
 		}
 	}
 
-	// Compose final ViewmodelRoot transform (layered cleanly under SKM_FP_KnightArms!)
 	const FAshenSkillPresentationState SkillPres = SkillComponent ? SkillComponent->GetPresentationState() : FAshenSkillPresentationState();
-	const float TargetShieldBrace = SkillPres.bShieldRamming ? 1.35f : (SkillPres.bShieldCharging ? (0.45f + 0.55f * SkillPres.ShieldChargeAlpha) : 0.f);
-	SkillShieldBraceAlpha = FMath::FInterpTo(SkillShieldBraceAlpha, TargetShieldBrace, ClampedDt, 14.f);
-
-	const float TargetFirePoint = SkillPres.bFireballGathering ? (0.35f + 0.65f * SkillPres.FireballGatherAlpha) : 0.f;
-	SkillFirePointAlpha = FMath::FInterpTo(SkillFirePointAlpha, TargetFirePoint, ClampedDt, 14.f);
-
-	const FVector SprintLoc = FVector(-2.0f, -1.8f, -4.4f) * SprintTuckAlpha;
-	const FRotator SprintRot = FRotator(-9.5f, 10.5f, -11.5f) * SprintTuckAlpha;
-
-	const FVector BashLoc = FVector(11.5f, -3.2f, 1.4f) * BashPunchAlpha;
-	const FRotator BashRot = FRotator(-6.5f, 4.5f, 6.0f) * BashPunchAlpha;
-
-	// Shield Charge brace/ram pose (brings shield solidly forward & slightly inward with rising charge tremor)
-	const float ChargeShake = SkillPres.bShieldCharging ? (FMath::Sin(GetWorld()->GetTimeSeconds() * 52.f) * 0.45f * SkillPres.ShieldChargeAlpha) : 0.f;
-	const FVector ChargeLoc = FVector(8.5f, -5.5f + ChargeShake, 2.2f + ChargeShake * 0.4f) * SkillShieldBraceAlpha;
-	const FRotator ChargeRot = FRotator(-4.5f, 9.5f, 8.5f) * SkillShieldBraceAlpha;
-
-	// Sword-Point Fireball gather pose (steers blade tip dead-center with subtle heat tremor)
-	const float FireShake = SkillPres.bFireballGathering ? (FMath::Sin(GetWorld()->GetTimeSeconds() * 58.f) * 0.35f * SkillPres.FireballGatherAlpha) : 0.f;
-	const FVector FireLoc = FVector(7.5f, -4.0f + FireShake, 2.6f) * SkillFirePointAlpha;
-	const FRotator FireRot = FRotator(3.5f, -6.5f, -4.0f) * SkillFirePointAlpha;
-
-	// Drastic Overhead Slam windup hoist (lifts blade high & pulls back before crashing down!)
 	const float OverheadRaise = SkillPres.bOverheadWindingUp ? FMath::Clamp(SkillPres.OverheadAlpha * 2.1f, 0.f, 1.f) : 0.f;
-	const FVector OverheadLoc = FVector(-4.5f, 2.2f, 8.2f) * OverheadRaise;
-	const FRotator OverheadRot = FRotator(16.5f, -4.5f, -6.5f) * OverheadRaise;
-
-	const float TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-	const float RattleY = (HitConfirmRattleAlpha > 0.01f) ? (FMath::Sin(TimeSec * 92.f) * 0.55f * HitConfirmRattleAlpha) : 0.f;
-	const float RattleZ = (HitConfirmRattleAlpha > 0.01f) ? (FMath::Cos(TimeSec * 114.f) * 0.42f * HitConfirmRattleAlpha) : 0.f;
-
-	const FVector FinalLoc(
-		SprintLoc.X + BashLoc.X + ChargeLoc.X + FireLoc.X + OverheadLoc.X - HitConfirmRattleAlpha * 0.85f,
-		BreathY + BobY - SwayPos.X * 0.65f - SmoothedStrafeBank * 1.15f + SprintLoc.Y + BashLoc.Y + ChargeLoc.Y + FireLoc.Y + OverheadLoc.Y + RattleY,
-		BreathZ + BobZ - SwayPos.Y * 0.50f + LandingDipZ + AirborneLiftZ + SprintLoc.Z + BashLoc.Z + ChargeLoc.Z + FireLoc.Z + OverheadLoc.Z + RattleZ
-	);
-
-	const FRotator FinalRot(
-		BreathPitch + CameraPunchPitch + LandingDipZ * 1.35f + SprintRot.Pitch + BashRot.Pitch + ChargeRot.Pitch + FireRot.Pitch + OverheadRot.Pitch,
-		-SwayPos.X * 1.15f + SprintRot.Yaw + BashRot.Yaw + ChargeRot.Yaw + FireRot.Yaw + OverheadRot.Yaw,
-		CameraPunchRoll - SwayPos.X * 1.45f - SmoothedStrafeBank * 3.6f + DodgeBankRoll + SprintRot.Roll + BashRot.Roll + ChargeRot.Roll + FireRot.Roll + OverheadRot.Roll
-	);
-
-	ViewmodelRoot->SetRelativeLocation(FinalLoc);
-	ViewmodelRoot->SetRelativeRotation(FinalRot);
 
 	// Subtle dynamic FOV (Sprint widen + Dodge pulse + Skill charge focus / ram surge)
 	if (FirstPersonCamera)
@@ -1047,36 +881,6 @@ void AAshenCharacter::UpdateViewmodelPose(float DeltaTime)
 		const float TargetFOV = BaseFOV + (SprintTuckAlpha * 4.5f) + DodgeFOVImpulse + SkillFOV;
 		FirstPersonCamera->FieldOfView = FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, ClampedDt, 10.f);
 	}
-
-	if (bUsingSkeletalArms)
-	{
-		return;
-	}
-
-	// Procedural fallback pose if skeletal arms asset hasn't been imported yet
-	if (!WeaponMeshComp || !ShieldMeshComp)
-	{
-		return;
-	}
-
-	FVector SwordLoc(26.f, 15.f, -15.f);
-	FRotator SwordRot(-16.f, -14.f, -10.f);
-	FVector ShieldLoc(25.f, -19.f, -12.f);
-	FRotator ShieldRot(6.f, 104.f, -8.f);
-
-	BlockBlendAlpha = FMath::FInterpTo(BlockBlendAlpha, bIsBlocking ? 1.f : 0.f, ClampedDt, bIsBlocking ? 16.f : 10.f);
-
-	if (BlockBlendAlpha > 0.001f)
-	{
-		const bool bParryFlash = CombatComponent && CombatComponent->IsInParryWindow();
-		ShieldLoc = FMath::Lerp(ShieldLoc, bParryFlash ? FVector(28.f, -6.f, -3.f) : FVector(24.f, -9.f, -5.f), BlockBlendAlpha);
-		ShieldRot = FMath::Lerp(ShieldRot, bParryFlash ? FRotator(-6.f, 82.f, 12.f) : FRotator(2.f, 88.f, 4.f), BlockBlendAlpha);
-	}
-
-	WeaponMeshComp->SetRelativeLocation(SwordLoc);
-	WeaponMeshComp->SetRelativeRotation(SwordRot);
-	ShieldMeshComp->SetRelativeLocation(ShieldLoc);
-	ShieldMeshComp->SetRelativeRotation(ShieldRot);
 }
 
 void AAshenCharacter::PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume, float PitchMin, float PitchMax) const
@@ -1098,22 +902,13 @@ void AAshenCharacter::PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr
 
 void AAshenCharacter::PlaySkillAnim(UAnimSequence* AnimSeq, float TargetDuration)
 {
-	if (!bUsingSkeletalArms || !FirstPersonArmsMesh || !AnimSeq)
+	if (!AnimSeq)
 	{
 		return;
 	}
-	if (FirstPersonArmsMesh->GetAnimClass() != UAshenAnimInstance::StaticClass())
-	{
-		FirstPersonArmsMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
-	}
-	if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
-	{
-		const float AnimLen = FMath::Max(0.05f, AnimSeq->GetPlayLength());
-		const float Rate = AnimLen / FMath::Max(0.12f, TargetDuration);
-		FirstPersonArmsMesh->bPauseAnims = false;
-		AnimInst->SetHoldAtApex(false);
-		AnimInst->PlayCombatAction(AnimSeq, 0.06f, 0.14f, false, Rate, false);
-	}
+	const float AnimLen = FMath::Max(0.05f, AnimSeq->GetPlayLength());
+	const float Rate = AnimLen / FMath::Max(0.12f, TargetDuration);
+	PlayCompatibleBodyAnim(AnimSeq, 0.06f, 0.14f, false, Rate);
 }
 
 void AAshenCharacter::HandleSkillCameraImpulse(float PitchDeg, float RollDeg, float FOVImpulse)
@@ -1132,7 +927,7 @@ void AAshenCharacter::HandleHitImpact(AActor* HitActor, const FHitResult& HitRes
 
 void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome)
 {
-	ForceFirstPersonForCombat();
+	UnsheatheWeaponForCombat();
 	if (Outcome == EAshenHitOutcome::Parried)
 	{
 		CameraPunchPitch = +3.2f;
@@ -1396,55 +1191,55 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 			1.0f);
 	}
 
-	// Attach 3P weapon/shield meshes to John AshenSpire's canonical sockets (fail loudly if socket missing)
-	if (ThirdPersonWeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
+	// Attach unified weapon/shield meshes to John AshenSpire's canonical sockets (fail loudly if socket missing)
+	if (WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
 	{
 		if (UStaticMesh* SwordSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
 		{
 			if (!BodyMesh->DoesSocketExist(TEXT("weapon_r_socket")))
 			{
 				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'weapon_r_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
-				ThirdPersonWeaponMeshComp->SetStaticMesh(nullptr);
-				ThirdPersonWeaponMeshComp->SetVisibility(false);
+				WeaponMeshComp->SetStaticMesh(nullptr);
+				WeaponMeshComp->SetVisibility(false);
 			}
 			else
 			{
-				ThirdPersonWeaponMeshComp->SetStaticMesh(SwordSM);
-				ThirdPersonWeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
-				ThirdPersonWeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				ThirdPersonWeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				ThirdPersonWeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+				WeaponMeshComp->SetStaticMesh(SwordSM);
+				WeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
 			}
 		}
 	}
-	if (ThirdPersonShieldMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")))
+	if (ShieldMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")))
 	{
 		if (UStaticMesh* ShieldSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
 			if (!BodyMesh->DoesSocketExist(TEXT("shield_l_socket")))
 			{
 				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'shield_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
-				ThirdPersonShieldMeshComp->SetStaticMesh(nullptr);
-				ThirdPersonShieldMeshComp->SetVisibility(false);
+				ShieldMeshComp->SetStaticMesh(nullptr);
+				ShieldMeshComp->SetVisibility(false);
 			}
 			else
 			{
-				ThirdPersonShieldMeshComp->SetStaticMesh(ShieldSM);
-				ThirdPersonShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
-				ThirdPersonShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				ThirdPersonShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				ThirdPersonShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
+				ShieldMeshComp->SetStaticMesh(ShieldSM);
+				ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
 			}
 		}
 	}
 
-	// Step 3: Initialize shared UE 5.9 Mutable + Chaos Cloth + Physical Forma Hip Scabbard Equipment!
+	// Initialize shared UE 5.9 Mutable + Physical Forma Hip Scabbard Equipment
 	if (EquipmentComponent)
 	{
 		EquipmentComponent->OnEquipmentChanged.RemoveAll(this);
 		EquipmentComponent->OnEquipmentChanged.AddWeakLambda(this, [this](const FAshenEquipmentLoadout&)
 		{
-			UpdatePerspectiveVisuals(0.f, /*bForceImmediate=*/true);
+			UpdateFirstPersonBodyState(0.f, /*bForceImmediate=*/true);
 		});
 
 		FAshenEquipmentLoadout StarterLoadout;
@@ -1466,24 +1261,6 @@ float AAshenCharacter::ComputeAgilityTurnRateDegPerSec() const
 	return FMath::Clamp(145.f + Agi * 5.5f, 160.f, 520.f);
 }
 
-void AAshenCharacter::OnToggleCameraPerspectivePressed()
-{
-	ToggleThirdPersonCamera();
-}
-
-void AAshenCharacter::OnCameraZoom(const FInputActionValue& Value)
-{
-	if (!bThirdPersonMode)
-	{
-		return;
-	}
-	const float WheelDelta = Value.Get<float>();
-	if (!FMath::IsNearlyZero(WheelDelta))
-	{
-		ThirdPersonTargetArmLength = FMath::Clamp(ThirdPersonTargetArmLength - WheelDelta * 26.f, 105.f, 380.f);
-	}
-}
-
 void AAshenCharacter::OnCycleChestABPressed()
 {
 	if (!EquipmentComponent)
@@ -1491,7 +1268,6 @@ void AAshenCharacter::OnCycleChestABPressed()
 		return;
 	}
 	EquipmentComponent->CycleChestAB();
-	SetFPSleeveStyle(EAshenFPSleeveStyle::RecruitLeather);
 	if (CombatComponent)
 	{
 		CombatComponent->RecordCombatEvent(FString::Printf(TEXT("CHEST A/B [J]: %s"), *EquipmentComponent->GetChestDisplayName().ToUpper()));
@@ -1507,7 +1283,7 @@ void AAshenCharacter::OnToggleFullArmorPressed()
 	const bool bEquipped = EquipmentComponent->ToggleFullStarterSet();
 	if (CombatComponent)
 	{
-		CombatComponent->RecordCombatEvent(bEquipped ? TEXT("STARTER ARMOR [K]: EQUIPPED (MUTABLE + CHAOS CLOTH)") : TEXT("STARTER ARMOR [K]: BARE BODY"));
+		CombatComponent->RecordCombatEvent(bEquipped ? TEXT("STARTER ARMOR [K]: EQUIPPED (MUTABLE)") : TEXT("STARTER ARMOR [K]: BARE BODY"));
 	}
 }
 
@@ -1522,159 +1298,55 @@ void AAshenCharacter::OnToggleSheatheWeaponPressed()
 	{
 		CombatComponent->RecordCombatEvent(bSheathed ? TEXT("SWORD SHEATHED IN HIP SCABBARD [U]") : TEXT("SWORD DRAWN [U]"));
 	}
-	UpdatePerspectiveVisuals(0.f, true);
+	UpdateFirstPersonBodyState(0.f, true);
 }
 
-void AAshenCharacter::ToggleThirdPersonCamera()
-{
-	if (!bThirdPersonMode)
-	{
-		// Do not allow entering 3rd-person mid-attack, mid-block, or while channeling a combat skill
-		const bool bBusyCombat = CombatComponent && (CombatComponent->GetPhase() != EAshenCombatPhase::Idle || CombatComponent->IsBlocking());
-		const bool bBusySkill  = SkillComponent && SkillComponent->IsAnyBlockingSkillActive();
-		if (bBusyCombat || bBusySkill)
-		{
-			if (CombatComponent)
-			{
-				CombatComponent->RecordCombatEvent(TEXT("COMBAT LOCKED TO FIRST PERSON"));
-			}
-			return;
-		}
-		SetThirdPersonMode(true, false);
-	}
-	else
-	{
-		SetThirdPersonMode(false, false);
-	}
-}
-
-void AAshenCharacter::SetThirdPersonMode(bool bEnable, bool bInstant)
-{
-	bThirdPersonMode = bEnable;
-	// Free 360-degree orbit in 3rd-Person (camera detached from character yaw; WASD turns John toward movement)
-	// and crisp locked controller yaw in 1st-Person combat!
-	bUseControllerRotationYaw = !bThirdPersonMode;
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->bOrientRotationToMovement = bThirdPersonMode;
-	}
-	if (!bThirdPersonMode && Controller)
-	{
-		SetActorRotation(FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f));
-	}
-
-	if (bInstant)
-	{
-		ThirdPersonBlendAlpha = bThirdPersonMode ? 1.f : 0.f;
-	}
-	if (CombatComponent)
-	{
-		CombatComponent->RecordCombatEvent(bThirdPersonMode ? TEXT("CAMERA: THIRD PERSON (FREE 360 ORBIT + SCROLL ZOOM)") : TEXT("CAMERA: FIRST PERSON"));
-	}
-	UpdatePerspectiveVisuals(0.f, bInstant);
-}
-
-void AAshenCharacter::ForceFirstPersonForCombat()
+void AAshenCharacter::UnsheatheWeaponForCombat()
 {
 	if (EquipmentComponent && EquipmentComponent->IsWeaponSheathed())
 	{
 		EquipmentComponent->SetWeaponSheathed(false);
 	}
-	if (bThirdPersonMode)
-	{
-		bThirdPersonMode = false;
-		bUseControllerRotationYaw = true;
-		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-		{
-			MoveComp->bOrientRotationToMovement = false;
-		}
-		if (Controller)
-		{
-			SetActorRotation(FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f));
-		}
-		if (CombatComponent)
-		{
-			CombatComponent->RecordCombatEvent(TEXT("COMBAT SNAP -> FIRST PERSON"));
-		}
-	}
 }
 
-void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmediate)
+void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate)
 {
-	const float TargetAlpha = bThirdPersonMode ? 1.f : 0.f;
-	if (bForceImmediate || DeltaTime <= 0.f)
-	{
-		ThirdPersonBlendAlpha = bForceImmediate ? TargetAlpha : ThirdPersonBlendAlpha;
-	}
-	else
-	{
-		// Faster snap back into 1st-person when entering combat (~0.12s), smooth glide out into 3rd-person (~0.24s)
-		const float BlendSpeed = bThirdPersonMode ? 9.5f : 19.0f;
-		ThirdPersonBlendAlpha = FMath::FInterpTo(ThirdPersonBlendAlpha, TargetAlpha, DeltaTime, BlendSpeed);
-		if (FMath::Abs(ThirdPersonBlendAlpha - TargetAlpha) < 0.01f)
-		{
-			ThirdPersonBlendAlpha = TargetAlpha;
-		}
-	}
-
-	const bool bShowThirdPersonCamera = (ThirdPersonBlendAlpha > 0.05f);
-	const float EasedAlpha = FMath::SmoothStep(0.f, 1.f, ThirdPersonBlendAlpha);
-
-	if (ThirdPersonSpringArm)
-	{
-		ThirdPersonSpringArm->TargetArmLength = FMath::Lerp(14.f, ThirdPersonTargetArmLength, EasedAlpha);
-		ThirdPersonSpringArm->SocketOffset = FMath::Lerp(FVector(0.f, 0.f, 18.f), FVector(0.f, 44.f, 22.f), EasedAlpha);
-	}
 	if (FirstPersonCamera)
 	{
-		FirstPersonCamera->SetActive(!bShowThirdPersonCamera);
-	}
-	if (ThirdPersonCamera)
-	{
-		ThirdPersonCamera->SetActive(bShowThirdPersonCamera);
+		FirstPersonCamera->SetActive(true);
 	}
 
-	// Dual-Mesh visibility: hide weapons/FP viewmodel when bare-body test OR sword is sheathed in physical hip scabbard!
+	// Hide head bone when viewed through our own 1P camera; unhide automatically when viewed by an external camera (camp/cutscene/audit)
+	bool bExternalView = false;
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		const AActor* ViewTarget = PC->GetViewTarget();
+		bExternalView = (ViewTarget != nullptr && ViewTarget != this);
+	}
+
 	const bool bSheathed = EquipmentComponent && EquipmentComponent->IsWeaponSheathed();
 	const bool bArmedNow = !bBareBodyTestMode && !bSheathed;
-	const bool bShowFPWeapons = !bShowThirdPersonCamera && bArmedNow;
-	const bool bShow3PWeapons = bShowThirdPersonCamera && bArmedNow;
-	if (FirstPersonArmsMesh)
-	{
-		FirstPersonArmsMesh->SetVisibility(bShowFPWeapons, false);
-	}
 	if (WeaponMeshComp)
 	{
-		WeaponMeshComp->SetVisibility(bShowFPWeapons, false);
+		WeaponMeshComp->SetVisibility(bArmedNow && WeaponMeshComp->GetStaticMesh() != nullptr, false);
 	}
 	if (ShieldMeshComp)
 	{
-		ShieldMeshComp->SetVisibility(bShowFPWeapons, false);
-	}
-	if (ThirdPersonWeaponMeshComp)
-	{
-		ThirdPersonWeaponMeshComp->SetVisibility(bShow3PWeapons && ThirdPersonWeaponMeshComp->GetStaticMesh() != nullptr, false);
-	}
-	if (ThirdPersonShieldMeshComp)
-	{
-		ThirdPersonShieldMeshComp->SetVisibility(bShow3PWeapons && ThirdPersonShieldMeshComp->GetStaticMesh() != nullptr, false);
+		ShieldMeshComp->SetVisibility(bArmedNow && ShieldMeshComp->GetStaticMesh() != nullptr, false);
 	}
 
 	if (USkeletalMeshComponent* BodyMesh = GetMesh())
 	{
 		if (bHasFullBodyMesh)
 		{
-			// Anatomical 1P eye-to-spine offset (Camera X=+10, Body X=-7 -> 17 cm total) so chest & feet sit
-			// directly underneath your gaze while keeping the hidden 'head' bone cleanly behind the near clip plane!
-			BodyMesh->SetRelativeLocation(FVector(bShowThirdPersonCamera ? 0.f : -7.f, 0.f, -96.f));
+			BodyMesh->SetRelativeLocation(FVector(bExternalView ? 0.f : -7.f, 0.f, -96.f));
 
-			const bool bWantHeadHidden = !bShowThirdPersonCamera;
-			const bool bWantArmsHidden = !bShowThirdPersonCamera && bArmedNow;
+			const bool bWantHeadHidden = !bExternalView;
 			if (FullBodyHeadMeshComp && bUsingSplitBodyHead)
 			{
 				FullBodyHeadMeshComp->SetOwnerNoSee(false);
 			}
-			if (bForceImmediate || (bWantHeadHidden != bFirstPersonBodyBonesHidden) || (bWantArmsHidden != bFirstPersonArmsHidden))
+			if (bForceImmediate || (bWantHeadHidden != bFirstPersonHeadHidden))
 			{
 				auto SetBoneHiddenSafe = [](USkeletalMeshComponent* Comp, const FName BoneName, bool bHide)
 				{
@@ -1696,13 +1368,12 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 				SetBoneHiddenSafe(BodyMesh, TEXT("neck_01"), false);
 				SetBoneHiddenSafe(BodyMesh, TEXT("clavicle_l"), false);
 				SetBoneHiddenSafe(BodyMesh, TEXT("clavicle_r"), false);
-				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_l"), bWantArmsHidden);
-				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_r"), bWantArmsHidden);
-				bFirstPersonBodyBonesHidden = bWantHeadHidden;
-				bFirstPersonArmsHidden = bWantArmsHidden;
+				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_l"), false);
+				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_r"), false);
+				bFirstPersonHeadHidden = bWantHeadHidden;
 			}
 
-			// Agility-scaled grounded turn weight & Turn-In-Place footwork!
+			// Agility-scaled grounded turn weight & 1P Turn-In-Place footwork
 			const float AgiTurnRate = ComputeAgilityTurnRateDegPerSec();
 			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 			{
@@ -1720,15 +1391,13 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 
 			if (UAshenAnimInstance* BodyAnim = Cast<UAshenAnimInstance>(BodyMesh->GetAnimInstance()))
 			{
-				if (!bShowThirdPersonCamera && DeltaTime > 0.f)
+				if (DeltaTime > 0.f)
 				{
-					// In 1P: keep eye camera 100% crisp, while lower body & feet resist spinning instantly (planted on floor!)
 					const float DeltaActorYaw = FMath::FindDeltaAngleDegrees(PrevActorYawForTurn, CurActorYaw);
 					BodyRootYawOffset = FMath::Clamp(BodyRootYawOffset - DeltaActorYaw, -78.f, 78.f);
 
 					if (Speed2D > 20.f)
 					{
-						// Moving: smoothly pivot feet into movement direction at Agility-scaled rate
 						BodyRootYawOffset = FMath::FInterpConstantTo(BodyRootYawOffset, 0.f, DeltaTime, AgiTurnRate * 1.35f);
 						if (bTurningInPlace)
 						{
@@ -1739,11 +1408,9 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 					}
 					else
 					{
-						// Standing still: plant feet up to +/-36 deg, then trigger real Turn-In-Place footwork to catch up!
 						if (!bTurningInPlace && FMath::Abs(BodyRootYawOffset) > 36.f)
 						{
 							bTurningInPlace = true;
-							// Negative BodyRootYawOffset means actor turned RIGHT (+Yaw); positive means actor turned LEFT (-Yaw)
 							const int32 TurnDir = (BodyRootYawOffset < 0.f) ? 1 : -1;
 							ActiveTurnInPlaceDir = TurnDir;
 							UAnimSequence* TurnAnim = (TurnDir > 0) ? FullBodyTurnRightAnim.Get() : FullBodyTurnLeftAnim.Get();
@@ -1756,7 +1423,6 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 
 						if (bTurningInPlace)
 						{
-							// If player reverses spin direction mid-turn, flip Turn-In-Place clip smoothly
 							const int32 DesiredDir = (BodyRootYawOffset < 0.f) ? 1 : -1;
 							if (DesiredDir != ActiveTurnInPlaceDir && FMath::Abs(BodyRootYawOffset) > 22.f)
 							{
@@ -1780,27 +1446,11 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 						}
 					}
 				}
-				else
-				{
-					// 3P free-orbit: CharacterMovement RotationRate handles grounded turning directly; unwind any 1P root offset cleanly
-					if (DeltaTime > 0.f)
-					{
-						BodyRootYawOffset = FMath::FInterpConstantTo(BodyRootYawOffset, 0.f, DeltaTime, AgiTurnRate * 1.5f);
-					}
-					if (bTurningInPlace)
-					{
-						bTurningInPlace = false;
-						ActiveTurnInPlaceDir = 0;
-						BodyAnim->ReturnToLocomotion(0.14f);
-					}
-				}
 
 				BodyMesh->SetRelativeRotation(FRotator(0.f, -90.f + BodyRootYawOffset, 0.f));
 
-				// Switch 3P standing idle between armed Sword & Shield guard vs unarmed relaxed stand.
-				// CRITICAL: In 1P mode ALWAYS keep BodyMesh on upright Neutral Stand Idle so looking down with weapons
-				// drawn never leans the body 25 cm forward out from underneath the 1P eye camera!
-				const bool bUseArmedBodyIdle = bShowThirdPersonCamera && bArmedNow;
+				// Switch standing idle between armed Sword & Shield guard vs unarmed relaxed stand
+				const bool bUseArmedBodyIdle = bArmedNow;
 				if (FullBodyArmedIdleAnim && (bUseArmedBodyIdle != bLastFullBodyArmedIdle))
 				{
 					bLastFullBodyArmedIdle = bUseArmedBodyIdle;
@@ -1808,7 +1458,6 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 					BodyAnim->SetDirectionalLocomotionSet(FullBodyLocomotionSet);
 				}
 
-				// Drive 8-direction upright Game Animation Sample locomotion + 30-finger Hand Poses cleanly from velocity
 				const float FwdSpeed   = FVector::DotProduct(Vel, GetActorForwardVector());
 				const float RightSpeed = FVector::DotProduct(Vel, GetActorRightVector());
 				if (FullBodyLocomotionSet.IsValid())
@@ -1837,11 +1486,6 @@ void AAshenCharacter::UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmed
 void AAshenCharacter::OnInspectWeaponPressed()
 {
 	TriggerWeaponInspect();
-}
-
-void AAshenCharacter::OnCycleSleevesPressed()
-{
-	CycleFPSleeveStyle();
 }
 
 // --- Input Handlers ---
@@ -1895,7 +1539,7 @@ void AAshenCharacter::OnSprintCompleted() { bIsSprinting = false; }
 
 void AAshenCharacter::OnAttackPressed()
 {
-	ForceFirstPersonForCombat();
+	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (CombatComponent && CombatComponent->IsDead())
 	{
@@ -1925,7 +1569,7 @@ void AAshenCharacter::OnAttackReleased()
 
 void AAshenCharacter::OnBlockPressed()
 {
-	ForceFirstPersonForCombat();
+	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (SkillComponent && SkillComponent->IsAnyBlockingSkillActive())
 	{
@@ -1951,7 +1595,7 @@ void AAshenCharacter::OnBlockReleased()
 
 void AAshenCharacter::OnPushPressed()
 {
-	ForceFirstPersonForCombat();
+	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (SkillComponent && SkillComponent->IsAnyBlockingSkillActive())
 	{
@@ -1963,18 +1607,18 @@ void AAshenCharacter::OnPushPressed()
 	}
 }
 
-void AAshenCharacter::OnSkill1Pressed()  { ForceFirstPersonForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill1); } }
+void AAshenCharacter::OnSkill1Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill1); } }
 void AAshenCharacter::OnSkill1Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::MainSkill1); } }
-void AAshenCharacter::OnSkill2Pressed()  { ForceFirstPersonForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill2); } }
+void AAshenCharacter::OnSkill2Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill2); } }
 void AAshenCharacter::OnSkill2Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::MainSkill2); } }
-void AAshenCharacter::OnSkill3Pressed()  { ForceFirstPersonForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::SubclassSkill); } }
+void AAshenCharacter::OnSkill3Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::SubclassSkill); } }
 void AAshenCharacter::OnSkill3Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::SubclassSkill); } }
-void AAshenCharacter::OnSkill4Pressed()  { ForceFirstPersonForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::ComboSkill); } }
+void AAshenCharacter::OnSkill4Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::ComboSkill); } }
 void AAshenCharacter::OnSkill4Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::ComboSkill); } }
 
 void AAshenCharacter::OnDodgePressed()
 {
-	ForceFirstPersonForCombat();
+	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (!CombatComponent || !Controller)
 	{

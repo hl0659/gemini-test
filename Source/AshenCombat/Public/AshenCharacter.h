@@ -23,17 +23,7 @@ class UPointLightComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
-class USpringArmComponent;
 class UStaticMeshComponent;
-
-UENUM(BlueprintType)
-enum class EAshenFPSleeveStyle : uint8
-{
-	KnightPlate    UMETA(DisplayName = "Knight Plate"),
-	RecruitLeather UMETA(DisplayName = "Recruit Leather"),
-	MageWraps      UMETA(DisplayName = "Mage Wraps"),
-	VillageCloth   UMETA(DisplayName = "Village Cloth")
-};
 
 UENUM(BlueprintType)
 enum class EAshenDungeonInputAction : uint8
@@ -47,9 +37,9 @@ enum class EAshenDungeonInputAction : uint8
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenDungeonInputEvent, EAshenDungeonInputAction /*Action*/);
 
 /**
- * First-Person Knight character with GAS AbilitySystemComponent, 10-Stat AttributeSet,
- * anti-clipping FP weapon/shield viewmodel, C++ Procedural FP Kinesthetics Rig,
- * and Vermintide-style Branching Combo Flow controls.
+ * 100% First-Person Knight character backed by John AshenSpire's single canonical
+ * full-body MetaHuman + live Mutable gear (looking down shows real body/gear;
+ * full-body camp/world actions play directly on the same mesh; no 3P gameplay camera).
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenCharacter : public ACharacter, public IAbilitySystemInterface
@@ -70,17 +60,6 @@ public:
 	bool IsUsingFormaSword() const { return bUseFormaTestSword; }
 	bool IsSprinting() const { return bIsSprinting; }
 
-	// --- Stage 2 Pillar 2: Modular FP Sleeves, [H] Weapon Inspect & Living Idle Fidgets ---
-	UFUNCTION(BlueprintCallable, Category = "Viewmodel|Sleeves")
-	bool SetFPSleeveStyle(EAshenFPSleeveStyle NewStyle);
-
-	UFUNCTION(BlueprintCallable, Category = "Viewmodel|Sleeves")
-	EAshenFPSleeveStyle CycleFPSleeveStyle();
-
-	EAshenFPSleeveStyle GetFPSleeveStyle() const { return CurrentSleeveStyle; }
-	FString GetFPSleeveStyleDisplayName() const;
-	static FString GetSleeveAssetPathForStyle(EAshenFPSleeveStyle Style);
-
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel|LifeInHands")
 	bool TriggerWeaponInspect();
 
@@ -88,25 +67,12 @@ public:
 	bool IsInspectingWeapon() const { return bIsInspectingWeapon; }
 	bool IsPlayingIdleFidget() const { return bIsPlayingIdleFidget; }
 
-	// --- Dual-Mesh Full Body (John AshenSpire) + 1P Full-Body Look-Down + 3P Exploration Toggle ---
-	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
-	void ToggleThirdPersonCamera();
+	// --- Unified First-Person Full Body (John AshenSpire) ---
+	void UnsheatheWeaponForCombat();
 
-	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
-	void SetThirdPersonMode(bool bEnable, bool bInstant = false);
-
-	UFUNCTION(BlueprintCallable, Category = "Camera|Perspective")
-	void ForceFirstPersonForCombat();
-
-	UFUNCTION(BlueprintPure, Category = "Camera|Perspective")
-	bool IsThirdPersonMode() const { return bThirdPersonMode; }
-
-	UFUNCTION(BlueprintPure, Category = "Camera|Perspective")
-	float GetCameraTransitionAlpha() const { return ThirdPersonBlendAlpha; }
-
-	UCameraComponent* GetThirdPersonCamera() const { return ThirdPersonCamera; }
-	USpringArmComponent* GetThirdPersonSpringArm() const { return ThirdPersonSpringArm; }
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
+	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
+	UStaticMeshComponent* GetShieldMeshComp() const { return ShieldMeshComp; }
 
 	/** Computes grounded body turn rate (deg/sec) scaled by GAS Agility (Level 1 AGI=10 -> ~200 deg/s). */
 	UFUNCTION(BlueprintPure, Category = "Movement|TurnWeight")
@@ -126,8 +92,9 @@ protected:
 	void BuildDefaultInputBindings();
 	void RefreshWeaponVisuals();
 	void SetupCanonicalFullBodyMesh();
-	void UpdatePerspectiveVisuals(float DeltaTime, bool bForceImmediate = false);
-	void UpdateViewmodelPose(float DeltaTime);
+	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
+	void UpdateCameraAndFootsteps(float DeltaTime);
+	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
@@ -157,12 +124,9 @@ protected:
 	void OnRespawnDuelPressed();
 	void OnToggleSwordABPressed();
 	void OnInspectWeaponPressed();
-	void OnCycleSleevesPressed();
 	void OnShrineInteractPressed();
 	void OnShrineSwapLoadoutPressed();
 	void OnShrineRerollSeedPressed();
-	void OnToggleCameraPerspectivePressed();
-	void OnCameraZoom(const FInputActionValue& Value);
 	void OnCycleChestABPressed();
 	void OnToggleFullArmorPressed();
 	void OnToggleSheatheWeaponPressed();
@@ -171,36 +135,17 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	TObjectPtr<USpringArmComponent> ThirdPersonSpringArm;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	TObjectPtr<UCameraComponent> ThirdPersonCamera;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
-	TObjectPtr<USceneComponent> ViewmodelRoot;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
-	TObjectPtr<USkeletalMeshComponent> FirstPersonArmsMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
-	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Viewmodel")
-	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
-
-	/** MetaHuman Head mesh synchronized to GetMesh() via SetLeaderPoseComponent (hidden to owner in 1P, visible in 3P). */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	/** Synchronized MetaHuman Head mesh (head bone hidden when FirstPersonCamera is active; unhidden for external cameras). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<USkeletalMeshComponent> FullBodyHeadMeshComp;
 
-	/** Third-person full-body weapon & shield visuals attached to GetMesh() sockets when in 3P mode. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
-	TObjectPtr<UStaticMeshComponent> ThirdPersonWeaponMeshComp;
+	/** Primary weapon mesh attached directly to GetMesh() canonical weapon_r_socket at 1:1 scale. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
-	TObjectPtr<UStaticMeshComponent> ThirdPersonShieldMeshComp;
-
-	bool bUsingSkeletalArms = false;
+	/** Offhand shield mesh attached directly to GetMesh() canonical shield_l_socket at 1:1 scale. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -282,17 +227,11 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_InspectWeapon;
 	UPROPERTY()
-	TObjectPtr<UInputAction> IA_CycleSleeves;
-	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ShrineInteract;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ShrineSwapLoadout;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ShrineRerollSeed;
-	UPROPERTY()
-	TObjectPtr<UInputAction> IA_TogglePerspective;
-	UPROPERTY()
-	TObjectPtr<UInputAction> IA_CameraZoom;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_CycleChestAB;
 	UPROPERTY()
@@ -300,18 +239,13 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ToggleSheatheWeapon;
 
-	// --- Dual-Mesh 1P Full-Body + 3P Camera State ---
-	/** Step 3+: Dual-Mesh Armed mode ON by default (1P combat arms + full armored Mutable look-down body + 3P toggle). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|DualMesh")
+	// --- Unified First-Person Full-Body State ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character")
 	bool bBareBodyTestMode = false;
 
-	bool bThirdPersonMode = false;
 	bool bHasFullBodyMesh = false;
 	bool bUsingSplitBodyHead = false;
-	bool bFirstPersonBodyBonesHidden = false;
-	bool bFirstPersonArmsHidden = false;
-	float ThirdPersonBlendAlpha = 0.f;
-	float ThirdPersonTargetArmLength = 295.f;
+	bool bFirstPersonHeadHidden = false;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
 	UPROPERTY()
@@ -361,10 +295,7 @@ protected:
 	float DodgeBankRoll = 0.f;
 	float DodgeFOVImpulse = 0.f;
 
-	// --- Stage 2 Pillar 2: Modular FP Sleeves, Inspect, Living Fidget & Hit Rattle ---
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewmodel|Sleeves")
-	EAshenFPSleeveStyle CurrentSleeveStyle = EAshenFPSleeveStyle::RecruitLeather;
-
+	// --- Inspect, Living Fidget & Hit Rattle ---
 	bool bIsInspectingWeapon = false;
 	float InspectRemainingSeconds = 0.f;
 	bool bIsPlayingIdleFidget = false;
