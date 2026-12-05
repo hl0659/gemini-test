@@ -80,7 +80,8 @@
   - `tools/local_ai/sfx_gen.py` — Local `$0` 44.1 kHz `.wav` foley generator (`--engine tangoflux|stable_audio|mmaudio`) for UE 5.8 MetaSounds & `Hearing` cues.
   - `tools/local_ai/pbr_from_img.py` — Ubisoft **CHORD** image → 5-map SVBRDF PBR decomposer (optionally auto-pipes through `pack_pbr.py`).
   - `tools/local_ai/auto_rig.py` — **RigAnything** template-free creature/monster auto-rigger.
-  - `tools/local_ai/motion_gen.py` — **NVIDIA Kimodo** text-to-motion (`TEXT_ENCODER_DEVICE=cpu` → <3 GB VRAM on RTX 4080) for UE 5.8 IK Retargeter.
+  - `tools/local_ai/motion_gen.py` — **NVIDIA Kimodo** text-to-motion (`TEXT_ENCODER_DEVICE=cpu` → <3 GB VRAM on RTX 4080; note requires HF access approval for gated `meta-llama/Meta-Llama-3-8B-Instruct`).
+  - `e:\Tools\local_ai_repos\gem-x` — **NVIDIA GEM-X** (Apache 2.0, ungated, installed in `tools/local_ai/.venv` with `weights/` + `assets/soma/` SOMA v0.3.3 + `yolox_humanart.onnx`) for monocular RGB video → 77-joint SOMA 3D human motion extraction (paired with `gemini-omni-1.2-flash` via `google-genai>=2.30.1` + `tools/blender/render_knight_start_frame.py`).
 - **Forma Hard-Surface Pipeline (`forma-3d` globally installed on PATH):**
   - `tools/forma/import_forma_to_ue5.py` — Reusable headless UE 5.8 Interchange `.glb` importer (`CombineStaticMeshesBehavior.ALL`, preserves Forma Weighted Normals, auto-binds `/Game/Art/Materials/MI_Ashen_*`).
   - `tools/forma/build_knight_longsword.forma` — Verified reference `Forma-Pipe` template (`units("cm")`, 1:1 cm grip pivot, LSCM UVs).
