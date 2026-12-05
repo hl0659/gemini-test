@@ -1,0 +1,68 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_CrystalThreshold_01 — Monumental Boss Vault Underway Altar Plinth
+#   184 cm diameter x 142 cm H, bottom-center pivot (0, 0, 0).
+#   Stepped octagonal Gothic dais, carved stone drum with 8 colonnettes,
+#   aged-bronze ritual collar, and 4 sweeping lofted wrought-iron cradle prongs.
+# ==============================================================================
+
+_dais = (
+    cyl(92, 14, segs=8, at=(0, 0,  7)) | bevel(top_rim, 1.4, segs=2)
+    | add(cyl(76, 14, segs=8, at=(0, 0, 21)) | bevel(top_rim, 1.2, segs=2))
+    | add(cyl(62, 14, segs=8, at=(0, 0, 35)) | bevel(top_rim, 1.2, segs=2))
+)
+
+_drum = (
+    cyl(48, 44, segs=8, at=(0, 0, 64)) | bevel(vertical, 1.2, segs=2)
+    | add(cyl(56, 10, segs=8, at=(0, 0, 91)) | bevel(all, 1.2, segs=1))
+)
+
+def col(k) = (
+    cyl(5.2, 42, segs=10, at=(48.0 * cos(k * pi / 4.0), 48.0 * sin(k * pi / 4.0), 63.0))
+    | add(cyl(7.0, 5.0, segs=10, at=(48.0 * cos(k * pi / 4.0), 48.0 * sin(k * pi / 4.0), 44.0)))
+    | add(cyl(7.0, 5.0, segs=10, at=(48.0 * cos(k * pi / 4.0), 48.0 * sin(k * pi / 4.0), 82.0)))
+)
+
+altar_stone = (
+    _dais | add(_drum)
+    | add(col(0)) | add(col(1)) | add(col(2)) | add(col(3))
+    | add(col(4)) | add(col(5)) | add(col(6)) | add(col(7))
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_StoneTrim", color=(0.30, 0.29, 0.28), metallic=0.0, roughness=0.76)
+)
+
+bronze_collar = (
+    torus(42.0, 4.2, at=(0, 0, 96.5))
+    | add(torus(26.0, 2.8, at=(0, 0, 97.0)))
+    | smooth(angle=38, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_AgedBronze", color=(0.45, 0.34, 0.18), metallic=0.86, roughness=0.34)
+)
+
+# Clean lofted forged Gothic iron cradle prong (zero self-intersection!)
+def prong_rect(cx, hw, hd) = [
+    (cx - hw, -hd),
+    (cx + hw, -hd),
+    (cx + hw,  hd),
+    (cx - hw,  hd)
+]
+
+_prong_one = loft([
+    ( 90.0, prong_rect(47.0, 4.2, 4.6)),
+    (104.0, prong_rect(51.0, 3.6, 4.0)),
+    (120.0, prong_rect(44.0, 3.0, 3.2)),
+    (134.0, prong_rect(35.0, 2.0, 2.2)),
+    (144.0, prong_rect(31.0, 0.5, 0.5))
+])
+
+altar_iron = (
+    _prong_one
+    | add(_prong_one | rot(0, 0,  90))
+    | add(_prong_one | rot(0, 0, 180))
+    | add(_prong_one | rot(0, 0, 270))
+    | smooth(angle=30, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.38)
+)

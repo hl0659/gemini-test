@@ -20,22 +20,22 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave1.EnemyDisplayName = TEXT("WAVE 1: ASHEN SQUIRE");
 		Wave1.TacticalHint = TEXT("Measured strikes & forgiving guard. Practice Timed Parry & Riposte.");
 
-		Wave1.MaxHealth = 110.f;
-		Wave1.MaxPosture = 65.f;
+		Wave1.MaxHealth = 185.f;
+		Wave1.MaxPosture = 75.f;
 		Wave1.PostureRegen = 6.f;
 		Wave1.Strength = 9.f;
 		Wave1.Dexterity = 9.f;
 		Wave1.DamageMultiplier = 0.78f;
 		Wave1.PostureDamageMultiplier = 0.80f;
-		Wave1.AttackSpeedScale = 0.88f;
+		Wave1.AttackSpeedScale = 0.92f;
 		Wave1.PostureBreakDuration = 2.40f;
 
-		Wave1.ApproachSpeed = 285.f;
-		Wave1.CircleSpeed = 185.f;
-		Wave1.IdealDuelRangeCm = 182.f;
-		Wave1.MaxAttackRangeCm = 205.f;
-		Wave1.AttackCooldownMin = 0.90f;
-		Wave1.AttackCooldownMax = 1.40f;
+		Wave1.ApproachSpeed = 320.f;
+		Wave1.CircleSpeed = 200.f;
+		Wave1.IdealDuelRangeCm = 175.f;
+		Wave1.MaxAttackRangeCm = 215.f;
+		Wave1.AttackCooldownMin = 0.45f;
+		Wave1.AttackCooldownMax = 0.80f;
 		Wave1.MaxComboLength = 1;
 		Wave1.ComboChainChance = 0.0f;
 		Wave1.ReactiveBlockChance = 0.18f;
@@ -61,10 +61,10 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave2.WaveNumber = 2;
 		Wave2.WaveTitle = TEXT("IRON SWORDSMAN");
 		Wave2.EnemyDisplayName = TEXT("WAVE 2: IRON SWORDSMAN");
-		Wave2.TacticalHint = TEXT("2-hit combos, reactive shield blocks & feints. Kick guards open!");
+		Wave2.TacticalHint = TEXT("2-hit combos & reactive shield blocks. Shield Push (RMB+LMB) or Push-Attack pierces guard!");
 
-		Wave2.MaxHealth = 155.f;
-		Wave2.MaxPosture = 90.f;
+		Wave2.MaxHealth = 260.f;
+		Wave2.MaxPosture = 95.f;
 		Wave2.PostureRegen = 10.f;
 		Wave2.Strength = 11.f;
 		Wave2.Dexterity = 11.f;
@@ -73,12 +73,12 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave2.AttackSpeedScale = 1.00f;
 		Wave2.PostureBreakDuration = 2.15f;
 
-		Wave2.ApproachSpeed = 330.f;
-		Wave2.CircleSpeed = 225.f;
-		Wave2.IdealDuelRangeCm = 170.f;
-		Wave2.MaxAttackRangeCm = 210.f;
-		Wave2.AttackCooldownMin = 0.65f;
-		Wave2.AttackCooldownMax = 1.05f;
+		Wave2.ApproachSpeed = 350.f;
+		Wave2.CircleSpeed = 235.f;
+		Wave2.IdealDuelRangeCm = 168.f;
+		Wave2.MaxAttackRangeCm = 215.f;
+		Wave2.AttackCooldownMin = 0.35f;
+		Wave2.AttackCooldownMax = 0.65f;
 		Wave2.MaxComboLength = 2;
 		Wave2.ComboChainChance = 0.58f;
 		Wave2.ReactiveBlockChance = 0.48f;
@@ -106,8 +106,8 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave3.EnemyDisplayName = TEXT("WAVE 3: GREAT-HELM CHAMPION");
 		Wave3.TacticalHint = TEXT("Relentless 3-hit pressure, feint mixups & strong parry discipline!");
 
-		Wave3.MaxHealth = 220.f;
-		Wave3.MaxPosture = 120.f;
+		Wave3.MaxHealth = 350.f;
+		Wave3.MaxPosture = 125.f;
 		Wave3.PostureRegen = 13.f;
 		Wave3.Strength = 14.f;
 		Wave3.Dexterity = 13.f;
@@ -116,12 +116,12 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave3.AttackSpeedScale = 1.12f;
 		Wave3.PostureBreakDuration = 2.10f;
 
-		Wave3.ApproachSpeed = 385.f;
-		Wave3.CircleSpeed = 270.f;
+		Wave3.ApproachSpeed = 395.f;
+		Wave3.CircleSpeed = 275.f;
 		Wave3.IdealDuelRangeCm = 158.f;
-		Wave3.MaxAttackRangeCm = 215.f;
-		Wave3.AttackCooldownMin = 0.42f;
-		Wave3.AttackCooldownMax = 0.80f;
+		Wave3.MaxAttackRangeCm = 220.f;
+		Wave3.AttackCooldownMin = 0.25f;
+		Wave3.AttackCooldownMax = 0.50f;
 		Wave3.MaxComboLength = 3;
 		Wave3.ComboChainChance = 0.78f;
 		Wave3.ReactiveBlockChance = 0.68f;

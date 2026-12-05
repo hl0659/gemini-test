@@ -10,6 +10,7 @@
 
 class AAshenCharacter;
 class AAshenEnemyCharacter;
+class UAshenCombatComponent;
 class UStateTreeAIComponent;
 
 UENUM(BlueprintType)
@@ -20,6 +21,7 @@ enum class EAshenDuelAIState : uint8
 	CircleAndSpace,
 	Attacking,
 	GuardBlock,
+	RangedCast,
 	RetreatRecover
 };
 
@@ -43,17 +45,27 @@ public:
 
 	void ApplyWaveConfig(const FAshenDuelWaveConfig& Config);
 	void OnDuelRespawned();
+	void SetRequireLineOfSightToAggro(bool bRequireLOS) { bRequireLineOfSightToAggro = bRequireLOS; }
+	void AlertAggro(bool bAlertAllies = true);
+	void NotifyBlockedPlayerHit();
+	bool HasAggroedPlayer() const { return bHasAggroedPlayer; }
 
 	EAshenDuelAIState GetDuelState() const { return DuelState; }
 	const FAshenDuelWaveConfig& GetActiveWaveConfig() const { return ActiveWaveConfig; }
 	int32 GetRemainingComboHits() const { return RemainingComboHits; }
 	bool IsFeinting() const { return bFeintPlannedThisSwing || PendingFeintFollowupTimer > 0.f; }
+	bool IsUsingNavMeshPathing() const { return bUsingNavMeshPathing; }
+	bool IsBossEnragedPhase() const { return bBossEnragedPhase; }
 
 protected:
 	void EnterState(EAshenDuelAIState NewState, float Duration);
 	void FaceTargetSmoothly(AActor* Target, float DeltaTime);
 	AAshenCharacter* FindTargetKnight() const;
-	EAshenAttackVector ChooseNextAttackVector(EAshenAttackVector ExcludeVector) const;
+	EAshenAttackVector ChooseNextAttackVector(const AAshenEnemyCharacter* SelfEnemy, EAshenAttackVector ExcludeVector) const;
+	bool HasLowObstacleBetween(const AAshenEnemyCharacter* SelfEnemy, const AActor* Target) const;
+	FVector ComputeAllyFlankSeparation(const AAshenEnemyCharacter* SelfEnemy, const AAshenCharacter* TargetKnight) const;
+	FVector ApplyObstacleAvoidance(const AAshenEnemyCharacter* SelfEnemy, const FVector& DesiredDir) const;
+	void BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAshenCombatComponent* EnemyCombat);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|StateTree")
 	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
@@ -82,4 +94,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "AI|Combat")
 	float MaxAttackRangeCm = 205.f;
+
+	bool bRequireLineOfSightToAggro = false;
+	bool bHasAggroedPlayer = false;
+	bool bPendingBlockCounter = false;
+	bool bNavMeshUnavailable = false;
+	bool bUsingNavMeshPathing = false;
+	bool bBossEnragedPhase = false;
+	float NavRepathCooldown = 0.f;
+	float RangedCastCooldown = 1.1f;
 };

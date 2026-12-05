@@ -51,9 +51,7 @@ def main() -> int:
         str(RIG_REPO / "inference.py"),
         "--config", str(RIG_REPO / "config.yaml"),
         "--load", str(ckpt_dir / "riganything_ckpt.pt"),
-        "--input_path", str(args.mesh.resolve()),
-        "--simplify", str(args.simplify),
-        "--target_face_count", str(args.faces),
+        "--mesh_path", str(args.mesh.resolve()),
     ]
     proc = subprocess.run(cmd, cwd=str(RIG_REPO), capture_output=True, text=True)
     print(json.dumps({

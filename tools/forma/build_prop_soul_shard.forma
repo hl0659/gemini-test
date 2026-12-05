@@ -1,0 +1,30 @@
+units("cm")
+
+# ==================================================================
+# CLASS SOUL-SHARD CRYSTAL (SM_Prop_ClassSoulShard_01)
+# Faceted mythic shard dropped by slain Rival Climbers for [X] Soul Absorption.
+# ==================================================================
+
+def hex_ring(r, twist=0.0) = [(r * cos(2 * pi * k / 6 + twist), r * sin(2 * pi * k / 6 + twist)) for k in range(6)]
+
+_main_crystal = loft([
+    ( 0.0, hex_ring(0.4, 0.0)),
+    (10.0, hex_ring(5.8, 0.12)),
+    (26.0, hex_ring(8.2, 0.25)),
+    (44.0, hex_ring(5.2, 0.38)),
+    (58.0, hex_ring(0.3, 0.50))
+])
+
+_orbit_1 = loft([
+    (12.0, hex_ring(0.25, 0.0)),
+    (22.0, hex_ring(2.4, 0.2)),
+    (34.0, hex_ring(0.25, 0.4))
+]) | rot(14, 10, 0) | move(11.5, 3.0, 2.0)
+
+_orbit_2 = loft([
+    (14.0, hex_ring(0.25, 0.0)),
+    (24.0, hex_ring(2.2, 0.2)),
+    (36.0, hex_ring(0.25, 0.4))
+]) | rot(-12, -14, 0) | move(-10.5, -4.0, 6.0)
+
+soul_crystal = _main_crystal | add(_orbit_1) | add(_orbit_2) | smooth(angle=22, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_SoulWisp", color=(0.40, 0.72, 0.96), metallic=0.1, roughness=0.18)

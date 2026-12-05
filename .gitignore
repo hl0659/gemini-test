@@ -41,6 +41,12 @@ ArtSource/MaterialMaker/
 ArtSource/Meshy/
 ArtSource/Blends/
 ArtSource/QA/
+ArtSource/Audio/
+ArtSource/CC0_Fabrics/
+ArtSource/Exports/
+ArtSource/Motion/
+Meshy_AI_*.fbx
+waveletNoiseTile.bin
 
 # Third-party downloaded editor plugins (re-installable from release archive; EngineWire v0.6.0)
 Plugins/EngineWire/

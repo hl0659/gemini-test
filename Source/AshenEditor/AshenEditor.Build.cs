@@ -22,7 +22,16 @@ public class AshenEditor : ModuleRules
 		{
 			"UnrealEd",
 			"AssetTools",
-			"EditorScriptingUtilities"
+			"EditorScriptingUtilities",
+			"PhysicsUtilities",
+			"RenderCore",
+			"Niagara",
+			"NiagaraEditor",
+			"NiagaraCore",
+			"MetasoundEngine",
+			"MetasoundFrontend",
+			"MetasoundGraphCore",
+			"MetasoundEditor"
 		});
 	}
 }

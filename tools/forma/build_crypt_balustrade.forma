@@ -1,0 +1,62 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_Balustrade_01 — Carved Gothic Stone Gallery Parapet / Balustrade
+#   28 cm D (X=-14..+14) x 160 cm W (Y=-80..+80) x 72 cm H (Z=0..72)
+#   Bottom-center pivot (0, 0, 0). Stepped plinth, chamfered piers, pierced
+#   Gothic lancet balustrade bays, and moulded stone coping cap.
+# ==============================================================================
+
+# Stepped stone plinth base (Z = 0..16)
+_plinth = (
+    box(28, 160, 9, at=(0, 0, 4.5)) | bevel(top_rim, 1.0, segs=2)
+    | add(box(23, 156, 7, at=(0, 0, 12.5)) | bevel(top_rim, 0.9, segs=2))
+)
+
+# End piers & central dividing pier (Y = -72, 0, +72)
+def pier(py, w) = (
+    box(24, w, 46, at=(0, py, 39)) | bevel(vertical, 1.2, segs=2)
+    | add(box(27, w + 4, 6, at=(0, py, 60)) | bevel(all, 0.8, segs=1))
+)
+
+# Slender Gothic stone mullions between piers (3 bays on each half -> 6 lancets)
+def mullion(py) = (
+    box(12, 6.5, 42, at=(0, py, 37)) | bevel(vertical, 1.1, segs=2)
+    | add(box(15, 9.0, 4.5, at=(0, py, 17.5)) | bevel(all, 0.6, segs=1))
+    | add(box(15, 9.0, 4.5, at=(0, py, 56.5)) | bevel(all, 0.6, segs=1))
+)
+
+# Gothic pointed arch spandrel lintel beam just beneath the coping rail
+_arch_header = box(17, 148, 8, at=(0, 0, 58)) | bevel(all, 0.8, segs=1)
+
+# Moulded heavy beveled stone coping cap (Z = 62..72)
+_coping = (
+    box(26, 162, 5, at=(0, 0, 64.5)) | bevel(all, 0.8, segs=2)
+    | add(box(30, 166, 6, at=(0, 0, 69.5)) | bevel(all, 1.2, segs=2))
+)
+
+balustrade_stone = (
+    _plinth
+    | add(pier(-72, 16)) | add(pier(0, 14)) | add(pier(72, 16))
+    | add(mullion(-52))  | add(mullion(-36)) | add(mullion(-20))
+    | add(mullion( 20))  | add(mullion( 36)) | add(mullion( 52))
+    | add(_arch_header)
+    | add(_coping)
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_StoneTrim", color=(0.30, 0.29, 0.28), metallic=0.0, roughness=0.78)
+)
+
+# Subtle wrought-iron top clamping dogs pinning the coping blocks
+_clamps = (
+    box(31, 4.5, 2.2, at=(0, -72, 72.5)) | bevel(all, 0.4, segs=1)
+    | add(box(31, 4.5, 2.2, at=(0,   0, 72.5)) | bevel(all, 0.4, segs=1))
+    | add(box(31, 4.5, 2.2, at=(0,  72, 72.5)) | bevel(all, 0.4, segs=1))
+)
+
+balustrade_iron = (
+    _clamps
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.88, roughness=0.42)
+)

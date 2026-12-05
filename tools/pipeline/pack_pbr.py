@@ -30,7 +30,8 @@ import numpy as np
 from PIL import Image
 
 
-# Dark-fantasy grounded photorealistic PBR calibration presets (Elden Ring x Dishonored 2)
+# Grounded photorealistic UE 5.8 PBR calibration presets across biomes
+# (both grim dungeon/Spire interiors and sunlit Floor 1 highlands/villages)
 PRESETS = {
     "raw": {
         "albedo_gain": 1.0,
@@ -40,6 +41,20 @@ PRESETS = {
         "roughness_bias": 0.0,
         "roughness_min": 0.04,
         "roughness_max": 1.0,
+        "metallic_scale": 1.0,
+        "metallic_bias": 0.0,
+        "metallic_floor": 0.0,
+    },
+    "monster_organic": {
+        # DEPRECATED for Meshy creatures (writes flat AO=255 and darkens albedo — caused Pillar 3 clay look).
+        # Use tools/blender/bake_meshy_golden.py (.agents/skills/ashen-lookdev-bake/SKILL.md) instead!
+        "albedo_gain": 0.86,
+        "albedo_sat": 0.92,
+        "albedo_max_luma": 0.48,
+        "roughness_scale": 1.0,
+        "roughness_bias": 0.04,
+        "roughness_min": 0.34,
+        "roughness_max": 0.95,
         "metallic_scale": 1.0,
         "metallic_bias": 0.0,
         "metallic_floor": 0.0,
@@ -113,6 +128,59 @@ PRESETS = {
         "roughness_bias": 0.02,
         "roughness_min": 0.42,
         "roughness_max": 0.88,
+        "metallic_scale": 0.0,
+        "metallic_bias": 0.0,
+        "metallic_floor": 0.0,
+    },
+    # --- Sunlit Overworld / Village / Spire City Presets (Wide Fantasy Spectrum) ---
+    "sunlit_limestone": {
+        # Warm natural highland & Spire City masonry (avoids dark-crypt clamping while preventing blown-out white)
+        "albedo_gain": 0.92,
+        "albedo_sat": 0.92,
+        "albedo_max_luma": 0.62,
+        "roughness_scale": 1.0,
+        "roughness_bias": 0.02,
+        "roughness_min": 0.52,
+        "roughness_max": 0.95,
+        "metallic_scale": 0.0,
+        "metallic_bias": 0.0,
+        "metallic_floor": 0.0,
+    },
+    "weathered_timber": {
+        # Sun-bleached village beams, docks, carts, and camp wood
+        "albedo_gain": 0.88,
+        "albedo_sat": 0.90,
+        "albedo_max_luma": 0.46,
+        "roughness_scale": 1.0,
+        "roughness_bias": 0.02,
+        "roughness_min": 0.48,
+        "roughness_max": 0.90,
+        "metallic_scale": 0.0,
+        "metallic_bias": 0.0,
+        "metallic_floor": 0.0,
+    },
+    "mossy_foliage": {
+        # Grounded Limgrave/Skyrim highland moss, grass, and canopy without neon-green oversaturation
+        "albedo_gain": 0.90,
+        "albedo_sat": 0.88,
+        "albedo_max_luma": 0.48,
+        "roughness_scale": 1.0,
+        "roughness_bias": 0.0,
+        "roughness_min": 0.45,
+        "roughness_max": 0.88,
+        "metallic_scale": 0.0,
+        "metallic_bias": 0.0,
+        "metallic_floor": 0.0,
+    },
+    "woven_cloth": {
+        # Starter tunics, banners, cloaks, and merchant tents
+        "albedo_gain": 0.92,
+        "albedo_sat": 0.94,
+        "albedo_max_luma": 0.64,
+        "roughness_scale": 1.0,
+        "roughness_bias": 0.04,
+        "roughness_min": 0.68,
+        "roughness_max": 0.96,
         "metallic_scale": 0.0,
         "metallic_bias": 0.0,
         "metallic_floor": 0.0,

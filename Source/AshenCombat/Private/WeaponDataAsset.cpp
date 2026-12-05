@@ -1,6 +1,9 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "WeaponDataAsset.h"
+#include "Animation/AnimSequence.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 
 UWeaponDataAsset::UWeaponDataAsset()
 {
@@ -17,8 +20,270 @@ UWeaponDataAsset::UWeaponDataAsset()
 	AnimOverhead   = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Overhead.A_FP_Knight_Overhead")));
 	AnimBlock      = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Block.A_FP_Knight_Block")));
 	AnimParrySnap  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_ParrySnap.A_FP_Knight_ParrySnap")));
+	AnimShieldBash = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_ShieldBash.A_FP_Knight_ShieldBash")));
+	AnimInspect    = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Inspect.A_FP_Knight_Inspect")));
+	AnimIdleFidget = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_IdleFidget.A_FP_Knight_IdleFidget")));
 
-	// Slash Left (56f @ 60fps = 0.93s: chambered left <, sweeping horizontal cleave left-to-right)
+	// Stage 2 MetaSound Combat Foley (/Game/Audio/MetaSounds/)
+	SFX_SwingLight    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingLight.MS_Ashen_SwingLight")));
+	SFX_SwingHeavy    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingHeavy.MS_Ashen_SwingHeavy")));
+	SFX_HitFlesh      = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HitFlesh.MS_Ashen_HitFlesh")));
+	SFX_HitArmor      = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HitArmor.MS_Ashen_HitArmor")));
+	SFX_ParryRing     = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_ParryRing.MS_Ashen_ParryRing")));
+	SFX_BlockThud     = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_BlockThud.MS_Ashen_BlockThud")));
+	SFX_ShieldBash    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_ShieldBash.MS_Ashen_ShieldBash")));
+	SFX_PostureBreak  = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_PostureBreak.MS_Ashen_PostureBreak")));
+	SFX_WeaponInspect = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_WeaponInspect.MS_Ashen_WeaponInspect")));
+	SFX_IdleFidget    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_IdleFidget.MS_Ashen_IdleFidget")));
+
+	// Stage 2 Niagara Combat Impact VFX (/Game/Art/VFX/)
+	VFX_SparksMetal = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Sparks_Metal.NS_Ashen_Sparks_Metal")));
+	VFX_SparksParry = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Sparks_Parry.NS_Ashen_Sparks_Parry")));
+	VFX_BloodHit    = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Blood_Hit.NS_Ashen_Blood_Hit")));
+	VFX_GuardBreak  = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_GuardBreak_Shock.NS_Ashen_GuardBreak_Shock")));
+
+	ProceduralSwayWeight = 1.05f;
+
+	// =========================================================================
+	// VERMINTIDE 2 KRUBER SWORD & SHIELD BRANCHING COMBO GRAPH
+	//   [0] L1         : Diagonal Slash (R->L)  | Light->L2 (1), Heavy->H2 (4)
+	//   [1] L2         : Diagonal Slash (L->R)  | Light->L3 (2), Heavy->H3 (5)
+	//   [2] L3         : Horizontal Sweep       | Light->L1 (0), Heavy->H1 (3)
+	//   [3] H1         : Shield Bash (Stagger)  | Light->L2 (1), Heavy->H2 (4)
+	//   [4] H2         : Armor-Piercing Stab    | Light->L3 (2), Heavy->H3 (5)
+	//   [5] H3         : Heavy Cleaving Sweep   | Light->L1 (0), Heavy->-1 (Reset to H1!)
+	//   [6] Push       : RMB+LMB Shield Push    | Light->PushAttack (7), Heavy->PushAttack (7)
+	//   [7] PushAttack : Shield-Pierce Stab     | Light->L3 (2), Heavy->H2 (4)
+	// =========================================================================
+	ComboNodes.Reserve(8);
+
+	// [0] L1 — Downward-Diagonal Slash R->L
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("L1");
+		N.DisplayName = TEXT("L1: DIAGONAL SLASH");
+		N.bIsHeavyNode = false;
+		N.SwingVector = EAshenAttackVector::SlashLeft;
+		N.NextLightIndex = 1; // L2
+		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab) — iconic L1 -> H2 -> L3!
+		N.WindupTime = 0.21f;
+		N.ActiveTime = 0.16f;
+		N.RecoveryTime = 0.24f;
+		N.ChainCancelFraction = 0.40f;
+		N.StaminaCost = 10.f;
+		N.BaseDamage = 18.f;
+		N.PostureDamage = 18.f;
+		N.MaxCleaveTargets = 3;
+		N.ArmorPierceRatio = 0.60f;
+		N.StaggerImpulse = 155.f;
+		N.ReachCm = 165.f;
+		N.SweepRadiusCm = 28.f;
+		N.HitstopSeconds = 0.044f;
+		N.ForwardLungeImpulse = 135.f;
+		N.ProceduralWeightScale = 0.95f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [1] L2 — Downward-Diagonal Slash L->R
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("L2");
+		N.DisplayName = TEXT("L2: REVERSE SLASH");
+		N.bIsHeavyNode = false;
+		N.SwingVector = EAshenAttackVector::SlashRight;
+		N.NextLightIndex = 2; // L3
+		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
+		N.WindupTime = 0.20f;
+		N.ActiveTime = 0.16f;
+		N.RecoveryTime = 0.24f;
+		N.ChainCancelFraction = 0.40f;
+		N.StaminaCost = 10.f;
+		N.BaseDamage = 20.f;
+		N.PostureDamage = 20.f;
+		N.MaxCleaveTargets = 3;
+		N.ArmorPierceRatio = 0.60f;
+		N.StaggerImpulse = 165.f;
+		N.ReachCm = 165.f;
+		N.SweepRadiusCm = 28.f;
+		N.HitstopSeconds = 0.046f;
+		N.ForwardLungeImpulse = 140.f;
+		N.ProceduralWeightScale = 1.00f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [2] L3 — Wide Horizontal Sweep
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("L3");
+		N.DisplayName = TEXT("L3: HORIZONTAL SWEEP");
+		N.bIsHeavyNode = false;
+		N.SwingVector = EAshenAttackVector::SlashLeft;
+		N.NextLightIndex = 0; // L1 loop
+		N.NextHeavyIndex = 3; // H1 (Shield Bash)
+		N.WindupTime = 0.23f;
+		N.ActiveTime = 0.18f;
+		N.RecoveryTime = 0.28f;
+		N.ChainCancelFraction = 0.45f;
+		N.StaminaCost = 12.f;
+		N.BaseDamage = 24.f;
+		N.PostureDamage = 24.f;
+		N.MaxCleaveTargets = 5;
+		N.ArmorPierceRatio = 0.65f;
+		N.StaggerImpulse = 200.f;
+		N.ReachCm = 172.f;
+		N.SweepRadiusCm = 34.f;
+		N.HitstopSeconds = 0.052f;
+		N.ForwardLungeImpulse = 155.f;
+		N.ProceduralWeightScale = 1.15f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [3] H1 — Heavy Shield Bash (Massive Crowd-Control Stagger & Guard-Break)
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("H1");
+		N.DisplayName = TEXT("H1: SHIELD BASH");
+		N.bIsHeavyNode = true;
+		N.SwingVector = EAshenAttackVector::ShieldBash;
+		N.AnimOverride = AnimShieldBash;
+		N.NextLightIndex = 1; // L2
+		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab)
+		N.WindupTime = 0.30f;
+		N.ActiveTime = 0.15f;
+		N.RecoveryTime = 0.28f;
+		N.ChainCancelFraction = 0.45f;
+		N.StaminaCost = 16.f;
+		N.BaseDamage = 12.f;
+		N.PostureDamage = 52.f;
+		N.MaxCleaveTargets = 8;
+		N.ArmorPierceRatio = 0.50f;
+		N.StaggerImpulse = 380.f;
+		N.bBreaksGuard = true;
+		N.ReachCm = 142.f;
+		N.SweepRadiusCm = 54.f;
+		N.HitstopSeconds = 0.068f;
+		N.ForwardLungeImpulse = 195.f;
+		N.ProceduralWeightScale = 1.45f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [4] H2 — Heavy Armor-Piercing Stab (Elite Killer)
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("H2");
+		N.DisplayName = TEXT("H2: ARMOR-PIERCE STAB");
+		N.bIsHeavyNode = true;
+		N.SwingVector = EAshenAttackVector::Thrust;
+		N.NextLightIndex = 2; // L3 (Horizontal Sweep) — iconic L1 -> H2 -> L3!
+		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
+		N.WindupTime = 0.28f;
+		N.ActiveTime = 0.18f;
+		N.RecoveryTime = 0.30f;
+		N.ChainCancelFraction = 0.42f;
+		N.StaminaCost = 16.f;
+		N.BaseDamage = 36.f;
+		N.PostureDamage = 34.f;
+		N.MaxCleaveTargets = 1;
+		N.ArmorPierceRatio = 1.45f;
+		N.StaggerImpulse = 230.f;
+		N.ReachCm = 202.f;
+		N.SweepRadiusCm = 20.f;
+		N.HitstopSeconds = 0.068f;
+		N.ForwardLungeImpulse = 250.f;
+		N.ProceduralWeightScale = 1.35f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [5] H3 — Heavy Cleaving Sweep (Intentional -1 Heavy Reset back to H1!)
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("H3");
+		N.DisplayName = TEXT("H3: HEAVY CLEAVE SWEEP");
+		N.bIsHeavyNode = true;
+		N.SwingVector = EAshenAttackVector::SlashRight;
+		N.NextLightIndex = 0;          // L1
+		N.NextHeavyIndex = INDEX_NONE; // -1 intentional reset -> neutral H1!
+		N.WindupTime = 0.32f;
+		N.ActiveTime = 0.20f;
+		N.RecoveryTime = 0.34f;
+		N.ChainCancelFraction = 0.48f;
+		N.StaminaCost = 18.f;
+		N.BaseDamage = 32.f;
+		N.PostureDamage = 36.f;
+		N.MaxCleaveTargets = 6;
+		N.ArmorPierceRatio = 0.90f;
+		N.StaggerImpulse = 290.f;
+		N.ReachCm = 178.f;
+		N.SweepRadiusCm = 36.f;
+		N.HitstopSeconds = 0.072f;
+		N.ForwardLungeImpulse = 185.f;
+		N.ProceduralWeightScale = 1.40f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [6] Push — Grounded Shield Push (RMB + LMB Tap while Blocking; scales faster with Dexterity!)
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("Push");
+		N.DisplayName = TEXT("SHIELD PUSH");
+		N.bIsHeavyNode = false;
+		N.SwingVector = EAshenAttackVector::ShieldBash;
+		N.AnimOverride = AnimShieldBash;
+		N.NextLightIndex = 7; // PushAttack
+		N.NextHeavyIndex = 7; // PushAttack
+		N.WindupTime = 0.17f;
+		N.ActiveTime = 0.14f;
+		N.RecoveryTime = 0.30f;
+		N.ChainCancelFraction = 0.45f;
+		N.StaminaCost = 14.f;
+		N.BaseDamage = 6.f;
+		N.PostureDamage = 55.f;
+		N.MaxCleaveTargets = 8;
+		N.ArmorPierceRatio = 0.35f;
+		N.StaggerImpulse = 340.f;
+		N.bBreaksGuard = true;
+		N.ReachCm = 138.f;
+		N.SweepRadiusCm = 60.f;
+		N.HitstopSeconds = 0.050f;
+		N.ForwardLungeImpulse = 120.f;
+		N.ProceduralWeightScale = 1.30f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	// [7] PushAttack — Shield-Ignoring Lunge Stab (RMB + Hold LMB -> chains to L3 Light Slash or H3 Heavy Slash!)
+	{
+		FAshenComboNode N;
+		N.NodeId = TEXT("PushAttack");
+		N.DisplayName = TEXT("PUSH-ATTACK: PIERCE STAB");
+		N.bIsHeavyNode = false;
+		N.SwingVector = EAshenAttackVector::Thrust;
+		N.NextLightIndex = 2; // L3 (Light Horizontal Slash)
+		N.NextHeavyIndex = 5; // H3 (Heavy Cleaving Slash)
+		N.WindupTime = 0.25f;
+		N.ActiveTime = 0.18f;
+		N.RecoveryTime = 0.32f;
+		N.ChainCancelFraction = 0.48f;
+		N.StaminaCost = 10.f;
+		N.BaseDamage = 38.f;
+		N.PostureDamage = 30.f;
+		N.MaxCleaveTargets = 1;
+		N.ArmorPierceRatio = 1.35f;
+		N.StaggerImpulse = 210.f;
+		N.bIgnoresShield = true; // Vermintide 2 Sword & Shield signature: ignores shields!
+		N.ReachCm = 196.f;
+		N.SweepRadiusCm = 20.f;
+		N.HitstopSeconds = 0.058f;
+		N.ForwardLungeImpulse = 225.f; // Deliberate forward step-in lunge at base stats
+		N.ProceduralWeightScale = 1.25f;
+		ComboNodes.Add(MoveTemp(N));
+	}
+
+	DefaultLightNodeIndex = 0; // L1
+	DefaultHeavyNodeIndex = 3; // H1
+	PushNodeIndex = 6;         // Push
+	PushAttackNodeIndex = 7;   // PushAttack
+
+	// --- Legacy / AI Vector Profiles (preserved cleanly for Enemy Swordsman waves) ---
 	SlashLeftProfile.WindupTime = 0.35f;
 	SlashLeftProfile.ActiveTime = 0.23f;
 	SlashLeftProfile.RecoveryTime = 0.35f;
@@ -30,10 +295,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 	SlashLeftProfile.SweepRadiusCm = 26.f;
 	SlashLeftProfile.ForwardLungeImpulse = 150.f;
 
-	// Slash Right (56f @ 60fps = 0.93s: chambered right >, sweeping horizontal cleave right-to-left)
 	SlashRightProfile = SlashLeftProfile;
 
-	// Thrust (50f @ 60fps = 0.83s: linear armor-gap piercing lunge dead-center down crosshair)
 	ThrustProfile.WindupTime = 0.23f;
 	ThrustProfile.ActiveTime = 0.23f;
 	ThrustProfile.RecoveryTime = 0.37f;
@@ -45,7 +308,6 @@ UWeaponDataAsset::UWeaponDataAsset()
 	ThrustProfile.SweepRadiusCm = 16.f;
 	ThrustProfile.ForwardLungeImpulse = 220.f;
 
-	// Overhead (64f @ 60fps = 1.07s: towering Vom Tag crown hoist -> crushing vertical chop)
 	OverheadProfile.WindupTime = 0.45f;
 	OverheadProfile.ActiveTime = 0.22f;
 	OverheadProfile.RecoveryTime = 0.40f;
@@ -57,7 +319,6 @@ UWeaponDataAsset::UWeaponDataAsset()
 	OverheadProfile.SweepRadiusCm = 22.f;
 	OverheadProfile.ForwardLungeImpulse = 180.f;
 
-	// Kick (fast close-quarters guard break)
 	KickProfile.WindupTime = 0.14f;
 	KickProfile.ActiveTime = 0.11f;
 	KickProfile.RecoveryTime = 0.24f;
@@ -79,6 +340,63 @@ const FAshenAttackProfile& UWeaponDataAsset::GetAttackProfile(EAshenAttackVector
 	case EAshenAttackVector::Thrust:     return ThrustProfile;
 	case EAshenAttackVector::Overhead:   return OverheadProfile;
 	case EAshenAttackVector::Kick:       return KickProfile;
+	case EAshenAttackVector::ShieldBash: return KickProfile;
 	default:                             return SlashLeftProfile;
+	}
+}
+
+const FAshenComboNode* UWeaponDataAsset::GetComboNode(int32 NodeIndex) const
+{
+	return ComboNodes.IsValidIndex(NodeIndex) ? &ComboNodes[NodeIndex] : nullptr;
+}
+
+int32 UWeaponDataAsset::ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const
+{
+	const int32 NeutralFallback = bHeavy ? DefaultHeavyNodeIndex : DefaultLightNodeIndex;
+	if (!ComboNodes.IsValidIndex(FromNodeIndex))
+	{
+		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
+	}
+
+	const FAshenComboNode& Node = ComboNodes[FromNodeIndex];
+	const int32 EdgeTarget = bHeavy ? Node.NextHeavyIndex : Node.NextLightIndex;
+	if (EdgeTarget == INDEX_NONE || !ComboNodes.IsValidIndex(EdgeTarget))
+	{
+		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
+	}
+	return EdgeTarget;
+}
+
+int32 UWeaponDataAsset::FindNodeIndexById(FName NodeId) const
+{
+	for (int32 Idx = 0; Idx < ComboNodes.Num(); ++Idx)
+	{
+		if (ComboNodes[Idx].NodeId == NodeId)
+		{
+			return Idx;
+		}
+	}
+	return INDEX_NONE;
+}
+
+UAnimSequence* UWeaponDataAsset::ResolveAnimForNode(const FAshenComboNode& Node) const
+{
+	if (!Node.AnimOverride.IsNull())
+	{
+		if (UAnimSequence* OverrideAnim = Node.AnimOverride.LoadSynchronous())
+		{
+			return OverrideAnim;
+		}
+	}
+
+	switch (Node.SwingVector)
+	{
+	// SlashRight sweeps L->R, SlashLeft sweeps R->L (matching our imported FP_Knight clips)
+	case EAshenAttackVector::SlashRight: return AnimSlashLeft.LoadSynchronous();
+	case EAshenAttackVector::SlashLeft:  return AnimSlashRight.LoadSynchronous();
+	case EAshenAttackVector::Thrust:     return AnimThrust.LoadSynchronous();
+	case EAshenAttackVector::Overhead:   return AnimOverhead.LoadSynchronous();
+	case EAshenAttackVector::ShieldBash: return AnimParrySnap.LoadSynchronous();
+	default:                             return AnimSlashRight.LoadSynchronous();
 	}
 }

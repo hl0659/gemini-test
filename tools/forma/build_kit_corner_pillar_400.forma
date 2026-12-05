@@ -1,0 +1,57 @@
+units("cm")
+
+# ==============================================================================
+# SM_Kit_CornerPillar_400 — Proud Modular 74 x 74 x 400 cm Gothic Corner / Seam Pier
+#   Pivot: bottom-center at (0, 0, 0), Z = 0..400 (symmetric in X and Y!)
+#   Projects cleanly PROUD (base +/-42cm, shaft +/-36cm, iron bands +/-38.5cm)
+#   in front of SM_Kit_WallBay_400 side pilasters (<= +28cm) so it wraps BOTH
+#   90-degree corners AND wall-to-wall seams cleanly with ZERO coplanar Z-fighting!
+#   Flat central cardinal faces (+/-36cm) also give sconces a clean flush mount.
+# ==============================================================================
+
+_base = (
+    box(84, 84, 24, at=(0, 0, 12)) | bevel(top_rim, 1.6, segs=2)
+    | add(box(76, 76, 42, at=(0, 0, 45)) | bevel(top_rim, 1.3, segs=2))
+    | add(box(80, 80, 10, at=(0, 0, 71)) | bevel(all, 1.2, segs=1))
+)
+
+# Chamfered core pier (+/-36cm flat cardinal faces for flush sconce mounts!) + 4 corner nook shafts
+_shaft = (
+    box(72, 72, 294, at=(0, 0, 223)) | bevel(vertical, 5.5, segs=2)
+    | add(cyl(6.2, 286, segs=12, at=( 31,  31, 220)))
+    | add(cyl(6.2, 286, segs=12, at=(-31,  31, 220)))
+    | add(cyl(6.2, 286, segs=12, at=( 31, -31, 220)))
+    | add(cyl(6.2, 286, segs=12, at=(-31, -31, 220)))
+    # Mid-shaft stone astragal band (projects to +/-38cm)
+    | add(box(76, 76, 8, at=(0, 0, 162)) | bevel(all, 1.2, segs=1))
+)
+
+_cap = (
+    box(76, 76, 10, at=(0, 0, 372)) | bevel(all, 1.2, segs=1)
+    | add(box(82, 82, 10, at=(0, 0, 382)) | bevel(all, 1.2, segs=1))
+    | add(box(88, 88, 13, at=(0, 0, 393.5)) | bevel(all, 1.5, segs=1))
+)
+
+pillar_stone = (
+    _base | add(_shaft) | add(_cap)
+    | smooth(angle=38, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Kit_CarvedTrim", color=(0.28, 0.29, 0.31), metallic=0.0, roughness=0.84)
+)
+
+# Proud forged iron collar bands wrapping completely outside the +/-36cm stone shaft (+/-38.5cm)
+_iron_bands = (
+    box(77, 77, 9.0, at=(0, 0, 236)) | bevel(all, 0.7, segs=1)
+    | add(box(77, 77, 6.0, at=(0, 0, 106)) | bevel(all, 0.6, segs=1))
+    | add(box(80, 9.5, 6.0, at=(0, 0, 236)) | bevel(all, 0.5, segs=1))
+    | add(box(9.5, 80, 6.0, at=(0, 0, 236)) | bevel(all, 0.5, segs=1))
+    | add(box(80, 8.0, 4.5, at=(0, 0, 106)) | bevel(all, 0.5, segs=1))
+    | add(box(8.0, 80, 4.5, at=(0, 0, 106)) | bevel(all, 0.5, segs=1))
+)
+
+pillar_iron = (
+    _iron_bands
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.12, 0.13, 0.14), metallic=0.86, roughness=0.40)
+)

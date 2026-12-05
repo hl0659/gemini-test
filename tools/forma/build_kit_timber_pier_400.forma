@@ -1,0 +1,64 @@
+units("cm")
+
+# ==============================================================================
+# SM_Kit_TimberPier_400 — Heavy Survival Corner / Seam Support Pier (74 x 74 x 400 cm)
+#   Pivot: bottom-center at (0, 0, 0), symmetric in X and Y.
+#   Authentic medieval damp-cellar construction:
+#     - Heavy chamfered dark stone plinth block (Z = 0..68 cm) keeping oak dry off the floor
+#     - Massive 42 x 42 cm hand-hewn oak upright column (Z = 68..366 cm) + overhead timber corbel cap
+#     - Heavy forged iron base shoe, mid-shaft iron strapping collar, and bolted iron corner brackets
+#   Stands cleanly proud of SM_Kit_SurvivalWallStone_400 + SM_Kit_TimberBay_400 (ZERO Z-fighting!)
+# ==============================================================================
+
+# 1. HEAVY CHAMFERED DARK STONE BASE BLOCK (Z = 0..68 cm)
+pier_stone_base = (
+    box(76, 76, 22, at=(0, 0, 11)) | bevel(top_rim, 2.0, segs=2)
+    | add(box(66, 66, 38, at=(0, 0, 41)) | bevel(top_rim, 1.8, segs=2))
+    | add(box(70, 70, 8,  at=(0, 0, 64)) | bevel(all, 1.4, segs=1))
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Kit_CarvedTrim", color=(0.19, 0.20, 0.21), metallic=0.0, roughness=0.86)
+)
+
+# 2. MASSIVE HAND-HEWN OAK POST + OVERHEAD CORBEL CAP (Z = 68..400 cm)
+def cap_corbel(rx, ry, dx, dy) = (
+    box(16, 16, 62) | bevel(all, 1.2, segs=1)
+    | rot(rx, ry, 0)
+    | move(dx, dy, 344)
+)
+
+pier_timber = (
+    # Core 44 x 44 cm hand-hewn oak column (flat +/-22cm faces for flush iron sconces!)
+    box(46, 46, 298, at=(0, 0, 217)) | bevel(vertical, 2.8, segs=2)
+    # Stepped heavy oak corbel saddle & top ceiling beam seat (Z = 360..400)
+    | add(box(62, 62, 16, at=(0, 0, 368)) | bevel(all, 1.6, segs=1))
+    | add(box(76, 76, 24, at=(0, 0, 388)) | bevel(all, 1.8, segs=1))
+    # 4 short angled timber corbel struts supporting the saddle on all 4 cardinal sides
+    | add(cap_corbel(0,  36,  28,   0))
+    | add(cap_corbel(0, -36, -28,   0))
+    | add(cap_corbel(-36, 0,   0,  28))
+    | add(cap_corbel( 36, 0,   0, -28))
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Kit_WeatheredTimber_Rot90", color=(0.15, 0.11, 0.08), metallic=0.0, roughness=0.86)
+)
+
+# 3. FORGED RUSTED-IRON BASE SHOE, MID-COLLAR & BOLTED STRAPS
+pier_iron = (
+    # Heavy iron base shoe anchoring oak post to stone plinth (Z = 68..84)
+    box(52, 52, 14, at=(0, 0, 75)) | bevel(all, 0.8, segs=1)
+    # Mid-height heavy bolted iron strap collar (Z = 238, lines up cleanly with wall ledger!)
+    | add(box(52, 52, 12, at=(0, 0, 238)) | bevel(all, 0.8, segs=1))
+    # Lower iron reinforcement ring (Z = 148)
+    | add(box(50, 50, 7.5, at=(0, 0, 148)) | bevel(all, 0.7, segs=1))
+    # Upper saddle iron collar (Z = 368)
+    | add(box(66, 66, 8.5, at=(0, 0, 368)) | bevel(all, 0.7, segs=1))
+    # Heavy forged bolt heads on cardinal faces
+    | add(box(56, 8, 6, at=(0, 0, 238)) | bevel(all, 0.5, segs=1))
+    | add(box(8, 56, 6, at=(0, 0, 238)) | bevel(all, 0.5, segs=1))
+    | add(box(56, 8, 6, at=(0, 0,  75)) | bevel(all, 0.5, segs=1))
+    | add(box(8, 56, 6, at=(0, 0,  75)) | bevel(all, 0.5, segs=1))
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.12, 0.11, 0.10), metallic=0.84, roughness=0.48)
+)

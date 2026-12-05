@@ -9,7 +9,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$SkipTests,
-    [string]$TestFilter = "AshenCombat"
+    [string]$TestFilter = "AshenCombat+AshenWorld"
 )
 
 $ErrorActionPreference = "Stop"

@@ -2,7 +2,21 @@
 
 > **Status:** Living, playtest-driven document. Core pillars below guide active development, while exact class skills, balance numbers, and secondary systems stay flexible and evolve based on what actually feels fun in PIE. **Do not treat unapproved example skills or placeholder details as locked canon.**
 
-**Core Identity:** Dark-fantasy first-person action RPG set in a multi-floor tower (long-term vision: 100 floors, proven one vertical slice at a time). Primary pillar: **visceral first-person action with slight power fantasy, distinct weapon movesets, expressive Main + Subclass builds, and living first-person hand kinesthetics.**
+**Core Identity:** Dark-fantasy first-person action RPG set inside a colossal 100-floor megastructure anchored by a massive central cylinder (**The Spire**), proven one vertical slice at a time. Primary pillars: **visceral first-person action with slight power fantasy, distinct weapon movesets, expressive Main + Subclass builds, systemic magic & martial traversal, and living first-person hand kinesthetics.**
+
+---
+
+## 0. World Image — The Megastructure & The Central Spire
+
+> *Full working world, lore, Alter Ego arc, opening prologue, guild ecosystem, and magic/death rules live in [`docs/WORLD_BIBLE.md`](WORLD_BIBLE.md) (living & flexible).*
+
+- **The 100-Floor Megastructure:** Planet-scale rectangular building sliced into **100 sprawling interior floors** (wide fantasy tonal spectrum from bright sunlit highlands to grim vaults; ceilings/skies vary wildly; no required continuity between consecutive floors). Beneath the grounded mythic surface lies a hidden **Reinforcement Learning Crucible** premise (never overt sci-fi on the surface; tracks deaths for a canon NG+ payoff).
+- **The Central Spire & Sealed Spire Doors:** An immutable ancient cylinder weathered locally by each floor's biome, piercing floor-to-ceiling at the dead center of every floor. Conquered floors follow a radial risk gradient from Spire-ring towns; frontier floors huddle in expedition camps around the Spire. Floor-specific mysteries open each floor's **Spire Door**, hiding varied curated surprises (dungeon, boss, vault, twist) and unlocking ascent to `Floor N+1` plus Spire-to-Spire transit.
+- **Travel, Dungeons & Systemic Verticality:**
+  - **No ubiquitous fast-travel shrines** across a floor (preserving roads, caravans, and living economy; teleportation is rare player-only S-Rank/item).
+  - **Outer-Floor World Dungeons (High-Volume Procedural):** Clean physical entrance facades streaming/transitioning into multi-story 3D procedural interiors; **Crystal Thresholds** reserved for special anomalies and earned dungeon-end "Underway" shortcuts to distant dungeons.
+  - **Systemic Verticality (Magic + Martial):** Broad Morrowind-style permissiveness for magic mobility & martial traversal (rare diegetic wards only where justified).
+  - **Death (No Gear Decay):** Wake where you last slept with temporary physical stat loss; reclaim your fragmented soul at the death site for an accelerated stat-recovery buff.
 
 ---
 
@@ -68,9 +82,10 @@ All 10 attributes live in `UAshenAttributeSet`. Specialization is allowed to fee
 ## 4. Three-Track Systemic Progression (Working Direction)
 
 1. **Core Attributes + Milestones + Capstones:** Earned via deeds, milestones, and kills (no dummy-grinding); exact breakpoints and capstones stay flexible until playtested.
-2. **Main Class + Subclass + Combo Fusions:**
-   - **Signature Hook:** New classes are acquired by **defeating rival climbers** who hold them; active class loadouts swap at safe rest points.
+2. **Main Class + Subclass + Combo Fusions & Unified Magic:**
+   - **Signature Hook (Lethal Soul Absorption):** New classes are acquired strictly by **killing rival climbers** and absorbing the class-bearing shard of their soul via the Multi-Class Relic (never via friendly sparring); active class loadouts swap at safe rest points.
    - Main Class drives Slots 1–2 (`Q`/`E`) and core framework; Subclass supplies Slot 3 (`R`) + passives; specific pairings unlock Slot 4 (`F`) unique Combo/Fusion skills (and fused archetypes over time).
+   - **Unified Spellcrafting & Archetype Casters:** Pure Martials aren't wired for spells; Caster archetypes (e.g., *Pure Mage*, *Battlemage*) govern body wiring, Channel-to-Cast spell slots (`Q`/`E`/`R` + `LMB`/`RMB`/gestures), and multi-effect spellcrafting complexity. Every Essence scales `D → S` through teachers, guilds, and biome breakthroughs (S-Rank via deep exploration or elite climber trade); Delivery Shapes scale with overall Spellcasting proficiency.
 3. **Shared Weapon & Action Proficiencies:** Competence with weapon types carries across class switches.
 
 ---

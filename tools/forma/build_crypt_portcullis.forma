@@ -1,0 +1,50 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_Portcullis_01 — Forged Wrought-Iron One-Way Shortcut Portcullis
+#   274 cm W (Y=-137..+137) x 16 cm D (X=-8..+8) x 332 cm H (Z=0..332)
+#   Bottom-center pivot (0, 0, 0). Riveted vertical bars, spiked lower teeth,
+#   cross-braces, forged rivet bosses, and twin top hoist rings.
+# ==============================================================================
+
+_frame_l   = box(14, 12, 294, at=(0, -131, 169)) | bevel(all, 0.9, segs=1)
+_frame_r   = box(14, 12, 294, at=(0,  131, 169)) | bevel(all, 0.9, segs=1)
+_frame_top = box(16, 274, 16, at=(0,    0, 308)) | bevel(all, 1.0, segs=1)
+
+_hrails = (
+    box(11, 268, 9, at=(0, 0,  34)) | bevel(all, 0.7, segs=1)
+    | add(box(11, 268, 9, at=(0, 0,  98)) | bevel(all, 0.7, segs=1))
+    | add(box(11, 268, 9, at=(0, 0, 166)) | bevel(all, 0.7, segs=1))
+    | add(box(11, 268, 9, at=(0, 0, 234)) | bevel(all, 0.7, segs=1))
+)
+
+# Vertical forged bar + inverted drop-spike (rotated around origin BEFORE move!)
+def vbar(y) = (
+    box(4.8, 4.8, 282, at=(0, y, 166)) | bevel(vertical, 0.5, segs=1)
+    | add(cone(3.6, 0.4, 25, segs=8) | rot(180, 0, 0) | move(0, y, 12.5))
+    | add(box(13.5, 7.6, 11.0, at=(0, y,  34)) | bevel(all, 0.5, segs=1))
+    | add(box(13.5, 7.6, 11.0, at=(0, y,  98)) | bevel(all, 0.5, segs=1))
+    | add(box(13.5, 7.6, 11.0, at=(0, y, 166)) | bevel(all, 0.5, segs=1))
+    | add(box(13.5, 7.6, 11.0, at=(0, y, 234)) | bevel(all, 0.5, segs=1))
+)
+
+# Diagonal reinforcement struts (rotated around origin BEFORE move!)
+_diag_l = box(3.4, 92, 6.0) | rot( 36, 0, 0) | move(0, -64, 270)
+_diag_r = box(3.4, 92, 6.0) | rot(-36, 0, 0) | move(0,  64, 270)
+
+# Twin top iron chain hoist rings (rotated around origin BEFORE move!)
+_ring_l = torus(11.0, 2.4) | rot(0, 90, 0) | move(0, -82, 322)
+_ring_r = torus(11.0, 2.4) | rot(0, 90, 0) | move(0,  82, 322)
+
+portcullis_iron = (
+    _frame_l | add(_frame_r) | add(_frame_top)
+    | add(_hrails)
+    | add(vbar(-104)) | add(vbar(-78)) | add(vbar(-52)) | add(vbar(-26))
+    | add(vbar(0))
+    | add(vbar(26))   | add(vbar(52))  | add(vbar(78))  | add(vbar(104))
+    | add(_diag_l)    | add(_diag_r)
+    | add(_ring_l)    | add(_ring_r)
+    | smooth(angle=34, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.40)
+)

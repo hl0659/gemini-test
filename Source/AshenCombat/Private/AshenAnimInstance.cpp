@@ -122,6 +122,32 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		}
 	}
 
+	// 3. Optional Ragdoll Get-Up Pose Snapshot smooth blend-out
+	if (EvalSnapshot.RecoveryBlendAlpha > KINDA_SMALL_NUMBER
+		&& EvalSnapshot.RecoveryPoseSnapshot.bIsValid
+		&& EvalSnapshot.RecoveryPoseSnapshot.LocalTransforms.Num() > 0)
+	{
+		FCompactPose RecoveryPose;
+		FBlendedCurve RecoveryCurve;
+		UE::Anim::FStackAttributeContainer RecoveryAttributes;
+		RecoveryPose.SetBoneContainer(&BoneContainer);
+		RecoveryPose.ResetToRefPose();
+		RecoveryCurve.InitFrom(Output.Curve);
+
+		for (FCompactPoseBoneIndex CompactIdx : RecoveryPose.ForEachBoneIndex())
+		{
+			const FMeshPoseBoneIndex MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx);
+			if (EvalSnapshot.RecoveryPoseSnapshot.LocalTransforms.IsValidIndex(MeshIdx.GetInt()))
+			{
+				RecoveryPose[CompactIdx] = EvalSnapshot.RecoveryPoseSnapshot.LocalTransforms[MeshIdx.GetInt()];
+			}
+		}
+
+		FAnimationPoseData RecoveryPoseData(RecoveryPose, RecoveryCurve, RecoveryAttributes);
+		const float SmoothAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(EvalSnapshot.RecoveryBlendAlpha, 0.f, 1.f));
+		FAnimationRuntime::BlendTwoPosesTogetherInPlace(OutputPoseData, RecoveryPoseData, 1.f - SmoothAlpha);
+	}
+
 	Output.Pose.NormalizeRotations();
 	return true;
 }
@@ -267,6 +293,20 @@ UAnimSequence* UAshenAnimInstance::GetActiveActionSequence() const
 	return nullptr;
 }
 
+void UAshenAnimInstance::CaptureRagdollRecoveryPose(float BlendSeconds)
+{
+	RecoveryBlendDuration = FMath::Max(0.10f, BlendSeconds);
+	SavedRecoveryPose = FPoseSnapshot();
+	if (USkeletalMeshComponent* SkelComp = GetSkelMeshComponent())
+	{
+		SkelComp->SnapshotPose(SavedRecoveryPose);
+	}
+	RecoveryBlendAlpha = SavedRecoveryPose.bIsValid ? 1.f : 0.f;
+	ActionSlots.Reset();
+	bHoldAtApex = false;
+	SyncProxySnapshot();
+}
+
 void UAshenAnimInstance::ResetAnimState()
 {
 	bHoldAtApex = false;
@@ -274,6 +314,8 @@ void UAshenAnimInstance::ResetAnimState()
 	WalkTime = 0.f;
 	MoveSpeedAlpha = 0.f;
 	TargetMoveSpeedNorm = 0.f;
+	RecoveryBlendAlpha = 0.f;
+	SavedRecoveryPose = FPoseSnapshot();
 	ActionSlots.Reset();
 	KeptAliveActionRefs.Reset();
 	SyncProxySnapshot();
@@ -298,6 +340,17 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 
 	MoveSpeedAlpha = FMath::FInterpTo(MoveSpeedAlpha, TargetMoveSpeedNorm, DeltaSeconds, 10.f);
+
+	if (RecoveryBlendAlpha > 0.f)
+	{
+		const float Step = DeltaSeconds / FMath::Max(0.10f, RecoveryBlendDuration);
+		RecoveryBlendAlpha = FMath::Max(0.f, RecoveryBlendAlpha - Step);
+		if (RecoveryBlendAlpha <= KINDA_SMALL_NUMBER)
+		{
+			RecoveryBlendAlpha = 0.f;
+			SavedRecoveryPose = FPoseSnapshot();
+		}
+	}
 
 	if (IdleAnim)
 	{
@@ -367,6 +420,11 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	Snapshot.WalkTime = WalkTime;
 	Snapshot.LocomotionBlendAlpha = MoveSpeedAlpha;
 	Snapshot.ActionSlots.Reserve(ActionSlots.Num());
+	Snapshot.RecoveryBlendAlpha = RecoveryBlendAlpha;
+	if (RecoveryBlendAlpha > KINDA_SMALL_NUMBER && SavedRecoveryPose.bIsValid)
+	{
+		Snapshot.RecoveryPoseSnapshot = SavedRecoveryPose;
+	}
 
 	for (const FActionSlotState& Slot : ActionSlots)
 	{

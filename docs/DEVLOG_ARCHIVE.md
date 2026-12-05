@@ -227,3 +227,179 @@
 *(Archived from active `docs/DEVLOG.md` to keep session window compact.)*
 - Audited 30-min overnight run, trimmed `DEVLOG.md`, created `docs/CODEBASE_MAP.md`, added strict model-tiering & ephemeral `flash` Visual QA rules to `AGENTS.md`.
 - Adopted `forma-3d` (`0.4.4`) + `tools/forma/import_forma_to_ue5.py` + `build_knight_longsword.forma`; kept verified M2 Combat C++ (`6/6` tests), deleted mocked `tools/e2e/`, fixed `ashen_normalize_qa.py` clay-pass slot bug, and imported initial Meshy Heater Shield & FP Knight Gauntlets (flagging shield Z-flip, gauntlet skinning/material, and unfinished enemy knight armor for Session 6).
+
+---
+
+## 2026-12-03 — Session 5: Agent-Native Pipeline Upgrade (EngineWire 0.6.0, Material Maker MCP, CoACD/PBR/Insights CLIs & Blender Shared Libs)
+
+### What Changed
+- **EngineWire `v0.6.0` UE 5.8 MCP Plugin (`Plugins/EngineWire/`):** Downloaded official `EngineWire-plugin-0.6.0.zip`, enabled as Editor-only plugin in `AshenSpire.uproject`, configured `[/Script/EngineWire.EngineWireSettings]` (`bEnableNativeMCP=True`, `NativeMCPPort=3000`, `ListenPorts=8090,8091`) in `Config/DefaultGame.ini`, compiled cleanly against UE 5.8, and wired `unreal-engine` (`npx -y unreal-engine-mcp-server`) into `~/.gemini/config/mcp_config.json`.
+- **Material Maker MCP `v0.11.0` (`e:\Tools\Tool-MaterialMaker-MCP` + `e:\Tools\material-maker` + `E:\Tools\godot\Godot_v4.7.2-stable_win64_console.exe`):** Cloned Material Maker (with `steam_appid.txt = 4110830`), built Godot class cache via `--headless --import --quit`, installed `mm-mcp` venv, and wired `material-maker` into `~/.gemini/config/mcp_config.json` (outputs to `ArtSource/MaterialMaker/`).
+- **In-Repo Agent Pipeline CLI Toolkit (`tools/pipeline/` + `tools/run_checks.ps1`):** `pack_pbr.py`, `make_ucx.py`, `socket_contract.json`, `fetch_cc0.py`, `profile_insights.py`, `gaea_build.py`, and `run_checks.ps1`.
+- **Shared Blender Library (`tools/blender/lib/`):** Extracted `ue5_fbx_export.py`, `rigid_armor.py`, and `socket_preview.py`.
+- **Local RTX 4080 AI Worker (`tools/local_ai/.venv`, PyTorch `2.14.1+cu126`):** Verified Hugging Face auth (`mottzzy`), cloned all 5 inference repos into `e:\Tools\local_ai_repos\`, and built 4 unified headless CLIs (`sfx_gen.py`, `pbr_from_img.py`, `auto_rig.py`, `motion_gen.py`).
+
+### How It Was Verified
+- Cold UBT build + `Automation RunTests AshenCombat` passed **6/6** tests (`Success`); Material Maker MCP, pipeline CLIs, `clangd`, and `sfx_gen.py --engine tangoflux` RTX 4080 GPU smoke test all verified `PASS`.
+
+---
+
+## 2026-12-03 — Session 6: Milestone 1 Live-PIE Visual Polish Complete (Shield Flip, FP Gauntlets & Modular Meshy Enemy Knight)
+
+### What Changed
+- **Fixed `SM_Shield_KnightHeater_01` `180°` Z-Axis Inversion (`tools/blender/build_knight_shield.py`, `tools/blender/lib/socket_preview.py`):** Rotated the Meshy heater shield + `UCX_*` collision `180°` around `Z` to match `socket_contract.json` (`+Y` embossed front face outward, `-Y` leather enarmes/cushions inward).
+- **Fixed `SKM_FP_KnightArms` Finger Spiking, Palm Crumpling & `WorldGridMaterial` Slot 0 (`tools/blender/build_fp_knight_arms_anims.py`, `tools/pipeline/pack_pbr.py`, `tools/ue5_import_m1_polish.py`):** Replaced finger weighting with measured `RAW_FINGER_CHAINS`, calibrated 2K `T_Ashen_GauntletMeshy_*` via `pack_pbr.py --preset forged_steel`, and bound `/Game/Art/Materials/MI_Ashen_FP_Gauntlet`.
+- **Finished `SKM_Enemy_Swordsman` Modular Meshy Rival Climber Armor (`tools/blender/build_enemy_swordsman.py`, `Source/AshenCombat/Private/AshenDuelWaveDataAsset.cpp`):** Exported & live-imported `SKM_Enemy_Swordsman`, all 5 modular slots, 10× `60 FPS` `A_Enemy_*` anims, and Meshy dismemberment chunks; set Wave 1 `bShowHelm = true`.
+
+### How It Was Verified
+- Ephemeral `flash` Visual QA verified **5/5 PASS** on live UE 5.8 Lumen PIE screenshot (`Saved/Screenshots/WindowsEditor/pie_m1_verified_all.png`).
+
+---
+
+## 2026-12-03 — Session 7: Strategic Course Correction (Vermintide Branching Flow Combat, 4-Slot Skill Loadout & 4-Stage Solo+AI Workflow)
+
+### What Changed
+- Adopted the **4-Stage Onion-Layer Solo+AI Workflow** (`Stage 1: Ugly Playable Skeleton [FEEL / GREYBOX]` → `Stage 2: Vertical Slice [VISUAL POLISH]` → `Stage 3: Content Production` → `Stage 4: Shipping Polish`), **Tooling Freeze**, **Playtest Test Cards**, **Visual Parking Lot**, and **Sustainable Original Art Policy** across `AGENTS.md`, `docs/ROADMAP.md`, and `docs/ASSET_SPEC.md`.
+- Pivoted `docs/DESIGN_BIBLE.md` from Mordhau 4-vector scroll-wheel fencing to **Vermintide 2 / Darktide Flow Combat** with data-driven **Branching Weapon Combo Graphs**, AAA C++ FP Kinesthetics, and the **4-Slot Active Skill Loadout** (`Q`/`E` Main, `R` Subclass, `F` Combo).
+
+### How It Was Verified
+- Cross-checked all canonical docs (`AGENTS.md`, `docs/DESIGN_BIBLE.md`, `docs/ROADMAP.md`, `docs/ASSET_SPEC.md`, `docs/DEVLOG.md`); preserved exact Meshy balance (`2,995` remaining).
+
+
+---
+
+## 2026-12-03 — Session 8: Stage 1 Sprint 1A — Vermintide 2 Sword & Shield Combo Graph, FP Kinesthetics Rig & Functional Combat SFX
+
+### What Changed
+- **Data-Driven Branching Weapon Combo Graph (`WeaponDataAsset.h/.cpp`, `AshenGameplayTags.h/.cpp`):** Replaced 4-vector player combat with `FAshenComboNode` and implemented the Vermintide 2 Sword & Shield combo tree (`L1→L2→L3`, `H1→H2→H3→-1`, `L1→H2→L3`, `L2→H3`, `Push→PushAttack→L3/H3`).
+- **Vermintide Flow Controls & C++ FP Procedural Kinesthetics Rig (`AshenCombatComponent.h/.cpp`, `AshenCharacter.h/.cpp`, `AshenHUD.cpp`):** Added `LMB` Tap/Hold with seamless Light→Heavy promotion, windup/recovery Block-Cancel + Timed Parry, Shield Push/Push-Attack, Dodge-Step, heavy lag-damped mouse sway, breathing/stride bob + footsteps, sprint weapon tuck, jump/landing spring, and live-playtest AI tuning.
+- **Functional Stage 1 Combat & Movement SFX (`/Game/Audio/Combat/`):** Generated & imported 10 clean 44.1 kHz `.wav` foley clips via local `TangoFlux`.
+
+### How It Was Verified
+- `tools/run_checks.ps1`: UBT build passed (`5.12s`); `Automation RunTests AshenCombat` passed **7/7**. User playtested in PIE and approved baseline motion/sprint/jump feel for Stage 1.
+
+
+---
+
+## 2026-12-03 — Session 9: Stage 1 Sprint 1B — 4-Slot GAS Active Skill Framework & Draft Knight + Elementalist Skills
+
+### What Changed
+- **Data-Driven 4-Slot GAS Active Skill Architecture (`AshenSkillDataAsset.h/.cpp`, `AshenSkillComponent.h/.cpp`, `AshenGameplayAbility.h/.cpp`, `AshenGameplayTags.h/.cpp`):** Built `UAshenSkillDataAsset` + `UAshenSkillLoadoutDataAsset` supporting swappable multi-skill class pools (`Q`/`E` Main, `R` Subclass, `F` Combo), native GAS duration-GE cooldowns, and Stamina/Mana costs.
+- **4 Draft Stage 1 Test Skills:** `[Q]` Hold-to-Charge **Shield Charge Ram**, `[E]` **Overhead Slam** (`2.25×` Riposte payoff), `[R]` **Blade Fireball** (sword-tip flame-gather windup → AoE fireball projectile), and `[F]` **Frost Aura** (`-40%` enemy chill slow + `-25%` incoming damage ward).
+
+### How It Was Verified
+- `tools/run_checks.ps1`: Cold UBT build (`9.79s`); `Automation RunTests AshenCombat` passed **8/8**.
+
+---
+
+## 2026-12-03 — Session 10: Stage 1 Sprint 1C — `AshenWorld` Modular Room-Stitcher v1, Live Knockdown Ragdolls, Enemy Roles & Push-or-Extract Mini-Dungeon
+
+### What Changed
+- Added 4 Stage 1 enemy roles (`PackSwarmer`, `RivalSwordsman`, `HeavyBrute`, `DungeonMiniBoss`), live non-lethal knockdown ragdolls + `FPoseSnapshot` get-up recovery, dungeon LOS aggro + pack ally alerts, deterministic `AshenWorld` Modular Room-Tile Stitcher v1, and `/Game/Maps/L_MiniDungeon`.
+
+### How It Was Verified
+- `tools/run_checks.ps1`: Cold UBT build (`13.13s`); Automation Tests passed **11/11** (`9 AshenCombat` + `2 AshenWorld`); `/Game/Maps/L_MiniDungeon` saved cleanly (`0` errors, `0` warnings).
+
+
+---
+
+## 2026-12-03 — Session 11: World, Narrative, Magic & Guild Design Alignment (`docs/WORLD_BIBLE.md`)
+
+### What Changed
+- **Created Living World Bible (`docs/WORLD_BIBLE.md`) & Synced `docs/DESIGN_BIBLE.md`:** Documented the working world and narrative direction (marked flexible/non-rigid): Iceberg Premise (planet-scale 100-floor RL Crucible played grounded mythic fantasy on the surface), sunlit-to-grim floor spectrum, Floor 1 village prologue → Spire City Awakening → Multi-Class Relic → unregistered Rogue Climber, no ubiquitous fast-travel shrines, physical outer-dungeon entrances + Boss Vault Crystal Thresholds, wake-where-you-last-slept death rollback + Fragmented Soul recovery, lethal soul absorption for rival classes, Unified Magic & Spellcrafting (`D → S` Essences + Shapes + Channel-to-Cast), and functional civic & Climber guilds.
+
+### How It Was Verified
+- Docs-only design session; verified cross-references across `docs/WORLD_BIBLE.md`, `docs/DESIGN_BIBLE.md`, `docs/DEVLOG.md`, and `docs/DEVLOG_ARCHIVE.md`.
+
+---
+
+## 2026-12-03 — Session 12: Stage 1 Fun Gate Passed (World-Vision Loop, Dungeon Stitcher v2, Level 1 Pacing & Dynamic NavMesh)
+
+### What Changed
+- Fixed `L_MiniDungeon` starter-room mobility bug (`Movable` `RoomRoot` + children), aligned the dungeon loop to `WORLD_BIBLE.md` (**Camp Bedroll**, **Wake-Where-You-Last-Slept Death Rollback** + silent `TotalDeathCount` + **Fragmented Soul** recovery, Boss Vault **Crystal Threshold**), added the `ChannelSpellbook` magic seam, and upgraded `AshenWorld` to **Dungeon Stitcher v2** (2-story `SUNKEN ATRIUM`, 3D Jaquays loop + one-way `ShortcutGate`, Injectable vignettes, Level 1 deleveled `100 HP` baseline, Enemy→Player full-blade sweep + 3D elevation guard, and `17,000×17,000×3,200 cm` Dynamic Runtime `RecastNavMesh`).
+
+### How It Was Verified
+- `tools/run_checks.ps1`: Cold UBT build (`10.21s`); **13/13** Automation Tests passed.
+- **User Live PIE Playtest (Stage 1 Fun Gate PASSED):** Confirmed Level 1 combat pacing, Enemy→Player hits, Camp/Death/Soul-Recovery rollback, 2-story Atrium, and Jaquays Shortcut loop feel right and unlocked Stage 2 (`Vertical Slice`).
+
+---
+
+## 2026-12-03 — Session 13: Stage 2 Pillar 1 — Modular Gothic Crypt Dressing & Multi-Biome `M_AshenMaster` Weathering
+
+### What Changed
+- **Multi-Biome `M_AshenMaster` & `M_Ashen_EmberGlow` (`tools/ue5_upgrade_ashen_master.py`):** Extended `M_AshenMaster` in-place with `UseWorldAlignedUV` (branchless triplanar), `AlbedoGain`, `MacroVariationStrength`, and 4 weathering layers (Moss/Vines, Frost/Rime, Torch Soot, Wet Plinth Dampness); created 14 Stage 2 Material Instances (biome stone/water + 7 calibrated emissives).
+- **9-Piece Forma Modular Crypt Kit (`tools/forma/build_crypt_*.forma`, 0 Meshy tokens):** Watertight, weighted-normal Nanite kit (`SM_Crypt_DoorArch_01`, `Portcullis`, `Balustrade`, `VaultRib`, `WallSconce`, `CrystalThreshold`, `CrystalCore`, `CampBedroll`, `MonolithShard`) wired into `AAshenDungeonRoom`, `AAshenShrineActor`, and `/Game/Maps/L_MiniDungeon` (with Physical Highland Entrance Gatehouse, Volumetric Fog, Lumen GI/Reflections, and Dynamic NavMesh).
+- **4-Band Dark Castle-Stone Contrast Pass & Permanent DX12 Visual QA Gate (`tools/verify_visuals.ps1`, `tools/ue5_verify_visuals.py`):** Fixed `MaterialExpressionIf` SM6 compile error, added lossless Nanite fallbacks (`tools/ue5_fix_nanite_fallback.py`), switched lights to `ELightUnits::Candelas` (`16–135 cd`) + clamped auto-exposure (`EV100 0.25–3.20`), and swapped flat ashlar for high-contrast Poly Haven CC0 castle stone (`T_Ashen_DungeonStoneWall_*` / `Trim_*`) + dark wet slate floor + smoked-soot ceiling.
+
+### How It Was Verified
+- `tools/run_checks.ps1` (`13/13` tests, `7.55s` build) + `tools/verify_visuals.ps1` (**ALL GATES PASS**, `0` SM6 errors, `0` Default Material fallbacks) + `flash` Visual QA **PASS**.
+- **User Live PIE Visual Check (PASSED 2026-12-03):** Signed off Pillar 1 (`Modular Dungeon Dressing & Multi-Biome M_AshenMaster Weathering`).
+
+---
+
+## 2026-12-04 — Session 14: Stage 2 Pillar 2 — First-Person "Life in the Hands", MetaSounds & Niagara VFX
+
+### What Changed
+- **Weighty 60 FPS "Life in the Hands" Animations (`tools/blender/build_fp_pillar2_anims.py` → `/Game/Art/Animations/FP_Knight/`):** Authored `A_FP_Knight_Inspect` (`4.48s` `[H]`), `A_FP_Knight_IdleFidget` (`3.98s`), and `A_FP_Knight_ShieldBash` (`0.75s` H1/Push) + hit-confirm viewmodel micro-rattle.
+- **Modular FP Sleeve C++ Seam (`AshenCharacter.h/.cpp`):** Built `EAshenFPSleeveStyle` seam defaulting to hero `SKM_FP_KnightArms`; non-plate gear sleeves deferred to Stage 3.
+- **13 UE 5.8 MetaSounds & 6 Compiled Niagara VFX Systems:** Generated 8 local RTX 4080 `TangoFlux` `.wav` clips (`$0`), built 13 MetaSound Sources (`/Game/Audio/MetaSounds/MS_Ashen_*`) and 6 Niagara VFX Systems (`NS_Ashen_Sparks_Metal/Parry`, `Blood_Hit`, `GuardBreak_Shock`, 2-emitter `Brazier_Fire` & `Torch_Flame`).
+
+### How It Was Verified
+- `tools/run_checks.ps1`: **14/14** C++ Automation Tests passed; `tools/verify_visuals.ps1`: **ALL GATES PASSED** (`0` SM6 errors). **User Live PIE Sign-Off (PASSED 2026-12-04).**
+
+
+---
+
+## 2026-12-04 — Session 15: Stage 2 Pillar 3 — Floor 1 Native Monsters, Rival Climbers, Readable Parry Tells & Dynamic NavMesh AI
+
+### What Changed
+- Built C++ plumbing for 5 enemy roles (`Ash Hound`, `Highland Troll`, `Cairn Vault Guardian`, `Rival Knight`, `Rival Pyromancer`), `M_AshenCharacter` master, 20 MetaSounds, 8 Niagara VFX (`NS_Ashen_ParryTell_Glint`, `NS_Ashen_SoulShard_Burst`), Dynamic NavMesh parapet fix (`HasLowObstacleBetween`), and lethal Rival Class Soul-Shard drops (`[X]` absorption).
+- **Post-Mortem Hold (`docs/PILLAR3_POSTMORTEM.md`):** Initial decimated monsters read like flat matte clay, dungeon floors read swamp-green, arches blew out off-white, Troll club impaled an open hand, and unapproved Rival headgear appeared. Triggered Golden Look-Dev overhaul.
+
+### How It Was Verified
+- `tools/run_checks.ps1`: **16/16** C++ tests passed. Held for visual overhaul.
+
+
+---
+
+## 2026-12-04 — Session 16: Golden Meshy Look-Dev Pipeline, Controlled UE 5.8 Studio & Workspace Codification
+
+### What Changed
+- Root-caused Pillar 3 clay look to undecimated High→Low baking (`2.85M → 22k` with flat normals/no AO) + albedo double-crush/clay tinting.
+- Built repeatable 2-stage Golden Look-Dev pipeline (`tools/blender/bake_meshy_golden.py` GPU OptiX High→Low baker preserving Meshy UV charts + `tools/ue5_lookdev_studio.py` / `tools/run_lookdev_studio.ps1` Controlled Studio `/Game/Maps/L_LookDevStudio` with untainted `MI_Ashen_*`).
+- Codified `.agents/rules/asset-discipline.md`, `.agents/rules/meshy-pbr-lookdev.md`, and `.agents/skills/ashen-lookdev-bake/SKILL.md`.
+
+### How It Was Verified
+- **Ash Hound** (`2.30M → 18k`, `0.00%` ray miss) and **Highland Troll** (`2.86M → 28k`, `0.00%` ray miss) passed Gate 1 + Gate 2 (`LOOKDEV_STUDIO_ALL_PASS`) + user sign-off.
+
+---
+
+## 2026-12-04 — Session 17: Overnight `L_MiniDungeon` Visual Cleanup, Golden Rigging/Dismemberment & FP 30-Bone Finger Audit
+
+### What Changed
+- **Rigging, Squeezed Fist, Heavy Maul & Local `$0` Dismemberment (`tools/blender/rig_and_dismember_golden.py`, `tools/blender/upgrade_vault_guardian_golden_rig.py`, `.agents/skills/ashen-rig-dismember/SKILL.md`):**
+  - Ran user-approved Meshy auto-rigging + combat clips (`34` credits total; `2,961` remaining) on **Highland Troll** (28-bone Mixamo biped) and **Ash Hound** (40-bone quadruped), transferred weights onto Golden Baked meshes (`0.75–1.34 mm`, `0` unweighted verts), and upgraded **Vault Guardian** (`28k` Golden UV mesh preserving its existing skeleton & 8 anims, `$0`).
+  - Upgraded `tools/forma/build_weapon_troll_maul.forma` (`208 cm` tall, `10.4 cm` grip, `56 cm` iron-bound spiked granite head), physically squeezed Troll's right fist flush onto the `r = 5.2 cm` shaft (`0` air gap, `RightHandMiddle4` locked across all clips), mounted via `weapon_r_socket` (`FRotator(32, 0, -90)`), and fixed Meshy `+Y` facing (`RoleMeshBaseYaw = -90°`) + `convert_rig_to_ue5_cm` `matrix_parent_inverse` Z-alignment + `EBoneTranslationRetargetingMode::Skeleton` lock on all 3 monster skeletons.
+  - Extracted 4 watertight `$0` Golden-PBR severed debris chunks (`SM_HighlandTroll_SeveredHead/ArmR`, `SM_AshHound_SeveredHead/Tail`) and wired them into `AAshenEnemyCharacter::OnFatalBlowDismember()`.
+- **`L_MiniDungeon` Visual Polish (`tools/ue5_overnight_polish.py`, `AshenDungeonRoom.cpp`, `AshenEnemyCharacter.cpp`):**
+  - Restored `/Game/Maps/L_MiniDungeon` cleanly (removed 17 leaked Studio actors + added hard `SAFETY ABORT` map guard in `ue5_lookdev_studio.py`).
+  - Eliminated swamp-green floor wash (`MossStrength=0.0`), chalky white walls/arches (`StoneTrim`/`CryptTrim_World` `AlbedoGain=0.28`, `ShrineExitTorchLight 64 → 30 cd`), Nanite sawtooth cluster spikes on 14 low-poly Forma architecture/prop meshes, tan plastic braziers, unapproved Rival headgear, and Rival Knight shield reflection blowout.
+- **FP 30-Bone Finger-Control Audit (`tools/blender/audit_fp_finger_control.py`):** Confirmed `SKM_FP_KnightArms.fbx` has **`30/30` independently weighted phalanx bones**.
+
+### How It Was Verified (and User Live PIE Critique — 2026-12-04)
+- `tools/run_checks.ps1` (`16/16` C++ tests PASS) & `tools/verify_visuals.ps1` (`ALL GATES PASSED`) passed technically, **but User Live PIE Playtest FAILED sign-off** (exposing monochrome dungeon walls/floors, phantom shield drops & human-head dismemberment fallbacks needing a real Equipment System, Troll shoulder stretching & Mixamo walk, Ash Hound mid-air freeze, and overall Meshy anim quality).
+
+
+---
+
+## 2026-12-04 — Session 18: Reset to Isolated Building-Block Look-Dev — UE 5.8 Nanite Displacement & Floor 1 Survival Dungeon Kit (`L_DungeonGym_v2`)
+
+### What Changed
+- **Testing & Art-Direction Reset:** Paused `L_MiniDungeon` and monster batching to nail one small architectural unit at a time in isolated dual-lighting Kit Gyms (Neutral 6500K Studio + Real Dungeon Torchlight side-by-side with open signposted walkway and hard Windows save-lock + SM6 gates).
+- **UE 5.8 Nanite Tessellation + 2-Layer Height-Weighted Decay (`Config/DefaultEngine.ini`, `tools/ue5_build_dungeon_gym.py`, `tools/ue5_build_dungeon_gym_v2.py`):**
+  - Enabled `r.Nanite.AllowTessellation=1` & `r.Nanite.Tessellation=1`, built `/Game/Art/Materials/M_AshenDisplaced` and 2-layer `/Game/Art/Materials/DungeonDecay/M_AshenDisplacedBlend` (routed through `MakeMaterialAttributes` `Displacement`, `WPT_ExcludeAllShaderOffsets`, uncompressed `TC_GRAYSCALE` low-pass heightmaps, height-weighted wet-mud blending, and organic `0–115 cm` bottom-up water-wicking dampness).
+  - Iterated cleanly through Gothic (`SM_Kit_WallBay_400`) → **Tavern Cellar / Frontier Keep Timber Kit** (saved intact in `/Game/Maps/L_KitGym`: `SM_Kit_TimberBay_400`, `SM_Kit_TimberPier_400`, `SM_Kit_SurvivalWallStone_400`, `SM_Kit_Floor_400`) → **Floor 1 Visceral Survival Dungeon Core Slice** (`/Game/Maps/L_DungeonGym_v2`): heavily fractured/eroded mud-swallowed flagstones (`T_Ashen_Dungeon_WornFloor_*`, `19%` cracks, `15%` sunken pits), crumbling 3D-displaced stacked slate walls, Blender Voronoi-sculpted wet bedrock outcrops (`SM_Dungeon_RockOutcrop_01`), sagging megalith buttress + iron ring (`SM_Dungeon_RuinButtress_01`), asymmetric wall collapse drifts (`SM_Dungeon_RubbleDrift_01`), and open-floor scattered rubble & tilted broken slabs (`SM_Dungeon_FloorRubble_01`, `SM_Dungeon_BrokenSlab_01`) under oppressive `2150K` single-torch (`22 cd`, `LightColor=(1,1,1)`) + cold subterranean Volumetric Fog lighting (`$0` Meshy credits).
+
+### How It Was Verified
+- `tools/run_dungeon_gym_v2.ps1`: **PASS** (`0` SM6 compile errors, `0` save errors, 4 full-res `1280×720` DX12 Lumen renders inspected directly in `Saved/QA/DungeonGymV2/`).
+- **User Live PIE Sign-Off (PASSED 2026-12-04):** Confirmed `/Game/Maps/L_DungeonGym_v2` nails the dark, worn, hostile Floor 1 survival dungeon vibe (and saved `/Game/Maps/L_KitGym` tavern-cellar kit for future town/keep interiors).

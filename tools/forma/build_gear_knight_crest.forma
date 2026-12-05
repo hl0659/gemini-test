@@ -1,0 +1,31 @@
+units("cm")
+
+# ==================================================================
+# RIVAL KNIGHT GOTHIC HELM CREST (SM_Gear_KnightCrest_01)
+# Socketed onto Rival Knight head bone for unmistakable champion silhouette.
+# ==================================================================
+
+def oval_ring(rx, ry, n=12) = [(rx * cos(2 * pi * k / n), ry * sin(2 * pi * k / n)) for k in range(n)]
+
+# Swept Gothic fin crest along Y (front-to-back) atop helmet crown (Z = 10..26 cm)
+def fin_ring(hy_front, hy_back, hx) = [
+    (0.0, hy_front),
+    (hx,  hy_front * 0.4 + hy_back * 0.6),
+    (0.0, hy_back),
+    (-hx, hy_front * 0.4 + hy_back * 0.6)
+]
+
+_fin = loft([
+    ( 9.5, fin_ring( 9.5, -10.5, 1.3)),
+    (15.0, fin_ring( 8.0, -14.5, 1.0)),
+    (21.5, fin_ring( 4.5, -17.5, 0.7)),
+    (26.5, fin_ring(-1.5, -18.5, 0.35))
+])
+
+_crown_band = loft([
+    (7.8, oval_ring(10.8, 12.6, 16)),
+    (9.8, oval_ring(11.3, 13.1, 16)),
+    (11.4, oval_ring(10.4, 12.2, 16))
+])
+
+crest_bronze = _fin | add(_crown_band) | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedBronze", color=(0.38, 0.29, 0.15), metallic=0.88, roughness=0.34)

@@ -1,0 +1,517 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenDungeonLayoutGenerator.h"
+
+float FAshenDungeonLayoutGenerator::SnapYaw90(float YawDeg)
+{
+	float Snapped = FMath::RoundToFloat(YawDeg / 90.f) * 90.f;
+	Snapped = FMath::Fmod(Snapped, 360.f);
+	if (Snapped < 0.f)
+	{
+		Snapped += 360.f;
+	}
+	return Snapped;
+}
+
+FAshenRoomArchetypeSpec FAshenDungeonLayoutGenerator::GetArchetypeSpec(EAshenRoomArchetype Archetype)
+{
+	FAshenRoomArchetypeSpec Spec;
+	Spec.Archetype = Archetype;
+	Spec.DoorWidth = 280.f;
+	Spec.DoorHeight = 320.f;
+	Spec.MinFloorZ = 0.f;
+
+	switch (Archetype)
+	{
+	case EAshenRoomArchetype::ShrineHub:
+		Spec.Dimensions = FVector(900.f, 900.f, 440.f);
+		Spec.Sockets = {
+			{ EAshenCardinalWall::North, FVector(450.f, 0.f, 0.f), 0.f }
+		};
+		break;
+
+	case EAshenRoomArchetype::Corridor:
+		Spec.Dimensions = FVector(900.f, 460.f, 380.f);
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-450.f,    0.f, 0.f), 180.f },
+			{ EAshenCardinalWall::North, FVector( 450.f,    0.f, 0.f),   0.f },
+			{ EAshenCardinalWall::East,  FVector(   0.f,  230.f, 0.f),  90.f },
+			{ EAshenCardinalWall::West,  FVector(   0.f, -230.f, 0.f), 270.f }
+		};
+		break;
+
+	case EAshenRoomArchetype::ShortcutCorridor:
+		// Matches Stairwell X-length (1000 cm) so lower Jaquays loop back-edges close to exact 0.0 cm seams!
+		Spec.Dimensions = FVector(1000.f, 460.f, 380.f);
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-500.f, 0.f, 0.f), 180.f },
+			{ EAshenCardinalWall::North, FVector( 500.f, 0.f, 0.f),   0.f }
+		};
+		break;
+
+	case EAshenRoomArchetype::Stairwell:
+		Spec.Dimensions = FVector(1000.f, 480.f, 420.f);
+		Spec.MinFloorZ = -200.f;
+		// Socket 0 = South Upper Entry (Z=0), Socket 1 = North Lower Exit (Z=-200)
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-500.f, 0.f,    0.f), 180.f },
+			{ EAshenCardinalWall::North, FVector( 500.f, 0.f, -200.f),   0.f }
+		};
+		break;
+
+	case EAshenRoomArchetype::VerticalAtrium:
+		// 2-Story Release Hall: Upper South/Side Gallery (Z=0) overlooking soaring Lower Cistern (Z=-200)
+		Spec.Dimensions = FVector(1200.f, 1200.f, 560.f);
+		Spec.MinFloorZ = -200.f;
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-600.f,    0.f,    0.f), 180.f }, // Upper Entry from Entry Hallway
+			{ EAshenCardinalWall::North, FVector( 600.f,    0.f, -200.f),   0.f }, // Lower Exit to Shortcut Passage
+			{ EAshenCardinalWall::East,  FVector(   0.f,  600.f,    0.f),  90.f }, // Upper East Wing
+			{ EAshenCardinalWall::West,  FVector(   0.f, -600.f,    0.f), 270.f }  // Upper West Wing
+		};
+		break;
+
+	case EAshenRoomArchetype::CombatChamber:
+		Spec.Dimensions = FVector(1200.f, 1200.f, 480.f);
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-600.f,    0.f, 0.f), 180.f },
+			{ EAshenCardinalWall::North, FVector( 600.f,    0.f, 0.f),   0.f },
+			{ EAshenCardinalWall::East,  FVector(   0.f,  600.f, 0.f),  90.f },
+			{ EAshenCardinalWall::West,  FVector(   0.f, -600.f, 0.f), 270.f }
+		};
+		break;
+
+	case EAshenRoomArchetype::BossVault:
+		Spec.Dimensions = FVector(1500.f, 1500.f, 560.f);
+		Spec.Sockets = {
+			{ EAshenCardinalWall::South, FVector(-750.f, 0.f, 0.f), 180.f }
+		};
+		break;
+	}
+
+	return Spec;
+}
+
+FBox FAshenDungeonLayoutGenerator::ComputeRoomWorldBounds(const FAshenRoomArchetypeSpec& Spec, const FTransform& WorldTransform, float InsetCm)
+{
+	const float HX = FMath::Max(10.f, Spec.Dimensions.X * 0.5f - InsetCm);
+	const float HY = FMath::Max(10.f, Spec.Dimensions.Y * 0.5f - InsetCm);
+	const float MinZ = Spec.MinFloorZ - 20.f;
+	const float MaxZ = Spec.Dimensions.Z + 20.f;
+
+	const FVector LocalCorners[8] = {
+		FVector(-HX, -HY, MinZ), FVector( HX, -HY, MinZ),
+		FVector(-HX,  HY, MinZ), FVector( HX,  HY, MinZ),
+		FVector(-HX, -HY, MaxZ), FVector( HX, -HY, MaxZ),
+		FVector(-HX,  HY, MaxZ), FVector( HX,  HY, MaxZ)
+	};
+
+	FBox Box(ForceInit);
+	for (const FVector& C : LocalCorners)
+	{
+		Box += WorldTransform.TransformPosition(C);
+	}
+	return Box;
+}
+
+void FAshenDungeonLayoutGenerator::GetSocketWorldTransform(
+	const FAshenRoomArchetypeSpec& Spec,
+	const FTransform& RoomTransform,
+	int32 SocketIndex,
+	FVector& OutWorldPos,
+	float& OutWorldYaw)
+{
+	if (!Spec.Sockets.IsValidIndex(SocketIndex))
+	{
+		OutWorldPos = RoomTransform.GetLocation();
+		OutWorldYaw = SnapYaw90(RoomTransform.GetRotation().Rotator().Yaw);
+		return;
+	}
+
+	const FAshenDoorSocketDef& Sock = Spec.Sockets[SocketIndex];
+	OutWorldPos = RoomTransform.TransformPosition(Sock.LocalPosition);
+	OutWorldYaw = SnapYaw90(RoomTransform.GetRotation().Rotator().Yaw + Sock.LocalOutwardYaw);
+}
+
+bool FAshenDungeonLayoutGenerator::TryAttachRoom(
+	FAshenDungeonLayout& Layout,
+	int32 ParentRoomIdx,
+	int32 ParentSocketIdx,
+	EAshenRoomArchetype ChildArchetype,
+	const FString& Label,
+	bool bIsSideBranch,
+	int32& OutNewRoomIdx)
+{
+	OutNewRoomIdx = INDEX_NONE;
+	if (!Layout.Rooms.IsValidIndex(ParentRoomIdx))
+	{
+		return false;
+	}
+
+	FAshenPlacedRoomNode& Parent = Layout.Rooms[ParentRoomIdx];
+	if (Parent.ConnectedSocketIndices.Contains(ParentSocketIdx))
+	{
+		return false;
+	}
+
+	const FAshenRoomArchetypeSpec ParentSpec = GetArchetypeSpec(Parent.Archetype);
+	if (!ParentSpec.Sockets.IsValidIndex(ParentSocketIdx))
+	{
+		return false;
+	}
+
+	const FAshenRoomArchetypeSpec ChildSpec = GetArchetypeSpec(ChildArchetype);
+	if (ChildSpec.Sockets.Num() == 0)
+	{
+		return false;
+	}
+
+	FVector ParentSockWorldPos;
+	float ParentSockWorldYaw = 0.f;
+	GetSocketWorldTransform(ParentSpec, Parent.WorldTransform, ParentSocketIdx, ParentSockWorldPos, ParentSockWorldYaw);
+
+	const float ChildYaw = SnapYaw90(ParentSockWorldYaw);
+	const FQuat ChildRot = FRotator(0.f, ChildYaw, 0.f).Quaternion();
+	const FVector ChildEntryOffsetWorld = ChildRot.RotateVector(ChildSpec.Sockets[0].LocalPosition);
+	const FVector ChildOrigin = ParentSockWorldPos - ChildEntryOffsetWorld;
+	const FTransform ChildTransform(ChildRot, ChildOrigin, FVector::OneVector);
+
+	const FBox TestBox = ComputeRoomWorldBounds(ChildSpec, ChildTransform, 30.f);
+	for (const FAshenPlacedRoomNode& Existing : Layout.Rooms)
+	{
+		const FAshenRoomArchetypeSpec ExistSpec = GetArchetypeSpec(Existing.Archetype);
+		const FBox ExistBox = ComputeRoomWorldBounds(ExistSpec, Existing.WorldTransform, 30.f);
+		if (TestBox.Intersect(ExistBox))
+		{
+			return false;
+		}
+	}
+
+	FAshenPlacedRoomNode NewNode;
+	NewNode.RoomIndex = Layout.Rooms.Num();
+	NewNode.ParentRoomIndex = ParentRoomIdx;
+	NewNode.DepthFromShrine = Parent.DepthFromShrine + 1;
+	NewNode.bIsSideBranch = bIsSideBranch;
+	NewNode.Archetype = ChildArchetype;
+	NewNode.RoomLabel = Label;
+	NewNode.WorldTransform = ChildTransform;
+	NewNode.WorldBounds = ComputeRoomWorldBounds(ChildSpec, ChildTransform, 0.f);
+	NewNode.ConnectedSocketIndices.Add(0);
+
+	Parent.ConnectedSocketIndices.Add(ParentSocketIdx);
+	OutNewRoomIdx = Layout.Rooms.Add(MoveTemp(NewNode));
+	return true;
+}
+
+bool FAshenDungeonLayoutGenerator::TryConnectLoopBackEdge(
+	FAshenDungeonLayout& Layout,
+	int32 RoomAIdx,
+	int32 RoomASockIdx,
+	int32 RoomBIdx,
+	FVector& OutSeamWorldPos,
+	float& OutSeamWorldYaw)
+{
+	if (!Layout.Rooms.IsValidIndex(RoomAIdx) || !Layout.Rooms.IsValidIndex(RoomBIdx))
+	{
+		return false;
+	}
+
+	FAshenPlacedRoomNode& RoomA = Layout.Rooms[RoomAIdx];
+	FAshenPlacedRoomNode& RoomB = Layout.Rooms[RoomBIdx];
+	const FAshenRoomArchetypeSpec SpecA = GetArchetypeSpec(RoomA.Archetype);
+	const FAshenRoomArchetypeSpec SpecB = GetArchetypeSpec(RoomB.Archetype);
+
+	if (!SpecA.Sockets.IsValidIndex(RoomASockIdx))
+	{
+		return false;
+	}
+
+	FVector PosA;
+	float YawA = 0.f;
+	GetSocketWorldTransform(SpecA, RoomA.WorldTransform, RoomASockIdx, PosA, YawA);
+
+	for (int32 SockB = 0; SockB < SpecB.Sockets.Num(); ++SockB)
+	{
+		if (RoomB.ConnectedSocketIndices.Contains(SockB))
+		{
+			continue;
+		}
+
+		FVector PosB;
+		float YawB = 0.f;
+		GetSocketWorldTransform(SpecB, RoomB.WorldTransform, SockB, PosB, YawB);
+
+		const float YawDiff = FMath::Abs(FMath::FindDeltaAngleDegrees(YawA, YawB));
+		if (PosA.Equals(PosB, 10.f) && YawDiff >= 170.f)
+		{
+			RoomA.ConnectedSocketIndices.AddUnique(RoomASockIdx);
+			RoomB.ConnectedSocketIndices.AddUnique(SockB);
+			Layout.LoopBackEdgeCount++;
+			OutSeamWorldPos = PosA;
+			OutSeamWorldYaw = YawA; // Points from RoomA (ShortcutPassage) into RoomB (Deep/Unlock Side)!
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode& Room, FRandomStream& Rng)
+{
+	Room.EncounterSpawns.Reset();
+	Room.RoomClearShardBonus = 0;
+
+	if (Room.bIsQuietBreathRoom)
+	{
+		// Deliberate zero-enemy Breath chamber (storytelling vignette + Shortcut Gate relief!)
+		return;
+	}
+
+	const int32 Tier = FMath::Max(0, Room.DepthFromShrine - 1);
+
+	switch (Room.Archetype)
+	{
+	case EAshenRoomArchetype::ShrineHub:
+	case EAshenRoomArchetype::ShortcutCorridor:
+		break;
+
+	case EAshenRoomArchetype::Corridor:
+		if (Room.DepthFromShrine <= 2)
+		{
+			// Opening hallway scout: single aggressive Pack Swarmer (space to read & test combat!)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector(160.f, 0.f, 0.f), 180.f, 0 });
+			Room.RoomClearShardBonus = 20;
+		}
+		// Deeper approach corridors (e.g., Vault Approach) stay eerily empty for atmospheric tension!
+		break;
+
+	case EAshenRoomArchetype::VerticalAtrium:
+		// Lower cistern patrol visible from the Upper Gallery (Z=-200) — well-spaced pair!
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer,    FVector( 120.f, -210.f, -200.f), 180.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalSwordsman, FVector( 290.f,  160.f, -200.f), 180.f, 0 });
+		Room.RoomClearShardBonus = 40;
+		break;
+
+	case EAshenRoomArchetype::Stairwell:
+		// Rival Pyromancer holding the lower stair landing — tests ranged Ember Bolt pressure & Class Soul-Shard drop!
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalPyromancer, FVector(320.f, 0.f, -200.f), 180.f, 0 });
+		Room.RoomClearShardBonus = 38;
+		break;
+
+	case EAshenRoomArchetype::CombatChamber:
+		if (Room.bIsSideBranch)
+		{
+			// Clean 1v1 Highland Troll (Heavy Brute) guarding the optional side alcove
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute, FVector(180.f, 0.f, 0.f), 180.f, 0 });
+			Room.RoomClearShardBonus = 75;
+		}
+		else if (Room.InjectableVignette == EAshenRoomInjectable::RivalClimberAmbush)
+		{
+			// Tense Rival Climber ambush: Rival Pyromancer!
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalPyromancer, FVector(210.f, 0.f, 0.f), 180.f, 1 });
+			Room.RoomClearShardBonus = 58;
+		}
+		else if (Room.DepthFromShrine <= 3)
+		{
+			// Upper Guardhouse: 2 flanking Pack Swarmers with plenty of room to maneuver
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( 140.f, -240.f, 0.f), 160.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( 180.f,  240.f, 0.f), 200.f, 0 });
+			Room.RoomClearShardBonus = 45;
+		}
+		else
+		{
+			// Deep Crypt Chamber: Heavy Brute + flanking Swarmer well separated
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute,  FVector( 240.f,  140.f, 0.f), 190.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( -40.f, -260.f, 0.f), 155.f, 0 });
+			Room.RoomClearShardBonus = 60;
+		}
+		break;
+
+	case EAshenRoomArchetype::BossVault:
+		// Focused Boss Vault showdown: Vault Warden + 1 agile flanker
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::DungeonMiniBoss, FVector(260.f,    0.f, 0.f), 180.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer,     FVector( 40.f, -310.f, 0.f), 160.f, 0 });
+		Room.RoomClearShardBonus = 150;
+		break;
+	}
+}
+
+FAshenDungeonLayout FAshenDungeonLayoutGenerator::GenerateLayout(int32 Seed)
+{
+	FAshenDungeonLayout Layout;
+	Layout.Seed = Seed;
+	FRandomStream Rng(Seed);
+
+	// 0. CAMP ENTRANCE (Room 0 at World Origin)
+	{
+		const FAshenRoomArchetypeSpec CampSpec = GetArchetypeSpec(EAshenRoomArchetype::ShrineHub);
+		FAshenPlacedRoomNode Camp;
+		Camp.RoomIndex = 0;
+		Camp.ParentRoomIndex = INDEX_NONE;
+		Camp.DepthFromShrine = 0;
+		Camp.Archetype = EAshenRoomArchetype::ShrineHub;
+		Camp.RoomLabel = TEXT("CAMP ENTRANCE");
+		Camp.WorldTransform = FTransform::Identity;
+		Camp.WorldBounds = ComputeRoomWorldBounds(CampSpec, Camp.WorldTransform, 0.f);
+		Layout.Rooms.Add(MoveTemp(Camp));
+		Layout.ShrineRoomIndex = 0;
+	}
+
+	// 1. COMPRESSION: Entry Hallway straight North from Camp Entrance
+	int32 EntryHallIdx = INDEX_NONE;
+	TryAttachRoom(Layout, 0, 0, EAshenRoomArchetype::Corridor, TEXT("ENTRY HALLWAY"), false, EntryHallIdx);
+
+	// 2. RELEASE (2-Story Verticality + Cross-Level Sightline): Sunken Atrium
+	int32 AtriumIdx = INDEX_NONE;
+	if (EntryHallIdx != INDEX_NONE)
+	{
+		TryAttachRoom(Layout, EntryHallIdx, 1, EAshenRoomArchetype::VerticalAtrium, TEXT("SUNKEN ATRIUM"), false, AtriumIdx);
+	}
+
+	// Seed-driven East (+Y, Socket 2) vs. West (-Y, Socket 3) Jaquays 3D Loop mirroring!
+	const bool bLoopEast = (Rng.FRand() < 0.5f);
+	const int32 AtriumUpperWingSock = bLoopEast ? 2 : 3;
+	const int32 GuardhouseNorthSock = bLoopEast ? 3 : 2; // World +X outward socket on rotated Upper Guardhouse
+	const int32 DeepCryptInwardSock = bLoopEast ? 3 : 2; // World inward toward Y=0 from Deep Crypt Chamber
+
+	// 3. UPPER WING: Upper Guardhouse (Z=0) -> Descending Stairwell (Z: 0 -> -200) -> Deep Crypt Chamber (Z=-200) -> Quiet Cistern (Breath + Loop Hub!)
+	int32 UpperGuardhouseIdx = INDEX_NONE;
+	int32 StairwellIdx = INDEX_NONE;
+	int32 DeepCryptIdx = INDEX_NONE;
+	int32 QuietCisternIdx = INDEX_NONE;
+	int32 ShortcutPassageIdx = INDEX_NONE;
+
+	if (AtriumIdx != INDEX_NONE)
+	{
+		TryAttachRoom(Layout, AtriumIdx, AtriumUpperWingSock, EAshenRoomArchetype::CombatChamber, TEXT("UPPER GUARDHOUSE"), false, UpperGuardhouseIdx);
+	}
+	if (UpperGuardhouseIdx != INDEX_NONE)
+	{
+		// Deterministic Remnant-2-style Injectable Vignette inside Upper Guardhouse
+		Layout.Rooms[UpperGuardhouseIdx].InjectableVignette = (Rng.FRand() < 0.5f)
+			? EAshenRoomInjectable::FallenClimberCamp
+			: EAshenRoomInjectable::RivalClimberAmbush;
+
+		TryAttachRoom(Layout, UpperGuardhouseIdx, GuardhouseNorthSock, EAshenRoomArchetype::Stairwell, TEXT("DESCENDING STAIRWELL"), false, StairwellIdx);
+	}
+	if (StairwellIdx != INDEX_NONE)
+	{
+		TryAttachRoom(Layout, StairwellIdx, 1, EAshenRoomArchetype::CombatChamber, TEXT("DEEP CRYPT CHAMBER"), false, DeepCryptIdx);
+	}
+	if (DeepCryptIdx != INDEX_NONE)
+	{
+		Layout.Rooms[DeepCryptIdx].InjectableVignette = EAshenRoomInjectable::AncientCrucibleRelic;
+		TryAttachRoom(Layout, DeepCryptIdx, DeepCryptInwardSock, EAshenRoomArchetype::CombatChamber, TEXT("QUIET CISTERN"), false, QuietCisternIdx);
+	}
+	if (QuietCisternIdx != INDEX_NONE)
+	{
+		// Pacing Breath Room: zero enemies, glowing cistern pool vignette + One-Way Shortcut Gate back to Sunken Atrium!
+		Layout.Rooms[QuietCisternIdx].bIsQuietBreathRoom = true;
+		Layout.Rooms[QuietCisternIdx].InjectableVignette = EAshenRoomInjectable::QuietBreathPool;
+	}
+
+	// 4. ALGORITHMIC JAQUAYS BACK-EDGE: Shortcut Passage connecting Sunken Atrium Lower North (Z=-200) <-> Quiet Cistern!
+	if (AtriumIdx != INDEX_NONE && QuietCisternIdx != INDEX_NONE)
+	{
+		if (TryAttachRoom(Layout, AtriumIdx, 1, EAshenRoomArchetype::ShortcutCorridor, TEXT("SHORTCUT PASSAGE"), false, ShortcutPassageIdx))
+		{
+			FVector GatePos;
+			float GateYaw = 0.f;
+			if (TryConnectLoopBackEdge(Layout, ShortcutPassageIdx, 1, QuietCisternIdx, GatePos, GateYaw))
+			{
+				Layout.bHasShortcutGate = true;
+				Layout.ShortcutGateTransform = FTransform(FRotator(0.f, GateYaw, 0.f), GatePos, FVector::OneVector);
+			}
+		}
+	}
+
+	// 5. CLIMAX WING: Seed-chosen Vault Approach + Boss Vault (branching off Quiet Cistern or Deep Crypt Chamber!)
+	TArray<int32> BossParents;
+	if (Rng.FRand() < 0.5f)
+	{
+		if (QuietCisternIdx != INDEX_NONE) { BossParents.Add(QuietCisternIdx); }
+		if (DeepCryptIdx != INDEX_NONE)    { BossParents.Add(DeepCryptIdx); }
+	}
+	else
+	{
+		if (DeepCryptIdx != INDEX_NONE)    { BossParents.Add(DeepCryptIdx); }
+		if (QuietCisternIdx != INDEX_NONE) { BossParents.Add(QuietCisternIdx); }
+	}
+
+	int32 VaultApproachIdx = INDEX_NONE;
+	for (int32 ParentIdx : BossParents)
+	{
+		const FAshenRoomArchetypeSpec ParentSpec = GetArchetypeSpec(Layout.Rooms[ParentIdx].Archetype);
+		TArray<int32> OpenSocks;
+		for (int32 s = 1; s < ParentSpec.Sockets.Num(); ++s)
+		{
+			if (!Layout.Rooms[ParentIdx].ConnectedSocketIndices.Contains(s))
+			{
+				OpenSocks.Add(s);
+			}
+		}
+		for (int32 i = OpenSocks.Num() - 1; i > 0; --i)
+		{
+			OpenSocks.Swap(i, Rng.RandRange(0, i));
+		}
+		for (int32 Sock : OpenSocks)
+		{
+			if (TryAttachRoom(Layout, ParentIdx, Sock, EAshenRoomArchetype::Corridor, TEXT("VAULT APPROACH"), false, VaultApproachIdx))
+			{
+				break;
+			}
+		}
+		if (VaultApproachIdx != INDEX_NONE)
+		{
+			break;
+		}
+	}
+
+	if (VaultApproachIdx != INDEX_NONE)
+	{
+		int32 BossIdx = INDEX_NONE;
+		if (TryAttachRoom(Layout, VaultApproachIdx, 1, EAshenRoomArchetype::BossVault, TEXT("ASHEN BOSS VAULT"), false, BossIdx))
+		{
+			Layout.BossRoomIndex = BossIdx;
+		}
+	}
+
+	// 6. OPTIONAL RISK/REWARD SIDE BRANCH: Brute Treasury Alcove off Upper Guardhouse (or Deep Crypt)
+	const int32 SideCandidates[] = { UpperGuardhouseIdx, DeepCryptIdx };
+	for (int32 SideParent : SideCandidates)
+	{
+		if (SideParent == INDEX_NONE) { continue; }
+		const FAshenRoomArchetypeSpec Spec = GetArchetypeSpec(Layout.Rooms[SideParent].Archetype);
+		bool bPlacedAlcove = false;
+		for (int32 s = 1; s < Spec.Sockets.Num(); ++s)
+		{
+			if (!Layout.Rooms[SideParent].ConnectedSocketIndices.Contains(s))
+			{
+				int32 AlcoveIdx = INDEX_NONE;
+				if (TryAttachRoom(Layout, SideParent, s, EAshenRoomArchetype::CombatChamber, TEXT("BRUTE TREASURY ALCOVE"), true, AlcoveIdx))
+				{
+					bPlacedAlcove = true;
+					break;
+				}
+			}
+		}
+		if (bPlacedAlcove)
+		{
+			break;
+		}
+	}
+
+	// 7. Populate room encounters & count active encounter rooms
+	Layout.TotalEncounterRooms = 0;
+	for (FAshenPlacedRoomNode& Room : Layout.Rooms)
+	{
+		PopulateEncounterForRoom(Room, Rng);
+		if (Room.EncounterSpawns.Num() > 0)
+		{
+			Layout.TotalEncounterRooms++;
+		}
+	}
+
+	Layout.bValid = (Layout.Rooms.Num() >= 8 && Layout.BossRoomIndex != INDEX_NONE && Layout.LoopBackEdgeCount >= 1);
+	return Layout;
+}

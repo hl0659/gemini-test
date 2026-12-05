@@ -1,0 +1,58 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_WallSconce_01 — Forged Gothic Wrought-Iron Wall Torch Sconce
+#   Backplate flush at X=0 (projects outward along +X to +40 cm), Z=-36..+47 cm
+#   Pivot (0, 0, 0) at wall mounting center.
+# ==============================================================================
+
+_backplate = (
+    box(3.2, 16, 46, at=(1.6, 0, 0)) | bevel(all, 0.6, segs=1)
+    | add(cone(7.0, 0.6, 14, segs=4) | rot(0, 0, 45) | scale(0.32, 1.0, 1.0) | move(1.6, 0,  30))
+    | add(cone(7.0, 0.6, 14, segs=4) | rot(180, 0, 45) | scale(0.32, 1.0, 1.0) | move(1.6, 0, -30))
+    | add(cyl(1.6, 4.4, segs=8, axis=x, at=(2.6, 0,  16)))
+    | add(cyl(1.6, 4.4, segs=8, axis=x, at=(2.6, 0, -16)))
+)
+
+_arm = tube([
+    ( 3.0, 0, -14.0),
+    (11.0, 0, -12.0),
+    (20.0, 0,  -5.0),
+    (26.0, 0,   4.0),
+    (27.0, 0,  12.0)
+], r=2.0)
+
+_brace = tube([
+    ( 3.0, 0,  12.0),
+    (12.0, 0,   9.0),
+    (21.0, 0,   4.0),
+    (26.0, 0,   4.0)
+], r=1.4)
+
+_cup = (
+    cone(5.5, 11.5, 18, segs=8, at=(27.0, 0, 18.0))
+    | add(torus(11.6, 1.3, at=(27.0, 0, 27.0)))
+    | add(torus(10.0, 1.1, at=(27.0, 0, 38.0)))
+)
+
+def cage_prong(k) = (
+    box(1.4, 1.4, 16, at=(27.0 + 10.6 * cos(k * pi / 3.0), 10.6 * sin(k * pi / 3.0), 34.0))
+    | add(cone(1.3, 0.2, 5.0, segs=6, at=(27.0 + 10.6 * cos(k * pi / 3.0), 10.6 * sin(k * pi / 3.0), 44.5)))
+)
+
+sconce_iron = (
+    _backplate | add(_arm) | add(_brace) | add(_cup)
+    | add(cage_prong(0)) | add(cage_prong(1)) | add(cage_prong(2))
+    | add(cage_prong(3)) | add(cage_prong(4)) | add(cage_prong(5))
+    | smooth(angle=34, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.40)
+)
+
+ember_core = (
+    sphere(7.6) | scale(1.0, 1.0, 1.25) | move(27.0, 0, 29.0)
+    | add(cone(6.2, 0.8, 12.0, segs=7, at=(27.0, 0, 38.0)))
+    | smooth(angle=40, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_Ember_Warm", color=(1.0, 0.32, 0.05), metallic=0.0, roughness=0.30)
+)

@@ -30,7 +30,7 @@
 
 Enable in `AshenSpire.uproject` / Editor Plugins (all verified present in `D:\UE5\UE_5.8\Engine\Plugins`):
 - `GameplayAbilities` (GAS — Attributes, Effects, Abilities, Gameplay Tags)
-- `EnhancedInput` (rebindable 4-vector combat + sensory toggles)
+- `EnhancedInput` (rebindable Vermintide flow combat + 4-slot skills + sensory toggles)
 - `PCG`, `PCGBiomeCore`, `PCGGeometryScriptInterop`, `PCGPythonInterop` (Procedural overworld generation + POI perimeter blending)
 - `StateTree`, `GameplayStateTree` (modular enemy AI)
 - `ModelContextProtocol`, `ToolsetRegistry`, `AllToolsets`, `PythonScriptPlugin` (UE 5.8 native MCP server + GAS/PCG/StateTree/Editor/LiveCoding toolsets; Auto-Start on `http://localhost:8000/mcp` in Editor Preferences)
@@ -42,7 +42,7 @@ Enable in `AshenSpire.uproject` / Editor Plugins (all verified present in `D:\UE
 | Module | Type | Responsibilities |
 |---|---|---|
 | `AshenCore` | Runtime | Deterministic `FloorSeed`, Delta Persistence Log, macro floor/settlement simulation structs, shared math & data types. |
-| `AshenCombat` | Runtime | `UAshenAttributeSet` (10 stats + HP/Stamina/Mana/Posture/Regen), `UWeaponDataAsset` (4-vector cadence/hitstop/cleave), GAS Melee/Spell Abilities, Parry/Clash/Ward resolver, Hit-Reaction/Ragdoll/Dismemberment controller, Sensory overlays (`Sight`/`Hearing`/`Perception`). |
+| `AshenCombat` | Runtime | `UAshenAttributeSet` (10 stats + HP/Stamina/Mana/Posture/Regen), `UWeaponDataAsset` (branching `FAshenComboNode` graph + cleave/stagger/armor-pierce), GAS Melee/Active Skill Abilities, Parry/Clash/Block-Cancel/Push-Attack resolver, C++ FP Procedural Kinesthetics Rig, Hit-Reaction/Ragdoll/Dismemberment controller, Sensory overlays (`Sight`/`Hearing`/`Perception`). |
 | `AshenWorld` | Runtime | World Partition Floor transition manager, PCG POI exclusion helpers, deterministic runtime modular Dungeon Room Stitcher. |
 | `AshenEditor` | Editor | Automated Blender→UE5 import scripts, Master Material Instance wiring, Look-Dev Gallery spawn & validation tools. |
 
@@ -62,7 +62,7 @@ Each tower floor is an isolated **World Partition Level** (floors never load sim
 
 - **Viewmodel Rendering:** Dedicated FP arms/weapon depth/FOV handling to prevent wall clipping while preserving accurate reach readability.
 - **Impact & Lethality Feel:**
-  - **Non-lethal hits:** Directional flinch/hit-react animations + posture damage + crisp hitstop + camera punch + sparks/blood decals (NOT *Vermintide* horde wave-stagger).
+  - **Non-lethal hits:** Directional flinch/hit-react animations + posture/stagger damage + crisp hitstop + camera punch + sparks/blood decals (pack stagger via Shield Push/Bash & heavy cleave, grounded physical weight).
   - **Posture breaks:** Open riposte / heavy stagger window.
   - **Lethal blows:** Physical ragdoll with directional impulse + **Physics Asset `TermBodiesBelow` / constraint-break dismemberment** (clean physics-body termination + bone-hide + spawned severed modular limb mesh + impact VFX).
   - **Humanoid Modularity:** All humanoid NPCs/enemies/climbers share one canonical male/female-compatible skeleton with modular armor/clothing slots (`SetLeaderPoseComponent`), standardized morph targets (`Muscle`/`Heavy`/`Slim`/`FrameAlt`), and height scaling (`0.90x–1.12x`).

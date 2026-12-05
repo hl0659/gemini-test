@@ -47,10 +47,12 @@ def main() -> int:
         sys.executable,
         "-m", "kimodo.scripts.generate",
         "--model", args.model,
-        "--prompt", args.prompt,
         "--duration", str(args.duration),
         "--seed", str(args.seed),
         "--output", str(args.out.resolve()),
+        "--bvh",
+        "--bvh_standard_tpose",
+        args.prompt,
     ]
     proc = subprocess.run(cmd, cwd=str(KIMODO_REPO), env=env, capture_output=True, text=True)
     print(json.dumps({

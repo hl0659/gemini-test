@@ -1,10 +1,11 @@
 # Ashen Spire — Asset Specification & Pipeline Standards
 
-## 1. Visual Compass: Grounded Photorealistic Dark Fantasy (*Elden Ring* × *Demon's Souls* × *Dishonored 2*)
-- **Silhouettes & Proportions (Authentic Historical Scale — No Cartoon Boxes):** Every piece of architecture, furniture, and weaponry must use grounded historical medieval proportions with genuine architectural mouldings, carved tracery, clustered shafts, and refined joinery—never 6-cube primitives and never chunky/cartoon stylized proportions or dark ink outlines.
-- **Surface Style:** Grounded photorealistic dark-fantasy UE5 PBR—disciplined dark albedo value grouping, physically accurate roughness contrast (dry dusty limestone vs. damp mineral-streaked plinths vs. worn antique oak sheen vs. blackened forged iron & ground steel), natural crevice AO, and real wear. Avoid flat plastic shading, cartoon edge painting, or noisy uncalibrated scans.
-- **Approved v2 Look-Dev Reference Plates:** Stored in `docs/concept/` (`concept_gothic_bay.jpg`, `concept_gothic_pew.jpg`, `concept_knight_arms.jpg`).
-- **Asset Harmonization Rule:** Regardless of origin (Blender, Fab/Quixel, Poly Haven, or future hero sculpts), **all assets route through our shared UE5 Biome Master Material (`M_AshenMaster`)** so lighting response, grime/dampness grounding, saturation, and texel density stay unified under Lumen.
+## 1. Visual Compass: Grounded Photorealistic Fantasy Across Biomes (*Elden Ring* × *Skyrim* × *Demon's Souls* × *Dishonored 2*)
+- **Wide Fantasy Tonal Spectrum:** The 100-floor megastructure is *not* monochrome gothic gloom. Floor 1's overworld is a sun-dappled, overgrown frontier & ruined highland (*Limgrave / Skyrim* rolling hills, warm outlying village, mossy stone ruins, Spire City hugging the dark monolith) contrasted sharply against grim crypts, outer dungeons, and darker deep floors. Grounded photorealism holds the whole spectrum together.
+- **Silhouettes & Proportions (Authentic Historical Scale — No Cartoon Boxes):** Every piece of architecture, furniture, and weaponry must use grounded historical proportions with genuine architectural mouldings, carved tracery, clustered shafts, and refined joinery—never 6-cube primitives and never chunky/cartoon stylized proportions or dark ink outlines.
+- **Surface Style:** Grounded naturalistic UE5 PBR calibrated per biome—accurate albedo ranges for both sunlit limestone/moss/timber/cloth and grim forged iron/catacomb ashlar, physically accurate roughness contrast (dry dusty limestone vs. damp mineral-streaked plinths vs. worn antique oak sheen vs. blackened forged iron & ground steel), natural crevice AO, and real wear. Avoid flat plastic shading, cartoon edge painting, or noisy uncalibrated scans.
+- **Approved v2 Look-Dev Reference Plates:** Stored in `docs/concept/` (`concept_gothic_bay.jpg`, `concept_gothic_pew.jpg`, `concept_knight_arms.jpg`) — serving as the visual bar for crypts, Spire interiors, and heavy Knight plate.
+- **Asset Harmonization & Biome Weathering Rule:** Regardless of origin (Blender, Forma, Fab/Quixel, Poly Haven, or hero sculpts), **all assets route through our shared UE5 Biome Master Material (`M_AshenMaster`)** with biome-weathering parameters (moss/vines, soot, frost, dampness, saturation/value grounding) so the immutable Central Spire and modular kits harmonize cleanly under Lumen on any floor.
 
 ---
 
@@ -22,8 +23,9 @@
   - Provide clean simplified collision hulls (`UCX_<MeshName>_01`) for all playable geometry.
 - **Characters & Animation (Sustainable Original Art Policy):**
   - **Avoid Both Extremes:** Never settle for generic "asset-flip dog" enemies, and never write 70 KB bespoke Python geometry-slicing scripts for every new character or monster.
-  - **Humanoids & Rival Climbers:** Standardize on **one clean canonical UE5 humanoid skeleton/body** (`AnimationScaled` retargeting, male & female proportion-compatible) so locomotion/combat animations and Physics Assets share cleanly. Achieve unmistakable *Ashen Spire* identity primarily through **rigid socket-mounted gear** (custom helms, iron masks, pauldrons, shields, cloaks, Forma weapons) + `M_AshenMaster` tint/wear parameters—avoiding repetitive per-mesh skin-weight surgery.
-  - **Original Monsters & Beasts:** Design unmistakable dark-fantasy silhouettes via free concept images → user approval → Meshy `image_to_3d`, kept as **one cohesive single mesh** (never carved into 5 modular armor slots), rigged via auto-rigging (`RigAnything` / standard quadruped or brute archetype) and harmonized via `pack_pbr.py` + `M_AshenMaster`.
+  - **First-Person Arms (Modular Sleeves & Gauntlets):** Keep `SKM_FP_KnightArms` as the heavy Knight benchmark, while structuring Stage 2+ canonical FP arms to swap sleeve/gauntlet meshes cleanly (bare/village cloth → recruit leather → mage wraps → Knight plate) so the Prologue and Multi-Class Relic builds never feel locked into heavy plate.
+  - **Rival Climbers (Rare, High-Stakes Humanoids):** Standardize on **one clean canonical UE5 humanoid skeleton/body** (`AnimationScaled` retargeting, male & female proportion-compatible) so locomotion/combat animations and Physics Assets share cleanly. Because killing a Rival Climber is the *only* way to claim a new class via lethal soul absorption, give each Rival distinct class readability through **rigid socket-mounted gear** (custom helms, masks, pauldrons, cloaks, shields, Forma weapons) + `M_AshenMaster` tint/wear parameters.
+  - **Floor-Native Monsters & Beasts (Primary Dungeon Foes):** Design unmistakable original silhouettes matching each floor's biome (e.g., Floor 1 highland/crypt beasts & swarmers) via free concept images → user approval → Meshy `image_to_3d`, kept as **one cohesive single mesh** (never carved into 5 modular armor slots), rigged via auto-rigging (`RigAnything` / standard quadruped or brute archetype) and harmonized via `pack_pbr.py` + `M_AshenMaster`.
   - **Lethal Dismemberment:** Structured around Physics Asset `TermBodiesBelow` / constraint-break + `HideBoneByName` + spawned severed static meshes where appropriate.
 
 ---
@@ -58,8 +60,8 @@
   - **UE5 Game Animation Sample + Mixamo:** Retargetable humanoid locomotion & combat bases.
 - **Meshy Budget (Hero Assets Only — Always Concept-Image First!):**
   - **Starting Balance:** `3,100 tokens`
-  - **Spent:** `105 tokens`
-  - **Remaining:** `2,995 tokens`
+  - **Spent:** `244 tokens`
+  - **Remaining:** `2,856 tokens` (plus bonus/plan balance verified via `get_balance`: `2,961`)
   - **Rule:** Never spend Meshy credits on walls, floors, rocks, crates, or barrels. Reserve strictly for ornate silhouette-defining heroes (statues, altars, boss weapons/masks, carved focal furniture, monster sculpts) using **free concept image → user approval → `image_to_3d` → Blender cleanup**.
 
 ### Meshy Spend Log
@@ -68,3 +70,8 @@
 | 2026-12-03 | Rival Climber Armor (`concept_enemy_knight_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR, `pose_mode=a-pose`) | 35 | `task_id=01a23af5-c7af-711b-b307-14a276ec4a32`; `request_id=7f4c92a1-d83e-4b67-9c12-e8a405f319d6`; extracted to `ArtSource/Meshy/enemy_knight_v1/` |
 | 2026-12-03 | FP Knight Gauntlet (`concept_fp_gauntlet_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR) | 35 | `task_id=01a23af5-d0ea-7105-b699-54f2a0196745`; `request_id=3b9e61d4-72c0-4f8a-a5e7-1d6390b842f1`; extracted to `ArtSource/Meshy/fp_gauntlet_v1/` |
 | 2026-12-03 | Gothic Heater Shield (`concept_heater_shield_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR) | 35 | `task_id=01a23af5-d821-7300-b5db-980de80cb4b6`; `request_id=c82a47f9-51b3-49d6-8e04-7a3b62d9e518`; balance verified via `get_balance`: `2,995`; extracted to `ArtSource/Meshy/heater_shield_v1/` |
+| 2026-12-04 | Floor 1 Ash Hound (`concept_ash_hound_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR) | 35 | `task_id=01a23fa5-d050-7576-aaee-044c81df7c3b`; `request_id=c4e91f82-6b37-4d19-9a4e-52f8b0c71e34`; Floor 1 Pack Swarmer |
+| 2026-12-04 | Floor 1 Highland Troll (`concept_highland_troll_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR, `pose_mode=a-pose`) | 35 | `task_id=01a23fa5-d9bf-7252-9dd1-5e2996e2f2dc`; `request_id=7d2b8a51-3e94-4f6c-8b12-94a1e7d30c68`; Floor 1 Heavy Brute |
+| 2026-12-04 | Floor 1 Cairn Vault Guardian (`concept_vault_guardian_v1.jpg`) | `image_to_3d` (`meshy-7.1` `2k`, `meshy-7` PBR, `pose_mode=a-pose`) | 35 | `task_id=01a23fa5-e41b-70c5-8634-0e800b80253e`; `request_id=e91a4c67-8f23-4b58-a73d-61c5f9e284b9`; Floor 1 Dungeon Mini-Boss |
+| 2026-12-04 | Highland Troll Rigging & Anims Benchmark | `remesh_model` (5) + `check_rigging` (1) + `rig_model` Mixamo biped (5) + `animate_model` × 2 (`Attack`, `Chest Pound Taunt`) (6) | 17 | User approved; downloaded to `ArtSource/Meshy/RigTest/Troll/` |
+| 2026-12-04 | Ash Hound Rigging & Anims Benchmark | `remesh_model` (5) + `check_rigging` (1) + `rig_model` quadruped (5) + `animate_model` × 2 (`Wolf-Idle02`, `Wolf-Jump-Start`) (6) | 17 | User approved; downloaded to `ArtSource/Meshy/RigTest/Hound/` |

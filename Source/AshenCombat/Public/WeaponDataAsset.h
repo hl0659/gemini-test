@@ -7,6 +7,8 @@
 #include "WeaponDataAsset.generated.h"
 
 class UAnimSequence;
+class UNiagaraSystem;
+class USoundBase;
 class UStaticMesh;
 
 UENUM(BlueprintType)
@@ -17,7 +19,8 @@ enum class EAshenAttackVector : uint8
 	SlashRight UMETA(DisplayName = "Slash Right"),
 	Thrust     UMETA(DisplayName = "Thrust"),
 	Overhead   UMETA(DisplayName = "Overhead"),
-	Kick       UMETA(DisplayName = "Kick")
+	Kick       UMETA(DisplayName = "Kick"),
+	ShieldBash UMETA(DisplayName = "Shield Bash")
 };
 
 USTRUCT(BlueprintType)
@@ -63,8 +66,107 @@ struct ASHENCOMBAT_API FAshenAttackProfile
 };
 
 /**
- * Per-weapon combat cadence, reach, posture, and viewmodel mesh DataAsset.
- * Defaults are tuned for the Knight's Oakeshott XVIIIb Longsword + Heater Shield.
+ * Single node in a weapon's Vermintide-style Branching Combo Graph.
+ * NextLightIndex / NextHeavyIndex define explicit transition edges;
+ * INDEX_NONE (-1) intentionally resets back to neutral Light/Heavy opener.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenComboNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
+	FName NodeId = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
+	FString DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
+	bool bIsHeavyNode = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Motion")
+	EAshenAttackVector SwingVector = EAshenAttackVector::SlashRight;
+
+	/** Optional AnimSequence override for this node (falls back to SwingVector weapon anim if unset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation")
+	TSoftObjectPtr<UAnimSequence> AnimOverride;
+
+	/** Next node on LMB Tap (-1 resets to DefaultLightNodeIndex). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
+	int32 NextLightIndex = INDEX_NONE;
+
+	/** Next node on LMB Hold (-1 resets to DefaultHeavyNodeIndex). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
+	int32 NextHeavyIndex = INDEX_NONE;
+
+	// --- Timing & Cadence ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float WindupTime = 0.22f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float ActiveTime = 0.16f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float RecoveryTime = 0.26f;
+
+	/** Fraction of Recovery after which a queued follow-up node chains smoothly. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float ChainCancelFraction = 0.42f;
+
+	// --- Cost, Damage, Cleave & Stagger ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cost")
+	float StaminaCost = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	float BaseDamage = 28.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	float PostureDamage = 22.f;
+
+	/** Multi-target cleave limit per swing (1 = single-target stab, 3-5 = cleave, 8+ = shield bash). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	int32 MaxCleaveTargets = 3;
+
+	/** Armor-pierce effectiveness (0.5 = light slash, 1.35+ = heavy armor-piercing stab). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	float ArmorPierceRatio = 0.65f;
+
+	/** Directional knockback / stagger force applied on hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	float StaggerImpulse = 160.f;
+
+	/** True for Shield Bash / Push moves that shatter held shield guards. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	bool bBreaksGuard = false;
+
+	/** True for shield-bypassing strikes (e.g., Vermintide 2 Sword & Shield Push-Attack stab). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	bool bIgnoresShield = false;
+
+	// --- Reach & Tactile Feel ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Reach")
+	float ReachCm = 165.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Reach")
+	float SweepRadiusCm = 28.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float HitstopSeconds = 0.048f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float ForwardLungeImpulse = 145.f;
+
+	/** Scales procedural FP camera torque & sway weight for this attack node. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float ProceduralWeightScale = 1.0f;
+};
+
+/**
+ * Per-weapon Branching Combo Graph, animations, functional foley SFX, and viewmodel meshes.
+ * Defaults implement the Vermintide 2 Kruber Sword & Shield combo tree:
+ *   Light Chain : L1 (Diag Slash) -> L2 (Diag Slash) -> L3 (Horiz Sweep) -> L1
+ *   Heavy Chain : H1 (Shield Bash) -> H2 (Armor-Pierce Stab) -> H3 (Heavy Sweep) -> -1 (Reset to H1)
+ *   Mixups      : L1 -> H2 -> L3 | L2 -> H3 | Push -> Push-Attack (Shield-Pierce Stab) -> L3 or H2
  */
 UCLASS(BlueprintType)
 class ASHENCOMBAT_API UWeaponDataAsset : public UPrimaryDataAsset
@@ -108,6 +210,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimParrySnap;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
+	TSoftObjectPtr<UAnimSequence> AnimShieldBash;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
+	TSoftObjectPtr<UAnimSequence> AnimInspect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
+	TSoftObjectPtr<UAnimSequence> AnimIdleFidget;
+
+	// --- Data-Driven Branching Combo State Graph ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	TArray<FAshenComboNode> ComboNodes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	int32 DefaultLightNodeIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	int32 DefaultHeavyNodeIndex = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	int32 PushNodeIndex = 6;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	int32 PushAttackNodeIndex = 7;
+
+	/** Grace window after returning to Idle where follow-up clicks still chain cleanly (0 = instant reset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
+	float ComboResetGraceSeconds = 0.28f;
+
+	// --- Legacy / AI Vector Profiles (still used by Enemy AI wave scaling) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
 	FAshenAttackProfile SlashLeftProfile;
 
@@ -123,6 +255,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
 	FAshenAttackProfile KickProfile;
 
+	// --- Defense, Hold & Kinesthetics Tuning ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
 	float BaseParryWindowSeconds = 0.22f;
 
@@ -130,10 +263,66 @@ public:
 	float BlockStaminaPerDamage = 0.55f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
-	float HeavyHoldThresholdSeconds = 0.22f;
+	float HeavyHoldThresholdSeconds = 0.17f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float MaxHeavyChargeSeconds = 0.48f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
 	float FeintStaminaRefundRatio = 0.5f;
 
+	/** Weapon weight multiplier for procedural FP mouse sway & inertia (1.0 = Longsword+Shield). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float ProceduralSwayWeight = 1.0f;
+
+	// --- Functional Combat Foley SFX ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_SwingLight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_SwingHeavy;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_HitFlesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_HitArmor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_ParryRing;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_BlockThud;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_ShieldBash;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_PostureBreak;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_WeaponInspect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> SFX_IdleFidget;
+
+	// --- Stage 2 Niagara Combat Impact VFX ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	TSoftObjectPtr<UNiagaraSystem> VFX_SparksMetal;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	TSoftObjectPtr<UNiagaraSystem> VFX_SparksParry;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	TSoftObjectPtr<UNiagaraSystem> VFX_BloodHit;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	TSoftObjectPtr<UNiagaraSystem> VFX_GuardBreak;
+
+	// --- Graph Helpers ---
 	const FAshenAttackProfile& GetAttackProfile(EAshenAttackVector Vector) const;
+	const FAshenComboNode* GetComboNode(int32 NodeIndex) const;
+	int32 ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const;
+	int32 FindNodeIndexById(FName NodeId) const;
+	UAnimSequence* ResolveAnimForNode(const FAshenComboNode& Node) const;
 };

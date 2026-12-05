@@ -1,0 +1,70 @@
+units("cm")
+
+# ==============================================================================
+# HIGHLAND TROLL HEAVY IRON-BOUND MONOLITH MAUL (SM_Weapon_TrollMaul_01)
+# Brute-scale 2-handed war-maul for a 232 cm Highland Troll:
+#   - Grip centered at origin (Z = 0), heavy timber haft Z = -36 .. +154 cm
+#   - Thick 10.4 cm grip diameter (rx=5.2 cm) so the Troll's fist truly squeezes it
+#   - Massive 56 cm wide x 42 cm tall dark granite boulder head strapped in iron
+#   - Matches socket_contract.json (+Z shaft/head)
+# ==============================================================================
+
+def rough_ring(rx, ry, n=14, seed=0.0) = [
+    (
+        rx * (1.0 + 0.07 * sin(3.0 * 2 * pi * k / n + seed) + 0.04 * cos(5.0 * 2 * pi * k / n - seed)) * cos(2 * pi * k / n),
+        ry * (1.0 + 0.07 * cos(3.0 * 2 * pi * k / n - seed) + 0.04 * sin(4.0 * 2 * pi * k / n + seed)) * sin(2 * pi * k / n)
+    )
+    for k in range(n)
+]
+
+def oval_ring(rx, ry, n=16) = [(rx * cos(2 * pi * k / n), ry * sin(2 * pi * k / n)) for k in range(n)]
+
+# 1. Heavy gnarled oak tree-trunk haft (Z = -34 .. +152 cm; grip rx ~ 5.0 cm -> 10 cm thick!)
+haft = loft([
+    (-34.0, rough_ring(4.8, 4.6, 14, 0.2)),
+    (-20.0, rough_ring(5.2, 5.0, 14, 0.6)),
+    (  0.0, rough_ring(4.9, 4.7, 14, 1.1)),
+    ( 32.0, rough_ring(5.3, 5.1, 14, 1.8)),
+    ( 68.0, rough_ring(5.9, 5.7, 14, 2.3)),
+    (102.0, rough_ring(6.6, 6.4, 14, 2.9)),
+    (132.0, rough_ring(7.2, 7.0, 14, 3.5)),
+    (152.0, rough_ring(6.4, 6.2, 14, 4.1))
+]) | smooth(angle=42, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedOak", color=(0.12, 0.09, 0.06), metallic=0.0, roughness=0.78)
+
+# 2. Thick oiled leather grip wraps spanning both hands (Z = -18 .. +38 cm)
+grip_wrap = loft([
+    (-18.0 + i * 2.8, oval_ring(5.35 + 0.18 * sin(i * 2.0), 5.15 + 0.18 * sin(i * 2.0), 16))
+    for i in range(21)
+]) | smooth(angle=45, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.08, 0.06, 0.04), metallic=0.0, roughness=0.68)
+
+# 3. Massive rough-hewn dark highland monolith boulder head (Z = 104 .. 148 cm, 56 cm wide along X)
+_stone_core = loft([
+    (-28.0, rough_ring(15.5, 14.0, 12, 0.5)),
+    (-18.0, rough_ring(20.0, 18.2, 12, 1.2)),
+    (  0.0, rough_ring(22.0, 19.8, 12, 2.1)),
+    ( 18.0, rough_ring(19.6, 17.8, 12, 2.8)),
+    ( 28.0, rough_ring(15.0, 13.6, 12, 3.6))
+]) | rot(0, 90, 0) | move(0, 0, 126.0)
+
+stone_head = _stone_core | smooth(angle=30, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_CryptWall", color=(0.18, 0.19, 0.21), metallic=0.0, roughness=0.84)
+
+# 4. Heavy blackened wrought-iron bands, center collar, spikes & weighted counterweight pommel
+_band_l = box(6.0, 39.5, 44.5, at=(-14.5, 0, 126.0)) | bevel(all, 1.0, segs=2)
+_band_c = box(5.5, 41.5, 46.0, at=(  0.0, 0, 126.0)) | bevel(all, 1.0, segs=2)
+_band_r = box(6.0, 39.5, 44.5, at=( 14.5, 0, 126.0)) | bevel(all, 1.0, segs=2)
+
+_collar_top = loft([(147.0, oval_ring(8.4, 8.0, 12)), (154.0, oval_ring(7.2, 6.8, 12)), (166.0, oval_ring(1.6, 1.6, 12))])
+_collar_bot = loft([( 92.0, oval_ring(7.2, 6.8, 12)), (104.0, oval_ring(8.8, 8.4, 12))])
+_pommel_cap = loft([(-42.0, oval_ring(3.2, 3.0, 12)), (-36.0, oval_ring(7.0, 6.6, 12)), (-26.0, oval_ring(5.8, 5.6, 12))])
+
+# Brutal forged iron impact spikes on both strike faces
+_spike_l = loft([(0.0, oval_ring(5.2, 5.2, 8)), (11.5, oval_ring(0.8, 0.8, 8))]) | rot(0, -90, 0) | move(-27.0, 0, 126.0)
+_spike_r = loft([(0.0, oval_ring(5.2, 5.2, 8)), (11.5, oval_ring(0.8, 0.8, 8))]) | rot(0,  90, 0) | move( 27.0, 0, 126.0)
+
+iron_bindings = (
+    _band_l | add(_band_c) | add(_band_r)
+    | add(_collar_top) | add(_collar_bot) | add(_pommel_cap)
+    | add(_spike_l) | add(_spike_r)
+    | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.88, roughness=0.44)
+)

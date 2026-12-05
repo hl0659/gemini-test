@@ -10,36 +10,36 @@ UAshenAttributeSet::UAshenAttributeSet()
 
 void UAshenAttributeSet::InitializeKnightDefaults()
 {
-	// Starting Knight 10-Stat Profile
-	InitStrength(14.f);
-	InitAgility(11.f);
-	InitDexterity(12.f);
-	InitVitality(14.f);
-	InitEndurance(14.f);
+	// Level 1 Deleveled Baseline 10-Stat Profile (levels hard-earned, zero free combat HP regen)
+	InitStrength(10.f);
+	InitAgility(10.f);
+	InitDexterity(10.f);
+	InitVitality(10.f);
+	InitEndurance(10.f);
 
-	InitIntelligence(8.f);
-	InitWillpower(12.f);
+	InitIntelligence(10.f);
+	InitWillpower(10.f);
 
 	InitSight(10.f);
 	InitHearing(10.f);
-	InitPerception(12.f);
+	InitPerception(10.f);
 
-	// Vitals & Combat Pools
-	InitMaxHealth(140.f);
-	InitHealth(140.f);
-	InitHealthRegen(1.5f);
+	// Vitals & Combat Pools (Level 1 Baseline)
+	InitMaxHealth(100.f);
+	InitHealth(100.f);
+	InitHealthRegen(0.f);
 
-	InitMaxStamina(120.f);
-	InitStamina(120.f);
-	InitStaminaRegen(26.f);
+	InitMaxStamina(95.f);
+	InitStamina(95.f);
+	InitStaminaRegen(22.f);
 
-	InitMaxMana(60.f);
-	InitMana(60.f);
-	InitManaRegen(4.f);
+	InitMaxMana(45.f);
+	InitMana(45.f);
+	InitManaRegen(2.5f);
 
-	InitMaxPosture(100.f);
-	InitPosture(100.f);
-	InitPostureRegen(18.f);
+	InitMaxPosture(85.f);
+	InitPosture(85.f);
+	InitPostureRegen(15.f);
 
 	InitIncomingDamage(0.f);
 	InitIncomingPostureDamage(0.f);

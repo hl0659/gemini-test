@@ -1,0 +1,49 @@
+units("cm")
+
+# ==============================================================================
+# SM_Kit_Floor_400 — Modular 400 x 400 cm Beveled Dark-Slate Flagstone Tile
+#   Symmetric grid footprint: X = -200..+200, Y = -200..+200, Z = -24..0
+#   Pivot: top-center at (0, 0, 0) -> 100% invariant to glTF Y-flip on UE5 import!
+# ==============================================================================
+
+sub_slab = (
+    box(400, 400, 22.8, at=(0, 0, -12.6))
+    | smooth(angle=35, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Kit_MortarGrout", color=(0.06, 0.06, 0.065), metallic=0.0, roughness=0.94)
+)
+
+def slab(x0, x1, y0, y1, dz) = (
+    box((x1 - x0) - 1.4, (y1 - y0) - 1.4, 3.2, at=((x0 + x1) * 0.5 - 200.0, (y0 + y1) * 0.5 - 200.0, -1.6 + dz))
+    | bevel(top_rim, 0.85, segs=2)
+)
+
+_r0 = (
+    slab(0, 120, 0, 100, 0.00)
+    | add(slab(120, 270, 0, 100, -0.18))
+    | add(slab(270, 400, 0, 100, -0.06))
+)
+_r1 = (
+    slab(0, 80, 100, 200, -0.14)
+    | add(slab(80, 220, 100, 200, 0.00))
+    | add(slab(220, 340, 100, 200, -0.22))
+    | add(slab(340, 400, 100, 200, -0.08))
+)
+_r2 = (
+    slab(0, 150, 200, 300, -0.05)
+    | add(slab(150, 260, 200, 300, -0.20))
+    | add(slab(260, 400, 200, 300, 0.00))
+)
+_r3 = (
+    slab(0, 100, 300, 400, -0.16)
+    | add(slab(100, 240, 300, 400, -0.04))
+    | add(slab(240, 320, 300, 400, -0.24))
+    | add(slab(320, 400, 300, 400, -0.08))
+)
+
+flagstones = (
+    _r0 | add(_r1) | add(_r2) | add(_r3)
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Kit_FloorFlagstone", color=(0.16, 0.17, 0.19), metallic=0.0, roughness=0.78)
+)

@@ -1,0 +1,71 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_MonolithShard_01 — Ancient Crucible Relic (Immutable Spire Shard)
+#   146 cm W x 146 cm D x 268 cm H, bottom-center pivot (0, 0, 0).
+#   Stepped stone plinth + angular dark Spire obsidian obelisk with recessed
+#   geometric runes and cyan-azure luminous energy seams.
+# ==============================================================================
+
+# Stepped Gothic stone foundation plinth (Z = 0..54)
+_base = (
+    cyl(72, 18, segs=8, at=(0, 0, 9)) | bevel(top_rim, 1.6, segs=2)
+    | add(cyl(58, 18, segs=8, at=(0, 0, 27)) | bevel(top_rim, 1.4, segs=2))
+    | add(cyl(46, 18, segs=8, at=(0, 0, 45)) | bevel(top_rim, 1.2, segs=2))
+)
+
+monolith_plinth = (
+    _base
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_StoneTrim", color=(0.30, 0.29, 0.28), metallic=0.0, roughness=0.78)
+)
+
+# Sharp geometric Spire obsidian obelisk (Z = 48..268)
+def ob_ring(r) = [
+    ( r, 0),
+    ( r * 0.70,  r * 0.70),
+    ( 0,  r),
+    (-r * 0.70,  r * 0.70),
+    (-r, 0),
+    (-r * 0.70, -r * 0.70),
+    ( 0, -r),
+    ( r * 0.70, -r * 0.70)
+]
+
+_obelisk = (
+    loft([
+        ( 48.0, ob_ring(30.0)),
+        (115.0, ob_ring(26.0)),
+        (185.0, ob_ring(21.5)),
+        (238.0, ob_ring(16.0)),
+        (268.0, ob_ring( 1.2))
+    ]) | rot(0, 0, 22.5)
+    # Recessed crucible groove rings cut cleanly into obsidian
+    | cut(box(70, 70, 5.5, at=(0, 0, 118)))
+    | cut(box(70, 70, 5.5, at=(0, 0, 176)))
+    | cut(box(70, 70, 4.5, at=(0, 0, 224)))
+    | add(box(52, 52, 6.0, at=(0, 0, 118)) | rot(0, 0, 45))
+    | add(box(44, 44, 6.0, at=(0, 0, 176)) | rot(0, 0, 45))
+)
+
+monolith_obsidian = (
+    _obelisk
+    | smooth(angle=22, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_SpireObsidian", color=(0.12, 0.14, 0.19), metallic=0.35, roughness=0.22)
+)
+
+# Subtle luminous Spire energy seams glowing inside the obelisk bands
+_seams = (
+    cyl(24.8, 3.4, segs=8, at=(0, 0, 118))
+    | add(cyl(20.6, 3.4, segs=8, at=(0, 0, 176)))
+    | add(cyl(16.2, 3.0, segs=8, at=(0, 0, 224)))
+)
+
+monolith_glow = (
+    _seams
+    | smooth(angle=30, weighted=false)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_Crystal_Active", color=(0.18, 0.80, 1.0), metallic=0.0, roughness=0.18)
+)

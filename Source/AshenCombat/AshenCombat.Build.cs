@@ -19,8 +19,10 @@ public class AshenCombat : ModuleRules
 			"GameplayTags",
 			"GameplayTasks",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
+			"Niagara",
 			"AshenCore"
 		});
 

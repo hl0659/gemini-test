@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/PoseSnapshot.h"
 #include "AshenAnimInstance.generated.h"
 
 class UAnimSequence;
@@ -33,6 +34,10 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	float LocomotionBlendAlpha = 0.f;
 
 	TArray<FAshenAnimSlotSnapshot> ActionSlots;
+
+	/** Optional captured ragdoll pose blended smoothly out during knockdown get-up recovery. */
+	FPoseSnapshot RecoveryPoseSnapshot;
+	float RecoveryBlendAlpha = 0.f;
 };
 
 USTRUCT()
@@ -107,6 +112,12 @@ public:
 
 	bool IsHoldingAtApex() const { return bHoldAtApex; }
 
+	/** Captures the current skeletal pose (e.g. settled ragdoll) and blends back into locomotion over BlendSeconds. */
+	void CaptureRagdollRecoveryPose(float BlendSeconds = 0.55f);
+
+	/** Returns current ragdoll get-up pose blend weight [0..1]. */
+	float GetRagdollRecoveryAlpha() const { return RecoveryBlendAlpha; }
+
 	/** Resets all action slots, locomotion timers, and apex hold cleanly (used on respawn). */
 	void ResetAnimState();
 
@@ -147,4 +158,8 @@ protected:
 	float MoveSpeedAlpha = 0.f;
 	float TargetMoveSpeedNorm = 0.f;
 	bool bHoldAtApex = false;
+
+	FPoseSnapshot SavedRecoveryPose;
+	float RecoveryBlendAlpha = 0.f;
+	float RecoveryBlendDuration = 0.55f;
 };

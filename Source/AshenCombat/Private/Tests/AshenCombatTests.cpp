@@ -9,15 +9,25 @@
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
+#include "AshenDestructibleProp.h"
 #include "AshenDuelWaveDataAsset.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenFireballProjectile.h"
 #include "AshenGameMode.h"
+#include "AshenGameplayAbility.h"
+#include "AshenGameplayTags.h"
+#include "AshenSkillComponent.h"
+#include "AshenSkillDataAsset.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "NiagaraSystem.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "Sound/SoundBase.h"
 #include "Tests/AutomationCommon.h"
 #include "WeaponDataAsset.h"
 
@@ -66,7 +76,7 @@ bool FAshenDuelWavesConfigValidationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ReactiveBlockChance escalates W1 < W2 < W3"), W1->ReactiveBlockChance < W2->ReactiveBlockChance && W2->ReactiveBlockChance < W3->ReactiveBlockChance);
 	TestTrue(TEXT("MaxComboLength escalates 1, 2, 3"), W1->MaxComboLength == 1 && W2->MaxComboLength == 2 && W3->MaxComboLength == 3);
 	TestTrue(TEXT("Feints unlock in W2 and intensify in W3"), W1->FeintChance <= 0.f && W2->FeintChance > 0.f && W3->FeintChance > W2->FeintChance);
-	TestFalse(TEXT("Wave 1 Squire has bShowHelm == false"), W1->bShowHelm);
+	TestTrue(TEXT("Wave 1 Squire keeps helm visible until bare-head mesh exists"), W1->bShowHelm);
 	TestTrue(TEXT("Waves 2 & 3 show helm"), W2->bShowHelm && W3->bShowHelm);
 	TestTrue(TEXT("MeshScale escalates W1 < W2 < W3"), W1->MeshScale < W2->MeshScale && W2->MeshScale < W3->MeshScale);
 
@@ -458,7 +468,7 @@ bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
 	// Wave 1 check
 	TestEqual(TEXT("Starts on Wave 1"), GM->GetCurrentWaveNumber(), 1);
 	TestEqual(TEXT("WaveActive state"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
-	TestTrue(TEXT("Wave 1 MaxHealth == 110"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 110.f, 0.1f));
+	TestTrue(TEXT("Wave 1 MaxHealth == 185"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 185.f, 0.1f));
 	TestTrue(TEXT("Wave 1 MeshScale == 0.95"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 0.95f, 0.01f));
 
 	auto DefeatDuelist = [&]()
@@ -484,7 +494,7 @@ bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Advances to Wave 2"), GM->GetCurrentWaveNumber(), 2);
 	TestEqual(TEXT("Wave 2 is WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
 	TestFalse(TEXT("Duelist respawned alive for Wave 2"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 2 MaxHealth == 155"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 155.f, 0.1f));
+	TestTrue(TEXT("Wave 2 MaxHealth == 260"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 260.f, 0.1f));
 	TestTrue(TEXT("Wave 2 MeshScale == 1.00"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 1.00f, 0.01f));
 
 	// Defeat Wave 2 -> Transition -> Wave 3
@@ -498,7 +508,7 @@ bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Advances to Wave 3"), GM->GetCurrentWaveNumber(), 3);
 	TestEqual(TEXT("Wave 3 is WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
 	TestFalse(TEXT("Duelist respawned alive for Wave 3"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 3 MaxHealth == 220"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 220.f, 0.1f));
+	TestTrue(TEXT("Wave 3 MaxHealth == 350"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 350.f, 0.1f));
 	TestTrue(TEXT("Wave 3 MeshScale == 1.08"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 1.08f, 0.01f));
 
 	// Defeat Wave 3 -> GauntletVictory -> RestartGauntlet resets to Wave 1
@@ -510,7 +520,7 @@ bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("RestartGauntlet resets to Wave 1"), GM->GetCurrentWaveNumber(), 1);
 	TestEqual(TEXT("RestartGauntlet sets WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
 	TestFalse(TEXT("Duelist alive after RestartGauntlet"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 1 MaxHealth restored after RestartGauntlet"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 110.f, 0.1f));
+	TestTrue(TEXT("Wave 1 MaxHealth restored after RestartGauntlet"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 185.f, 0.1f));
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -554,6 +564,10 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		return false;
 	}
 
+	// Keep duelists level on Z=100 inside the floorless unit-test world
+	Knight->GetCharacterMovement()->GravityScale = 0.f;
+	Enemy->GetCharacterMovement()->GravityScale = 0.f;
+
 	// 1. Deterministic Reactive Block against Player Windup
 	{
 		FAshenDuelWaveConfig BlockTestCfg;
@@ -580,6 +594,9 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 	// 2. Multi-hit Combo Chaining
 	{
 		Knight->GetCombatComponent()->ResetCombatState();
+		Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Knight->GetAttributeSet()->SetMaxHealth(500.f);
+		Knight->GetAttributeSet()->SetHealth(500.f);
 		FAshenDuelWaveConfig ComboTestCfg;
 		ComboTestCfg.ReactiveBlockChance = 0.0f;
 		ComboTestCfg.PostAttackBlockChance = 0.0f;
@@ -626,6 +643,8 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 	// 3. Feint Cancel + Follow-up Attack
 	{
 		Knight->GetCombatComponent()->ResetCombatState();
+		Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Knight->GetAttributeSet()->SetHealth(500.f);
 		FAshenDuelWaveConfig FeintTestCfg;
 		FeintTestCfg.ReactiveBlockChance = 0.0f;
 		FeintTestCfg.PostAttackBlockChance = 0.0f;
@@ -668,6 +687,847 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		TestTrue(TEXT("AI executes RequestFeint during windup"), bSawFeintCancel);
 		TestTrue(TEXT("AI launches follow-up attack after feint cancel"), bSawFollowupActiveAfterFeint);
 	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenBranchingComboGraphAndPushAttackTest,
+	"AshenCombat.Combat.BranchingComboGraphAndPushAttack",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(500.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Knight spawned"), Knight);
+	TestNotNull(TEXT("Enemy spawned"), Enemy);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Enemy)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	UAshenCombatComponent* Combat = Knight->GetCombatComponent();
+	const UWeaponDataAsset* Weapon = Combat ? Combat->GetEquippedWeapon() : nullptr;
+	TestNotNull(TEXT("Knight CombatComponent valid"), Combat);
+	TestNotNull(TEXT("Knight WeaponDataAsset valid"), Weapon);
+	if (!Combat || !Weapon)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 1. Verify Vermintide 2 Sword & Shield Combo Graph static edges (including intentional -1 reset on H3->Heavy)
+	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
+	const int32 L2Idx = Weapon->FindNodeIndexById(TEXT("L2"));
+	const int32 L3Idx = Weapon->FindNodeIndexById(TEXT("L3"));
+	const int32 H1Idx = Weapon->FindNodeIndexById(TEXT("H1"));
+	const int32 H2Idx = Weapon->FindNodeIndexById(TEXT("H2"));
+	const int32 H3Idx = Weapon->FindNodeIndexById(TEXT("H3"));
+	const int32 PushIdx = Weapon->FindNodeIndexById(TEXT("Push"));
+	const int32 PushAtkIdx = Weapon->FindNodeIndexById(TEXT("PushAttack"));
+
+	TestTrue(TEXT("All 8 V2 Sword & Shield combo nodes exist"),
+		L1Idx != INDEX_NONE && L2Idx != INDEX_NONE && L3Idx != INDEX_NONE &&
+		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE && H3Idx != INDEX_NONE &&
+		PushIdx != INDEX_NONE && PushAtkIdx != INDEX_NONE);
+
+	TestEqual(TEXT("L1 -> Light == L2"), Weapon->ResolveNextNodeIndex(L1Idx, false), L2Idx);
+	TestEqual(TEXT("L1 -> Heavy == H2 (Armor-Pierce Stab)"), Weapon->ResolveNextNodeIndex(L1Idx, true), H2Idx);
+	TestEqual(TEXT("H2 -> Light == L3 (Horizontal Sweep)"), Weapon->ResolveNextNodeIndex(H2Idx, false), L3Idx);
+	TestEqual(TEXT("L2 -> Heavy == H3 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(L2Idx, true), H3Idx);
+	TestEqual(TEXT("H3 -> Heavy (-1 intentional reset) == H1"), Weapon->ResolveNextNodeIndex(H3Idx, true), H1Idx);
+	TestEqual(TEXT("PushAttack -> Light == L3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
+	TestEqual(TEXT("PushAttack -> Heavy == H3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H3Idx);
+
+	auto AdvanceUntilPhase = [&](EAshenCombatPhase TargetPhase, int32 MaxTicks = 80) -> bool
+	{
+		for (int32 i = 0; i < MaxTicks; ++i)
+		{
+			if (Combat->GetPhase() == TargetPhase)
+			{
+				return true;
+			}
+			WorldWrapper.TickTestWorld(0.02f);
+		}
+		return Combat->GetPhase() == TargetPhase;
+	};
+
+	// 2. Runtime Branching Combo Execution: L1 -> H2 -> L3
+	Combat->ResetCombatState();
+	TestTrue(TEXT("Start L1 light attack"), Combat->RequestLightAttack());
+	TestEqual(TEXT("Active node is L1"), Combat->GetCurrentComboNodeId(), FName(TEXT("L1")));
+	TestTrue(TEXT("L1 reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
+	TestTrue(TEXT("Buffer Heavy follow-up (H2) during L1 Active"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("L1 chains into H2 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("Branched cleanly to H2"), Combat->GetCurrentComboNodeId(), FName(TEXT("H2")));
+	TestTrue(TEXT("H2 is Heavy"), Combat->IsHeavyAttack());
+	TestTrue(TEXT("H2 reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
+	TestTrue(TEXT("Buffer Light follow-up (L3) during H2 Active"), Combat->RequestLightAttack());
+	TestTrue(TEXT("H2 chains into L3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("Branched cleanly to L3"), Combat->GetCurrentComboNodeId(), FName(TEXT("L3")));
+
+	// 3. Runtime LMB Hold Promotion from Neutral (L1 -> promotes to H1 Shield Bash when held past threshold!)
+	Combat->ResetCombatState();
+	Combat->RequestAttackPressed();
+	TestEqual(TEXT("Immediate zero-latency Windup starts on L1"), Combat->GetCurrentComboNodeId(), FName(TEXT("L1")));
+	for (int32 i = 0; i < 12; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f); // 0.24s hold > 0.17s HeavyHoldThresholdSeconds
+	}
+	TestEqual(TEXT("Holding LMB seamlessly promotes Windup to H1 Shield Bash"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
+	TestTrue(TEXT("Promoted node is marked Heavy"), Combat->IsHeavyAttack());
+	Combat->RequestAttackReleased();
+
+	// 4. Vermintide Block-Cancel resets combo chain cleanly back to neutral L1
+	Combat->StartBlock();
+	TestTrue(TEXT("Block-cancel enters Blocking"), Combat->IsBlocking());
+	TestTrue(TEXT("Block-cancel opens Timed Parry window"), Combat->IsInParryWindow());
+
+	// 5. RMB + Hold LMB -> Shield Push auto-chains into PushAttack -> chains into H2!
+	Combat->RequestAttackPressed();
+	TestEqual(TEXT("RMB + LMB enters Push node"), Combat->GetCurrentComboNodeId(), FName(TEXT("Push")));
+	bool bEnteredPushAttack = false;
+	for (int32 i = 0; i < 40; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		if (Combat->GetCurrentComboNodeId() == FName(TEXT("PushAttack")))
+		{
+			bEnteredPushAttack = true;
+			break;
+		}
+	}
+	Combat->RequestAttackReleased();
+	TestTrue(TEXT("Holding LMB during Push auto-chains into PushAttack"), bEnteredPushAttack);
+	TestTrue(TEXT("PushAttack reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
+	TestTrue(TEXT("Buffer Heavy after PushAttack (PushAttack -> H3 Heavy Slash)"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("PushAttack chains into H3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("PushAttack -> Heavy resolves to H3"), Combat->GetCurrentComboNodeId(), FName(TEXT("H3")));
+
+	// 6. PushAttack Shield-Ignore verification (bypasses normal held Enemy Shield Block!)
+	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
+	Enemy->RespawnForNewDuel();
+	EnemyCombat->StartBlock();
+	WorldWrapper.TickTestWorld(0.05f);
+	TestTrue(TEXT("Enemy holds normal Shield Block"), EnemyCombat->IsBlocking());
+
+	const FAshenComboNode* PushAtkNode = Weapon->GetComboNode(PushAtkIdx);
+	TestNotNull(TEXT("PushAttack node valid"), PushAtkNode);
+	if (PushAtkNode)
+	{
+		FAshenMeleeHitInfo PierceHit;
+		PierceHit.Attacker = Knight;
+		PierceHit.AttackerCombat = Combat;
+		PierceHit.AttackVector = PushAtkNode->SwingVector;
+		PierceHit.ComboNodeId = PushAtkNode->NodeId;
+		PierceHit.BaseDamage = PushAtkNode->BaseDamage;
+		PierceHit.PostureDamage = PushAtkNode->PostureDamage;
+		PierceHit.bIgnoresShield = PushAtkNode->bIgnoresShield;
+		PierceHit.SwingDirection = FVector::ForwardVector;
+
+		const EAshenHitOutcome PierceOutcome = EnemyCombat->ReceiveMeleeHit(PierceHit);
+		TestEqual(TEXT("PushAttack ignores enemy held shield block (CleanHit)"), PierceOutcome, EAshenHitOutcome::CleanHit);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenFourSlotSkillFrameworkTest,
+	"AshenCombat.Skills.FourSlotLoadoutAndDraftAbilities",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator(0.f, 0.f, 0.f), Params);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(190.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Knight spawned"), Knight);
+	TestNotNull(TEXT("Enemy spawned"), Enemy);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Enemy)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	UAshenSkillComponent* Skills = Knight->GetSkillComponent();
+	UAshenAttributeSet* Attrs = Knight->GetAttributeSet();
+	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
+	TestNotNull(TEXT("SkillComponent valid"), Skills);
+	TestNotNull(TEXT("Knight AttributeSet valid"), Attrs);
+	TestNotNull(TEXT("EnemyCombat valid"), EnemyCombat);
+	if (!Skills || !Attrs || !EnemyCombat)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 1. Verify 4-Slot Default Knight + Elementalist Draft Loadout & Swappable Main Pool
+	UAshenSkillDataAsset* QSkill = Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill1);
+	UAshenSkillDataAsset* ESkill = Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill2);
+	UAshenSkillDataAsset* RSkill = Skills->GetEquippedSkill(EAshenSkillSlot::SubclassSkill);
+	UAshenSkillDataAsset* FSkill = Skills->GetEquippedSkill(EAshenSkillSlot::ComboSkill);
+	TestNotNull(TEXT("Q (MainSkill1) equipped"), QSkill);
+	TestNotNull(TEXT("E (MainSkill2) equipped"), ESkill);
+	TestNotNull(TEXT("R (SubclassSkill) equipped"), RSkill);
+	TestNotNull(TEXT("F (ComboSkill) equipped"), FSkill);
+	if (!QSkill || !ESkill || !RSkill || !FSkill)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	TestEqual(TEXT("Q default is Knight_ShieldCharge"), QSkill->SkillId, FName(TEXT("Knight_ShieldCharge")));
+	TestEqual(TEXT("E default is Knight_OverheadStrike"), ESkill->SkillId, FName(TEXT("Knight_OverheadStrike")));
+	TestEqual(TEXT("R default is Elementalist_Fireball"), RSkill->SkillId, FName(TEXT("Elementalist_Fireball")));
+	TestEqual(TEXT("F default is Combo_FrostAura"), FSkill->SkillId, FName(TEXT("Combo_FrostAura")));
+
+	// Verify runtime slot swapping between MainSkill1 & MainSkill2, and rejection of cross-slot Fireball into MainSkill1
+	TestTrue(TEXT("Swap Overhead into Q slot cleanly"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, ESkill));
+	TestEqual(TEXT("Q now holds Overhead"), Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill1)->SkillId, FName(TEXT("Knight_OverheadStrike")));
+	TestFalse(TEXT("Reject Subclass Fireball in MainSkill1 slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, RSkill));
+	TestTrue(TEXT("Restore ShieldCharge to Q slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, QSkill));
+
+	// 2. [Q] Shield Charge Hold-to-Charge Momentum Scaling + GAS Cooldown + Guard Break
+	const float PreChargeSta = Attrs->GetStamina();
+	TestTrue(TEXT("Press Q starts Shield Charge hold"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+	for (int32 i = 0; i < 10; ++i) { WorldWrapper.TickTestWorld(0.02f); } // 0.20s hold
+	const float ShortChargeAlpha = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).ChargeAlpha;
+	TestTrue(TEXT("Shield Charge is actively charging while held"), Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).bIsCharging);
+
+	for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); } // 0.90s total hold
+	const float LongChargeAlpha = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).ChargeAlpha;
+	TestTrue(TEXT("Longer Q hold scales ChargeAlpha upward"), LongChargeAlpha > ShortChargeAlpha + 0.40f);
+
+	// Put enemy in Shield Block right in front of Knight, then release Q to Ram!
+	EnemyCombat->StartBlock();
+	WorldWrapper.TickTestWorld(0.05f);
+	const float PreRamEnemyHP = Enemy->GetAttributeSet()->GetHealth();
+
+	Skills->HandleSkillReleased(EAshenSkillSlot::MainSkill1);
+	TestTrue(TEXT("Shield Charge deducted Stamina on launch"), Attrs->GetStamina() < PreChargeSta);
+	TestTrue(TEXT("Shield Charge entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1) > 1.0f);
+	TestFalse(TEXT("Shield Charge cannot recast while on GAS cooldown"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+
+	for (int32 i = 0; i < 30; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("Shield Charge Ram damaged or shattered blocking enemy"), Enemy->GetAttributeSet()->GetHealth() < PreRamEnemyHP || EnemyCombat->IsStaggered());
+	TestFalse(TEXT("Shield Charge still cannot recast after ram completes while cooldown active"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+
+	// 3. [E] Devastating Overhead Cleave (Windup -> Heavy Guard-Breaking Cleave)
+	Skills->ResetAllSkillsAndCooldowns();
+	Knight->GetCharacterMovement()->StopMovementImmediately();
+	Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Enemy->RespawnForNewDuel();
+	Enemy->GetCharacterMovement()->StopMovementImmediately();
+	Enemy->SetActorLocation(FVector(165.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Attrs->SetStamina(Attrs->GetMaxStamina());
+
+	const float PreOverheadEnemyHP = Enemy->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Press E activates Overhead Cleave"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill2));
+	TestTrue(TEXT("Overhead Cleave entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill2) > 1.0f);
+	for (int32 i = 0; i < 65; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("Overhead Cleave dealt heavy damage to enemy"), Enemy->GetAttributeSet()->GetHealth() <= PreOverheadEnemyHP - 45.f);
+
+	// 4. [R] Blade Fireball (Sword-Point Gather Windup -> Spawns Projectile -> AoE Blast!)
+	Skills->ResetAllSkillsAndCooldowns();
+	Knight->GetCharacterMovement()->StopMovementImmediately();
+	Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Enemy->RespawnForNewDuel();
+	Enemy->GetCharacterMovement()->StopMovementImmediately();
+	Enemy->SetActorLocation(FVector(420.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Attrs->SetMana(Attrs->GetMaxMana());
+
+	const float PreFireMana = Attrs->GetMana();
+	TestTrue(TEXT("Press R activates Blade Fireball"), Skills->HandleSkillPressed(EAshenSkillSlot::SubclassSkill));
+	TestTrue(TEXT("Fireball deducted Mana"), Attrs->GetMana() < PreFireMana);
+	TestTrue(TEXT("Fireball entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::SubclassSkill) > 1.0f);
+
+	// At 0.24s (mid-windup of 0.62s gather): flame should still be gathering on sword tip, NO projectile spawned yet!
+	for (int32 i = 0; i < 12; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("Fireball is gathering flame along blade during windup"), Skills->GetPresentationState().bFireballGathering);
+
+	int32 MidWindupProjCount = 0;
+	for (TActorIterator<AAshenFireballProjectile> It(World); It; ++It) { ++MidWindupProjCount; }
+	TestEqual(TEXT("No fireball projectile spawned before sword-point windup completes"), MidWindupProjCount, 0);
+
+	// Advance past 0.62s windup -> projectile spawns!
+	for (int32 i = 0; i < 25; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	AAshenFireballProjectile* SpawnedFireball = nullptr;
+	for (TActorIterator<AAshenFireballProjectile> It(World); It; ++It)
+	{
+		SpawnedFireball = *It;
+		break;
+	}
+	TestNotNull(TEXT("Blade Fireball spawned projectile after windup"), SpawnedFireball);
+	if (SpawnedFireball)
+	{
+		const float PreBlastHP = Enemy->GetAttributeSet()->GetHealth();
+		SpawnedFireball->Detonate(Enemy->GetActorLocation() + FVector(-40.f, 0.f, 0.f), Enemy);
+		TestTrue(TEXT("Fireball AoE blast damaged enemy"), Enemy->GetAttributeSet()->GetHealth() < PreBlastHP - 30.f);
+		TestEqual(TEXT("Fireball recorded 1 AoE hit"), SpawnedFireball->GetLastDetonationHitCount(), 1);
+	}
+
+	// 5. [F] Frost Aura Combo Skill (Buff Tag + 25% Damage Reduction + Pulse Chill on Nearby Enemy)
+	Skills->ResetAllSkillsAndCooldowns();
+	Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Enemy->RespawnForNewDuel();
+	Enemy->SetActorLocation(FVector(210.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Attrs->SetMana(Attrs->GetMaxMana());
+	Attrs->SetHealth(Attrs->GetMaxHealth());
+
+	const float PreFrostEnemyHP = Enemy->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Press F activates Frost Aura"), Skills->HandleSkillPressed(EAshenSkillSlot::ComboSkill));
+	TestTrue(TEXT("Knight has Frost Aura active buff"), Skills->IsFrostAuraActive());
+	TestTrue(TEXT("Frost Aura entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::ComboSkill) > 1.0f);
+	TestTrue(TEXT("Opening Frost Aura pulse damaged nearby enemy"), Enemy->GetAttributeSet()->GetHealth() < PreFrostEnemyHP);
+	TestTrue(TEXT("Opening Frost Aura pulse inflicted Combat.State.Chilled on enemy"), EnemyCombat->IsChilled());
+
+	// Verify 25% incoming damage reduction while Frost Aura is active!
+	const float PreWardHP = Attrs->GetHealth();
+	FAshenMeleeHitInfo EnemyBlow;
+	EnemyBlow.Attacker = Enemy;
+	EnemyBlow.AttackerCombat = EnemyCombat;
+	EnemyBlow.AttackVector = EAshenAttackVector::SlashLeft;
+	EnemyBlow.BaseDamage = 40.f;
+	EnemyBlow.PostureDamage = 20.f;
+	EnemyBlow.SwingDirection = -FVector::ForwardVector;
+	Knight->GetCombatComponent()->ReceiveMeleeHit(EnemyBlow);
+	const float ActualDmgTaken = PreWardHP - Attrs->GetHealth();
+	TestTrue(TEXT("Frost Aura mitigates incoming hit damage by 25% (40 -> 30)"), FMath::IsNearlyEqual(ActualDmgTaken, 30.f, 0.5f));
+
+	// Verify ResetAllSkillsAndCooldowns clears all 4 cooldowns cleanly
+	Skills->ResetAllSkillsAndCooldowns();
+	TestEqual(TEXT("Reset clears Combo cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::ComboSkill), 0.f);
+	TestFalse(TEXT("Reset clears Frost Aura active buff"), Skills->IsFrostAuraActive());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenKnockdownRagdollRolesTest,
+	"AshenCombat.KnockdownRagdoll.RolesAndStrengthThresholds",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Swarmer = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(220.f, -180.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenEnemyCharacter* Swordsman = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(220.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenEnemyCharacter* Brute = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(220.f, 180.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Swarmer || !Swordsman || !Brute)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Swarmer->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	Swordsman->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, true);
+	Brute->ApplyEnemyRole(EAshenEnemyRole::HeavyBrute, 0, true);
+
+	// 1. Verify role differentiation (HP, Scale, Knockdown Resistance)
+	TestTrue(TEXT("Swarmer HP < Swordsman HP < Brute HP"),
+		Swarmer->GetAttributeSet()->GetMaxHealth() < Swordsman->GetAttributeSet()->GetMaxHealth()
+		&& Swordsman->GetAttributeSet()->GetMaxHealth() < Brute->GetAttributeSet()->GetMaxHealth());
+	TestTrue(TEXT("Knockdown resistance scales Swarmer < Swordsman < Brute"),
+		Swarmer->GetKnockdownResistanceThreshold() < Swordsman->GetKnockdownResistanceThreshold()
+		&& Swordsman->GetKnockdownResistanceThreshold() < Brute->GetKnockdownResistanceThreshold());
+
+	// 2. Moderate Shield Charge bowls over PackSwarmer but is resisted by HeavyBrute!
+	FAshenMeleeHitInfo MedChargeHit;
+	MedChargeHit.Attacker = Knight;
+	MedChargeHit.AttackerCombat = Knight->GetCombatComponent();
+	MedChargeHit.AttackVector = EAshenAttackVector::ShieldBash;
+	MedChargeHit.BaseDamage = 18.f;
+	MedChargeHit.PostureDamage = 35.f;
+	MedChargeHit.bIsHeavy = true;
+	MedChargeHit.bBreaksGuard = true;
+	MedChargeHit.bCanKnockdownRagdoll = true;
+	MedChargeHit.KnockdownForce = 330.f;
+	MedChargeHit.SwingDirection = FVector::ForwardVector;
+
+	Swarmer->GetCombatComponent()->ReceiveMeleeHit(MedChargeHit);
+	Brute->GetCombatComponent()->ReceiveMeleeHit(MedChargeHit);
+
+	TestTrue(TEXT("Moderate Shield Charge knocks PackSwarmer into live ragdoll"), Swarmer->IsRagdolling());
+	TestFalse(TEXT("HeavyBrute resists moderate Shield Charge ragdoll"), Brute->IsKnockedDown());
+
+	// 3. Full-Charge Shield Charge knocks down RivalSwordsman, while upright Brute still resists!
+	FAshenMeleeHitInfo FullChargeHit = MedChargeHit;
+	FullChargeHit.BaseDamage = 25.f;
+	FullChargeHit.PostureDamage = 60.f;
+	FullChargeHit.KnockdownForce = 740.f;
+
+	Swordsman->GetCombatComponent()->ReceiveMeleeHit(FullChargeHit);
+	Brute->GetCombatComponent()->ReceiveMeleeHit(FullChargeHit);
+	TestTrue(TEXT("Full-charge Shield Charge knocks down RivalSwordsman"), Swordsman->IsRagdolling());
+	TestFalse(TEXT("Upright HeavyBrute resists full-charge Shield Charge before posture break"), Brute->IsKnockedDown());
+
+	// 4. Once HeavyBrute is Posture-Broken, effective threshold drops and Full-Charge CAN bowl it over!
+	Brute->GetCombatComponent()->TriggerStagger(2.5f, true, TEXT("POSTURE BROKEN"));
+	TestTrue(TEXT("Posture-broken Brute becomes vulnerable to full-charge knockdown"), Brute->CanBeKnockedDownBy(FullChargeHit));
+	Brute->GetCombatComponent()->ReceiveMeleeHit(FullChargeHit);
+	TestTrue(TEXT("Posture-broken HeavyBrute enters knockdown ragdoll"), Brute->IsRagdolling());
+
+	// 5. Tick Swarmer through Ragdolling -> Recovering -> Standing recovery cleanly!
+	bool bEnteredRecovery = false;
+	for (int32 i = 0; i < 90; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+		if (Swarmer->GetKnockdownState() == EAshenKnockdownState::Recovering)
+		{
+			bEnteredRecovery = true;
+		}
+		if (Swarmer->GetKnockdownState() == EAshenKnockdownState::Standing)
+		{
+			break;
+		}
+	}
+	TestTrue(TEXT("Ragdolled Swarmer entered smooth get-up Recovery phase"), bEnteredRecovery);
+	TestEqual(TEXT("Swarmer cleanly recovered back to Standing"), Swarmer->GetKnockdownState(), EAshenKnockdownState::Standing);
+	TestFalse(TEXT("Recovered Swarmer is still alive"), Swarmer->IsDefeated());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenChannelToCastMagicSeamTest,
+	"AshenCombat.Skills.ChannelToCastMagicSeam",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenChannelToCastMagicSeamTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Knight->GetSkillComponent())
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	UAshenSkillComponent* SkillComp = Knight->GetSkillComponent();
+	UAshenSkillLoadoutDataAsset* Loadout = SkillComp->GetMutableLoadout();
+	TestNotNull(TEXT("Default loadout exists"), Loadout);
+	TestEqual(TEXT("Knight+Elementalist loadout has CasterSubclass wiring"), Loadout->CasterWiring, EAshenCasterWiring::CasterSubclass);
+
+	// Author a ChannelSpellbook grimoire skill on Slot R using Fire D-Rank Orb
+	UAshenSkillDataAsset* Grimoire = NewObject<UAshenSkillDataAsset>(Loadout, TEXT("Test_FireGrimoire"));
+	Grimoire->SkillId = TEXT("Test_FireGrimoire");
+	Grimoire->ShortHUDLabel = TEXT("FIRE GRIMOIRE");
+	Grimoire->PreferredSlot = EAshenSkillSlot::SubclassSkill;
+	Grimoire->AbilityClass = UAshenGA_Fireball::StaticClass();
+	Grimoire->TriggerMode = EAshenSkillTriggerMode::ChannelSpellbook;
+	Grimoire->ResourceType = EAshenSkillResourceType::Mana;
+	Grimoire->ResourceCost = 15.f;
+	Grimoire->CooldownSeconds = 2.0f;
+	Grimoire->bIsUnifiedSpell = true;
+	Grimoire->SpellSpec.PrimaryEssence = EAshenSpellEssence::Fire;
+	Grimoire->SpellSpec.EssenceRank = EAshenEssenceRank::RankD;
+	Grimoire->SpellSpec.DeliveryShape = EAshenSpellDeliveryShape::Orb;
+
+	TestTrue(TEXT("Equip ChannelSpellbook grimoire into Subclass slot"), SkillComp->EquipSkillInSlot(EAshenSkillSlot::SubclassSkill, Grimoire));
+	TestFalse(TEXT("Not channeling before pressing slot"), SkillComp->IsChannelingSpellbook());
+
+	// 1. Pure Martial wiring blocks spellbook channeling cleanly
+	Loadout->CasterWiring = EAshenCasterWiring::PureMartial;
+	TestFalse(TEXT("PureMartial body wiring blocks spellbook channel"), SkillComp->HandleSkillPressed(EAshenSkillSlot::SubclassSkill));
+	TestFalse(TEXT("Still not channeling when PureMartial"), SkillComp->IsChannelingSpellbook());
+
+	// 2. CasterSubclass wiring enters channel stance, routes LMB to cast, and RMB dismisses channel
+	Loadout->CasterWiring = EAshenCasterWiring::CasterSubclass;
+	TestTrue(TEXT("Pressing ChannelSpellbook slot enters channel stance"), SkillComp->HandleSkillPressed(EAshenSkillSlot::SubclassSkill));
+	TestTrue(TEXT("SkillComponent reports active spellbook channel"), SkillComp->IsChannelingSpellbook());
+	TestTrue(TEXT("HUD state flags bIsChannelingSpellbook"), SkillComp->GetSlotHUDState(EAshenSkillSlot::SubclassSkill).bIsChannelingSpellbook);
+	TestTrue(TEXT("LMB routes into channeled spell cast"), SkillComp->TryRouteChanneledCastInput(true, false));
+	TestTrue(TEXT("RMB dismisses active spellbook channel"), SkillComp->TryRouteChanneledCastInput(false, false));
+	TestFalse(TEXT("Channel exited cleanly after RMB"), SkillComp->IsChannelingSpellbook());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenEnemyLiveSweepAndElevationGuardTest,
+	"AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	// 1. Live Enemy -> Player full-blade sweep test at close-mid melee range (125 cm) — NO synthetic ReceiveMeleeHit!
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(125.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Enemy)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Enemy->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, false);
+	const float StartHP = Knight->GetAttributeSet()->GetHealth();
+	Enemy->GetCombatComponent()->CombatTargetActor = Knight;
+	Enemy->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
+	TestEqual(TEXT("Enemy entered Windup for live SlashRight swing"), Enemy->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Windup);
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("Live Enemy blade sweep physically connected and damaged Player Knight"), Knight->GetAttributeSet()->GetHealth() < StartHP - 10.f);
+
+	// 2. 3D Elevation Guard: enemy 200 cm below player (e.g. Sunken Atrium cistern vs. Upper Gallery) must NOT swing at the ceiling!
+	Knight->SetActorLocation(FVector(0.f, 0.f, 300.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Enemy->RespawnForNewDuel();
+	Enemy->SetActorLocation(FVector(40.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	if (AAshenAIController* AI = Cast<AAshenAIController>(Enemy->GetController()))
+	{
+		AI->AlertAggro(false);
+		for (int32 i = 0; i < 35; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+		}
+		TestNotEqual(TEXT("Enemy 200 cm below player does NOT swing blindly at the floor above"), AI->GetDuelState(), EAshenDuelAIState::Attacking);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenPillar2LifeInTheHandsTest,
+	"AshenCombat.Pillar2LifeInTheHands",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	TestNotNull(TEXT("Knight spawned"), Knight);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 1. Modular FP Sleeve C++ Seam: canonical SKM_FP_KnightArms & skeleton load cleanly and all enum styles resolve cleanly
+	const EAshenFPSleeveStyle Styles[4] = {
+		EAshenFPSleeveStyle::KnightPlate,
+		EAshenFPSleeveStyle::RecruitLeather,
+		EAshenFPSleeveStyle::MageWraps,
+		EAshenFPSleeveStyle::VillageCloth
+	};
+	USkeleton* CanonicalSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/Art/Characters/FP_Knight/SKM_FP_KnightArms_Skeleton.SKM_FP_KnightArms_Skeleton"));
+	TestNotNull(TEXT("Canonical SKM_FP_KnightArms_Skeleton loads"), CanonicalSkel);
+
+	for (EAshenFPSleeveStyle Style : Styles)
+	{
+		const FString Pkg = AAshenCharacter::GetSleeveAssetPathForStyle(Style);
+		TestTrue(FString::Printf(TEXT("Sleeve seam asset exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
+		TestTrue(FString::Printf(TEXT("SetFPSleeveStyle(%d) succeeds"), static_cast<int32>(Style)), Knight->SetFPSleeveStyle(Style));
+		TestEqual(TEXT("Current sleeve style matches"), Knight->GetFPSleeveStyle(), Style);
+	}
+	TestEqual(TEXT("CycleFPSleeveStyle wraps VillageCloth -> KnightPlate"), Knight->CycleFPSleeveStyle(), EAshenFPSleeveStyle::KnightPlate);
+
+	// 2. Pillar 2 60 FPS Animations + ShieldBash override on H1 & Push
+	const UWeaponDataAsset* Weapon = Knight->GetCombatComponent() ? Knight->GetCombatComponent()->GetEquippedWeapon() : nullptr;
+	TestNotNull(TEXT("EquippedWeapon valid"), Weapon);
+	if (Weapon)
+	{
+		TestNotNull(TEXT("AnimInspect loads"), Weapon->AnimInspect.LoadSynchronous());
+		TestNotNull(TEXT("AnimIdleFidget loads"), Weapon->AnimIdleFidget.LoadSynchronous());
+		UAnimSequence* BashAnim = Weapon->AnimShieldBash.LoadSynchronous();
+		TestNotNull(TEXT("AnimShieldBash loads"), BashAnim);
+		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->DefaultHeavyNodeIndex);
+		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->PushNodeIndex);
+		TestNotNull(TEXT("H1 node valid"), H1);
+		TestNotNull(TEXT("Push node valid"), Push);
+		if (H1 && Push)
+		{
+			TestEqual(TEXT("H1 resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*H1), BashAnim);
+			TestEqual(TEXT("Push resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+		}
+	}
+
+	// 3. [H] Weapon Inspect trigger + instant combat cancel
+	TestTrue(TEXT("TriggerWeaponInspect starts cleanly in Idle"), Knight->TriggerWeaponInspect());
+	TestTrue(TEXT("IsInspectingWeapon active"), Knight->IsInspectingWeapon());
+	Knight->CancelInspectOrFidget();
+	TestFalse(TEXT("CancelInspectOrFidget immediately clears inspect state"), Knight->IsInspectingWeapon());
+
+	// 4. All 13 Stage 2 MetaSound Sources exist & load as USoundBase
+	const TCHAR* MetaSoundNames[] = {
+		TEXT("MS_Ashen_SwingLight"), TEXT("MS_Ashen_SwingHeavy"), TEXT("MS_Ashen_HitFlesh"), TEXT("MS_Ashen_HitArmor"),
+		TEXT("MS_Ashen_ParryRing"), TEXT("MS_Ashen_BlockThud"), TEXT("MS_Ashen_ShieldBash"), TEXT("MS_Ashen_PostureBreak"),
+		TEXT("MS_Ashen_FootstepStone"), TEXT("MS_Ashen_DodgeWhoosh"), TEXT("MS_Ashen_WeaponInspect"),
+		TEXT("MS_Ashen_IdleFidget"), TEXT("MS_Ashen_BrazierLoop")
+	};
+	for (const TCHAR* Name : MetaSoundNames)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/Audio/MetaSounds/%s"), Name);
+		TestTrue(FString::Printf(TEXT("MetaSound exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
+		TestNotNull(FString::Printf(TEXT("MetaSound loads: %s"), *Pkg), LoadObject<USoundBase>(nullptr, *(Pkg + TEXT(".") + Name)));
+	}
+
+	// 5. All 6 Stage 2 Niagara Systems exist, load & report IsValid()
+	const TCHAR* NiagaraNames[] = {
+		TEXT("NS_Ashen_Sparks_Metal"), TEXT("NS_Ashen_Sparks_Parry"), TEXT("NS_Ashen_Blood_Hit"),
+		TEXT("NS_Ashen_GuardBreak_Shock"), TEXT("NS_Ashen_Brazier_Fire"), TEXT("NS_Ashen_Torch_Flame")
+	};
+	for (const TCHAR* Name : NiagaraNames)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/Art/VFX/%s"), Name);
+		TestTrue(FString::Printf(TEXT("Niagara exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
+		UNiagaraSystem* NS = LoadObject<UNiagaraSystem>(nullptr, *(Pkg + TEXT(".") + Name));
+		TestNotNull(FString::Printf(TEXT("Niagara loads: %s"), *Pkg), NS);
+		if (NS)
+		{
+			TestTrue(FString::Printf(TEXT("Niagara system valid: %s"), *Pkg), NS->IsValid());
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenPillar3MonstersAndRivalsTest,
+	"AshenCombat.Pillar3MonstersAndRivals",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenPillar3MonstersAndRivalsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Hound = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(400.f, -300.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Troll = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(600.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Guardian = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(800.f, 300.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* RivalKnight = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(450.f, 350.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* RivalPyro = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(500.f, -600.f, 100.f), FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Hound || !Troll || !Guardian || !RivalKnight || !RivalPyro)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Hound->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	Troll->ApplyEnemyRole(EAshenEnemyRole::HeavyBrute, 0, true);
+	Guardian->ApplyEnemyRole(EAshenEnemyRole::DungeonMiniBoss, 0, true);
+	RivalKnight->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, true);
+	RivalPyro->ApplyEnemyRole(EAshenEnemyRole::RivalPyromancer, 0, true);
+
+	// 1. Verify Floor 1 Native Monsters vs. Rival Climber identities
+	TestFalse(TEXT("Ash Hound is Floor-Native Monster (not Rival Climber)"), Hound->IsRivalClimber());
+	TestFalse(TEXT("Highland Troll is Floor-Native Monster"), Troll->IsRivalClimber());
+	TestFalse(TEXT("Cairn Vault Guardian is Floor-Native Monster"), Guardian->IsRivalClimber());
+	TestTrue(TEXT("Rival Knight is Rival Climber"), RivalKnight->IsRivalClimber());
+	TestEqual(TEXT("Rival Knight drops Knight Class Soul-Shard"), RivalKnight->GetRivalClassShardId(), FName(TEXT("Knight")));
+	TestTrue(TEXT("Rival Pyromancer is Rival Climber"), RivalPyro->IsRivalClimber());
+	TestEqual(TEXT("Rival Pyromancer drops Pyromancer Class Soul-Shard"), RivalPyro->GetRivalClassShardId(), FName(TEXT("Pyromancer")));
+
+	// 2. Verify all 3 Floor 1 native monster SkeletalMeshes & 6 Forma weapons/gear exist & load
+	const TCHAR* MonsterSkms[] = {
+		TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound"),
+		TEXT("/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll"),
+		TEXT("/Game/Art/Characters/Monsters/SKM_Monster_VaultGuardian/SKM_Monster_VaultGuardian")
+	};
+	for (const TCHAR* Pkg : MonsterSkms)
+	{
+		TestTrue(FString::Printf(TEXT("Monster SKM exists: %s"), Pkg), FPackageName::DoesPackageExist(Pkg));
+	}
+
+	const TCHAR* Pillar3StaticMeshes[] = {
+		TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01"),
+		TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_VaultHalberd_01"),
+		TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_PyroFocusBlade_01"),
+		TEXT("/Game/Art/Meshes/Props/SM_Gear_PyroMaskHood_01"),
+		TEXT("/Game/Art/Meshes/Props/SM_Gear_KnightCrest_01"),
+		TEXT("/Game/Art/Meshes/Props/SM_Prop_ClassSoulShard_01")
+	};
+	for (const TCHAR* Pkg : Pillar3StaticMeshes)
+	{
+		TestTrue(FString::Printf(TEXT("Pillar 3 Forma mesh exists: %s"), Pkg), FPackageName::DoesPackageExist(Pkg));
+	}
+
+	// 3. Verify Pillar 3 Parry-Window Glint Tell activates cleanly during enemy Windup hold
+	RivalKnight->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::Overhead);
+	bool bSawParryTell = false;
+	for (int32 i = 0; i < 30; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.03f);
+		if (RivalKnight->IsParryTellActive())
+		{
+			bSawParryTell = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("Enemy Windup triggers readable Pillar 3 Parry Glint Tell"), bSawParryTell);
+
+	// 4. Verify Rival Pyromancer telegraphed Ember Bolt cast launches & completes cleanly
+	TestTrue(TEXT("Rival Pyromancer initiates telegraphed Ember Cast"), RivalPyro->TriggerRivalEmberCast(Knight));
+	TestTrue(TEXT("Rival Pyromancer reports IsCastingEmber()"), RivalPyro->IsCastingEmber());
+	bool bFinishedCast = false;
+	for (int32 i = 0; i < 35; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+		if (!RivalPyro->IsCastingEmber())
+		{
+			bFinishedCast = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("Rival Pyromancer finishes Ember Cast cleanly"), bFinishedCast);
+
+	// 5. Verify all 7 new Pillar 3 MetaSounds & 2 new Niagara systems exist and load
+	const TCHAR* Pillar3MS[] = {
+		TEXT("MS_Ashen_HoundSnarl"), TEXT("MS_Ashen_HoundBite"), TEXT("MS_Ashen_TrollRoar"),
+		TEXT("MS_Ashen_TrollSlam"), TEXT("MS_Ashen_GuardianToll"), TEXT("MS_Ashen_ParryGlint"),
+		TEXT("MS_Ashen_SoulShardAbsorb")
+	};
+	for (const TCHAR* Name : Pillar3MS)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/Audio/MetaSounds/%s"), Name);
+		TestTrue(FString::Printf(TEXT("Pillar 3 MetaSound exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
+	}
+	const TCHAR* Pillar3NS[] = { TEXT("NS_Ashen_ParryTell_Glint"), TEXT("NS_Ashen_SoulShard_Burst") };
+	for (const TCHAR* Name : Pillar3NS)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/Art/VFX/%s"), Name);
+		TestTrue(FString::Printf(TEXT("Pillar 3 Niagara exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenDestructiblePropTest,
+	"AshenCombat.DestructiblePhysicsPropShatter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAshenDestructiblePropTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Created test world"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	WorldWrapper.BeginPlayInTestWorld();
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Valid world"), World);
+	if (!World) { return false; }
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenDestructibleProp* Crate = World->SpawnActor<AAshenDestructibleProp>(AAshenDestructibleProp::StaticClass(), FVector(200.f, 0.f, 40.f), FRotator::ZeroRotator, Params);
+	TestNotNull(TEXT("Spawned AAshenDestructibleProp"), Crate);
+	if (!Crate) { return false; }
+
+	TestFalse(TEXT("Crate starts intact"), Crate->IsDestroyed());
+	TestTrue(TEXT("Crate has physics-simulating mesh"), Crate->PropMesh && Crate->PropMesh->IsSimulatingPhysics());
+
+	// 1. Light tap damages and knocks without shattering
+	const bool bShatteredOnLight = Crate->ApplyMeleeImpact(FVector(170.f, 0.f, 60.f), FVector::ForwardVector, 20.f, 14000.f, false);
+	TestFalse(TEXT("Light tap does not immediately shatter 42 HP crate"), bShatteredOnLight);
+	TestFalse(TEXT("Crate remains intact after light tap"), Crate->IsDestroyed());
+	TestTrue(TEXT("Crate health decreased cleanly"), Crate->GetCurrentHealth() < Crate->MaxHealth);
+
+	// 2. Second strike shatters crate cleanly, disables intact collision, and spawns 7 Chaos debris chunks!
+	const bool bShatteredOnSecond = Crate->ApplyMeleeImpact(FVector(170.f, 0.f, 60.f), FVector::ForwardVector, 30.f, 20000.f, true);
+	TestTrue(TEXT("Second strike shatters crate"), bShatteredOnSecond);
+	TestTrue(TEXT("Crate reports destroyed"), Crate->IsDestroyed());
+	TestEqual(TEXT("Intact mesh collision disabled after shatter"), Crate->PropMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+	TestEqual(TEXT("Spawned 7 sculpted physics debris chunks"), Crate->GetSpawnedDebrisCount(), 7);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

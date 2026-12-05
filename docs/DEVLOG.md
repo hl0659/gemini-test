@@ -1,81 +1,70 @@
 # Ashen Spire — Development Log (Active Window)
 
-> Keeps the **most recent 2–3 sessions** only (~4–6 KB cap). Older entries live in `docs/DEVLOG_ARCHIVE.md`.
+> Keeps the **most recent 2–3 sessions** only (~4–8 KB cap). Older entries live in `docs/DEVLOG_ARCHIVE.md`.
 
 ---
 
-## 2026-12-03 — Session 5: Agent-Native Pipeline Upgrade (EngineWire 0.6.0, Material Maker MCP, CoACD/PBR/Insights CLIs & Blender Shared Libs)
+## 2026-12-04 — Session 19: Visual Baseline Gates 1 & 2 — Enclosed Ceiling/Portal (`L_DungeonGym_v3`) + Forged Iron/Wood Props & 16 m Backlit Corridor (`L_DungeonGym_v4`)
 
 ### What Changed
-- **EngineWire `v0.6.0` UE 5.8 MCP Plugin (`Plugins/EngineWire/`):** Downloaded official `EngineWire-plugin-0.6.0.zip`, enabled as Editor-only plugin in `AshenSpire.uproject`, configured `[/Script/EngineWire.EngineWireSettings]` (`bEnableNativeMCP=True`, `NativeMCPPort=3000`, `ListenPorts=8090,8091`) in `Config/DefaultGame.ini`, compiled cleanly against UE 5.8, and wired `unreal-engine` (`npx -y unreal-engine-mcp-server`) into `~/.gemini/config/mcp_config.json`.
-- **Material Maker MCP `v0.11.0` (`e:\Tools\Tool-MaterialMaker-MCP` + `e:\Tools\material-maker` + `E:\Tools\godot\Godot_v4.7.2-stable_win64_console.exe`):** Cloned Material Maker (with `steam_appid.txt = 4110830`), built Godot class cache via `--headless --import --quit`, installed `mm-mcp` venv, and wired `material-maker` into `~/.gemini/config/mcp_config.json` (outputs to `ArtSource/MaterialMaker/`).
-- **In-Repo Agent Pipeline CLI Toolkit (`tools/pipeline/` + `tools/run_checks.ps1`):**
-  - `tools/pipeline/pack_pbr.py` — Deterministic OpenGL→DirectX normal flip, `ARM` channel packing, and dark-fantasy Lumen albedo calibration (`forged_steel`, `wrought_iron`, `aged_bronze`, `worn_leather`, `stone_ashlar`, `aged_oak`).
-  - `tools/pipeline/make_ucx.py` — Headless SIGGRAPH **CoACD** convex collision hull generator (`UCX_<Name>_01..NN`) + `pymeshlab`/`xatlas` cleanup & UV unwrap.
-  - `tools/pipeline/socket_contract.json` — Canonical UE 5.8 coordinate, pivot, scale, and socket facing contract (`shield_l_socket` front = `+Y`).
-  - `tools/pipeline/fetch_cc0.py` — Zero-auth Poly Haven CC0 texture & HDRI search/downloader.
-  - `tools/pipeline/profile_insights.py` — Headless `UnrealInsights.exe -NoUI -AutoQuit` `.utrace` CSV parser & 100–120+ FPS budget gate.
-  - `tools/run_checks.ps1` — One-command quiet Cold UBT Build + `Automation RunTests AshenCombat` runner.
-- **Shared Blender Library (`tools/blender/lib/`):** Extracted `ue5_fbx_export.py` (enforces 1:1 cm + `60 FPS` restore), `rigid_armor.py` (rigid plate binding & contract audit), and `socket_preview.py` (mounted weapon/shield orientation render).
-- **C++ Code Intelligence & Docs:** Generated `compile_commands.json` (`744 KB`) via UBT `-mode=GenerateClangDatabase`, verified `clangd 23.1.7` (`C:\Program Files\LLVM\bin\clangd.exe`), updated `.gitignore`, `docs/CODEBASE_MAP.md`, `docs/TECH_BLUEPRINT.md`, and `docs/ASSET_SPEC.md`.
-- **Gaea 3.0 Swarm Terrain CLI (`tools/pipeline/gaea_build.py`):** Verified `C:\Program Files\QuadSpinner\Gaea 3\Gaea.Swarm.exe` (`3.0.0.2820`) and built a headless JSON-reporting wrapper for Milestone 2 Landscape heightmaps & erosion/slope splatmaps (avoided Hayba 0.4.2's UE 5.9 plugin conflict since `hayba-bake-terrain` was removed upstream).
-- **Local RTX 4080 AI Worker (`tools/local_ai/.venv`, PyTorch `2.14.1+cu126`):** Verified Hugging Face auth (`mottzzy`) with HTTP 200 access to all 7 gated/open repos (`declare-lab/TangoFlux`, `stabilityai/stable-audio-open-1.0`, `Ubisoft/ubisoft-laforge-chord`, `meta-llama/Meta-Llama-3-8B-Instruct`, `nvidia/Kimodo-SOMA-RP-v1`, `Isabellaliu/RigAnything`, `hkchengrex/MMAudio`), cloned all 5 inference repos into `e:\Tools\local_ai_repos\`, and built 4 unified headless CLIs (`sfx_gen.py`, `pbr_from_img.py`, `auto_rig.py`, `motion_gen.py`).
+- Established a 3-gate Visual Baseline sequence with user alignment (preserving genuinely oppressive early-level darkness to reward future `Perception` / darkvision progression).
+- **Gate 1 — Enclosure (`tools/blender/build_dungeon_enclosure_v3.py`, `tools/ue5_build_dungeon_gym_v3.py`, `/Game/Maps/L_DungeonGym_v3`, `$0` Meshy credits):**
+  - Sculpted & verified `SM_DungeonV3_Ceiling_400` (`10,906` tris, tileable Voronoi bedrock soffit + sagging cracked transverse megalith vault rib + `MI_DungeonV3_CeilingBedrock`) and `SM_DungeonV3_DoorArch_400` (`13,812` tris, `74 cm` thick crumbling megalith portal, slipped keystone, iron hinge pintles, `0` walkable-core obstructions) with an auto-possessed playable `AAshenCharacter` (`GameModeBase`). **User Live PIE Sign-Off PASSED (2026-12-04).**
+- **Gate 2 — Non-Stone Material Baseline, Real 3D Mantaflow Torch Fire Flipbook, Destructible Physics Crates & Lean Iteration Harness (`tools/lib/ue5_gym_common.py`, `tools/blender/sim_torch_fire_flipbook.py`, `tools/ue5_build_dungeon_gym_v6.py`, `/Game/Maps/L_DungeonGym_v6`, `$0` Meshy credits):**
+  - Codified 4 Look-Dev & VFX iteration guardrails in `AGENTS.md` and extracted shared gym boilerplate into `tools/lib/ue5_gym_common.py` (shrinking `ue5_build_dungeon_gym_v6.py` from `851 → 154` lines).
+  - Replaced procedural scrolling-ribbon fire with a real **Blender 5.2 Mantaflow `res=96` 3D fluid-simulated looping `8×8` (`2048×2048` RGBA) torch fire flipbook** (`T_Ashen_VFX_TorchFire_8x8`) rendered noise-free on RTX 4080 Cycles OptiX (`Emission + Volume Absorption`), driven by **`M_Ashen_TorchFire_Flipbook`** (2 compact HLSL `Custom` nodes: smooth dual-frame SubUV blending + cylindrical Z-axis camera billboarding on 2-tri `SM_DungeonV6_TorchFlameQuad`) mounted on **`AAshenTorchActor`** (`Source/AshenWorld/`) with blackened forged-iron sconce, 9 jagged charred coals (`M_Ashen_CharredCoals`), `NS_Ashen_Torch_Embers`, organic flicker, and soft `16 cm` non-blowout lights (`13.5 cd @ 2040K` doorway, `11.0 cd @ 1950K` spooky far end of `16 m` corridor).
+  - Built **`AAshenDestructibleProp`** (`Source/AshenCombat/`, wired into `UAshenCombatComponent` & `AAshenFireballProjectile`) with Chaos `UCX` physics collision on `SM_DungeonV5_WoodenCrate_01` and 4 sculpted splintered oak/iron debris chunks (`SM_DungeonV5_CrateDebris_01..04`) spawning 7 physical splinters on shatter.
 
 ### How It Was Verified
-- **EngineWire 0.6.0 + AshenSpire Cold UBT Build & Tests (`tools/run_checks.ps1`):** `AshenSpireEditor Win64 Development` succeeded in `154.93s` (`0` errors) and `Automation RunTests AshenCombat` passed **6/6** tests (`Success`). Live `unreal-engine` (EngineWire) and `material-maker` (55-material cookbook) MCP servers verified responsive in chat.
-- **Material Maker MCP (`smoke/smoke_mcp.py`):** `SMOKE PASS` — rendered 4 PBR maps (`albedo`, `heightmap`, `normal`, `orm`) via `Godot_v4.7.2-stable_win64_console.exe`.
-- **Pipeline CLI Smoke Tests:** `fetch_cc0.py search`, `make_ucx.py` (8 clean CoACD `UCX_*` hulls on concave test mesh), and `pack_pbr.py` (`forged_steel` preset calibrated bright tan luma `0.506 → 0.2935` + DirectX flip) all returned `PASS`.
-- **RTX 4080 Live GPU Inference Smoke Test (`sfx_gen.py --engine tangoflux`):** Generated 3-second 44.1 kHz stereo `ArtSource/Audio/SFX_Smoke_SteelParry.wav` (`529,244 bytes`) in **`1.5s`** (`19.32 it/s`) on NVIDIA GeForce RTX 4080.
-- **Clang DB & `clangd`:** UBT generated `e:\AshenSpire\compile_commands.json` (`744,688 bytes`) in `9.02s`; `clangd 23.1.7` verified on disk.
+- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests**, including `AshenCombat.DestructiblePhysicsPropShatter`).
+- `tools/blender/sim_torch_fire_flipbook.py` + `tools/run_dungeon_gym_v6.ps1`: **PASS** (`0` SM6 / `0` save errors; directly verified both the 4-frame fluid motion strip `Saved/QA/TorchFireFlipbook_4frame_strip.png` and 5 DX12 Lumen shots in `Saved/QA/DungeonGymV6/` incl. front & side close-ups). Ready for user live PIE check.
 
 ### Exact Next Step
-1. Open UE 5.8 (`AshenSpire.uproject`) so EngineWire's live editor bridge (`MCP :3000`) is connected.
-2. Immediately use the upgraded agent-native pipeline (EngineWire live Lumen PIE screenshots + `pack_pbr.py` + `rigid_armor.py` + `socket_preview.py`) to knock out the 3 Milestone 1 PIE fixes (`SM_Shield_KnightHeater_01` 180° flip, `SKM_FP_KnightArms` dark forged steel + clean grip, and `SKM_Enemy_Swordsman` modular Meshy armor), then move into combat foley (`sfx_gen.py` → MetaSounds), the **Predator / Armored Beast** (`RigAnything`), and the 3 Sensory Stat proofs (`Sight`, `Hearing`, `Perception`).
+- In a **fresh chat**, review `/Game/Maps/L_DungeonGym_v6` in PIE (relaunching Editor once if needed for `AAshenTorchActor` / `AAshenDestructibleProp` DLLs), sign off on Gate 2, and start **Gate 3** (1 character/creature readability baseline inside this exact torchlit enclosure, built cleanly on `tools/lib/ue5_gym_common.py`).
 
 ---
 
-## 2026-12-03 — Session 6: Milestone 1 Live-PIE Visual Polish Complete (Shield Flip, FP Gauntlets & Modular Meshy Enemy Knight)
+## 2026-12-04 — Session 20: Reusable `/Game/Maps/L_DungeonGym`, Method 2 4K Optical-Flow Torch Pipeline & Live In-Engine UE 5.8 `.mp4` QA
 
 ### What Changed
-- **Fixed `SM_Shield_KnightHeater_01` `180°` Z-Axis Inversion (`tools/blender/build_knight_shield.py`, `tools/blender/lib/socket_preview.py`):**
-  - Rotated the Meshy heater shield + `UCX_*` collision `180°` around `Z` to match `socket_contract.json` (`+Y` embossed front face outward, `-Y` leather enarmes/cushions inward), synced preview mount rotations in `render_fp_motion_reel.py`, `build_fp_knight_arms_anims.py`, and `build_enemy_swordsman.py`, and updated `socket_preview.py` to strip `UCX_*` meshes and auto-scale the wearer proxy.
-- **Fixed `SKM_FP_KnightArms` Finger Spiking, Palm Crumpling & `WorldGridMaterial` Slot 0 (`tools/blender/build_fp_knight_arms_anims.py`, `tools/pipeline/pack_pbr.py`, `tools/ue5_import_m1_polish.py`):**
-  - Measured actual `fp_gauntlet_v1` finger/thumb `Z_raw` geometry (previously `z > 0.044` stole the upper half of the index finger onto `thumb_03` and hard nearest-segment assignment spiked fingers under a `159°` extra curl). Replaced with exact measured `RAW_FINGER_CHAINS`, strict `Z`-lane partitioning, smooth 2-bone phalanx blending, and realistic moderate grip curl (`24–36°`) matching the sculpt's natural rest curve.
-  - Calibrated 2K `T_Ashen_GauntletMeshy_D/N(DX)/ARM` via `pack_pbr.py --preset forged_steel` (`luma 0.0509 → 0.0295`) and fixed UE 5.8 Python `FSkeletalMaterial` value-copy mutation (`set_editor_property("materials", new_mats)`) so slot 0 actually binds `/Game/Art/Materials/MI_Ashen_FP_Gauntlet` instead of `WorldGridMaterial`.
-- **Finished `SKM_Enemy_Swordsman` Modular Meshy Rival Climber Armor (`tools/blender/build_enemy_swordsman.py`, `Source/AshenCombat/Private/AshenDuelWaveDataAsset.cpp`):**
-  - Calibrated 2K `T_Ashen_EnemyKnightMeshy_D/N(DX)/ARM` (`forged_steel` preset) into `/Game/Art/Materials/MI_Ashen_RivalArmor`.
-  - Added connected-island pruning (`_keep_largest_islands`), compact `< 13 cm` cuff-only capping (eliminating jagged concave armpit/thigh saddle caps), recessed `0.76×` dark-iron (`MI_Ashen_WroughtIron`) maille undersuit, and `--skip-reel` fast iteration flag.
-  - Exported & live-imported `SKM_Enemy_Swordsman`, all 5 modular slots (`SKM_Rival_BaseBody`/`Helm`/`Cuirass`/`Arms`/`Greaves` directly in `/Game/Art/Characters/Enemy_Swordsman/` where `AshenEnemyCharacter.cpp` binds `SetLeaderPoseComponent`), 10× `60 FPS` `A_Enemy_*` anims, and Meshy dismemberment chunks (`SM_Enemy_SeveredHelm_01`, `SM_Enemy_SeveredArmR_01`).
-  - Updated Wave 1 (`AshenDuelWaveDataAsset.cpp`) `bShowHelm = true` (Live Coding compiled in `761 ms`) so modular Wave 1 Squire renders with full helm until a dedicated bare-head/coif mesh exists.
+- **Map & Script Consolidation:** Deleted all 5 redundant `Content/Maps/L_DungeonGym_v2..v6.umap` maps and `tools/*_dungeon_gym_v2..v6.*` scripts, consolidating into **one canonical reusable `/Game/Maps/L_DungeonGym`** (`tools/ue5_build_dungeon_gym.py`, `tools/run_dungeon_gym.ps1` on `tools/lib/ue5_gym_common.py`).
+- **Side-by-Side Evaluation → Standardized Method 2 (`AAshenTorchActor`):** Evaluated OpenVDB 3D SVT vs. 4K Optical-Flow side-by-side in PIE/DX12, removed the OpenVDB SVT experiment (blobby at `62×62×96` voxel res + GPU PageFault risk), and wired all 4 **Method 2** layers natively into `AAshenTorchActor` (`Source/AshenWorld/`): `SM_TorchFlame_4KQuad` (`T_Ashen_VFX_TorchFire_4K_8x8` 64-sample OptiX-denoised `512px/tile` `TC_BC7` + 2K pyramidal optical-flow `M_Ashen_TorchFire_OptFlow` zero-halo `BLEND_ADDITIVE` + `DepthFade`), `SM_TorchSmoke_Quad` (2K curling dark soot smoke), `SM_TorchHeatHaze_Quad` (upward-rippling `MP_REFRACTION` shimmer), and `NS_Ashen_Torch_Embers` + organic flickering light + crackle audio.
+- **4-Part In-Engine Self-Iteration QA Suite (`AshenPillar2AssetBuilder`, `ue5_gym_common.py`, `qa_video_health.py`, `AshenWorldTests.cpp`, `run_pie_verify.ps1`):**
+  1. **Skeletal Anim Loop Ticking:** Added `StartSkeletalAnimLoop()` and extended `AdvanceWorldForVideoCapture()` to tick SingleNode `USkeletalMeshComponent` animations alongside shaders, torches, and Niagara VFX.
+  2. **Synced Split-Screen `.mp4` Reels:** Added `capture_splitscreen_video_clip()` rendering two synchronized DX12 Lumen views side-by-side (`Saved/QA/DungeonGym/TorchFire_SplitScreen.mp4`: 85 cm Front Close-Up + 3/4 Side Orbit).
+  3. **Deterministic Exposure & Temporal Freeze Gate (`tools/pipeline/qa_video_health.py`):** Auto-computes luminance percentiles, highlight clipping (`0.0%`), black crush, and per-frame temporal motion delta (`0` frozen frames) into `*_qa_health.json`.
+  4. **Real DX12 Live-PIE Scripted Telemetry (`AshenPIE.LiveDungeonGymSmoke` + `tools/run_pie_verify.ps1`):** Boots `/Game/Maps/L_DungeonGym` in real DX12 PIE (`-Windowed -ResX=960 -ResY=540`), walks player (`222.6 cm`), swings sword at Chaos crate, verifies live torch flicker (`2.148 cd`), and outputs `Saved/QA/PIEVerify/pie_telemetry.json` (`97.4 FPS`, `10.27 ms` avg, `11.79 ms` p95).
 
 ### How It Was Verified
-- Ephemeral `flash` Visual QA verified **5/5 PASS** on live UE 5.8 Lumen PIE screenshot (`Saved/Screenshots/WindowsEditor/pie_m1_verified_all.png`, `1526×862`, `0` shaders compiling, captured via EngineWire `control_editor.play` + `control_editor.screenshot` with enemy at ~2.2 m): player shield concave straps facing player, player dark-steel FP gauntlet gripping Longsword cleanly with zero spiking, enemy wearing full dark-steel modular Gothic plate armor, enemy shield embossed trefoil facing outward toward player, zero neck clipping or floating shards.
+- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests)**.
+- `tools/run_dungeon_gym.ps1`: **PASS (`0` SM6 errors, `0` save errors)** — watched `TorchFire_SplitScreen.mp4` directly + verified `TorchFire_SplitScreen_qa_health.json` (`0.0%` clipped, `0` frozen frames) and `stills_qa_health.json`.
+- `tools/run_pie_verify.ps1`: **PASS** — real DX12 live-PIE telemetry (`97.4 FPS`, `p95=11.79 ms`, `222.6 cm` movement, `2.148 cd` live torch flicker, crate hit confirmed).
 
 ### Exact Next Step
-Choose the next Milestone 1 vertical slice push:
-1. **Combat Foley & Audio Juice (`sfx_gen.py` → UE 5.8 MetaSounds):** Generate `$0` RTX 4080 steel parry ring, sword clash, slash whooshes, shield thud, armor hit/dismemberment, and stone footsteps, wire into MetaSounds + `AshenCombatComponent`/`AshenEnemyCharacter` (also feeds `Hearing` sensory stat!).
-2. **3 First-Person Sensory Stat Proofs (`Sight`, `Hearing`, `Perception`):** Toggleable zoom + darkvision rim highlight (`Sight`), `UAISense_Hearing` acoustic ripple / proximity cue (`Hearing`), and extended parry window + deterministic unseen-threat danger sense (`Perception`).
-3. **Enemy Archetype #2 — Predator / Armored Beast:** Non-humanoid combat rhythm (lunges, weak-point positioning, Meshy + `RigAnything`).
-4. **Unreal Insights Frame-Pacing Profile (`profile_insights.py`):** Lock 100–120+ FPS budget on RTX 4080.
+- Ready to start **Gate 3** (character/creature visual readability & full in-engine split-screen `.mp4` animation verification inside `/Game/Maps/L_DungeonGym`).
+
 
 ---
 
-## 2026-12-03 — Session 7: Strategic Course Correction (Vermintide Branching Flow Combat, 4-Slot Skill Loadout & 4-Stage Solo+AI Workflow)
+## 2026-12-04 — Session 21: Visual Baseline Gate 3 — Rival Knight Readability, Left-Greave Fix, Forged-Steel PBR & Cinematic 60 FPS Animation Polish (`/Game/Maps/L_DungeonGym`)
 
 ### What Changed
-- **Production & Sustainability Reset (`AGENTS.md`, `docs/ROADMAP.md`, `docs/ASSET_SPEC.md`):**
-  - Adopted the **4-Stage Onion-Layer Solo+AI Workflow** (`Stage 1: Ugly Playable Skeleton [FEEL / GREYBOX]` → `Stage 2: Vertical Slice [VISUAL POLISH]` → `Stage 3: Content Production` → `Stage 4: Shipping Polish`).
-  - Added **Tooling Freeze** (no new MCPs/AI models/wrappers unless blocked), **Playtest Test Cards** (`Judge ONLY` vs. `Intentionally Rough`), and a **Visual Parking Lot** in `docs/ROADMAP.md` so visual blemishes never derail Stage 1 feel/loop sprints.
-  - Updated `docs/ASSET_SPEC.md` with the **Sustainable Original Art Policy**: fast greybox proxies in Stage 1; single-mesh bespoke silhouettes + auto-rigging for unique Stage 2+ monsters; canonical humanoid body + rigid socket gear for humanoids (avoiding repetitive 70 KB Meshy geometry-slicing scripts).
-- **Combat & Class Re-Picture (`docs/DESIGN_BIBLE.md` — Living / Playtest-Driven):**
-  - Pivoted from Mordhau 4-vector scroll-wheel fencing to **Vermintide 2 / Darktide-style Flow Combat** with data-driven **Branching Weapon Combo Graphs** (`UWeaponDataAsset` `ComboNodes` with explicit `NextLightIndex` / `NextHeavyIndex` / `-1` reset edges + `PushAttack` entry node), `RMB` Block/Timed Parry, `RMB+LMB` Push/Shield Bash, crisp Dodge-Step, and AAA C++ FP Procedural Kinesthetics ("life in the hands": sway/weight, sprint tuck, landing dip, hitstop, plus Stage 2 weapon inspects & idle shield shifts).
-  - Locked the **4-Slot Active Skill Loadout** (`Q`/`E` = 2 Main Class skills, `R` = 1 Subclass skill, `F` = 1 unique Main+Subclass Combo skill), keeping specific named skills and fine design details explicitly flexible / TBD until user-approved and playtested.
-- **Housekeeping:** Archived Session 4 to `docs/DEVLOG_ARCHIVE.md` to keep `docs/DEVLOG.md` compact (Sessions 5–7).
+- **Modular Skeletal Video Capture & Live-PIE Enemy Verification (`AshenPillar2AssetBuilder.cpp`, `AshenWorldTests.cpp`):**
+  - Extended `StartSkeletalAnimLoop` & `AdvanceWorldForVideoCapture` to call `UpdateChildTransforms()` and `UpdateFollowerComponent()` on modular `LeaderPose` armor slots (`SKM_Rival_Helm/Cuirass/Arms/Greaves`) so socketed weapons/shields and modular armor animate frame-for-frame in headless DX12 `.mp4` captures.
+  - Extended `AshenPIE.LiveDungeonGymSmoke` to assert Gate 3 live `AAshenEnemyCharacter` presence, anim instance, modular visuals, and weapon attachment alongside torches, movement, Chaos crate combat, and frame pacing.
+- **Root-Cause Mesh, PBR & Shield Fixes (`tools/blender/polish_rival_knight_gate3.py`, `AshenEnemyCharacter.cpp`, `tools/ue5_build_dungeon_gym.py`, `$0` Meshy credits):**
+  - Discovered and fixed inverted (inside-out) face winding on the mirrored left greave of `SKM_Rival_Greaves` & `SKM_Enemy_Swordsman` (`mean_ny: -0.102 → +0.102`), restoring symmetrical fluted Gothic leg plate on both legs (zero backface-culled inner tube).
+  - Diagnosed dark steel crush (`T_Ashen_EnemyKnightMeshy_D` `p50=0.023` linear with `0.85` metalness + chalky Meshy edge-paint stripes) and generated tone-calibrated `T_Ashen_EnemyKnight_ForgedSteel_D.png` (`0.25–0.40` sRGB gunmetal steel), recalibrating `MI_Ashen_RivalArmor` (`AlbedoGain=1.25, MetallicMax=0.62, RoughnessBias=+0.10`) and `MI_Ashen_FP_Gauntlet`, easing `film_toe` (`0.68 → 0.56`), and placing `Dungeon_ColdSeepage` on the shield side (`Y=BAY_B_Y+140`) for warm-torch vs. cool-slate rim contrast while keeping the 16 m corridor dark and haunting.
+  - Scaled enemy Heater Shield cleanly to `0.86×` and lowered the guard to open up the visor/cuirass silhouette.
+- **5-Iteration Cinematic 60 FPS Animation Upgrade (`tools/blender/polish_rival_knight_gate3.py`):**
+  - Re-authored all 8 Rival Knight animations at 60 FPS: athletic coiled `GUARD` (`pelvis -8.8 cm`, `44 cm` stance), 4.00s asymmetrical living `A_Enemy_IdleGuard` (2-breath cycle, lateral weight-shift, visor scan, delayed blade/shield poise), 1.20s heavy armored `A_Enemy_WalkCombat` (58 cm stride, 12 cm boot lift, double-support drop, `±14°` opposite thoracic twist, weapon/shield inertia), and 1.60s martial *Oberhau* `A_Enemy_Overhead` (crouch gather → clear high-right Vom Tag hoist → 12f parry poise → bold forward step-lunge diagonal cleave outside the left knee → grounded recovery), plus matching weighted `SlashRight`, `SlashLeft`, `Thrust`, `Block`, and `CastEmber`.
+- **Canonical `/Game/Maps/L_DungeonGym` Gate 3 Integration (`tools/lib/ue5_gym_common.py`, `tools/ue5_build_dungeon_gym.py`):**
+  - Placed peaceful `Neutral_RivalKnight_Ref` in Bay A (6500K studio) and a real playable `Dungeon_RivalKnight` (`AAshenEnemyCharacter`, LOS aggro, `NavMeshBounds_DungeonGym`) stationed down the foggy backlit corridor in Bay B so the player can inspect the chamber undisturbed and engage him at the doorway/corridor.
 
 ### How It Was Verified
-- Reviewed all updated canonical docs (`AGENTS.md`, `docs/DESIGN_BIBLE.md`, `docs/ROADMAP.md`, `docs/ASSET_SPEC.md`, `docs/DEVLOG.md`) for consistency, preserved exact Meshy balance (`2,995` remaining), and ensured zero unapproved example skills were written as canon.
+- Iterated 5 rounds through `tools/run_dungeon_gym.ps1` (`0` SM6 errors, `0` save errors), directly inspecting all 6 full-res DX12 Lumen stills (`Saved/QA/DungeonGym/01..06_*.png`, `0.0%` highlight clipping) AND watching all 3 synced split-screen `.mp4` reels (`Gate3_Knight_IdleGuard_SplitScreen.mp4`, `Gate3_Knight_WalkCombat_SplitScreen.mp4`, `Gate3_Knight_AttackTell_SplitScreen.mp4` — `0` frozen frames, `gate_pass: true`).
+- `tools/run_pie_verify.ps1`: **PASS** (`115.9 FPS`, `avg=8.63 ms`, `p95=9.83 ms`, `lit_torches=2`, `flicker=4.201 cd`, `moved=208.7 cm`, `crates_damaged=1`, `enemies_valid_visuals=1`).
+- `tools/run_checks.ps1`: **PASS (`17/17` C++ tests)**.
 
-### Exact Next Step (Stage 1 `[FEEL / GREYBOX]` — Sprint 1)
-1. Refactor `UWeaponDataAsset`, `AshenCombatComponent`, and `AshenCharacter` from 4-vector Mordhau controls to the **Vermintide Branching Combo Graph** (`LMB` light combo, `LMB` hold branching heavy or reset, `RMB` block/timed parry, `RMB+LMB` Push/Shield Bash → Push-Attack, Sprint, Directional Dodge-Step) + update `AshenCombatTests.cpp`.
-2. Add the reusable **C++ FP Procedural Kinesthetics Rig** (weapon-weighted mouse sway, walk/strafe banking, sprint tuck, jump/land dip, hitstop, camera punch) + fast functional hit/parry/bash/footstep audio via `sfx_gen.py`.
-3. Build the **4-Slot GAS Skill Framework** (`Q`/`E`/`R`/`F`) and wire user-chosen draft Knight skills, then build the rough greybox **Mini-Dungeon Loop** for the Stage 1 Fun Gate playtest.
+### Exact Next Step
+- User live PIE sign-off on `/Game/Maps/L_DungeonGym` (complete 3-Part Visual Baseline: Enclosure + 4K Optical-Flow Fire/Crates + Rival Knight Readability & Cinematic Combat Animations), then build the shared **Equipment / Gear System** and begin isolated 1-creature-at-a-time rigging & cinematic animation rework (Highland Troll heavy slow weight, Ash Hound, Vault Guardian).

@@ -9,6 +9,8 @@
 
 class UAbilitySystemComponent;
 class UAshenAttributeSet;
+class UNiagaraSystem;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class EAshenCombatPhase : uint8
@@ -45,10 +47,18 @@ struct FAshenMeleeHitInfo
 	TObjectPtr<UAshenCombatComponent> AttackerCombat = nullptr;
 
 	EAshenAttackVector AttackVector = EAshenAttackVector::None;
+	FName ComboNodeId = NAME_None;
 	float BaseDamage = 0.f;
 	float PostureDamage = 0.f;
+	float ArmorPierceRatio = 0.65f;
+	float StaggerImpulse = 160.f;
+	float KnockdownForce = 0.f;
 	float HitstopSeconds = 0.05f;
 	bool bIsHeavy = false;
+	bool bBreaksGuard = false;
+	bool bIgnoresShield = false;
+	bool bIsMagical = false;
+	bool bCanKnockdownRagdoll = false;
 	FVector HitLocation = FVector::ZeroVector;
 	FVector SwingDirection = FVector::ForwardVector;
 	FName HitBoneName = NAME_None;
@@ -59,9 +69,12 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenCombatActionEvent, EAshenCombatPhase 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenReceivedHitEvent, const FAshenMeleeHitInfo& /*HitInfo*/, EAshenHitOutcome /*Outcome*/);
 
 /**
- * Core 4-Vector Melee Combat state machine (Slash L/R, Thrust, Overhead,
- * Block/Timed Parry, Feint, Kick, Dodge-Step) shared by both Player Knight and
- * Humanoid Enemies — supporting bidirectional Parry, Block, Clash, Riposte & Lethal Hits.
+ * Core Melee Combat state machine supporting:
+ * - Data-driven Vermintide-style Branching Weapon Combo Graphs (LMB Tap Light, LMB Hold Heavy,
+ *   RMB Block / Timed Parry, RMB+LMB Push -> Push-Attack, Block-Cancel, Dodge-Step)
+ * - Legacy direct AttackVector calls for Enemy AI wave duelists
+ * - Bidirectional Timed Parry, Steel Clash, Shield Block, Guard-Break, Shield-Pierce, Riposte & Lethal Hits
+ * - Functional combat foley SFX hooks
  */
 UCLASS(ClassGroup = (AshenCombat), meta = (BlueprintSpawnableComponent))
 class ASHENCOMBAT_API UAshenCombatComponent : public UActorComponent
@@ -76,35 +89,49 @@ public:
 
 	void InitializeCombat(UAbilitySystemComponent* InASC, UAshenAttributeSet* InAttributes);
 
-	// --- Input / AI Actions ---
-	/** Deliberately sets the active slash guard side (called from intentional horizontal mouse intent with hysteresis). */
-	void UpdateGuardStanceFromMouse(float MouseDeltaX);
-	void RequestSlashPressed();
-	void RequestSlashReleased();
+	// --- Vermintide Flow Combat Input Actions ---
+	/** Unified LMB Pressed: enters Light combo (promotes to Heavy if held), or fires Shield Push if Blocking. */
+	void RequestAttackPressed();
+	/** Unified LMB Released: commits Light tap or releases charged Heavy / stops Push-Attack follow-up. */
+	void RequestAttackReleased();
+
+	/** Explicit deterministic combo actions (useful for binds & automated testing). */
+	bool RequestLightAttack();
+	bool RequestHeavyAttack();
+	bool RequestPushOrBash();
+	bool RequestPushAttack();
+
+	/** Direct vector attack entry (used by Enemy AI duelists and legacy tests). */
 	void RequestAttackVector(EAshenAttackVector Vector);
+
 	void StartBlock();
 	void StopBlock();
 	bool RequestFeint();
 	bool RequestDodgeStep(const FVector& WorldDirection);
 
 	// --- Bidirectional Combat Resolution ---
-	/** Resolves an incoming melee strike (Timed Parry, Steel Clash, Shield Block, Kick Guard-Break, Riposte, or Clean/Lethal Hit). */
 	EAshenHitOutcome ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo);
-
-	/** Forces this combatant into a readable stagger / posture-broken riposte window. */
 	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner);
-
-	/** Marks combatant dead so state machine & regen halt cleanly. */
 	void SetDead(bool bInDead);
-
-	/** Resets combat state & vitals cleanly for Gauntlet duel respawns. */
 	void ResetCombatState();
+	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
+	void ForceCancelActionForSkill();
+	/** Inflicts Combat.State.Chilled (40% move slow, 25% swing slow) for DurationSeconds. */
+	void ApplyChill(float DurationSeconds);
+	void ApplyHitstop(float Duration);
+	void RecordCombatEvent(const FString& Text);
 
-	// --- Combat State Queries (used by FP Viewmodel, Enemy Anim, AI & HUD) ---
+	// --- Combat State Queries ---
 	EAshenCombatPhase GetPhase() const { return CurrentPhase; }
 	EAshenAttackVector GetCurrentAttack() const { return CurrentAttack; }
 	EAshenAttackVector GetQueuedAttack() const { return QueuedAttack; }
-	EAshenAttackVector GetNextSlashVector() const { return bNextSlashIsRight ? EAshenAttackVector::SlashRight : EAshenAttackVector::SlashLeft; }
+	int32 GetCurrentComboNodeIndex() const { return CurrentComboNodeIndex; }
+	int32 GetLastCompletedNodeIndex() const { return LastCompletedNodeIndex; }
+	const FAshenComboNode* GetActiveComboNode() const;
+	FName GetCurrentComboNodeId() const;
+	FString GetCurrentComboDisplayName() const;
+	bool IsUsingComboGraphAttack() const { return bUsingComboGraphAttack; }
+	bool IsPushAttackActive() const;
 	float GetPhaseAlpha() const;
 	float GetHeavyChargeAlpha() const { return HeavyChargeAlpha; }
 	bool IsHeavyAttack() const { return bIsHeavyAttack; }
@@ -112,6 +139,8 @@ public:
 	bool IsBlocking() const { return CurrentPhase == EAshenCombatPhase::Blocking; }
 	bool IsStaggered() const { return CurrentPhase == EAshenCombatPhase::Staggered; }
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
+	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
+	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
 	bool IsDead() const { return bIsDead; }
 	bool IsInHitstop() const { return HitstopTimer > 0.f; }
 	bool IsInParryableTell() const { return (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.45f) || CurrentPhase == EAshenCombatPhase::Active; }
@@ -127,22 +156,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Loadout")
 	TObjectPtr<UWeaponDataAsset> EquippedWeapon;
 
-	/** Optional wave-driven PostureBreak stagger duration override (seconds; 0 uses built-in default). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
 
-	/** Optional world-space aim target override for AI combatants so swings aim cleanly at opponent chest. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> CombatTargetActor;
 
 protected:
+	bool BeginComboNode(int32 NodeIndex, int32 OriginNodeIndex, bool bAllowHeavyPromotion = false);
+	void PromoteWindupToHeavyNode(int32 HeavyNodeIndex);
 	void BeginAttack(EAshenAttackVector Vector);
 	void TransitionPhase(EAshenCombatPhase NewPhase);
 	void SyncCombatTags();
 	void PerformActiveBladeSweep();
 	void TickRegeneration(float DeltaTime);
-	void ApplyHitstop(float Duration);
-	void RecordCombatEvent(const FString& Text);
+	void PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.85f, float PitchMin = 0.94f, float PitchMax = 1.06f) const;
+	void SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal) const;
 
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> ASC;
@@ -154,8 +183,20 @@ protected:
 	EAshenAttackVector CurrentAttack = EAshenAttackVector::None;
 	EAshenAttackVector QueuedAttack = EAshenAttackVector::None;
 
-	bool bNextSlashIsRight = false;
-	bool bSlashButtonHeld = false;
+	// Branching Combo Graph State
+	int32 CurrentComboNodeIndex = INDEX_NONE;
+	int32 LastCompletedNodeIndex = INDEX_NONE;
+	int32 PromotionOriginNodeIndex = INDEX_NONE;
+	bool bUsingComboGraphAttack = false;
+	bool bPendingHeavyPromotion = false;
+	bool bBufferedComboAttack = false;
+	bool bBufferedComboIsHeavy = false;
+	bool bBufferedPushAttack = false;
+	float ComboGraceRemaining = 0.f;
+	float AttackButtonHoldSeconds = 0.f;
+	float BufferedHoldSeconds = 0.f;
+
+	bool bAttackButtonHeld = false;
 	bool bBlockButtonHeld = false;
 	bool bIsHeavyAttack = false;
 	bool bInParryWindow = false;
@@ -168,6 +209,7 @@ protected:
 	float ParryWindowRemaining = 0.f;
 	float HitstopTimer = 0.f;
 	float DodgeCooldownRemaining = 0.f;
+	float ChillTimeRemaining = 0.f;
 	float TimeSinceStaminaUse = 10.f;
 	float TimeSincePostureHit = 10.f;
 

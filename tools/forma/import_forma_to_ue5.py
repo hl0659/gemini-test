@@ -25,6 +25,13 @@ CANONICAL_MI_PATHS = {
     "MI_Ashen_AgedBronze":      "/Game/Art/Materials/MI_Ashen_AgedBronze",
     "MI_Ashen_WornLeather":     "/Game/Art/Materials/MI_Ashen_WornLeather",
     "MI_Ashen_ShieldFace":      "/Game/Art/Materials/MI_Ashen_ShieldFace",
+    "MI_Ashen_SpireObsidian":   "/Game/Art/Materials/MI_Ashen_SpireObsidian",
+    "MI_Ashen_Ember_Warm":      "/Game/Art/Materials/MI_Ashen_Ember_Warm",
+    "MI_Ashen_Ember_Crimson":   "/Game/Art/Materials/MI_Ashen_Ember_Crimson",
+    "MI_Ashen_Crystal_Active":  "/Game/Art/Materials/MI_Ashen_Crystal_Active",
+    "MI_Ashen_Crystal_Dormant": "/Game/Art/Materials/MI_Ashen_Crystal_Dormant",
+    "MI_Ashen_SoulWisp":        "/Game/Art/Materials/MI_Ashen_SoulWisp",
+    "MI_Ashen_RivalPyroArmor":  "/Game/Art/Materials/MI_Ashen_RivalPyroArmor",
     "M_Ashen_EmberGlow":        "/Game/Art/Materials/M_Ashen_EmberGlow",
 }
 

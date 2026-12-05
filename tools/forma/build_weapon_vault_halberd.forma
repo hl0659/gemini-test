@@ -1,0 +1,78 @@
+units("cm")
+
+# ==================================================================
+# CAIRN VAULT GUARDIAN CLEAVER-HALBERD (SM_Weapon_VaultHalberd_01)
+# Towering funerary dark-fantasy boss polearm (~218 cm total length)
+# Grip centered at origin (Z = 0), blade extending along +Z.
+# ==================================================================
+
+def oct_ring(r, n=8) = [(r * cos(2 * pi * k / n + pi / n), r * sin(2 * pi * k / n + pi / n)) for k in range(n)]
+
+# 1. Fluted blackened-iron polearm shaft (Z = -58 .. +138 cm)
+shaft = loft([
+    (-58.0, oct_ring(2.1)),
+    (-52.0, oct_ring(2.6)),
+    (-18.0, oct_ring(2.3)),
+    (  0.0, oct_ring(2.2)),
+    ( 35.0, oct_ring(2.35)),
+    ( 85.0, oct_ring(2.55)),
+    (122.0, oct_ring(2.95)),
+    (138.0, oct_ring(2.70))
+]) | smooth(angle=32, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.07, 0.07, 0.08), metallic=0.90, roughness=0.40)
+
+# 2. Leather grip wrap around hand center (Z = -18 .. +24 cm)
+grip = loft([
+    (-18.0 + i * 2.1, oct_ring(2.55 + 0.09 * sin(i * 2.4), 16))
+    for i in range(21)
+]) | smooth(angle=45, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.08, 0.05, 0.04), metallic=0.0, roughness=0.62)
+
+# 3. Massive Forged-Steel Cleaver Blade + Top Spear Spike (Z = 102 .. 166 cm)
+def halberd_blade_ring(x_back, x_edge, hy) = [
+    (x_back, 0.0),
+    (x_back + (x_edge - x_back) * 0.22, hy),
+    (x_back + (x_edge - x_back) * 0.72, hy * 0.65),
+    (x_edge, 0.0),
+    (x_back + (x_edge - x_back) * 0.72, -hy * 0.65),
+    (x_back + (x_edge - x_back) * 0.22, -hy)
+]
+
+_cleaver = loft([
+    (102.0, halberd_blade_ring(-2.5,  8.5, 1.1)),
+    (112.0, halberd_blade_ring(-2.8, 22.5, 1.4)),
+    (124.0, halberd_blade_ring(-3.0, 27.5, 1.5)),
+    (136.0, halberd_blade_ring(-3.0, 26.0, 1.45)),
+    (147.0, halberd_blade_ring(-2.6, 19.5, 1.25)),
+    (154.0, halberd_blade_ring(-1.8,  7.0, 0.9)),
+    (166.0, halberd_blade_ring(-0.4,  0.8, 0.35))
+])
+
+# Rear armor-piercing crow's beak fluke (clean 4-point diamond cross-section)
+def beak_ring(x_tip, x_root, hy) = [
+    (x_tip, 0.0),
+    ((x_tip + x_root) * 0.5, hy),
+    (x_root, 0.0),
+    ((x_tip + x_root) * 0.5, -hy)
+]
+
+rear_beak = loft([
+    (125.0, beak_ring(-19.0, 0.0, 0.90)),
+    (131.0, beak_ring(-14.5, 0.0, 1.25)),
+    (138.0, beak_ring( -4.5, 0.0, 0.95))
+]) | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_ForgedSteel", color=(0.44, 0.45, 0.48), metallic=0.95, roughness=0.28)
+
+# Butt spike at bottom of polearm (Z = -70 .. -56 cm)
+butt_spike = loft([
+    (-70.0, oct_ring(0.25, 4)),
+    (-62.0, oct_ring(1.8, 4)),
+    (-56.0, oct_ring(2.7, 8))
+]) | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_ForgedSteel", color=(0.44, 0.45, 0.48), metallic=0.95, roughness=0.28)
+
+blade_steel = _cleaver | smooth(angle=34, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_ForgedSteel", color=(0.44, 0.45, 0.48), metallic=0.95, roughness=0.28)
+
+# 4. Aged-Bronze Funerary Collars & Boss Ribbing
+_c_mid1 = loft([(23.0, oct_ring(3.2, 12)), (26.0, oct_ring(3.5, 12)), (29.0, oct_ring(3.0, 12))])
+_c_mid2 = loft([(-21.0, oct_ring(3.2, 12)), (-18.0, oct_ring(3.5, 12)), (-15.0, oct_ring(3.0, 12))])
+_c_head = loft([(97.0, oct_ring(3.5, 12)), (102.0, oct_ring(4.2, 12)), (106.0, oct_ring(3.8, 12))])
+_c_crown = loft([(136.0, oct_ring(3.9, 12)), (140.0, oct_ring(4.4, 12)), (143.0, oct_ring(3.4, 12))])
+
+bronze_trim = _c_mid1 | add(_c_mid2) | add(_c_head) | add(_c_crown) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_AgedBronze", color=(0.36, 0.27, 0.14), metallic=0.88, roughness=0.38)

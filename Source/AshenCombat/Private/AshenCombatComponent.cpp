@@ -5,10 +5,15 @@
 #include "AbilitySystemInterface.h"
 #include "AshenAttributeSet.h"
 #include "AshenCombatModule.h"
+#include "AshenDestructibleProp.h"
 #include "AshenGameplayTags.h"
-#include "DrawDebugHelpers.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 
 UAshenCombatComponent::UAshenCombatComponent()
 {
@@ -38,10 +43,19 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 	bIsDead = bInDead;
 	if (bIsDead)
 	{
-		bSlashButtonHeld = false;
+		bAttackButtonHeld = false;
 		bBlockButtonHeld = false;
 		bInParryWindow = false;
 		bIsPostureBrokenStagger = false;
+		bUsingComboGraphAttack = false;
+		bPendingHeavyPromotion = false;
+		bBufferedComboAttack = false;
+		bBufferedComboIsHeavy = false;
+		bBufferedPushAttack = false;
+		CurrentComboNodeIndex = INDEX_NONE;
+		LastCompletedNodeIndex = INDEX_NONE;
+		PromotionOriginNodeIndex = INDEX_NONE;
+		ComboGraceRemaining = 0.f;
 		CurrentAttack = EAshenAttackVector::None;
 		QueuedAttack = EAshenAttackVector::None;
 		CurrentPhase = EAshenCombatPhase::Idle;
@@ -52,13 +66,25 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 void UAshenCombatComponent::ResetCombatState()
 {
 	bIsDead = false;
-	bSlashButtonHeld = false;
+	bAttackButtonHeld = false;
 	bBlockButtonHeld = false;
 	bIsHeavyAttack = false;
 	bInParryWindow = false;
 	bIsPostureBrokenStagger = false;
+	bUsingComboGraphAttack = false;
+	bPendingHeavyPromotion = false;
+	bBufferedComboAttack = false;
+	bBufferedComboIsHeavy = false;
+	bBufferedPushAttack = false;
+	CurrentComboNodeIndex = INDEX_NONE;
+	LastCompletedNodeIndex = INDEX_NONE;
+	PromotionOriginNodeIndex = INDEX_NONE;
+	ComboGraceRemaining = 0.f;
+	AttackButtonHoldSeconds = 0.f;
+	BufferedHoldSeconds = 0.f;
 	HitstopTimer = 0.f;
 	DodgeCooldownRemaining = 0.f;
+	ChillTimeRemaining = 0.f;
 	CurrentAttack = EAshenAttackVector::None;
 	QueuedAttack = EAshenAttackVector::None;
 	HitActorsThisSwing.Reset();
@@ -67,9 +93,88 @@ void UAshenCombatComponent::ResetCombatState()
 	{
 		Attributes->SetHealth(Attributes->GetMaxHealth());
 		Attributes->SetStamina(Attributes->GetMaxStamina());
+		Attributes->SetMana(Attributes->GetMaxMana());
 		Attributes->SetPosture(Attributes->GetMaxPosture());
 	}
 	TransitionPhase(EAshenCombatPhase::Idle);
+}
+
+void UAshenCombatComponent::ForceCancelActionForSkill()
+{
+	if (bIsDead || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return;
+	}
+
+	bAttackButtonHeld = false;
+	bBlockButtonHeld = false;
+	bIsHeavyAttack = false;
+	bInParryWindow = false;
+	bUsingComboGraphAttack = false;
+	bPendingHeavyPromotion = false;
+	bBufferedComboAttack = false;
+	bBufferedComboIsHeavy = false;
+	bBufferedPushAttack = false;
+	CurrentComboNodeIndex = INDEX_NONE;
+	PromotionOriginNodeIndex = INDEX_NONE;
+	AttackButtonHoldSeconds = 0.f;
+	BufferedHoldSeconds = 0.f;
+	CurrentAttack = EAshenAttackVector::None;
+	QueuedAttack = EAshenAttackVector::None;
+	HitActorsThisSwing.Reset();
+	bHasPrevSweepTip = false;
+
+	if (CurrentPhase != EAshenCombatPhase::Idle)
+	{
+		TransitionPhase(EAshenCombatPhase::Idle);
+	}
+}
+
+void UAshenCombatComponent::ApplyChill(float DurationSeconds)
+{
+	if (bIsDead || DurationSeconds <= 0.f)
+	{
+		return;
+	}
+
+	const bool bWasChilled = (ChillTimeRemaining > 0.f);
+	ChillTimeRemaining = FMath::Max(ChillTimeRemaining, DurationSeconds);
+	if (!bWasChilled)
+	{
+		SyncCombatTags();
+	}
+}
+
+const FAshenComboNode* UAshenCombatComponent::GetActiveComboNode() const
+{
+	if (bUsingComboGraphAttack && EquippedWeapon)
+	{
+		return EquippedWeapon->GetComboNode(CurrentComboNodeIndex);
+	}
+	return nullptr;
+}
+
+FName UAshenCombatComponent::GetCurrentComboNodeId() const
+{
+	if (const FAshenComboNode* Node = GetActiveComboNode())
+	{
+		return Node->NodeId;
+	}
+	return NAME_None;
+}
+
+FString UAshenCombatComponent::GetCurrentComboDisplayName() const
+{
+	if (const FAshenComboNode* Node = GetActiveComboNode())
+	{
+		return Node->DisplayName;
+	}
+	return FString();
+}
+
+bool UAshenCombatComponent::IsPushAttackActive() const
+{
+	return bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->PushAttackNodeIndex;
 }
 
 void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -87,7 +192,25 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		DodgeCooldownRemaining = FMath::Max(0.f, DodgeCooldownRemaining - DeltaTime);
 	}
 
-	// Hitstop micro-freeze (pauses swing progression briefly on heavy impact for tactile steel weight)
+	if (ChillTimeRemaining > 0.f)
+	{
+		ChillTimeRemaining = FMath::Max(0.f, ChillTimeRemaining - DeltaTime);
+		if (ChillTimeRemaining <= 0.f)
+		{
+			SyncCombatTags();
+		}
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Idle && ComboGraceRemaining > 0.f)
+	{
+		ComboGraceRemaining = FMath::Max(0.f, ComboGraceRemaining - DeltaTime);
+		if (ComboGraceRemaining <= 0.f)
+		{
+			LastCompletedNodeIndex = INDEX_NONE;
+		}
+	}
+
+	// Hitstop micro-freeze (pauses swing progression briefly on impact for tactile weight)
 	if (HitstopTimer > 0.f)
 	{
 		HitstopTimer -= DeltaTime;
@@ -108,29 +231,68 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		}
 	}
 
-	// State machine advancement
+	if (bAttackButtonHeld)
+	{
+		AttackButtonHoldSeconds += DeltaTime;
+		if (bBufferedComboAttack)
+		{
+			BufferedHoldSeconds += DeltaTime;
+			if (EquippedWeapon && BufferedHoldSeconds >= EquippedWeapon->HeavyHoldThresholdSeconds)
+			{
+				bBufferedComboIsHeavy = true;
+			}
+		}
+		if (bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex && AttackButtonHoldSeconds >= 0.13f)
+		{
+			// Vermintide 2 RMB + Hold LMB automatically chains Shield Push -> Push-Attack!
+			bBufferedPushAttack = true;
+		}
+	}
+
+	// State machine advancement (Chilled slows swing cadence by 25%)
+	const float ActionDt = (ChillTimeRemaining > 0.f) ? (DeltaTime * 0.75f) : DeltaTime;
 	if (CurrentPhase == EAshenCombatPhase::Windup)
 	{
-		PhaseElapsed += DeltaTime;
+		PhaseElapsed += ActionDt;
 
-		// Optional Heavy Charge while LMB stays held during Slash Windup
-		const bool bIsSlash = (CurrentAttack == EAshenAttackVector::SlashLeft || CurrentAttack == EAshenAttackVector::SlashRight);
-		if (bIsSlash && bSlashButtonHeld && EquippedWeapon)
+		if (bUsingComboGraphAttack && EquippedWeapon)
 		{
-			const float MaxChargeTime = 0.52f;
-			if (PhaseElapsed >= EquippedWeapon->HeavyHoldThresholdSeconds)
+			// Seamless Light -> Heavy promotion when LMB stays held past HeavyHoldThresholdSeconds
+			if (bPendingHeavyPromotion && bAttackButtonHeld && AttackButtonHoldSeconds >= EquippedWeapon->HeavyHoldThresholdSeconds)
 			{
-				bIsHeavyAttack = true;
-				HeavyChargeAlpha = FMath::Clamp((PhaseElapsed - EquippedWeapon->HeavyHoldThresholdSeconds) / (MaxChargeTime - EquippedWeapon->HeavyHoldThresholdSeconds), 0.f, 1.f);
-				if (PhaseElapsed >= MaxChargeTime)
+				const int32 HeavyIdx = EquippedWeapon->ResolveNextNodeIndex(PromotionOriginNodeIndex, true);
+				if (HeavyIdx != INDEX_NONE && HeavyIdx != CurrentComboNodeIndex)
+				{
+					PromoteWindupToHeavyNode(HeavyIdx);
+				}
+				else
+				{
+					bPendingHeavyPromotion = false;
+				}
+			}
+
+			if (bIsHeavyAttack && bAttackButtonHeld)
+			{
+				const float MaxCharge = FMath::Max(PhaseDuration, EquippedWeapon->MaxHeavyChargeSeconds);
+				const float ChargeDenom = FMath::Max(0.05f, MaxCharge - EquippedWeapon->HeavyHoldThresholdSeconds);
+				HeavyChargeAlpha = FMath::Clamp((PhaseElapsed - EquippedWeapon->HeavyHoldThresholdSeconds) / ChargeDenom, 0.f, 1.f);
+				if (PhaseElapsed >= MaxCharge)
 				{
 					TransitionPhase(EAshenCombatPhase::Active);
 				}
 			}
+			else if (PhaseElapsed >= PhaseDuration)
+			{
+				TransitionPhase(EAshenCombatPhase::Active);
+			}
 		}
-		else if (PhaseElapsed >= PhaseDuration)
+		else
 		{
-			TransitionPhase(EAshenCombatPhase::Active);
+			// Legacy AI vector windup
+			if (PhaseElapsed >= PhaseDuration)
+			{
+				TransitionPhase(EAshenCombatPhase::Active);
+			}
 		}
 	}
 	else if (CurrentPhase == EAshenCombatPhase::Active)
@@ -147,15 +309,59 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		PhaseElapsed += DeltaTime;
 
-		// Seamless combo chaining out of Recovery (65% through recovery)
-		if (QueuedAttack != EAshenAttackVector::None && PhaseElapsed >= PhaseDuration * 0.65f)
+		float CancelFrac = 0.65f;
+		if (const FAshenComboNode* ActiveNode = GetActiveComboNode())
 		{
-			const EAshenAttackVector Next = QueuedAttack;
-			QueuedAttack = EAshenAttackVector::None;
-			BeginAttack(Next);
+			CancelFrac = FMath::Clamp(ActiveNode->ChainCancelFraction, 0.20f, 0.90f);
 		}
-		else if (PhaseElapsed >= PhaseDuration)
+
+		if (PhaseElapsed >= PhaseDuration * CancelFrac)
 		{
+			if (bBufferedPushAttack && EquippedWeapon && EquippedWeapon->PushAttackNodeIndex != INDEX_NONE)
+			{
+				const int32 Origin = CurrentComboNodeIndex;
+				bBufferedPushAttack = false;
+				bBufferedComboAttack = false;
+				bBufferedComboIsHeavy = false;
+				BeginComboNode(EquippedWeapon->PushAttackNodeIndex, Origin, false);
+				return;
+			}
+			else if (bBufferedComboAttack && EquippedWeapon)
+			{
+				const bool bWantHeavy = bBufferedComboIsHeavy;
+				const int32 Origin = CurrentComboNodeIndex;
+				const float CarryHold = BufferedHoldSeconds;
+				bBufferedComboAttack = false;
+				bBufferedComboIsHeavy = false;
+				BufferedHoldSeconds = 0.f;
+
+				const int32 NextIdx = EquippedWeapon->ResolveNextNodeIndex(Origin, bWantHeavy);
+				if (BeginComboNode(NextIdx, Origin, !bWantHeavy && bAttackButtonHeld))
+				{
+					if (!bWantHeavy && bAttackButtonHeld)
+					{
+						AttackButtonHoldSeconds = CarryHold;
+					}
+					return;
+				}
+			}
+			else if (QueuedAttack != EAshenAttackVector::None)
+			{
+				const EAshenAttackVector Next = QueuedAttack;
+				QueuedAttack = EAshenAttackVector::None;
+				BeginAttack(Next);
+				return;
+			}
+		}
+
+		if (PhaseElapsed >= PhaseDuration)
+		{
+			if (bUsingComboGraphAttack)
+			{
+				LastCompletedNodeIndex = CurrentComboNodeIndex;
+				ComboGraceRemaining = EquippedWeapon ? EquippedWeapon->ComboResetGraceSeconds : 0.28f;
+			}
+
 			if (bBlockButtonHeld)
 			{
 				StartBlock();
@@ -163,6 +369,9 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 			else
 			{
 				CurrentAttack = EAshenAttackVector::None;
+				CurrentComboNodeIndex = INDEX_NONE;
+				bUsingComboGraphAttack = false;
+				bPendingHeavyPromotion = false;
 				TransitionPhase(EAshenCombatPhase::Idle);
 			}
 		}
@@ -176,10 +385,11 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 			bIsPostureBrokenStagger = false;
 			if (bWasBroken && Attributes)
 			{
-				// Restore posture cleanly once enemy/player recovers from a Posture Break
 				Attributes->SetPosture(Attributes->GetMaxPosture() * 0.75f);
 			}
 			CurrentAttack = EAshenAttackVector::None;
+			CurrentComboNodeIndex = INDEX_NONE;
+			bUsingComboGraphAttack = false;
 			TransitionPhase(EAshenCombatPhase::Idle);
 		}
 	}
@@ -187,41 +397,272 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	TickRegeneration(DeltaTime);
 }
 
-void UAshenCombatComponent::UpdateGuardStanceFromMouse(float MouseDeltaX)
+void UAshenCombatComponent::RequestAttackPressed()
 {
-	if (CurrentPhase != EAshenCombatPhase::Idle || bIsDead)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return;
 	}
 
-	if (MouseDeltaX > 0.32f)
+	bAttackButtonHeld = true;
+	AttackButtonHoldSeconds = 0.f;
+
+	// 1. RMB + LMB while Blocking -> Shield Push (hold LMB to chain automatically into Push-Attack!)
+	if (CurrentPhase == EAshenCombatPhase::Blocking)
 	{
-		bNextSlashIsRight = true;
+		if (EquippedWeapon->PushNodeIndex != INDEX_NONE && EquippedWeapon->GetComboNode(EquippedWeapon->PushNodeIndex))
+		{
+			bBufferedPushAttack = false;
+			BeginComboNode(EquippedWeapon->PushNodeIndex, INDEX_NONE, false);
+			return;
+		}
 	}
-	else if (MouseDeltaX < -0.32f)
+
+	// 2. From Idle -> immediately start Light opener (or grace-window follow-up), allowing smooth Heavy promotion if held!
+	if (CurrentPhase == EAshenCombatPhase::Idle)
 	{
-		bNextSlashIsRight = false;
+		const int32 Origin = (ComboGraceRemaining > 0.f) ? LastCompletedNodeIndex : INDEX_NONE;
+		const int32 NextLightIdx = EquippedWeapon->ResolveNextNodeIndex(Origin, false);
+		if (NextLightIdx != INDEX_NONE)
+		{
+			BeginComboNode(NextLightIdx, Origin, true);
+		}
+		return;
+	}
+
+	// 3. Mid-Push -> pressing LMB again buffers Push-Attack!
+	if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+	{
+		bBufferedPushAttack = true;
+		return;
+	}
+
+	// 4. Mid-Swing (Late Windup >= 45%, Active, or Recovery) -> buffer next combo link (accumulates hold for Heavy branch!)
+	const bool bInLateWindup = (CurrentPhase == EAshenCombatPhase::Windup && bUsingComboGraphAttack && GetPhaseAlpha() >= 0.45f);
+	if (bInLateWindup || CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
+	{
+		bBufferedComboAttack = true;
+		bBufferedComboIsHeavy = false;
+		BufferedHoldSeconds = 0.f;
 	}
 }
 
-void UAshenCombatComponent::RequestSlashPressed()
+void UAshenCombatComponent::RequestAttackReleased()
 {
+	bAttackButtonHeld = false;
+	bPendingHeavyPromotion = false;
+
 	if (bIsDead)
 	{
 		return;
 	}
-	bSlashButtonHeld = true;
-	const EAshenAttackVector Chosen = bNextSlashIsRight ? EAshenAttackVector::SlashRight : EAshenAttackVector::SlashLeft;
-	RequestAttackVector(Chosen);
-}
 
-void UAshenCombatComponent::RequestSlashReleased()
-{
-	bSlashButtonHeld = false;
-	if (!bIsDead && CurrentPhase == EAshenCombatPhase::Windup && PhaseElapsed >= PhaseDuration)
+	if (CurrentPhase == EAshenCombatPhase::Windup && bIsHeavyAttack && PhaseElapsed >= PhaseDuration * 0.85f)
 	{
 		TransitionPhase(EAshenCombatPhase::Active);
 	}
+}
+
+bool UAshenCombatComponent::RequestLightAttack()
+{
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return false;
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Blocking)
+	{
+		return RequestPushOrBash();
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Idle)
+	{
+		const int32 Origin = (ComboGraceRemaining > 0.f) ? LastCompletedNodeIndex : INDEX_NONE;
+		const int32 NextIdx = EquippedWeapon->ResolveNextNodeIndex(Origin, false);
+		return BeginComboNode(NextIdx, Origin, false);
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
+	{
+		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+		{
+			bBufferedPushAttack = true;
+			return true;
+		}
+		bBufferedComboAttack = true;
+		bBufferedComboIsHeavy = false;
+		BufferedHoldSeconds = 0.f;
+		return true;
+	}
+
+	return false;
+}
+
+bool UAshenCombatComponent::RequestHeavyAttack()
+{
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return false;
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Idle || CurrentPhase == EAshenCombatPhase::Blocking)
+	{
+		const int32 Origin = (CurrentPhase == EAshenCombatPhase::Idle && ComboGraceRemaining > 0.f) ? LastCompletedNodeIndex : INDEX_NONE;
+		const int32 NextIdx = EquippedWeapon->ResolveNextNodeIndex(Origin, true);
+		return BeginComboNode(NextIdx, Origin, false);
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Windup && bPendingHeavyPromotion)
+	{
+		const int32 HeavyIdx = EquippedWeapon->ResolveNextNodeIndex(PromotionOriginNodeIndex, true);
+		if (HeavyIdx != INDEX_NONE)
+		{
+			PromoteWindupToHeavyNode(HeavyIdx);
+			return true;
+		}
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
+	{
+		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+		{
+			bBufferedPushAttack = true;
+			return true;
+		}
+		bBufferedComboAttack = true;
+		bBufferedComboIsHeavy = true;
+		BufferedHoldSeconds = EquippedWeapon->HeavyHoldThresholdSeconds;
+		return true;
+	}
+
+	return false;
+}
+
+bool UAshenCombatComponent::RequestPushOrBash()
+{
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return false;
+	}
+	if (EquippedWeapon->PushNodeIndex == INDEX_NONE || !EquippedWeapon->GetComboNode(EquippedWeapon->PushNodeIndex))
+	{
+		return false;
+	}
+	if (CurrentPhase == EAshenCombatPhase::Idle || CurrentPhase == EAshenCombatPhase::Blocking ||
+		(CurrentPhase == EAshenCombatPhase::Recovery && PhaseElapsed >= PhaseDuration * 0.35f))
+	{
+		bBufferedPushAttack = false;
+		return BeginComboNode(EquippedWeapon->PushNodeIndex, INDEX_NONE, false);
+	}
+	return false;
+}
+
+bool UAshenCombatComponent::RequestPushAttack()
+{
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return false;
+	}
+	if (EquippedWeapon->PushAttackNodeIndex == INDEX_NONE || !EquippedWeapon->GetComboNode(EquippedWeapon->PushAttackNodeIndex))
+	{
+		return false;
+	}
+
+	if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+	{
+		bBufferedPushAttack = true;
+		return true;
+	}
+
+	if (CurrentPhase == EAshenCombatPhase::Idle || CurrentPhase == EAshenCombatPhase::Blocking)
+	{
+		return BeginComboNode(EquippedWeapon->PushAttackNodeIndex, EquippedWeapon->PushNodeIndex, false);
+	}
+	return false;
+}
+
+bool UAshenCombatComponent::BeginComboNode(int32 NodeIndex, int32 OriginNodeIndex, bool bAllowHeavyPromotion)
+{
+	if (bIsDead || !EquippedWeapon)
+	{
+		return false;
+	}
+
+	const FAshenComboNode* Node = EquippedWeapon->GetComboNode(NodeIndex);
+	if (!Node)
+	{
+		return false;
+	}
+
+	if (Attributes)
+	{
+		if (Attributes->GetStamina() < 4.f)
+		{
+			RecordCombatEvent(TEXT("LOW STAMINA"));
+			return false;
+		}
+		Attributes->SetStamina(FMath::Max(0.f, Attributes->GetStamina() - Node->StaminaCost));
+		TimeSinceStaminaUse = 0.f;
+	}
+
+	bUsingComboGraphAttack = true;
+	CurrentComboNodeIndex = NodeIndex;
+	PromotionOriginNodeIndex = OriginNodeIndex;
+	bPendingHeavyPromotion = bAllowHeavyPromotion && !Node->bIsHeavyNode;
+	bBufferedComboAttack = false;
+	bBufferedComboIsHeavy = false;
+	bBufferedPushAttack = false;
+	QueuedAttack = EAshenAttackVector::None;
+	ComboGraceRemaining = 0.f;
+
+	CurrentAttack = Node->SwingVector;
+	bIsHeavyAttack = Node->bIsHeavyNode;
+	HeavyChargeAlpha = 0.f;
+	bInParryWindow = false;
+	HitActorsThisSwing.Reset();
+	bHasPrevSweepTip = false;
+
+	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+	PhaseDuration = Node->WindupTime / FMath::Max(0.25f, SpeedMult);
+	TransitionPhase(EAshenCombatPhase::Windup);
+	return true;
+}
+
+void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
+{
+	if (!EquippedWeapon)
+	{
+		return;
+	}
+	const FAshenComboNode* OldNode = EquippedWeapon->GetComboNode(CurrentComboNodeIndex);
+	const FAshenComboNode* HeavyNode = EquippedWeapon->GetComboNode(HeavyNodeIndex);
+	if (!HeavyNode)
+	{
+		bPendingHeavyPromotion = false;
+		return;
+	}
+
+	// Deduct only the delta stamina between Light and Heavy node
+	if (Attributes && OldNode)
+	{
+		const float ExtraCost = FMath::Max(0.f, HeavyNode->StaminaCost - OldNode->StaminaCost);
+		if (ExtraCost > 0.f)
+		{
+			Attributes->SetStamina(FMath::Max(0.f, Attributes->GetStamina() - ExtraCost));
+			TimeSinceStaminaUse = 0.f;
+		}
+	}
+
+	CurrentComboNodeIndex = HeavyNodeIndex;
+	CurrentAttack = HeavyNode->SwingVector;
+	bIsHeavyAttack = true;
+	bPendingHeavyPromotion = false;
+
+	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+	PhaseDuration = HeavyNode->WindupTime / FMath::Max(0.25f, SpeedMult);
+
+	SyncCombatTags();
+	OnCombatPhaseChanged.Broadcast(EAshenCombatPhase::Windup, CurrentAttack);
 }
 
 void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
@@ -261,6 +702,12 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 		TimeSinceStaminaUse = 0.f;
 	}
 
+	bUsingComboGraphAttack = false;
+	CurrentComboNodeIndex = INDEX_NONE;
+	bPendingHeavyPromotion = false;
+	bBufferedComboAttack = false;
+	bBufferedPushAttack = false;
+
 	CurrentAttack = Vector;
 	QueuedAttack = EAshenAttackVector::None;
 	bIsHeavyAttack = false;
@@ -269,17 +716,8 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
 
-	if (Vector == EAshenAttackVector::SlashLeft)
-	{
-		bNextSlashIsRight = true;
-	}
-	else if (Vector == EAshenAttackVector::SlashRight)
-	{
-		bNextSlashIsRight = false;
-	}
-
 	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
-	PhaseDuration = Profile.WindupTime / SpeedMult;
+	PhaseDuration = Profile.WindupTime / FMath::Max(0.25f, SpeedMult);
 	TransitionPhase(EAshenCombatPhase::Windup);
 }
 
@@ -292,19 +730,37 @@ void UAshenCombatComponent::StartBlock()
 
 	bBlockButtonHeld = true;
 
-	if (CurrentPhase == EAshenCombatPhase::Idle ||
-		(CurrentPhase == EAshenCombatPhase::Recovery && PhaseElapsed >= PhaseDuration * 0.55f))
+	// Vermintide Block-Cancel: cleanly cancel out of Idle, any Windup (including Heavy charge!), or Recovery (>= 20%)!
+	const bool bCanBlockCancel =
+		(CurrentPhase == EAshenCombatPhase::Idle) ||
+		(CurrentPhase == EAshenCombatPhase::Windup && bUsingComboGraphAttack) ||
+		(CurrentPhase == EAshenCombatPhase::Recovery && PhaseElapsed >= PhaseDuration * 0.20f);
+
+	if (bCanBlockCancel)
 	{
 		CurrentAttack = EAshenAttackVector::None;
 		QueuedAttack = EAshenAttackVector::None;
+		CurrentComboNodeIndex = INDEX_NONE;
+		LastCompletedNodeIndex = INDEX_NONE;
+		ComboGraceRemaining = 0.f;
+		bUsingComboGraphAttack = false;
+		bPendingHeavyPromotion = false;
+		bBufferedComboAttack = false;
+		bBufferedComboIsHeavy = false;
+		bBufferedPushAttack = false;
+		bIsHeavyAttack = false;
+		HeavyChargeAlpha = 0.f;
 
 		const float BaseParry = EquippedWeapon ? EquippedWeapon->BaseParryWindowSeconds : 0.22f;
 		const float PerceptionBonus = Attributes ? Attributes->GetParryWindowBonusSeconds() : 0.f;
 		ParryWindowRemaining = BaseParry + PerceptionBonus;
-		bInParryWindow = true;
+		bInParryWindow = (ParryWindowRemaining > 0.001f);
 
 		TransitionPhase(EAshenCombatPhase::Blocking);
-		RecordCombatEvent(FString::Printf(TEXT("TIMED PARRY WINDOW (%.0fms)"), ParryWindowRemaining * 1000.f));
+		if (bInParryWindow)
+		{
+			RecordCombatEvent(FString::Printf(TEXT("TIMED PARRY WINDOW (%.0fms)"), ParryWindowRemaining * 1000.f));
+		}
 	}
 }
 
@@ -327,14 +783,24 @@ bool UAshenCombatComponent::RequestFeint()
 
 	if (Attributes)
 	{
-		const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(CurrentAttack);
-		const float Refund = Profile.StaminaCost * EquippedWeapon->FeintStaminaRefundRatio;
+		float BaseCost = EquippedWeapon->GetAttackProfile(CurrentAttack).StaminaCost;
+		if (const FAshenComboNode* Node = GetActiveComboNode())
+		{
+			BaseCost = Node->StaminaCost;
+		}
+		const float Refund = BaseCost * EquippedWeapon->FeintStaminaRefundRatio;
 		Attributes->SetStamina(FMath::Min(Attributes->GetMaxStamina(), Attributes->GetStamina() + Refund));
 	}
 
-	bSlashButtonHeld = false;
+	bAttackButtonHeld = false;
 	bIsHeavyAttack = false;
 	HeavyChargeAlpha = 0.f;
+	bUsingComboGraphAttack = false;
+	bPendingHeavyPromotion = false;
+	bBufferedComboAttack = false;
+	bBufferedPushAttack = false;
+	CurrentComboNodeIndex = INDEX_NONE;
+	LastCompletedNodeIndex = INDEX_NONE;
 	CurrentAttack = EAshenAttackVector::None;
 	QueuedAttack = EAshenAttackVector::None;
 	TransitionPhase(EAshenCombatPhase::Idle);
@@ -355,10 +821,10 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 		return false;
 	}
 
-	const float DodgeCost = 18.f;
+	const float DodgeCost = 14.f;
 	if (Attributes)
 	{
-		if (Attributes->GetStamina() < 8.f)
+		if (Attributes->GetStamina() < 6.f)
 		{
 			RecordCombatEvent(TEXT("LOW STAMINA"));
 			return false;
@@ -367,11 +833,15 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 		TimeSinceStaminaUse = 0.f;
 	}
 
-	if (CurrentPhase == EAshenCombatPhase::Windup || CurrentPhase == EAshenCombatPhase::Blocking)
+	// Dodge cancels Windup cleanly (while preserving Block if holding RMB — classic Vermintide dodge-while-blocking!)
+	if (CurrentPhase == EAshenCombatPhase::Windup)
 	{
 		bInParryWindow = false;
+		bPendingHeavyPromotion = false;
+		bUsingComboGraphAttack = false;
+		CurrentComboNodeIndex = INDEX_NONE;
 		CurrentAttack = EAshenAttackVector::None;
-		TransitionPhase(EAshenCombatPhase::Idle);
+		TransitionPhase(bBlockButtonHeld ? EAshenCombatPhase::Blocking : EAshenCombatPhase::Idle);
 	}
 
 	FVector Dir = WorldDirection;
@@ -384,10 +854,10 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 	Dir.Normalize();
 
 	const float AgilityMult = Attributes ? Attributes->GetDodgeDistanceMultiplier() : 1.0f;
-	const FVector LaunchVel = Dir * (690.f * AgilityMult) + FVector(0.f, 0.f, 115.f);
+	const FVector LaunchVel = Dir * (720.f * AgilityMult) + FVector(0.f, 0.f, 105.f);
 	OwnerChar->LaunchCharacter(LaunchVel, true, true);
 
-	DodgeCooldownRemaining = 0.55f;
+	DodgeCooldownRemaining = 0.45f;
 	RecordCombatEvent(TEXT("DODGE-STEP"));
 	return true;
 }
@@ -399,11 +869,19 @@ void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureB
 		return;
 	}
 
-	bSlashButtonHeld = false;
+	bAttackButtonHeld = false;
 	bBlockButtonHeld = false;
 	bIsHeavyAttack = false;
 	bInParryWindow = false;
 	bIsPostureBrokenStagger = bPostureBroken;
+	bUsingComboGraphAttack = false;
+	bPendingHeavyPromotion = false;
+	bBufferedComboAttack = false;
+	bBufferedComboIsHeavy = false;
+	bBufferedPushAttack = false;
+	CurrentComboNodeIndex = INDEX_NONE;
+	LastCompletedNodeIndex = INDEX_NONE;
+	ComboGraceRemaining = 0.f;
 	CurrentAttack = EAshenAttackVector::None;
 	QueuedAttack = EAshenAttackVector::None;
 	PhaseDuration = FMath::Max(0.25f, DurationSeconds);
@@ -422,7 +900,6 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		return EAshenHitOutcome::CleanHit;
 	}
 
-	// Check if defender is facing roughly toward the attacker (within 120-deg front arc) for Block/Parry
 	bool bFacingAttacker = true;
 	if (AActor* Owner = GetOwner())
 	{
@@ -441,13 +918,23 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		}
 	}
 
+	const bool bIsGuardBreakMove = HitInfo.bBreaksGuard
+		|| HitInfo.AttackVector == EAshenAttackVector::Kick
+		|| HitInfo.AttackVector == EAshenAttackVector::ShieldBash;
+
 	// 1. TIMED PARRY (Zero damage, stamina reward, shatters attacker into wide-open Riposte stagger!)
-	if (bFacingAttacker && bInParryWindow && HitInfo.AttackVector != EAshenAttackVector::Kick)
+	if (bFacingAttacker && bInParryWindow && !bIsGuardBreakMove && !HitInfo.bIsMagical)
 	{
 		ApplyHitstop(0.085f);
 		if (Attributes)
 		{
 			Attributes->SetStamina(FMath::Min(Attributes->GetMaxStamina(), Attributes->GetStamina() + 18.f));
+		}
+		if (EquippedWeapon)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_ParryRing, 1.0f, 0.96f, 1.05f);
+			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 45.f) : FVector::ZeroVector) : HitInfo.HitLocation;
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection);
 		}
 		RecordCombatEvent(TEXT("TIMED PARRY! — RIPOSTE OPEN!"));
 		if (HitInfo.AttackerCombat)
@@ -466,10 +953,17 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		return EAshenHitOutcome::Parried;
 	}
 
-	// 2. SWORD CLASH / CHAMBER (Both combatants swinging Active simultaneously!)
-	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Active && HitInfo.AttackVector != EAshenAttackVector::Kick && CurrentAttack != EAshenAttackVector::Kick)
+	// 2. SWORD CLASH / CHAMBER (Both combatants swinging Active blades simultaneously!)
+	const bool bDefenderIsBash = (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::ShieldBash);
+	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Active && !bIsGuardBreakMove && !bDefenderIsBash && !HitInfo.bIsMagical)
 	{
 		ApplyHitstop(0.075f);
+		if (EquippedWeapon)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_ParryRing, 0.90f, 0.88f, 0.98f);
+			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 65.f + FVector(0.f, 0.f, 45.f) : FVector::ZeroVector) : HitInfo.HitLocation;
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection);
+		}
 		TriggerStagger(0.36f, false, TEXT("STEEL CLASH!"));
 		if (HitInfo.AttackerCombat)
 		{
@@ -480,24 +974,29 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		return EAshenHitOutcome::Clashed;
 	}
 
-	// 3. SHIELD BLOCK (or KICK GUARD-BREAK!)
-	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Blocking)
+	// 3. SHIELD BLOCK (or SHIELD BASH / PUSH / KICK GUARD-BREAK — bypassed by bIgnoresShield Push-Attack!)
+	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Blocking && !HitInfo.bIgnoresShield)
 	{
 		TimeSincePostureHit = 0.f;
 		TimeSinceStaminaUse = 0.f;
 
-		if (HitInfo.AttackVector == EAshenAttackVector::Kick)
+		if (bIsGuardBreakMove)
 		{
-			// Kick shatters held shield blocks for massive posture damage!
-			const float KickPosture = FMath::Max(HitInfo.PostureDamage, 52.f);
+			const float BashPosture = FMath::Max(HitInfo.PostureDamage, 52.f);
 			if (Attributes)
 			{
-				Attributes->SetPosture(FMath::Max(0.f, Attributes->GetPosture() - KickPosture));
+				Attributes->SetPosture(FMath::Max(0.f, Attributes->GetPosture() - BashPosture));
 			}
 			ApplyHitstop(0.065f);
+			if (EquippedWeapon)
+			{
+				PlayWeaponSFX(EquippedWeapon->SFX_PostureBreak, 0.95f, 0.94f, 1.04f);
+				const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + FVector(0.f, 0.f, 40.f) : FVector::ZeroVector) : HitInfo.HitLocation;
+				SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, -HitInfo.SwingDirection);
+			}
 			const bool bBroke = !Attributes || Attributes->GetPosture() <= 0.f;
 			const float BreakDur = (PostureBreakDurationOverride > 0.f) ? PostureBreakDurationOverride : 2.10f;
-			TriggerStagger(bBroke ? BreakDur : 0.85f, bBroke, bBroke ? TEXT("GUARD SHATTERED — RIPOSTE!") : TEXT("GUARD KICKED OPEN!"));
+			TriggerStagger(bBroke ? BreakDur : 0.85f, bBroke, bBroke ? TEXT("GUARD SHATTERED — RIPOSTE!") : TEXT("GUARD BASHED OPEN!"));
 			OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::GuardBroken);
 			return EAshenHitOutcome::GuardBroken;
 		}
@@ -511,7 +1010,6 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			Attributes->SetPosture(FMath::Max(0.f, Attributes->GetPosture() - BlockPostureDrain));
 			if (HitInfo.bIsHeavy || HitInfo.AttackVector == EAshenAttackVector::Overhead)
 			{
-				// Heavy overhead bleeds a sliver of blunt chip damage through shield
 				Attributes->SetHealth(FMath::Max(1.f, Attributes->GetHealth() - HitInfo.BaseDamage * 0.14f));
 			}
 		}
@@ -519,23 +1017,37 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		ApplyHitstop(0.045f);
 		if (Attributes && Attributes->GetPosture() <= 0.f)
 		{
+			if (EquippedWeapon)
+			{
+				PlayWeaponSFX(EquippedWeapon->SFX_PostureBreak, 0.95f, 0.92f, 1.02f);
+				const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + FVector(0.f, 0.f, 40.f) : FVector::ZeroVector) : HitInfo.HitLocation;
+				SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, -HitInfo.SwingDirection);
+			}
 			const float BreakDur = (PostureBreakDurationOverride > 0.f) ? PostureBreakDurationOverride : 2.10f;
 			TriggerStagger(BreakDur, true, TEXT("POSTURE BROKEN!"));
 			OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::GuardBroken);
 			return EAshenHitOutcome::GuardBroken;
 		}
 
+		if (EquippedWeapon)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_BlockThud, 0.88f, 0.93f, 1.06f);
+			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 55.f + FVector(0.f, 0.f, 40.f) : FVector::ZeroVector) : HitInfo.HitLocation;
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, -HitInfo.SwingDirection);
+		}
 		RecordCombatEvent(TEXT("SHIELD BLOCK"));
 		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Blocked);
 		return EAshenHitOutcome::Blocked;
 	}
 
-	// 4. CLEAN HIT / RIPOSTE / LETHAL BLOW
+	// 4. CLEAN HIT / RIPOSTE / LETHAL BLOW (Frost Aura grants 25% damage & posture mitigation!)
 	TimeSincePostureHit = 0.f;
 	const bool bIsRiposte = IsPostureBroken();
 	const float RiposteMult = bIsRiposte ? 2.25f : 1.0f;
-	const float FinalDamage = HitInfo.BaseDamage * RiposteMult;
-	const float FinalPosture = HitInfo.PostureDamage * (bIsRiposte ? 0.f : 1.0f);
+	const bool bHasFrostWard = ASC && ASC->HasMatchingGameplayTag(AshenGameplayTags::Skill_Buff_FrostAura);
+	const float MitigationMult = bHasFrostWard ? 0.75f : 1.0f;
+	const float FinalDamage = HitInfo.BaseDamage * RiposteMult * MitigationMult;
+	const float FinalPosture = HitInfo.PostureDamage * (bIsRiposte ? 0.f : MitigationMult);
 
 	bool bLethal = false;
 	bool bJustBrokePosture = false;
@@ -565,8 +1077,42 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			if (!Push.IsNearlyZero())
 			{
 				Push.Normalize();
-				OwnerChar->LaunchCharacter(Push * (HitInfo.bIsHeavy ? 260.f : 145.f), false, false);
+				const float Impulse = (HitInfo.StaggerImpulse > 0.f)
+					? HitInfo.StaggerImpulse
+					: (HitInfo.bIsHeavy ? 260.f : 145.f);
+				OwnerChar->LaunchCharacter(Push * Impulse, false, false);
 			}
+		}
+	}
+
+	if (EquippedWeapon)
+	{
+		const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero()
+			? (GetOwner() ? GetOwner()->GetActorLocation() + FVector(0.f, 0.f, 35.f) : FVector::ZeroVector)
+			: HitInfo.HitLocation;
+		const FVector ImpactNorm = HitInfo.SwingDirection.IsNearlyZero() ? FVector::UpVector : -HitInfo.SwingDirection.GetSafeNormal();
+
+		if (bIsGuardBreakMove)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_ShieldBash, 0.95f, 0.92f, 1.04f);
+			SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, ImpactNorm);
+		}
+		else if (bJustBrokePosture)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_PostureBreak, 0.98f, 0.94f, 1.04f);
+			SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
+		}
+		else if (HitInfo.ArmorPierceRatio >= 1.1f || HitInfo.bIsHeavy)
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_HitArmor, 0.92f, 0.92f, 1.06f);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
+		}
+		else
+		{
+			PlayWeaponSFX(EquippedWeapon->SFX_HitFlesh, 0.88f, 0.94f, 1.08f);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
 		}
 	}
 
@@ -595,10 +1141,17 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		Outcome = EAshenHitOutcome::RiposteHit;
 		TriggerStagger(0.42f, false, TEXT("RIPOSTE IMPACT!"));
 	}
-	else if (CurrentPhase != EAshenCombatPhase::Active || HitInfo.bIsHeavy || HitInfo.AttackVector == EAshenAttackVector::Overhead)
+	else
 	{
-		// Interrupt idle/windup/recovery into a crisp directional flinch (heavy blows interrupt active too!)
-		TriggerStagger(0.38f, false, TEXT(""));
+		// Late-windup swings (>= 50% windup) and Active swings have poise against light pokes so enemies can finish
+		// telegraphed parryable swings; Heavy blows, Shield Bash/Push, and Overheads still interrupt cleanly!
+		const bool bHasSwingPoise = (CurrentPhase == EAshenCombatPhase::Active)
+			|| (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.50f);
+		if (!bHasSwingPoise || HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead)
+		{
+			const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
+			TriggerStagger(FlinchDur, false, TEXT(""));
+		}
 	}
 
 	OnReceivedHit.Broadcast(HitInfo, Outcome);
@@ -612,13 +1165,17 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 
 	if (EquippedWeapon && CurrentAttack != EAshenAttackVector::None)
 	{
-		const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(CurrentAttack);
 		const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+		const FAshenComboNode* ActiveNode = GetActiveComboNode();
 
 		if (NewPhase == EAshenCombatPhase::Active)
 		{
-			PhaseDuration = Profile.ActiveTime / SpeedMult;
+			const float ActiveTime = ActiveNode ? ActiveNode->ActiveTime : EquippedWeapon->GetAttackProfile(CurrentAttack).ActiveTime;
+			const float ForwardLunge = ActiveNode ? ActiveNode->ForwardLungeImpulse : EquippedWeapon->GetAttackProfile(CurrentAttack).ForwardLungeImpulse;
+
+			PhaseDuration = ActiveTime / FMath::Max(0.25f, SpeedMult);
 			bHasPrevSweepTip = false;
+			bPendingHeavyPromotion = false;
 
 			if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 			{
@@ -626,25 +1183,51 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 				{
 					FVector Fwd = OwnerChar->GetActorForwardVector();
 					Fwd.Z = 0.f;
-					Fwd.Normalize();
-					OwnerChar->LaunchCharacter(Fwd * Profile.ForwardLungeImpulse, false, false);
+					if (!Fwd.IsNearlyZero())
+					{
+						Fwd.Normalize();
+						OwnerChar->LaunchCharacter(Fwd * ForwardLunge, false, false);
+					}
 				}
 			}
 
-			const FString HeavyTag = bIsHeavyAttack ? TEXT(" [HEAVY]") : TEXT("");
-			switch (CurrentAttack)
+			// Functional swing / bash air-whoosh SFX on entering Active frames (impact SFX plays only on real contact!)
+			if (CurrentAttack == EAshenAttackVector::ShieldBash)
 			{
-			case EAshenAttackVector::SlashLeft:  RecordCombatEvent(TEXT("SLASH LEFT") + HeavyTag); break;
-			case EAshenAttackVector::SlashRight: RecordCombatEvent(TEXT("SLASH RIGHT") + HeavyTag); break;
-			case EAshenAttackVector::Thrust:     RecordCombatEvent(TEXT("THRUST")); break;
-			case EAshenAttackVector::Overhead:   RecordCombatEvent(TEXT("OVERHEAD CHOP")); break;
-			case EAshenAttackVector::Kick:       RecordCombatEvent(TEXT("GUARD-BREAK KICK")); break;
-			default: break;
+				PlayWeaponSFX(EquippedWeapon->SFX_SwingHeavy, 0.78f, 0.76f, 0.84f);
+			}
+			else if (bIsHeavyAttack || CurrentAttack == EAshenAttackVector::Overhead)
+			{
+				PlayWeaponSFX(EquippedWeapon->SFX_SwingHeavy, 0.94f, 0.92f, 1.04f);
+			}
+			else
+			{
+				PlayWeaponSFX(EquippedWeapon->SFX_SwingLight, 0.88f, 0.94f, 1.08f);
+			}
+
+			if (ActiveNode && !ActiveNode->DisplayName.IsEmpty())
+			{
+				RecordCombatEvent(ActiveNode->DisplayName);
+			}
+			else
+			{
+				const FString HeavyTag = bIsHeavyAttack ? TEXT(" [HEAVY]") : TEXT("");
+				switch (CurrentAttack)
+				{
+				case EAshenAttackVector::SlashLeft:  RecordCombatEvent(TEXT("SLASH LEFT") + HeavyTag); break;
+				case EAshenAttackVector::SlashRight: RecordCombatEvent(TEXT("SLASH RIGHT") + HeavyTag); break;
+				case EAshenAttackVector::Thrust:     RecordCombatEvent(TEXT("THRUST")); break;
+				case EAshenAttackVector::Overhead:   RecordCombatEvent(TEXT("OVERHEAD CHOP")); break;
+				case EAshenAttackVector::Kick:       RecordCombatEvent(TEXT("GUARD-BREAK KICK")); break;
+				case EAshenAttackVector::ShieldBash: RecordCombatEvent(TEXT("SHIELD BASH")); break;
+				default: break;
+				}
 			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Recovery)
 		{
-			PhaseDuration = Profile.RecoveryTime / SpeedMult;
+			const float RecoveryTime = ActiveNode ? ActiveNode->RecoveryTime : EquippedWeapon->GetAttackProfile(CurrentAttack).RecoveryTime;
+			PhaseDuration = RecoveryTime / FMath::Max(0.25f, SpeedMult);
 		}
 	}
 
@@ -680,6 +1263,9 @@ void UAshenCombatComponent::SyncCombatTags()
 	SetTag(AshenGameplayTags::Combat_State_Blocking, CurrentPhase == EAshenCombatPhase::Blocking);
 	SetTag(AshenGameplayTags::Combat_State_ParryWindow, bInParryWindow);
 	SetTag(AshenGameplayTags::Combat_State_Staggered, CurrentPhase == EAshenCombatPhase::Staggered);
+	SetTag(AshenGameplayTags::Combat_State_Chilled, ChillTimeRemaining > 0.f);
+	SetTag(AshenGameplayTags::Combat_Attack_ShieldBash, bAttacking && CurrentAttack == EAshenAttackVector::ShieldBash);
+	SetTag(AshenGameplayTags::Combat_Attack_PushAttack, bAttacking && IsPushAttackActive());
 }
 
 void UAshenCombatComponent::PerformActiveBladeSweep()
@@ -690,14 +1276,31 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 		return;
 	}
 
-	const FAshenAttackProfile& Profile = EquippedWeapon->GetAttackProfile(CurrentAttack);
+	const FAshenComboNode* ActiveNode = GetActiveComboNode();
+	const FAshenAttackProfile& LegacyProfile = EquippedWeapon->GetAttackProfile(CurrentAttack);
+
+	const float ReachCm = ActiveNode ? ActiveNode->ReachCm : LegacyProfile.ReachCm;
+	const float SweepRadiusCm = ActiveNode ? ActiveNode->SweepRadiusCm : LegacyProfile.SweepRadiusCm;
+	const int32 MaxCleave = ActiveNode ? FMath::Max(1, ActiveNode->MaxCleaveTargets) : 3;
+	const float BaseDamage = ActiveNode ? ActiveNode->BaseDamage : LegacyProfile.BaseDamage;
+	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;
+	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;
+	const float ArmorPierceRatio = ActiveNode ? ActiveNode->ArmorPierceRatio : 0.70f;
+	const float StaggerImpulse = ActiveNode ? ActiveNode->StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
+	const bool bBreaksGuard = ActiveNode ? ActiveNode->bBreaksGuard : (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::ShieldBash);
+	const bool bIgnoresShield = ActiveNode ? ActiveNode->bIgnoresShield : false;
+
+	if (HitActorsThisSwing.Num() >= MaxCleave)
+	{
+		return;
+	}
+
 	const float Alpha = GetPhaseAlpha();
 
 	FVector EyeLoc;
 	FRotator EyeRot;
 	OwnerChar->GetActorEyesViewPoint(EyeLoc, EyeRot);
 
-	// For AI combatants with an explicit target, aim sweep cleanly toward target chest height
 	if (AActor* Target = CombatTargetActor.Get())
 	{
 		const FVector ToTarget = (Target->GetActorLocation() + FVector(0.f, 0.f, 22.f)) - EyeLoc;
@@ -710,12 +1313,12 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	FVector LocalDir = FVector::ForwardVector;
 	if (CurrentAttack == EAshenAttackVector::SlashLeft)
 	{
-		const float YawDeg = FMath::Lerp(42.f, -46.f, Alpha);
+		const float YawDeg = FMath::Lerp(44.f, -48.f, Alpha);
 		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
 	}
 	else if (CurrentAttack == EAshenAttackVector::SlashRight)
 	{
-		const float YawDeg = FMath::Lerp(-42.f, 46.f, Alpha);
+		const float YawDeg = FMath::Lerp(-44.f, 48.f, Alpha);
 		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
 	}
 	else if (CurrentAttack == EAshenAttackVector::Overhead)
@@ -727,68 +1330,106 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	{
 		LocalDir = FVector::ForwardVector;
 	}
+	else if (CurrentAttack == EAshenAttackVector::ShieldBash)
+	{
+		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
+		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
+	}
 	else if (CurrentAttack == EAshenAttackVector::Kick)
 	{
 		LocalDir = FRotator(-12.f, 0.f, 0.f).Vector();
 	}
 
 	const FVector WorldDir = EyeRot.RotateVector(LocalDir).GetSafeNormal();
-	const FVector BladeStart = EyeLoc + WorldDir * 35.f;
-	const FVector BladeTip = EyeLoc + WorldDir * Profile.ReachCm;
+	const FVector BladeStart = EyeLoc + WorldDir * 24.f;
+	const FVector BladeTip = EyeLoc + WorldDir * ReachCm;
 
-	const FVector SweepStart = bHasPrevSweepTip ? PrevSweepTipWorld : BladeStart;
-	const FVector SwingVelocityDir = (BladeTip - SweepStart).GetSafeNormal(SMALL_NUMBER, WorldDir);
+	const FVector SwingVelocityDir = bHasPrevSweepTip
+		? (BladeTip - PrevSweepTipWorld).GetSafeNormal(SMALL_NUMBER, WorldDir)
+		: WorldDir;
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AshenMeleeSweep), false, OwnerChar);
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(SweepRadiusCm);
+	TArray<FHitResult> Hits;
+
+	// 1. Full blade-length sweep (hilt -> tip) every Active tick so close/mid-range foes NEVER slip inside the tip arc!
+	GetWorld()->SweepMultiByObjectType(Hits, BladeStart, BladeTip, FQuat::Identity, ObjParams, SphereShape, QueryParams);
+
+	// 2. Swept tip-arc segment (prev tip -> current tip) to prevent fast swings tunneling between frames
+	if (bHasPrevSweepTip)
+	{
+		TArray<FHitResult> ArcHits;
+		GetWorld()->SweepMultiByObjectType(ArcHits, PrevSweepTipWorld, BladeTip, FQuat::Identity, ObjParams, SphereShape, QueryParams);
+		Hits.Append(MoveTemp(ArcHits));
+	}
+
 	PrevSweepTipWorld = BladeTip;
 	bHasPrevSweepTip = true;
 
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AshenMeleeSweep), false, OwnerChar);
-	TArray<FHitResult> Hits;
-	const bool bHit = GetWorld()->SweepMultiByChannel(
-		Hits,
-		SweepStart,
-		BladeTip,
-		FQuat::Identity,
-		ECC_Visibility,
-		FCollisionShape::MakeSphere(Profile.SweepRadiusCm),
-		QueryParams
-	);
-
-	if (!bHit)
+	if (Hits.Num() == 0)
 	{
 		return;
 	}
 
 	for (const FHitResult& Hit : Hits)
 	{
+		if (HitActorsThisSwing.Num() >= MaxCleave)
+		{
+			break;
+		}
+
 		AActor* HitActor = Hit.GetActor();
 		if (!HitActor || HitActor == OwnerChar || HitActorsThisSwing.Contains(HitActor))
 		{
 			continue;
 		}
-		HitActorsThisSwing.Add(HitActor);
+
+		// Wall & floor occlusion guard: prevent melee hits connecting through solid dungeon walls or ceiling slabs!
+		{
+			FHitResult WallHit;
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(AshenMeleeWallGuard), false, OwnerChar);
+			WallParams.AddIgnoredActor(HitActor);
+			const FVector TargetChest = HitActor->GetActorLocation() + FVector(0.f, 0.f, 20.f);
+			if (GetWorld()->LineTraceSingleByChannel(WallHit, EyeLoc, TargetChest, ECC_WorldStatic, WallParams))
+			{
+				continue;
+			}
+		}
 
 		const float StrMult = Attributes ? (1.0f + FMath::Max(0.f, Attributes->GetStrength() - 10.f) * 0.04f) : 1.0f;
-		const float HeavyDmgMult = bIsHeavyAttack ? Profile.HeavyDamageMultiplier : 1.0f;
-		const float HeavyPosMult = bIsHeavyAttack ? Profile.HeavyPostureMultiplier : 1.0f;
-		const float FinalDamage = Profile.BaseDamage * StrMult * HeavyDmgMult;
-		const float FinalPostureDmg = Profile.PostureDamage * StrMult * HeavyPosMult;
+		// Combo nodes already bake their heavy damage into BaseDamage; add a crisp charge bonus (up to +20%) for full heavy hold
+		const float ChargeBonus = (bUsingComboGraphAttack && bIsHeavyAttack) ? (1.0f + HeavyChargeAlpha * 0.20f) : 1.0f;
+		const float LegacyHeavyDmgMult = (!bUsingComboGraphAttack && bIsHeavyAttack) ? LegacyProfile.HeavyDamageMultiplier : 1.0f;
+		const float LegacyHeavyPosMult = (!bUsingComboGraphAttack && bIsHeavyAttack) ? LegacyProfile.HeavyPostureMultiplier : 1.0f;
+		const float FinalDamage = BaseDamage * StrMult * ChargeBonus * LegacyHeavyDmgMult;
+		const float FinalPostureDmg = PostureDamage * StrMult * ChargeBonus * LegacyHeavyPosMult;
 
-		// Route through target's UAshenCombatComponent for full Parry / Block / Clash / Riposte / Lethal resolution!
 		if (UAshenCombatComponent* TargetCombat = HitActor->FindComponentByClass<UAshenCombatComponent>())
 		{
 			if (TargetCombat->IsDead())
 			{
 				continue;
 			}
+			HitActorsThisSwing.Add(HitActor);
 
 			FAshenMeleeHitInfo Info;
 			Info.Attacker = OwnerChar;
 			Info.AttackerCombat = this;
 			Info.AttackVector = CurrentAttack;
+			Info.ComboNodeId = ActiveNode ? ActiveNode->NodeId : NAME_None;
 			Info.BaseDamage = FinalDamage;
 			Info.PostureDamage = FinalPostureDmg;
-			Info.HitstopSeconds = Profile.HitstopSeconds;
+			Info.ArmorPierceRatio = ArmorPierceRatio;
+			Info.StaggerImpulse = StaggerImpulse;
+			Info.HitstopSeconds = HitstopSeconds;
 			Info.bIsHeavy = bIsHeavyAttack;
+			Info.bBreaksGuard = bBreaksGuard;
+			Info.bIgnoresShield = bIgnoresShield;
 			Info.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
 			Info.SwingDirection = SwingVelocityDir;
 			Info.HitBoneName = Hit.BoneName;
@@ -819,22 +1460,59 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 				RecordCombatEvent(TEXT("LETHAL BLOW!"));
 				break;
 			default:
-				ApplyHitstop(Profile.HitstopSeconds);
-				RecordCombatEvent(FString::Printf(TEXT("HIT (%.0f DMG)"), FinalDamage));
+				ApplyHitstop(HitstopSeconds);
+				RecordCombatEvent(bIgnoresShield
+					? FString::Printf(TEXT("SHIELD-PIERCE! (%.0f DMG)"), FinalDamage)
+					: FString::Printf(TEXT("HIT (%.0f DMG)"), FinalDamage));
 				break;
 			}
 
 			OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack || Outcome == EAshenHitOutcome::LethalHit || Outcome == EAshenHitOutcome::RiposteHit);
-			// If our swing was Parried or Clashed, stop sweeping immediately
 			if (CurrentPhase != EAshenCombatPhase::Active)
 			{
 				break;
 			}
 		}
+		else if (AAshenDestructibleProp* Destructible = Cast<AAshenDestructibleProp>(HitActor))
+		{
+			if (Destructible->IsDestroyed())
+			{
+				continue;
+			}
+			HitActorsThisSwing.Add(HitActor);
+
+			const FVector HitLoc = Hit.ImpactPoint.IsNearlyZero() ? (HitActor->GetActorLocation() + FVector(0.f, 0.f, 32.f)) : FVector(Hit.ImpactPoint);
+			const FVector PushDir = (SwingVelocityDir * 0.65f + WorldDir * 0.35f).GetSafeNormal(SMALL_NUMBER, WorldDir);
+			const float PropImpulse = FMath::Max(13500.f, StaggerImpulse * 52.f) * (bIsHeavyAttack ? 1.45f : 1.0f);
+			const float PropDamage = FMath::Max(22.f, FinalDamage * (bIsHeavyAttack ? 1.55f : 0.95f));
+
+			const bool bShattered = Destructible->ApplyMeleeImpact(HitLoc, PushDir, PropDamage, PropImpulse, bIsHeavyAttack);
+			ApplyHitstop(bShattered ? 0.044f : 0.024f);
+			OnHitImpact.Broadcast(HitActor, Hit, bShattered || bIsHeavyAttack);
+			if (bShattered)
+			{
+				RecordCombatEvent(TEXT("SHATTERED PROP!"));
+			}
+		}
 		else
 		{
-			// World stone/iron impact — crisp shorter steel-clang hitstop!
-			ApplyHitstop(Profile.HitstopSeconds * 0.45f);
+			// Require a genuine vertical solid wall/pillar hit away from initial overlap so thin-air swings never clang!
+			const UPrimitiveComponent* HitComp = Hit.GetComponent();
+			const bool bSolidWorldWall = Hit.bBlockingHit
+				&& !Hit.bStartPenetrating
+				&& Hit.Distance > 25.f
+				&& HitComp != nullptr
+				&& HitComp->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
+				&& Hit.ImpactNormal.Z < 0.55f;
+			if (!bSolidWorldWall)
+			{
+				continue;
+			}
+			HitActorsThisSwing.Add(HitActor);
+
+			ApplyHitstop(HitstopSeconds * 0.45f);
+			PlayWeaponSFX(EquippedWeapon->SFX_HitArmor, 0.55f, 0.85f, 0.96f);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, Hit.ImpactPoint, Hit.ImpactNormal);
 			RecordCombatEvent(TEXT("STEEL CLANG (WORLD)"));
 			OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack);
 			break;
@@ -849,7 +1527,7 @@ void UAshenCombatComponent::TickRegeneration(float DeltaTime)
 		return;
 	}
 
-	if (TimeSinceStaminaUse >= 0.65f &&
+	if (TimeSinceStaminaUse >= 0.55f &&
 		CurrentPhase != EAshenCombatPhase::Windup &&
 		CurrentPhase != EAshenCombatPhase::Active &&
 		Attributes->GetStamina() < Attributes->GetMaxStamina())
@@ -869,6 +1547,11 @@ void UAshenCombatComponent::TickRegeneration(float DeltaTime)
 	{
 		Attributes->SetHealth(FMath::Min(Attributes->GetMaxHealth(), Attributes->GetHealth() + Attributes->GetHealthRegen() * DeltaTime));
 	}
+
+	if (Attributes->GetMana() < Attributes->GetMaxMana())
+	{
+		Attributes->SetMana(FMath::Min(Attributes->GetMaxMana(), Attributes->GetMana() + Attributes->GetManaRegen() * DeltaTime));
+	}
 }
 
 void UAshenCombatComponent::ApplyHitstop(float Duration)
@@ -880,6 +1563,61 @@ void UAshenCombatComponent::RecordCombatEvent(const FString& Text)
 {
 	LastEventText = Text;
 	LastEventAge = 0.f;
+}
+
+void UAshenCombatComponent::PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume, float PitchMin, float PitchMax) const
+{
+	if (!GetWorld() || IsRunningCommandlet() || SoundPtr.IsNull())
+	{
+		return;
+	}
+
+	const FString PkgName = SoundPtr.ToSoftObjectPath().GetLongPackageName();
+	if (PkgName.IsEmpty() || !FPackageName::DoesPackageExist(PkgName))
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
+	{
+		const FVector Loc = GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+		const float Pitch = FMath::RandRange(PitchMin, PitchMax);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Loc, Volume, Pitch);
+	}
+}
+
+void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal) const
+{
+	if (!GetWorld() || IsRunningCommandlet() || VfxPtr.IsNull())
+	{
+		return;
+	}
+
+	const FString PkgName = VfxPtr.ToSoftObjectPath().GetLongPackageName();
+	if (PkgName.IsEmpty() || !FPackageName::DoesPackageExist(PkgName))
+	{
+		return;
+	}
+
+	if (UNiagaraSystem* System = VfxPtr.LoadSynchronous())
+	{
+		FVector SafeLoc = WorldLocation;
+		// Keep combat VFX cleanly clear of the player's first-person camera near-plane (>=85 cm) so bursts never flashbang the lens!
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			FVector CamLoc;
+			FRotator CamRot;
+			PC->GetPlayerViewPoint(CamLoc, CamRot);
+			const FVector ToImpact = SafeLoc - CamLoc;
+			if (ToImpact.SizeSquared() < 85.f * 85.f)
+			{
+				const FVector PushDir = ToImpact.IsNearlyZero() ? CamRot.Vector() : ToImpact.GetSafeNormal();
+				SafeLoc = CamLoc + PushDir * 90.f + FVector(0.f, 0.f, -14.f);
+			}
+		}
+		const FRotator Rot = ImpactNormal.IsNearlyZero() ? FRotator::ZeroRotator : ImpactNormal.GetSafeNormal().Rotation();
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
 }
 
 float UAshenCombatComponent::GetPhaseAlpha() const

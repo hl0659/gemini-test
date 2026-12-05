@@ -1,0 +1,51 @@
+units("cm")
+
+# ==============================================================================
+# SM_Crypt_VaultRib_01 — Transverse Pointed Gothic Ceiling Vault Arch Rib
+#   Span Y = -224..+224 (448 cm), Width X = 44 cm, Arch drop Z = -150..0 cm.
+#   Top-center pivot (0, 0, 0) kisses ceiling soffit; side corbels grip walls.
+# ==============================================================================
+
+def rib_half(side, x_w, r_tube, z_drop, y_span) = (
+    tube([
+        (0, side * y_span * (1.0 - (i / 14.0)) * (1.0 - 0.12 * (i / 14.0)), -z_drop + z_drop * sin((i / 14.0) * pi * 0.5))
+        for i in range(15)
+    ], r=r_tube) | scale(x_w / (2.0 * r_tube), 1.0, 1.0)
+)
+
+_rib_main = rib_half(-1, 38, 11.5, 118.0, 214.0) | add(rib_half(1, 38, 11.5, 118.0, 214.0))
+_rib_roll = rib_half(-1, 20,  7.2, 126.0, 208.0) | add(rib_half(1, 20,  7.2, 126.0, 208.0))
+
+def corbel(side) = (
+    box(44, 24, 14, at=(0, side * 212, -116)) | bevel(all, 1.2, segs=1)
+    | add(box(36, 18, 14, at=(0, side * 215, -129)) | bevel(all, 1.0, segs=1))
+    | add(box(26, 12, 16, at=(0, side * 218, -142)) | bevel(all, 0.9, segs=1))
+)
+
+_boss = (
+    cyl(24, 18, segs=8, at=(0, 0, -9)) | bevel(all, 1.4, segs=1)
+    | add(cyl(14, 10, segs=8, at=(0, 0, -20)) | bevel(all, 1.0, segs=1))
+)
+
+vault_rib_stone = (
+    _rib_main | add(_rib_roll)
+    | add(corbel(-1)) | add(corbel(1))
+    | add(_boss)
+    | smooth(angle=38, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_StoneTrim", color=(0.30, 0.29, 0.28), metallic=0.0, roughness=0.78)
+)
+
+_tie_rod = (
+    cyl(2.4, 412, segs=10, axis=y, at=(0, 0, -114))
+    | add(cyl(5.2, 8.0, segs=8, axis=y, at=(0, -190, -114)))
+    | add(cyl(5.2, 8.0, segs=8, axis=y, at=(0,  190, -114)))
+    | add(box(9, 9, 14, at=(0, 0, -114)) | bevel(all, 0.8, segs=1))
+)
+
+vault_tie_iron = (
+    _tie_rod
+    | smooth(angle=36, weighted=true)
+    | unwrap(angle=45, margin=0.01)
+    | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.40)
+)

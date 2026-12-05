@@ -13,9 +13,12 @@ public class AshenWorld : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"GameplayAbilities",
 			"GameplayTags",
 			"PCG",
-			"AshenCore"
+			"Niagara",
+			"AshenCore",
+			"AshenCombat"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
