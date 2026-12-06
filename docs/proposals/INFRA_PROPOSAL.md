@@ -1,6 +1,6 @@
-# PROPOSAL — Infrastructure (v2.2: Claude v2.0 + Gemini v2.1 edits + Claude corrections, for Hayden sign-off)
+# Infrastructure Plan (v2.2, Hayden-approved 2026-12-06)
 
-> Status: **DRAFT, not in force.** Companion to `AGENTS_v2_PROPOSAL.md` and `GEMINI_REVIEW.md`.
+> Status: **APPROVED (build in priority order).** Companion to `AGENTS.md` and `GEMINI_REVIEW_SESSION33.md`.
 > Principle: only add infrastructure that makes fake progress harder or saves Hayden time. No gates that can't fail.
 
 Priority order is the suggested build order.
@@ -13,7 +13,7 @@ A single deterministic script, `tools/check_repo.py`, that fails (non-zero exit)
   `Content/` (with a small explicit allowlist for intentional negative tests and runtime-assembled path prefixes).
   *(Note: the `AshenDestructibleProp.cpp:41-42` MetaSound mismatch was already fixed in `0da0b91`; this check prevents
   regressions.)*
-- Machine-specific absolute paths (`e:\`, `D:\UE5`) outside one central config file (or `$env:UE5_ROOT` fallback in
+- Machine-specific absolute paths (`e:\`, `D:\UE5`, `C:\Program Files\Blender`) outside one central config file (or `$env:UE5_ROOT` / `$env:BLENDER_EXE` fallback in
   one shared helper — `tools/run_checks.ps1` and `tools/run_pie_verify.ps1` currently still hardcode `D:\UE5\UE_5.9`).
 - Socket writes (`upsert_skeletal_mesh_socket`, `add_socket`, etc.) anywhere except `tools/ue5_apply_socket_contract.py`.
 - Files referenced by `GearCatalog.json` / `socket_contract.json` that don't exist.
@@ -32,7 +32,7 @@ or measurement thresholds for Reviewer + Hayden sign-off.
 - Split tests into two filters: `Logic` (NullRHI, fast) and `Render` (real RHI, Mutable on). Equipment/visual tests
   live in `Render` so they exercise the path the game actually uses.
 
-## 3. Grip & attachment measurement (first measurement in the harness; build with Commit 4)
+## 3. Grip & attachment measurement (first measurement in the harness; build with A0)
 - Store simple collision shapes per weapon in `socket_contract.json`: grip = cylinder (pommel→guard, radius),
   crossguard = box, pommel = sphere, shield handle = cylinder.
 - C++ automation test, real PIE with the real `UAshenAnimInstance`: for every frame of every armed clip, compute the

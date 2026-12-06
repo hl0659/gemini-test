@@ -4,33 +4,6 @@
 
 ---
 
-## 2026-12-05 — Session 31: ROG Purge, Rule 7 Codification, ONE Data-Driven Gear Pipeline & 2-Iteration Visual Escalation
-
-### What Changed
-- **Codified Rule 7 ("Zero Band-Aids & One Repeatable Pipeline Only"):** Permanently added to `.agents/rules/asset-discipline.md` and `AGENTS.md`; deleted 10 obsolete one-off scripts (`build_ashen_wool_cloak.py`, `rig_cloak_type1_bonechain.py`, `conform_rog_to_john.py`, `conform_meshy_gambeson_to_john.py`, `fix_fp_knight_thumb_weights.py`, `ue5_import_conformed_rog.py`, `ue5_import_meshy_gambeson_and_ab.py`, `build_starter_armor_foundation.py`, `ue5_build_stepC_foundation.py`, `ue5_build_step3_mutable_and_cloth.py`) and gitignored abandoned `Content/ROG_Modular_Assets/` (687 MB).
-- **ONE Canonical Data-Driven Pipeline (`Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py` → `tools/ue5_sync_gear_catalog.py`):**
-  - Created `Source/AshenCombat/Public/AshenGearTypes.h` (`EAshenGearSlot`, `FAshenGearTableRow`), refactored `UAshenEquipmentComponent` & `AshenEnemyCharacter` to resolve all default slots dynamically from `/Game/Data/DT_AshenGear` (zero hardcoded `ROG_*` options/paths), and upgraded `AshenMutableBuilder` (`SyncGearDataTableFromJson()`, multi-material `WireSkeletalMeshV2`, dynamic `BuildHeroMutableObject()`).
-  - Fixed UE 5.9 FBX Armature container-name bug (exporting Blender Armature as `"Armature"` eliminates the extra root bone → `CO_Ashen_Hero_Base` compiles with **0 warnings / 0 errors** across all 5 slots: `Chest`, `Legs`, `Feet`, `Hands`, `Waist`).
-  - Built native Master-Mannequin **Constructed Leather Gauntlets** (`Starter_Gloves`: matte pebbled oiled leather, smooth rounded fingertips, beveled wrist cinch strap, forged wrought-iron buckle — 2 materials wired into Mutable), **Tailored Dark-Brown Wool Trousers** (`Starter_Trousers` with `MI_Ashen_WoolTrousers`), contoured leather `Starter_Belt` + forged buckle, cleanly sleeve-trimmed `Meshy_Gambeson` (raised collar `>=1.545m`, zero bare shoulder skin, distal sleeve trimmed 5.2 cm proximal to wrist), and temporary flat-sole rigid 6-bone `Starter_Boots`.
-  - Generated free Starter Boots concept preview (`docs/concept/concept_starter_boots_v1.jpg`, 0 Meshy tokens spent) awaiting user approval for 35-token Meshy generation + 1-line `GearCatalog.json` swap.
-- **Exported Live UE5 Combat Pose:** Saved `ArtSource/Characters/MasterRig/live_combat_pose.json` for exact Blender calibration against `A_John_Combat_Idle_01` (confirmed `hand_l` rolls `-90°` relative to `lowerarm_l`).
-
-### How It Was Verified
-- **C++ Build & Automation:** `tools/run_checks.ps1` → **`[BUILD] PASS` | `21/21` C++ tests PASS** (`AshenCombat` + `AshenWorld`).
-- **UE 5.9 Mutable Sync:** `tools/ue5_sync_gear_catalog.py` → `GEAR_CATALOG_SYNC_SUMMARY={"dt_ok": true, "mut_ok": true, "co_compiled": true}` (`0` Mutable warnings).
-- **Blind Visual Critic (`AshenPIE.WhiteLightShieldGlovesAudit`, fresh zero-context passes — STOPPED AT 2-ITERATION CAP, NOT PIE-READY):**
-  - *Verified clean:* `Starter_Gloves` palm/fingers/matte leather/zero skin poke-through, `Starter_Trousers` dark brown wool, `Meshy_Gambeson` collar, zero bare fingernails, zero `ROG` artifacts.
-  - *Open Blockers (awaiting user go-ahead on structural fix pass):*
-    1. **`SHOT_01`/`SHOT_02` (Shield Rim & Rear Handle):** Meshy shield's low-poly baked rear handle (`10 cm` behind deeply curved shell) forces a tradeoff between white sleeve nicking the right shield rim (`SHOT_01`) and handle clipping index/middle fingers (`SHOT_02`); `+2.2 cm` gauntlet cuff flare shows a dark cavity underneath. **Fix:** Replace baked Meshy rear handle with a smooth forged-iron + leather-wrapped handle `12 cm` behind rim + tighten gauntlet cuff flare `2.2 cm → 1.4 cm`.
-    2. **`SHOT_03` (Longsword Crossguard & Grip):** Intersecting `_blade_seat` loft created a black seam band across the crossguard, Forma `unwrap(angle=45)` shows patchy metal UV tiles, and `weapon_r_socket` is `~1.5 cm` too close to the crossguard. **Fix:** Pure single-loft crossguard (remove `_blade_seat`), clean continuous planar UVs, shift `weapon_r_socket` `1.5 cm` lower on grip.
-    3. **`SHOT_01`/`SHOT_04` (Hip Scabbard & Belt/Buckle):** Left-hip belt slightly touches a Gambeson fold, scabbard throat shows a small gap in `SHOT_01` while hanger touches side-lacing in `SHOT_04`, and gauntlet wrist buckle sits slightly sunk into the leather strap. **Fix:** `+3 mm` belt clearance, move `scabbard_hip_l` `2 cm` outer-lateral with closed belt loop, lift wrist buckle `+2.5 mm`.
-
-### Exact Next Step
-1. User decision on: (a) running the 3-item **Structural Fix Pass** above to clear `AshenPIE.WhiteLightShieldGlovesAudit` (`blockers=0`), and (b) optionally approving `35` Meshy tokens for [concept_starter_boots_v1.jpg](file:///e:/AshenSpire/docs/concept/concept_starter_boots_v1.jpg).
-2. Wire **Option B Unified Mutable 1P Arms/Gloves** + 1P Head+UpperNeck culling (`WhiteLight` `13`) + fix bare-chest horizontal UV seam (`WhiteLight` `04`), then pass full `AshenPIE.WhiteLightCharacterAudit` (`prep_visual_audit.py verify` exiting `0`, `blockers=0`) + `run_checks.ps1` + `run_pie_verify.ps1` before inviting the user to UE5 PIE.
-
----
-
 ## 2026-12-05 — Session 32: Repo Diagnosis Reset — Commits 1–3 (Sole Socket Writer, Purge & Honest Gates, Unified 1P)
 
 ### What Changed
@@ -99,4 +72,31 @@
 ### Next step
 - **Gemini (PC lane):** review v2.2 + ROADMAP + the three research docs on this branch; confirm MCP hookups; start A0.
 - **Claude (cloud lane):** A1 AI timing fixes + telemetry in C++ (for Gemini to build), then `check_repo.py` + CI.
+
+---
+
+## 2026-12-06 — Gemini — Session 33 Review & Approved v2.2 / Roadmap Adoption (branch: `main`)
+
+Status: Hayden-approved (process/roadmap adoption; no code or visual changes)
+
+Changed:
+- Merged `claude/elegant-brahmagupta-jjtxq6` + `docs/proposals/GEMINI_REVIEW_SESSION33.md` into `main`.
+- `AGENTS.md`: adopted approved v2.2 + Hayden's doc-length (≤100–120 lines) and chat-brevity rule; archived `.agents/rules/*` to `docs/archive/agents_v1/`; deleted superseded `docs/proposals/AGENTS_v2_PROPOSAL.md`.
+- `docs/ROADMAP.md`, `docs/CODEBASE_MAP.md`, `docs/proposals/INFRA_PROPOSAL.md`: recorded Hayden approvals (temporary per-floor enemy baseline, Meshy-with-preview goblin route), marked codebase map index-only, aligned `INFRA_PROPOSAL.md` (`A0`, `BLENDER_EXE`).
+
+Checked (command → result):
+- Local code + tooling inspection → UE `5.9.0` (CL `60738873`), Unreal MCP enabled in `.uproject` + Antigravity, Blender `5.2.1 LTS` installed (not on `PATH`, no Blender MCP); verified A1 `UAshenAnimInstance` montage gap and `Hit.BoneName` capsule-first bug in `GEMINI_REVIEW_SESSION33.md`.
+
+Not checked:
+- No UE compile or PIE run (docs/process adoption only).
+
+Known problems / still broken:
+- `UAshenAnimInstance` lacks Montage/Notify/CMC-root-motion support (see `GEMINI_REVIEW_SESSION33.md` for A1 vs A2/A3 split); `Hit.BoneName` hits Capsule first.
+
+Needs from Hayden:
+- Nothing right now.
+
+Next step:
+- **Gemini (PC lane):** Start A0 (shield on `shield_hand_l_socket`, Mutable `ABP_Body_PostProcess` check, wire `A_John_Combat_*` clips into `WeaponDataAsset`).
+- **Claude (cloud lane):** Read `GEMINI_REVIEW_SESSION33.md`, build `check_repo.py` + CI + A1 C++ timing/flinch-lock/telemetry fixes.
 

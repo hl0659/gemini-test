@@ -530,3 +530,15 @@
 
 ### How It Was Verified
 - `tools/run_checks.ps1`: **21/21 PASS**. Blind Visual Critic confirmed fingers no longer clip shield front boss, duplicate shield handle gone, and scabbard no longer stabs hanging hand; escalated remaining armor/wrist issues into Step C.
+
+---
+
+## 2026-12-05 — Session 31: ROG Purge, Rule 7 Codification, ONE Data-Driven Gear Pipeline & 2-Iteration Visual Escalation
+
+*(Archived from `docs/DEVLOG.md` during v2.2 migration. Note: self-graded "Verified clean" visual notes in this entry predate AGENTS.md v2.2 and are not Hayden-approved.)*
+
+### What Changed
+- Codified Rule 7 and deleted 10 obsolete one-off scripts; gitignored `Content/ROG_Modular_Assets/` (687 MB).
+- Built data-driven pipeline (`Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py` → `tools/ue5_sync_gear_catalog.py` → `/Game/Data/DT_AshenGear` → `CO_Ashen_Hero_Base`) and `Source/AshenCombat/Public/AshenGearTypes.h`.
+- Built starter gauntlets, trousers, belt, trimmed `Meshy_Gambeson`, temporary `Starter_Boots`, free `docs/concept/concept_starter_boots_v1.jpg`, and exported `ArtSource/Characters/MasterRig/live_combat_pose.json`.
+- Open visual blockers carried into the Roadmap Polish list (shield rear handle, crossguard seam/UVs, belt/scabbard clearance, cuff flare).
