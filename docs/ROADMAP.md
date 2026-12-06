@@ -54,8 +54,10 @@
 
 ## Process
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; `.agents/rules/*` archived to `docs/archive/agents_v1/`).
-- [ ] Infra #1–#2: `tools/check_repo.py` + GitHub Actions + `tools/expected_tests.txt` + central `UE5_ROOT` /
-      `BLENDER_EXE` (`docs/proposals/INFRA_PROPOSAL.md`). Cloud lane.
+- [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
+      central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
+- [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Unverified: needs PC run); Logic/Render
+      filter split still to do.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come

@@ -640,3 +640,34 @@ Needs from Hayden:
 Next step:
 - **Gemini (PC lane):** Start A0 (shield on `shield_hand_l_socket`, Mutable `ABP_Body_PostProcess` check, wire `A_John_Combat_*` clips into `WeaponDataAsset`).
 - **Claude (cloud lane):** Read `GEMINI_REVIEW_SESSION33.md`, build `check_repo.py` + CI + A1 C++ timing/flinch-lock/telemetry fixes.
+
+---
+
+## 2026-12-06 — Claude — A1 honest timing + poise (branch: claude/elegant-brahmagupta-jjtxq6, commits: ae0ac27..255ae25)
+
+Status: Unverified (written in the cloud lane; NOT compiled, NOT run)
+
+Changed:
+- `AshenCombatComponent`: windup scaled once + floored by `TellLeadSeconds`; parry tell = fixed lead before Active;
+  per-archetype poise (`bLightHitsFlinch`, flinch budget/window, `OnPoiseTriggered`); AI strike aim locked at Active;
+  one hit per actor preferring a bone hit; `FAshenCombatTelemetry`.
+- `AshenEnemyCharacter`: wave `AttackSpeedScale` no longer shortens windups; glint uses `IsInParryableTell()`; per-role
+  tell/poise (troll/boss ignore lights, hound budget 3, rivals 2); flinch anim only when logic staggered.
+- `AshenAIController`: reactive block after 0.20–0.34 s, facing-gated, +chance per recent flinch, guards during player
+  combo recovery; poise → planned counter-attack; feints before the tell.
+- Tests: reactive-block test asserts a 0.18–0.40 s delay (was same-tick); new `AshenCombat.AI.HonestTimingAndPoise`.
+
+Checked: cold review by a second agent (1 compile blocker + 6 issues found, all fixed in 255ae25). Nothing compiled.
+
+Not checked: compile; all 22 tests; PIE feel; whether `HitBoneName` is now non-None in PIE (mesh query collision).
+
+FLAGGED for Reviewer + Hayden (test expectations): same-tick block assertion replaced; combo test timeout 3→5 s;
+`run_checks.ps1` ExpectedCount 21→22.
+
+Known problems: no telegraph timing from real clip timestamps yet (needs A2 montages); no shove/kick combo-breaker.
+
+Needs from Hayden: nothing until Gemini has a build; then play the knight gauntlet — does light-spam still win?
+
+Next step: Gemini builds + runs `tools/run_checks.ps1`, reports failures with output; then A0 continues.
+
+---
