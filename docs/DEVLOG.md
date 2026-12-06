@@ -4,23 +4,6 @@
 
 ---
 
-## 2026-12-05 — Session 30: 5-Pillar Modular Equipment Foundation (Steps A & B) & MetaHuman Metacarpal Lock
-
-### What Changed
-- **Step A — 5-Pillar Plug-and-Play Modular Equipment Foundation (`docs/ASSET_SPEC.md` §5):**
-  - Built canonical Master Male Mannequin (`tools/blender/build_master_mannequin.py` → `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend`, 193 cm John body, 3 clearance shells `+4/+10/+18 mm`, 4 anatomical seam rings, 4 stress poses).
-  - Unified all Grip Archetype sockets (`weapon_r_socket`, `shield_l_socket`, `shield_hand_l_socket`, `scabbard_hip_l`) into ONE Single Source of Truth (`tools/pipeline/socket_contract.json` v2 + `tools/ue5_apply_socket_contract.py`), removing the `0.86f` shield scale hack in `AshenCharacter.cpp`.
-  - Added fast 4-second Blender fit gate (`tools/blender/verify_weapon_shield_fit.py`) using exact UE5↔Blender Y-conjugation (`F @ M_ue @ F`).
-- **Root-Cause Bug Solved — MetaHuman Metacarpal Lock (`Source/AshenCombat/Private/AshenAnimInstance.cpp`):**
-  - Locked all 16 `*_metacarpal*` + `*_metacarpal_slide*` bones to `RefBonePose` in `ApplyHandPoseLayer`, eliminating the 9–12 cm collapsed-knuckle retarget bug across all 24 `A_John_Combat_*` clips.
-- **Step B — Option 1 Heater Shield & Forma Weapons:**
-  - Rebuilt `SM_Shield_KnightHeater_01` (`tools/blender/build_knight_shield.py`) at 1:1 `46 × 70 cm` with sculpted central forged-iron handle + 1 smooth curved oiled-leather forearm strap; rebuilt seamless Forma `SM_Weapon_KnightLongsword_01` and `SM_Gear_StarterScabbard_01`.
-
-### How It Was Verified
-- `tools/run_checks.ps1`: **21/21 PASS**. Blind Visual Critic confirmed fingers no longer clip shield front boss, duplicate shield handle gone, and scabbard no longer stabs hanging hand; escalated remaining armor/wrist issues into Step C.
-
----
-
 ## 2026-12-05 — Session 31: ROG Purge, Rule 7 Codification, ONE Data-Driven Gear Pipeline & 2-Iteration Visual Escalation
 
 ### What Changed
@@ -70,3 +53,50 @@
 ### Exact Next Step (Fresh Session)
 - **Commit 4:** Re-parent shield grip to `shield_hand_l_socket`, verify whether Mutable preserves `ABP_Body_PostProcess` for forearm twist bones, wire John's `A_John_Combat_*` clips into `WeaponDataAsset` with proper per-weapon grips/IK (replacing the fixed curl table), and fix remaining starter gear geometry/UV issues.
 - **Commit 5:** Strip tautology/pointer-only tests, add a rendered live-PIE mm-tolerance fit test, and make base body FBX/blend reproducible in VCS.
+
+---
+
+## 2026-12-06 — Session 33 (Claude, cloud lane): Planning Reset, Research, Proposals v2.2
+
+### Changed
+- Merged `gemini/proposals-v2-review` into `claude/elegant-brahmagupta-jjtxq6`; applied 4 Claude corrections → v2.2
+  (`docs/proposals/`): tripwire for test/threshold changes is a CI changed-paths step, not `check_repo.py`; single-number
+  grip thresholds (2.5 mm / 4.5 mm, Hayden to approve); LFS quota figure marked unverified; solo fast-track keeps
+  status-word rules. Source files may stay on Hayden's PC if listed in `docs/ASSET_SOURCES.md`.
+- Rewrote `docs/ROADMAP.md` around Hayden's decisions: non-commercial, co-op-ready (server-authoritative) from now on,
+  no asset purchases, Milestones A (10 min of real combat) → B (dungeon diving + progression) → C (Floor 1) → D (scale-up
+  generation). Old Commits 4–5 folded into A0 + a Polish list.
+- Added research (web + code audit), file:line claims spot-checked by Claude:
+  - `docs/research/ENEMY_AI_RESEARCH.md` — why AI feels bad: double windup scaling (`AshenEnemyCharacter.cpp:865` +
+    `AshenCombatComponent.cpp:722`), strike sweep re-aims at target every frame (`AshenCombatComponent.cpp:1314-1321`),
+    uncoordinated per-enemy cooldown attacks (`AshenAIController.cpp:603`), same-tick reactions. Plan: StateTree + C++
+    tasks, server-side director with attack slots/tokens, no fairness cap for Rival Climbers.
+  - `docs/research/DISMEMBERMENT_RESEARCH.md` — current gore is a killing-blow-only prototype with unseeded
+    `FMath::RandBool()` (`AshenEnemyCharacter.cpp:1708`, desyncs in co-op) and silent null `LoadChunk` fallback
+    (`:1710-1713`). Plan: Darktide-style authored zones, `UAshenGoreComponent` + pooled subsystem, replicated seed/mask.
+  - `docs/research/GENERATION_TOOLING_RESEARCH.md` — agent↔UE/Blender, terrain, dungeon-flow (mission graphs), props.
+
+### Checked
+- Code claims above re-read at the cited lines. Nothing compiled or run (no UE in cloud lane).
+
+### Not checked
+- All research items tagged [UNVERIFIED] (several primary sites blocked from the cloud sandbox).
+- Whether Unreal MCP / Blender MCP are actually connected on Hayden's PC (Gemini to confirm).
+
+### Noticed, not touched
+- `.agents/skills/ashen-rig-dismember/SKILL.md` is stale (names functions/scripts that don't exist) and Hayden rejected
+  it; delete or rewrite as part of gore step 0.
+
+### Enemy count per floor (Claude suggestion, for Hayden)
+- Variety comes more from *roles mixed in encounters* than raw count. Suggest per floor: 3–4 enemy families, each with
+  1–2 behaviour variants (e.g. goblin grunt / goblin spear-skirmisher / goblin shaman; wolf / alpha wolf; troll elite),
+  1–2 Rival Climber archetypes, and a floor boss → roughly 8–10 distinct behaviours. Adjacent floors can reuse a family
+  with new variants.
+
+### Needs from Hayden
+- Sign-off on proposals v2.2; goblin asset route; enemy-count target.
+
+### Next step
+- **Gemini (PC lane):** review v2.2 + ROADMAP + the three research docs on this branch; confirm MCP hookups; start A0.
+- **Claude (cloud lane):** A1 AI timing fixes + telemetry in C++ (for Gemini to build), then `check_repo.py` + CI.
+
