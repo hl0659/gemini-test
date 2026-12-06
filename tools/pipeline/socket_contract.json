@@ -30,11 +30,11 @@
       "archetype": "1H_Primary",
       "bone": "hand_r",
       "location_cm": [-8.65, 4.2, -0.96],
-      "axis_x": [-0.9272, 0.0, -0.3746],
-      "axis_y": [0.0, -1.0, 0.0],
+      "axis_x": [-0.8030, 0.5000, -0.3244],
+      "axis_y": [-0.4636, -0.8660, -0.1873],
       "axis_z": [-0.3746, 0.0, 0.9272],
       "scale": [1.0, 1.0, 1.0],
-      "notes": "22-deg martial handshake cant in hand_r space, choked up -6.0cm along -axis_z so right gloved index knuckle seats snugly right beneath the brass ferrule/crossguard (no exposed lower-hilt gap)."
+      "notes": "22-deg martial handshake cant in hand_r space, choked up -6.0cm under crossguard and rotated 30 deg clockwise around blade +Z so cutting edge & crossguard align cleanly with wrapped knuckles/thumb."
     },
     "shield_l_socket": {
       "archetype": "Strapped_Forearm_Shield",
