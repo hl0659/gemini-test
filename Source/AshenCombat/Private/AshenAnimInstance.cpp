@@ -50,14 +50,15 @@ namespace
 				16.f, 0.f
 			};
 		case EAshenHandPose::SwordGrip:
-			// Anatomical wrapped hilt grip around weapon_r_socket: negative ThumbOpposePitch wraps thumb OUTWARD over index & middle fingertips (verified in RefPose hand_r space)
+			// Anatomical wrapped hilt grip around weapon_r_socket: negative ThumbCurl[0] lifts thumb UP (+Z)
+			// into the snug channel between index knuckle and brass crossguard ferrule (VT2-style thumb lock)
 			return {
 				{ 34.f, 48.f, 30.f },
 				{ 38.f, 52.f, 32.f },
 				{ 40.f, 54.f, 34.f },
 				{ 42.f, 54.f, 34.f },
-				{ 26.f, 36.f, 28.f },
-				-16.f, 0.f
+				{ -20.f,  8.f,  6.f },
+				-22.f, 0.f
 			};
 		case EAshenHandPose::ShieldGrip:
 			// Anatomical left-hand vertical bar grip (~3.0cm cylindrical fist tunnel around forged iron handle; thumb clears index cleanly!)
