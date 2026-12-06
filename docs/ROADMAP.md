@@ -23,7 +23,7 @@
 - **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
 - **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour; too much of one enemy
   is boring.
-- **`.agents/skills/ashen-rig-dismember` is rejected** ("sucks"). Dismemberment is redesigned from
+- **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
 ## Work lanes
@@ -48,8 +48,8 @@
 
 ---
 
-## Process (pending Hayden sign-off)
-- [ ] Adopt `docs/proposals/AGENTS_v2_PROPOSAL.md` v2.2 as `AGENTS.md` (Gemini review in `GEMINI_REVIEW.md`).
+## Process
+- [x] Agent contract v2.2 adopted as `AGENTS.md` (Hayden-approved 2026-12-06); v1 rules archived; dismember skill deleted.
 - [ ] Infra #1–#2: `tools/check_repo.py` + GitHub Actions + `tools/expected_tests.txt` + central `UE5_ROOT`
       (`docs/proposals/INFRA_PROPOSAL.md`). Cloud lane.
 
@@ -59,10 +59,14 @@ apart when hit — and wants to play again.
 - [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on the right socket, forearm
       twist check under Mutable, `A_John_Combat_*` clips wired into `WeaponDataAsset`, grip looks right *in motion*.
       Gear mm-polish moves to the Polish list. Phase 1 grip measurement (`INFRA_PROPOSAL.md` #3) if cheap.
-- [ ] **A1 — AI instrumentation + honest attack timing** (research phases 1–2): telemetry for tokens/tells/spacing;
-      single windup scaling with a readable minimum; animation-driven damage windows; strike no longer re-aims every
-      frame; human-like reaction delays.
-- [ ] **A2 — AI architecture rebuild** (phase 3): StateTree + C++ tasks replace the `Tick` switch; server-side director
+- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** telemetry;
+      single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
+      per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
+      "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone
+      (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
+      motion, so montage work waits for A2.)*
+- [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
+      StateTree + C++ tasks replace the `Tick` switch; server-side director
       with attack slots/tokens around each player; one data asset per enemy type; targets any player, not player 0;
       server-authoritative from day one.
 - [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (asset route TBD with Hayden), pack of ~8 vs
@@ -90,5 +94,6 @@ apart when hit — and wants to play again.
   replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`).
 
 ## Open questions for Hayden
-- Enemy count per floor (Claude's suggestion in DEVLOG 2026-12-06 entry).
+- Enemy count per floor — suggestion: 3–4 families × 1–2 behaviour variants + 1–2 Rival Climber types + boss
+  (≈8–10 distinct behaviours per floor).
 - Goblin asset route: Meshy (token approval) vs. other free route.

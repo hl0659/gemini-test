@@ -86,13 +86,8 @@
 - **Forma Hard-Surface Pipeline (`forma-3d` globally installed on PATH):**
   - `tools/forma/import_forma_to_ue5.py` — Reusable headless UE 5.8 Interchange `.glb` importer (`CombineStaticMeshesBehavior.ALL`, preserves Forma Weighted Normals, auto-binds `/Game/Art/Materials/MI_Ashen_*`).
   - `tools/forma/build_knight_longsword.forma` — Verified reference `Forma-Pipe` template (`units("cm")`, 1:1 cm grip pivot, LSCM UVs).
-- **Workspace Rules & Skills (`.agents/`):**
-  - `.agents/rules/unbiased-visual-qa.md` (`always_on`) — Mandatory Fail-Closed Blind Adversarial Visual Critic protocol (`prep_visual_audit.py prep` → zero-context frontier `blind_visual_critic` subagent(s) → `prep_visual_audit.py verify` with `blockers=0` before any PIE handoff or "fixed" claim).
-  - `.agents/rules/asset-discipline.md` (`always_on`) — Asset Manifest Lock, shared Player/Rival gear rule, Forma tool boundary, 1-Asset Golden Gate, Blind Visual Critic sign-off.
-  - `.agents/rules/meshy-pbr-lookdev.md` (`glob` on art/Blender/UE5 scripts) — Mandatory High→Low Cycles bake, untainted Studio PBR grading, Gate 1 & Gate 2 thresholds.
-  - `.agents/skills/unbiased-visual-qa/SKILL.md` — Repeatable Blind Adversarial Visual Critic runbook (exact zero-hint subagent prompt, batching, zoom-crop prep, and SHA-256 receipt verifier).
-  - `.agents/skills/ashen-lookdev-bake/SKILL.md` — Repeatable 2-command Meshy High→Low Look-Dev runbook (`bake_meshy_golden.py` → `run_lookdev_studio.ps1`).
-  - `.agents/skills/ashen-rig-dismember/SKILL.md` — Repeatable Meshy auto-rig + Golden weight transfer, squeezed closed-fist grip, local `$0` bone-weight dismemberment, 100× cm export, and UE 5.8 retargeting lock runbook.
+- **Workspace Skills (`.agents/skills/`):** (v1 rules archived in `docs/archive/agents_v1/`; `AGENTS.md` is the only rule file)
+  - `.agents/skills/ashen-lookdev-bake/SKILL.md` — Meshy High→Low look-dev bake runbook (`bake_meshy_golden.py` → `run_lookdev_studio.ps1`).
 - **Golden Look-Dev, Rigging, Dismemberment & FP Audit (`tools/`):**
   - `tools/blender/bake_meshy_golden.py` — RTX 4080 OptiX Cycles High-to-Low PBR baker (`--low auto` `0 mm` co-located decimation preserving continuous UV charts via `delimit={'UV'}`, DirectX `-Y` normal, raytraced AO, mechanical PBR health gate + `0.00%` ray-miss check, Blender Gate 1 studio & 4-channel map sheets).
   - `tools/blender/rig_and_dismember_golden.py` — Transfers Meshy rig weights (`<2 mm`, `0` unweighted) onto Golden meshes, squeezes armed hands flush to grip radius + locks fingertip FCurves + adds `weapon_r_socket`, extracts watertight `$0` Golden-PBR severed chunks, scales `100×` to UE 5.8 cm, and renders 60 FPS QA reels.

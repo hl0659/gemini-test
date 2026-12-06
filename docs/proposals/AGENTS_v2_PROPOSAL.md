@@ -1,6 +1,6 @@
 # PROPOSAL — Agent Instructions v2 (v2.2: Claude v2.0 + Gemini v2.1 edits + Claude corrections, for Hayden sign-off)
 
-> Status: **DRAFT, not in force.** The current `AGENTS.md` still applies until Hayden approves a version of this.
+> Status: **ADOPTED 2026-12-06** — installed as `AGENTS.md` (which is now the source of truth; this file is history).
 > Review notes & rationale for v2.1 edits: `docs/proposals/GEMINI_REVIEW.md`.
 
 ## Why this replaces the current rules
