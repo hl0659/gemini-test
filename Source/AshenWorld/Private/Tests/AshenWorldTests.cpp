@@ -2536,6 +2536,7 @@ namespace AshenPIETestInternal
 			// Shots 1a/1b/1c: 1P Gameplay Camera — Low (-6cm), Mid (0cm), High (+6cm) Guard Height presets for Hayden
 			if (TickCount == 28)
 			{
+				PC->ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
 				PC->SetViewTarget(PlayerChar.Get());
 				FRotator CurRot = PC->GetControlRotation();
 				CurRot.Pitch = -4.f;
@@ -2545,12 +2546,28 @@ namespace AshenPIETestInternal
 			else if (TickCount == 31) { Log1PFraming(TEXT("Idle_Low")); Snap(TEXT("01a_1P_Idle_LowGuard.png")); }
 			else if (TickCount == 33) { PlayerChar->Set1PGuardHeightOverrideCm(0.f); }
 			else if (TickCount == 36) { Log1PFraming(TEXT("Idle_Mid")); Snap(TEXT("01b_1P_Idle_MidGuard.png")); }
-			else if (TickCount == 38) { PlayerChar->Set1PGuardHeightOverrideCm(+6.f); }
-			else if (TickCount == 41) { Log1PFraming(TEXT("Idle_High")); Snap(TEXT("01c_1P_Idle_HighGuard.png")); }
+			else if (TickCount == 38)
+			{
+				// Bright well-lit 1P inspection shot (temporary fill on player so hand/thumb/hilt are 100% readable!)
+				if (!InspectFillLight.IsValid() && PlayerChar.IsValid())
+				{
+					UPointLightComponent* Fill = NewObject<UPointLightComponent>(PlayerChar.Get());
+					Fill->SetIntensity(8000.f);
+					Fill->SetAttenuationRadius(260.f);
+					Fill->SetLightColor(FLinearColor(1.0f, 0.94f, 0.85f));
+					Fill->SetCastShadows(false);
+					Fill->RegisterComponent();
+					Fill->AttachToComponent(PlayerChar->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					Fill->SetRelativeLocation(FVector(25.f, 15.f, 70.f));
+					InspectFillLight = Fill;
+				}
+			}
+			else if (TickCount == 41) { Snap(TEXT("01c_1P_Idle_WellLit.png")); }
 
 			// Shot 2: 1P Gameplay Camera — Real Live Combat Swing (Mid guard, LMB press -> mid-swing)
 			else if (TickCount == 43)
 			{
+				if (InspectFillLight.IsValid()) { InspectFillLight->DestroyComponent(); InspectFillLight = nullptr; }
 				PlayerChar->Clear1PGuardHeightOverride();
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{

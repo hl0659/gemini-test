@@ -202,7 +202,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	FVector RightBladeUpCam = FVector(0.24f, 0.46f, 0.85f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeEdgeCam = FVector(0.55f, -0.80f, 0.24f);
+	FVector RightBladeEdgeCam = FVector(0.76f, -0.64f, 0.12f);
 
 	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 tucked left-flank angle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
