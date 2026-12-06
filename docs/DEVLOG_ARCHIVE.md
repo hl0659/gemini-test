@@ -702,3 +702,20 @@ Next step:
 - Execute Hayden's chosen 1P framing path, capture 5–8 s PIE MP4 + stills, and hand off for Hayden PIE sign-off to close A0.
 
 ---
+
+## 2026-12-06 — Claude — Review of A0 + integration merge (branch: claude/elegant-brahmagupta-jjtxq6, commits: 6193440..HEAD)
+
+Status: Unverified (review + merge only; nothing compiled)
+
+Changed:
+- Merged `gemini/a0-character-readability` into the Claude branch so A0 + A1 build together (code: no conflicts).
+- `docs/proposals/CLAUDE_REVIEW_A0.md`: 4 Should-fix + 1 Nit on A0; 1P framing recommendation = C (data-driven,
+  local-viewer-only 1P view layer now; high-guard clips later).
+
+Not checked: compile of the merged branch; any A0 claim beyond reading the diff.
+
+Needs from Hayden: nothing yet — later, pick guard height on screen from 2–3 stills.
+
+Next step: Gemini builds the merged branch and runs the 22 tests (review doc §0).
+
+---

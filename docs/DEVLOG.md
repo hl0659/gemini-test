@@ -4,23 +4,6 @@
 
 ---
 
-## 2026-12-06 — Claude — Review of A0 + integration merge (branch: claude/elegant-brahmagupta-jjtxq6, commits: 6193440..HEAD)
-
-Status: Unverified (review + merge only; nothing compiled)
-
-Changed:
-- Merged `gemini/a0-character-readability` into the Claude branch so A0 + A1 build together (code: no conflicts).
-- `docs/proposals/CLAUDE_REVIEW_A0.md`: 4 Should-fix + 1 Nit on A0; 1P framing recommendation = C (data-driven,
-  local-viewer-only 1P view layer now; high-guard clips later).
-
-Not checked: compile of the merged branch; any A0 claim beyond reading the diff.
-
-Needs from Hayden: nothing yet — later, pick guard height on screen from 2–3 stills.
-
-Next step: Gemini builds the merged branch and runs the 22 tests (review doc §0).
-
----
-
 ## 2026-12-06 — Claude — A1 review fixes + INFRA #1–#2 repo checks   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 5efb338..f3234f6)
 
 Status: Checked (repo checks + CI) · Unverified (C++ fixes, run_checks.ps1 edits: need PC build)
@@ -83,3 +66,33 @@ Needs from Hayden:
 
 Next step:
 - Implement A0 1P view layer (`CLAUDE_REVIEW_A0.md` Option C) + 4 A0 Should-fix items and capture 2–3 guard-height stills for Hayden.
+
+---
+
+## 2026-12-06 — Gemini — A0 1P Camera-Space View Layer (Option C) & Review Fixes #1–#5 (branch: gemini/a0-1p-framing)
+
+Status: Checked (mechanical checks + 8/8 PIE stills; A0 visual sign-off awaits Hayden's guard-height choice & live PIE)
+
+Changed:
+- `WeaponDataAsset.h`, `AshenAnimInstance.*`, `AshenCharacter.*`, `AshenCombat.Build.cs`: implemented data-driven `FAshen1PGuardPose` local-viewer-only 1P view layer (`IsLocallyControlled() && !bExternalView && bArmedNow`) at end of `FAshenAnimInstanceProxy::Evaluate` before twist distribution (clamped upper-spine pitch + `AnimationCore::SolveTwoBoneIK` + socket-derived wrist alignment); documented twist overwrite (Nit #5).
+- `AshenCombatTests.cpp` *(Review #1/#2/#3)*: added headless sweep-direction assertions in `Pillar2LifeInTheHands` confirming `SlashLeft` (`Slash_05`, R→L), `SlashRight` (`Slash_03`, L→R), `Overhead` (`Slash_01`, high→low), and `ShieldBash` (`Attack_02`, `hand_l` forward lunge `+204 cm`) match `PerformActiveBladeSweep`.
+- `AshenWorldTests.cpp` *(Review #4 + framing)*: added 1 cm threshold-crossing self-test on `shield_hand_l_socket` (`+1.0 mm` → `< 0 mm`), viewport projection telemetry, Low/Mid/High guard-height stills (`-6 / 0 / +6 cm`), and lit close-up grip shots confirming `pinky_02_r` `-16.9 mm` is capsule-radius overestimation, not leather penetration.
+
+Checked (command → result):
+- `tools/run_checks.ps1` → `[BUILD] PASS` | `[TESTS] PASS (22/22 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
+- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`self_test=1`, `pp_active=1`, `shots=8/8`, `01a/01b/01c` Low/Mid/High + `Block` + `Ext3P` + lit hand close-ups)
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=63.0, Moved=169.2cm, Mutable=True)`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
+
+Not checked:
+- 5–8 s PIE MP4 motion capture (will record once Hayden picks Low/Mid/High guard height); live Hayden PIE sign-off.
+
+Known problems / still broken:
+- In 1P PIE smoke, `max_forearm_twist_deg` hit `121.7°` during IK wrist alignment (3P external view stays `8.3°`); monitor cuff seam in live PIE.
+- `02_1P_SlashMid_GameLight.png` snapped near end of slash follow-through (blade mostly left/low of frame).
+
+Needs from Hayden:
+- Pick guard height from the 3 stills (**Low**, **Mid**, or **High**) and approve live PIE combat feel to close A0.
+
+Next step:
+- Lock Hayden's chosen `GuardHeightOffsetCm`, capture 5–8 s PIE MP4 if needed, then move to A2 (AI rebuild) + legacy map cleanup.
