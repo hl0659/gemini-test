@@ -176,7 +176,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2 raised bottom-right handle + crossguard). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandIdleTargetCm = FVector(36.f, 31.f, -20.f);
+	FVector RightHandIdleTargetCm = FVector(36.f, 31.f, -16.5f);
 
 	/** Camera-space hand_l guard target at Idle (VT2 tucked far-left shield, right edge ~22% screen width). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
