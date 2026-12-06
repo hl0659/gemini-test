@@ -280,7 +280,7 @@ protected:
 	TArray<float> RecentFlinchTimes;
 	int32 ConsecutiveFlinches = 0;
 	bool bLastHitAbsorbedByPoise = false;
-	float TellStartWorldTime = -1.f;
+	float TellStartPhaseElapsed = -1.f; // Windup PhaseElapsed when the tell began (phase time, so hitstop doesn't inflate the lead)
 	bool bTellStartedThisSwing = false;
 	FAshenCombatTelemetry Telemetry;
 

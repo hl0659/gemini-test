@@ -96,7 +96,7 @@ void UAshenCombatComponent::ResetCombatState()
 	RecentFlinchTimes.Reset();
 	ConsecutiveFlinches = 0;
 	bTellStartedThisSwing = false;
-	TellStartWorldTime = -1.f;
+	TellStartPhaseElapsed = -1.f;
 	Telemetry = FAshenCombatTelemetry();
 	if (Attributes)
 	{
@@ -269,10 +269,10 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		PhaseElapsed += ActionDt;
 
-		if (!bTellStartedThisSwing && IsInParryableTell() && GetWorld())
+		if (!bTellStartedThisSwing && IsInParryableTell())
 		{
 			bTellStartedThisSwing = true;
-			TellStartWorldTime = GetWorld()->GetTimeSeconds();
+			TellStartPhaseElapsed = PhaseElapsed;
 		}
 
 		if (bUsingComboGraphAttack && EquippedWeapon)
@@ -678,6 +678,7 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 	bPendingHeavyPromotion = false;
 
 	PhaseDuration = ComputeWindupDuration(HeavyNode->WindupTime);
+	bTellStartedThisSwing = false; // New, longer windup: its tell starts (and is measured) afresh
 
 	SyncCombatTags();
 	OnCombatPhaseChanged.Broadcast(EAshenCombatPhase::Windup, CurrentAttack);
@@ -1203,6 +1204,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 {
+	const float PrevPhaseElapsed = PhaseElapsed;
 	CurrentPhase = NewPhase;
 	PhaseElapsed = 0.f;
 
@@ -1210,15 +1212,15 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 	{
 		Telemetry.AttacksStarted++;
 		bTellStartedThisSwing = false;
-		TellStartWorldTime = -1.f;
+		TellStartPhaseElapsed = -1.f;
 		bHasLockedSweepAim = false;
 		NoteSelfAction();
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
-		if (bTellStartedThisSwing && GetWorld())
+		if (bTellStartedThisSwing)
 		{
-			const float Lead = GetWorld()->GetTimeSeconds() - TellStartWorldTime;
+			const float Lead = PrevPhaseElapsed - TellStartPhaseElapsed;
 			Telemetry.LastTellToActiveSeconds = Lead;
 			Telemetry.MinTellToActiveSeconds = (Telemetry.MinTellToActiveSeconds < 0.f) ? Lead : FMath::Min(Telemetry.MinTellToActiveSeconds, Lead);
 		}

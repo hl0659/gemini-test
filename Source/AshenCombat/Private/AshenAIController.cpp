@@ -386,6 +386,7 @@ void AAshenAIController::Tick(float DeltaTime)
 		RemainingComboHits = 0;
 		bFeintPlannedThisSwing = false;
 		PendingFeintFollowupTimer = 0.f;
+		PendingReactiveBlockTimer = 0.f; // A block rolled before the stagger must not fire the instant it ends
 		StopMovement();
 		return;
 	}
