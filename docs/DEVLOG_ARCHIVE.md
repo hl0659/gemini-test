@@ -786,3 +786,36 @@ Needs from Hayden:
 
 Next step:
 - Implement A0 1P view layer (`CLAUDE_REVIEW_A0.md` Option C) + 4 A0 Should-fix items and capture 2–3 guard-height stills for Hayden.
+
+---
+
+## 2026-12-05 — Claude — A0 1P sword framing vs VT2, attempts 2–3   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 55a60b2..HEAD)
+
+Status: Checked (metrics only; visual not Hayden-approved)
+
+Changed:
+- `WeaponDataAsset.h` `FAshen1PGuardPose`: back of fist to camera, blade upright at the right. Attempt 3 (Hayden-approved extra round):
+  `RightBladeUpCam (-0.05,0.20,0.98)`, `RightBladeEdgeCam (0.45,0.88,-0.16)`, `RightHandIdleTargetCm (34,24,-15)`, elbow pole (5,22,-60).
+  Attempt 1 (`2fcb1c2`, from my note) was edge-on and leaned across the view; correction in `CLAUDE_NOTE_1P_GRIP_PRESENTATION.md`.
+
+Checked (command → result):
+- `tools/run_checks.ps1 -SkipTests` → `[BUILD] PASS` / `Result: Succeeded`
+- `UnrealEditor-Cmd … Automation RunTests AshenPIE.A0GripAndReadability` (1920x1080) → `Result={Fail}` (self-test, below); 8/8 shots.
+- `[A0_1P_FRAME]` palm_facing_cam: Idle_Low `-0.29`, Idle_Mid `-0.33` (attempt 2: -0.44; attempt 1: +0.35); Block `-0.02`.
+- `[A0_GRIP]` all clips → `min_grip_mm=-2.1 max_grip_mm=14.4 min_shield_mm=-0.8`.
+
+Not checked:
+- Hayden PIE look; 5–8 s MP4; full `run_checks.ps1` logic suite.
+
+Known problems / still broken:
+- Self-test fails: `1cm shield shift crosses 0mm (-0.8mm -> -5.5mm)` needs baseline >= 0; the ShieldGrip contact solve (`7d8fac3`)
+  leaves -0.8 mm. Same failure in Gemini's 04:30 run before these attempts. Not touched (would weaken my own check).
+- Vs VT2: our sword reads smaller/further away and thinner; blade exits the top-right corner, VT2 exits the right edge lower.
+  Block pose not retuned (still leans inward). Tuning cap reached: no more number rounds.
+
+Needs from Hayden:
+- PIE look at idle. If still not VT2: authored 1P idle pose (Hayden in Control Rig; Claude preps the scene), or approve a tool.
+- Shield self-test: loosen the shield squeeze, or approve a change to the check.
+
+Next step:
+- Per Hayden's call above.

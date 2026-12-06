@@ -81,7 +81,7 @@ All 10 attributes live in `UAshenAttributeSet`. Specialization is allowed to fee
 
 ## 4. Three-Track Systemic Progression (Working Direction)
 
-1. **Core Attributes + Milestones + Capstones:** Earned via deeds, milestones, and kills (no dummy-grinding); exact breakpoints and capstones stay flexible until playtested.
+1. **Core Attributes + Milestones + Capstones:** Earned via deeds, milestones, kills and training (dummy training is allowed); exact breakpoints and capstones stay flexible until playtested.
 2. **Main Class + Subclass + Combo Fusions & Unified Magic:**
    - **Signature Hook (Lethal Soul Absorption):** New classes are acquired strictly by **killing rival climbers** and absorbing the class-bearing shard of their soul via the Multi-Class Relic (never via friendly sparring); active class loadouts swap at safe rest points.
    - Main Class drives Slots 1–2 (`Q`/`E`) and core framework; Subclass supplies Slot 3 (`R`) + passives; specific pairings unlock Slot 4 (`F`) unique Combo/Fusion skills (and fused archetypes over time).

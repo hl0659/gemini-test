@@ -1,6 +1,7 @@
 # Ashen Spire — Ground-Truth Roadmap
 
-> **Current Focus:** Milestone A — "Ten Minutes of Real Combat" (UE 5.9, co-op-ready).
+> **Current Focus:** Milestone A — "Ten Minutes of Real Combat" (UE 5.9, co-op-ready), cut down 2026-12-06 to one
+> arming sword, first person only (`docs/SCOPE_DECISIONS.md`; where it and this file disagree, it is newer).
 > **What "done" means depends on the system:** simulation must *work* (checks), combat & progression must be *fun*
 > (Hayden plays), terrain must *look natural* (Hayden vs. references), dungeons must *flow* (metrics, then Hayden).
 > **Visual gate:** Hayden's eyes in live PIE. Automated tests prove logic only. Hayden should never have to load UE
@@ -9,6 +10,12 @@
 ---
 
 ## Decisions (Hayden, 2026-12-06)
+- **Milestone A scope cut** (made outside the repo, recorded in `docs/SCOPE_DECISIONS.md`): arming sword with a free
+  off-hand, first person only, base warrior kit = kick + battle surge. Shield (returns with the Knight specialization),
+  longsword (returns as a true two-hander), spells and the third-person exploration camera are out of Milestone A.
+- **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
+- **Agents may author anything, character motion included** (AGENTS.md rule 5 relaxed). Hayden still judges every
+  visual result in live PIE.
 - **Personal, non-commercial game.** Never sold; at most shared with friends. Non-commercial tool licences are OK
   (still check each licence's terms on *sharing* builds with friends).
 - **Co-op multiplayer is a design target from now on.** All new gameplay code is server-authoritative: the server
@@ -33,8 +40,9 @@
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
 ## Work lanes
-- **PC lane (Gemini + Hayden):** anything needing UE/PIE/Blender on Hayden's machine — builds, imports, animation,
-  playtests.
+- **PC lane (Gemini, or Claude through the desktop link, + Hayden):** anything needing UE/PIE/Blender on Hayden's
+  machine — builds, imports, animation, playtests. Claude reaches Blender through Blender MCP and the repo through
+  the desktop link when Hayden has it connected.
 - **Cloud lane (Claude, git only):** design docs, C++ logic written for the PC lane to build, tooling/CI, research,
   headless prototypes (dungeon graphs, terrain heightmaps, simulation).
 
@@ -62,16 +70,19 @@
       filter split still to do.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
-Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
-apart when hit — and wants to play again.
-- [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on `shield_hand_l_socket` (Checked),
-      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired + root-locked + sweep-direction checked (Checked),
-      Phase 1 grip measurement + 1 cm threshold-crossing self-test + palm-centered 4-finger grip (`-3.4 mm`) (Checked), local-only 1P Two-Bone IK view layer (`FAshen1PGuardPose`)
-      tuned to VT2 reference (Checked). Hayden PIE 2026-12-06: thumb/framing now OK; **open: fingers don't squeeze the grip**
-      (contact solve, Claude) + live PIE sign-off.
-      **Known bug (Hayden PIE 2026-12-06, screenshot in chat):** looking down with weapons drawn puts the camera inside the
-      gambeson collar/chest (screen filled by cloth). Fold into the 1P view layer: camera near-clip/forward offset or
-      local-viewer-only collar/neck hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
+Goal: Hayden plays ~10 minutes in one dungeon, first person, with a one-handed arming sword + kick + battle surge
+against varied, smart enemies that come apart when hit — and wants to play again. First real playtest: the goblin
+slice (A3.5).
+- [ ] **A0 — Sword grip & readability:** arming sword mesh (Forma-Pipe, hard surface) on `weapon_r_socket`; grip posed
+      by eye in Blender around the real sword mesh, layered onto the finger bones; socket placed by eye in the posed
+      hand; `GetFingerCurlProfile` curl table deleted (plan: `SCOPE_DECISIONS.md` "The grip fix"). Free off-hand:
+      loose fist near the chest in guard, out of frame during swings. Live PIE sign-off.
+      Already Checked and kept: forearm twist under Mutable, `A_John_Combat_*` wiring + root-lock, grip measurement,
+      1P view layer (`FAshen1PGuardPose`; its number tuning is past the two-attempt cap, A1.5 replaces it in 1P).
+      Parked with the shield: shield grip, the shield 1 cm self-test failure (-0.8 mm baseline).
+      **Known bug (Hayden PIE 2026-12-06):** looking down with weapons drawn puts the camera inside the gambeson
+      collar/chest. Fix in the 1P view layer: camera near-clip/forward offset or local-viewer-only collar/neck
+      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
       tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
       `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; clip-timestamp timing deferred to A2)* telemetry;
@@ -80,16 +91,24 @@ apart when hit — and wants to play again.
       "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone
       (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
       motion, so montage work waits for A2.)*
+- [ ] **A1.5 — First-person combat set + base warrior kit:** a 1P set authored for the camera (VT2 clarity; replaces
+      the hip-level Mixamo clips + IK in first person): guard idle, light combo, heavy, block, kick. Source: open
+      (proposal: agent-authored key poses in Blender, Hayden judges). Mocap stays for third person (enemy knights,
+      player 3P) per `SCOPE_DECISIONS.md`. Kick = posture-breaking boot; battle surge = meter from clean hits/blocks/
+      parries, spent for a few seconds of faster attacks and no flinching. Both on Q/E, any one-handed weapon.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
-- [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend), pack of ~8 vs
-      sword + 2 spells, first dismemberment pass on goblins.
+- [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend;
+      animation via Meshy rig/animation, mocap retarget or agent-authored, VT2-rough 3P bar), director + attack
+      tokens, pack of ~8 vs arming sword + kick + surge, first dismemberment pass on goblins.
+- [ ] **A3.5 — First real playtest (goblin slice):** Hayden plays ~10 min in `L_DungeonGym` with a short "judge only /
+      known broken" card → fun yes/no + notes.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
       Hound), troll (early elite, reuse Highland Troll), one Rival Climber (no fairness cap). Each gets distinct
       behaviour, not a reskin.
 - [ ] **A5 — Pacing:** encounter mixing/director so 10 minutes has rhythm (research phase 5).
-- [ ] **A6 — Hayden playtest → fun? yes/no + notes.**
+- [ ] **A6 — Milestone A playtest → fun? yes/no + notes.**
 
 ## Milestone B — Dungeon Diving & Progression
 - Generated multi-room dungeons that flow (mission graph → room templates; `docs/research/GENERATION_TOOLING_RESEARCH.md`

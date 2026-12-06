@@ -4,6 +4,31 @@
 
 ---
 
+## 2026-12-06 — Claude — Record Milestone A scope cut in repo docs   (branch: gemini/a0-1p-ready-presentation, uncommitted)
+
+Status: Unverified (docs only)
+
+Changed:
+- `docs/SCOPE_DECISIONS.md`: added to the repo (was written outside it, untracked).
+- `docs/ROADMAP.md`: Milestone A rewritten to the cut scope (arming sword, 1P only, kick + battle surge, no shield/spells);
+  new A1.5 (1P combat set + base kit) and A3.5 (first real playtest = goblin slice); work lanes note Claude's desktop link.
+- `AGENTS.md`: rule 5 relaxed (agents may author motion/art; Hayden still judges); rule 6 = combat 1P, 3P exploration later.
+- `docs/DESIGN_BIBLE.md`: dummy training allowed (per scope doc).
+
+Checked (command → result):
+- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
+
+Not checked:
+- Other docs (README, DESIGN_BIBLE §4 class acquisition) still describe the old scope; `SCOPE_DECISIONS.md` wins where they disagree.
+
+Needs from Hayden:
+- A1.5 animation source call; commit/push of these doc changes.
+
+Next step:
+- A0: arming sword via Forma-Pipe, then pose the grip by eye in Blender.
+
+---
+
 ## 2026-12-06 — Gemini — A0 1P View Layer (VT2 Framing), Root-Lock, Palm-Seated Grip & Review Fixes #1–#5 (branch: gemini/a0-1p-framing)
 
 Status: Checked (mechanical checks + 8/8 PIE stills; A0 visual sign-off still open — right-hand thumb pose handed to Claude for fresh eyes)
@@ -61,36 +86,3 @@ Needs from Hayden:
 Next step:
 - Gemini: build, run A0GripAndReadability, and report per-clip `min_grip_mm` / `max_grip_mm` before and after, plus a well-lit close-up of the right hand.
   If fingers clip into the hilt (`min_grip_mm` worse than −3.4), loosen `TightenDeg` or report it. Don't tune past 2 attempts.
-
----
-
-## 2026-12-05 — Claude — A0 1P sword framing vs VT2, attempts 2–3   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 55a60b2..HEAD)
-
-Status: Checked (metrics only; visual not Hayden-approved)
-
-Changed:
-- `WeaponDataAsset.h` `FAshen1PGuardPose`: back of fist to camera, blade upright at the right. Attempt 3 (Hayden-approved extra round):
-  `RightBladeUpCam (-0.05,0.20,0.98)`, `RightBladeEdgeCam (0.45,0.88,-0.16)`, `RightHandIdleTargetCm (34,24,-15)`, elbow pole (5,22,-60).
-  Attempt 1 (`2fcb1c2`, from my note) was edge-on and leaned across the view; correction in `CLAUDE_NOTE_1P_GRIP_PRESENTATION.md`.
-
-Checked (command → result):
-- `tools/run_checks.ps1 -SkipTests` → `[BUILD] PASS` / `Result: Succeeded`
-- `UnrealEditor-Cmd … Automation RunTests AshenPIE.A0GripAndReadability` (1920x1080) → `Result={Fail}` (self-test, below); 8/8 shots.
-- `[A0_1P_FRAME]` palm_facing_cam: Idle_Low `-0.29`, Idle_Mid `-0.33` (attempt 2: -0.44; attempt 1: +0.35); Block `-0.02`.
-- `[A0_GRIP]` all clips → `min_grip_mm=-2.1 max_grip_mm=14.4 min_shield_mm=-0.8`.
-
-Not checked:
-- Hayden PIE look; 5–8 s MP4; full `run_checks.ps1` logic suite.
-
-Known problems / still broken:
-- Self-test fails: `1cm shield shift crosses 0mm (-0.8mm -> -5.5mm)` needs baseline >= 0; the ShieldGrip contact solve (`7d8fac3`)
-  leaves -0.8 mm. Same failure in Gemini's 04:30 run before these attempts. Not touched (would weaken my own check).
-- Vs VT2: our sword reads smaller/further away and thinner; blade exits the top-right corner, VT2 exits the right edge lower.
-  Block pose not retuned (still leans inward). Tuning cap reached: no more number rounds.
-
-Needs from Hayden:
-- PIE look at idle. If still not VT2: authored 1P idle pose (Hayden in Control Rig; Claude preps the scene), or approve a tool.
-- Shield self-test: loosen the shield squeeze, or approve a change to the check.
-
-Next step:
-- Per Hayden's call above.
