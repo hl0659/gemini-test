@@ -66,6 +66,29 @@ struct ASHENCOMBAT_API FAshenAnimSlotSnapshot
 };
 
 USTRUCT()
+struct ASHENCOMBAT_API FAshen1PViewLayerState
+{
+	GENERATED_BODY()
+
+	bool bActive = false;
+	float PosWeight = 0.f;
+	float RightRotWeight = 0.f;
+	float LeftRotWeight = 0.f;
+	float SpinePitchDeg = 0.f;
+	FQuat CamToCSRot = FQuat::Identity;
+
+	FVector RightTargetCS = FVector::ZeroVector;
+	FVector RightPoleCS = FVector::ZeroVector;
+	FQuat DesiredRightHandCSRot = FQuat::Identity;
+	bool bApplyRightHandRot = false;
+
+	FVector LeftTargetCS = FVector::ZeroVector;
+	FVector LeftPoleCS = FVector::ZeroVector;
+	FQuat DesiredLeftHandCSRot = FQuat::Identity;
+	bool bApplyLeftHandRot = false;
+};
+
+USTRUCT()
 struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 {
 	GENERATED_BODY()
@@ -96,6 +119,9 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	/** Step 3: Shoulder-Rest / Weapon Clearance Control bulk [0..1] + armed flag. */
 	float WeaponClearanceBulk = 0.f;
 	bool bWeaponClearanceArmed = false;
+
+	/** Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
+	FAshen1PViewLayerState FirstPersonViewLayer;
 };
 
 USTRUCT()
@@ -118,6 +144,7 @@ private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
 	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight);
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
+	static void ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer);
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
 
 	FAshenAnimEvalSnapshot EvalSnapshot;
@@ -155,6 +182,10 @@ public:
 	void SetWeaponClearanceConfig(float InShoulderBulk, bool bInArmed);
 	float GetWeaponClearanceBulk() const { return WeaponClearanceBulk; }
 	bool IsWeaponClearanceArmed() const { return bWeaponClearanceArmed; }
+
+	/** Configures the local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
+	void SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate = false);
+	const FAshen1PViewLayerState& GetFirstPersonViewLayer() const { return FirstPersonViewLayer; }
 
 	EAshenHandPose GetLeftHandPose() const { return LeftHandPose; }
 	EAshenHandPose GetRightHandPose() const { return RightHandPose; }
@@ -266,6 +297,9 @@ protected:
 
 	float WeaponClearanceBulk = 0.f;
 	bool bWeaponClearanceArmed = false;
+
+	FAshen1PViewLayerState FirstPersonViewLayer;
+	FAshen1PViewLayerState TargetFirstPersonViewLayer;
 
 	FTransform PendingRootMotionDelta = FTransform::Identity;
 	bool bHasPendingRootMotion = false;

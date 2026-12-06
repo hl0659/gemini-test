@@ -162,6 +162,88 @@ struct ASHENCOMBAT_API FAshenComboNode
 };
 
 /**
+ * Data-driven local-viewer-only 1P camera-space guard framing for full-body characters.
+ * Keeps third-person / co-op observers on the untouched 3P mocap pose while positioning
+ * weapon & shield cleanly in the local player's first-person viewport.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshen1PGuardPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson")
+	bool bEnable1PViewLayer = true;
+
+	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector RightHandIdleTargetCm = FVector(50.f, 34.f, -34.f);
+
+	/** Camera-space hand_l guard target at Idle (keeps heater shield rim cleanly in lower-left edge). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector LeftHandIdleTargetCm = FVector(46.f, -38.f, -44.f);
+
+	/** Camera-space hand_r target while holding Block. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector RightHandBlockTargetCm = FVector(48.f, 36.f, -26.f);
+
+	/** Camera-space hand_l target while holding Block (raises shield front-left without blinding sightline). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector LeftHandBlockTargetCm = FVector(46.f, -18.f, -30.f);
+
+	/** Camera-space elbow pole hints so IK bends naturally down & outward. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector RightElbowPoleCamCm = FVector(12.f, 54.f, -58.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	FVector LeftElbowPoleCamCm = FVector(12.f, -54.f, -58.f);
+
+	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space during Idle/Block. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector RightBladeUpCam = FVector(0.38f, -0.14f, 0.91f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector RightBladeEdgeCam = FVector(0.92f, -0.12f, -0.37f);
+
+	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space during Idle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldUpCam = FVector(0.10f, 0.16f, 0.98f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldFrontCam = FVector(0.82f, -0.56f, 0.10f);
+
+	/** Desired shield_hand_l_socket orientation during active Block. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldBlockUpCam = FVector(0.08f, 0.16f, 0.98f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldBlockFrontCam = FVector(0.94f, -0.32f, 0.10f);
+
+	/** Clamped upper-spine pitch follow toward camera pitch (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float MaxSpinePitchDeg = 16.f;
+
+	/** Per-phase 1P view-layer position blend weights [0..1]. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float IdleWeight = 0.92f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float BlockWeight = 0.96f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float WindupWeight = 0.55f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float ActiveWeight = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
+	float RecoveryWeight = 0.72f;
+
+	/** Single vertical offset (cm) to shift guard height up/down cleanly without editing each vector. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
+	float GuardHeightOffsetCm = 0.f;
+};
+
+/**
  * Per-weapon Branching Combo Graph, animations, functional foley SFX, and viewmodel meshes.
  * Defaults implement the Vermintide 2 Kruber Sword & Shield combo tree:
  *   Light Chain : L1 (Diag Slash) -> L2 (Diag Slash) -> L3 (Horiz Sweep) -> L1
@@ -274,6 +356,10 @@ public:
 	/** Weapon weight multiplier for procedural FP mouse sway & inertia (1.0 = Longsword+Shield). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ProceduralSwayWeight = 1.0f;
+
+	/** Data-driven local-viewer-only 1P camera-space guard framing (Two-Bone IK + spine pitch). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson")
+	FAshen1PGuardPose FirstPersonGuardPose;
 
 	// --- Functional Combat Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")

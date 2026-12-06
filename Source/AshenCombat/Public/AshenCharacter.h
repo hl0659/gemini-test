@@ -81,6 +81,10 @@ public:
 	float GetBodyRootYawOffset() const { return BodyRootYawOffset; }
 	bool IsTurningInPlace() const { return bTurningInPlace; }
 
+	/** Runtime override for 1P guard height offset (cm) used by preset inspection / QA without mutating WeaponDataAsset. */
+	void Set1PGuardHeightOverrideCm(float InOffsetCm) { bHas1PGuardHeightOverride = true; Override1PGuardHeightCm = InOffsetCm; UpdateFirstPersonBodyState(0.f, true); }
+	void Clear1PGuardHeightOverride() { bHas1PGuardHeightOverride = false; Override1PGuardHeightCm = 0.f; UpdateFirstPersonBodyState(0.f, true); }
+
 	/** Broadcast when player triggers Shrine/Dungeon actions (X Interact/Bank, V Swap Loadout, N Reroll Seed, G Reset). */
 	FAshenDungeonInputEvent OnDungeonInputAction;
 
@@ -262,6 +266,8 @@ protected:
 
 	// --- Agility-Scaled Grounded Turning & 1P Turn-In-Place Footwork ---
 	float BodyRootYawOffset = 0.f;
+	bool bHas1PGuardHeightOverride = false;
+	float Override1PGuardHeightCm = 0.f;
 	float PrevActorYawForTurn = 0.f;
 	bool bHasPrevActorYaw = false;
 	bool bTurningInPlace = false;

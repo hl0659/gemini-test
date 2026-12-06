@@ -19,6 +19,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -1481,6 +1482,109 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				BodyAnim->SetHandPoses(LeftPose, RightPose, 1.0f);
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
 				BodyAnim->SetWeaponClearanceConfig(ArmorBulk, bArmedNow);
+
+				// Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch).
+				// Remote co-op observers and external inspection cameras always see the untouched 3P pose.
+				FAshen1PViewLayerState ViewLayer;
+				const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
+				const bool bLocalFirstPerson = IsLocallyControlled() && !bExternalView && bArmedNow && FirstPersonCamera != nullptr && Weapon != nullptr;
+				if (bLocalFirstPerson && Weapon->FirstPersonGuardPose.bEnable1PViewLayer)
+				{
+					const FAshen1PGuardPose& Guard = Weapon->FirstPersonGuardPose;
+					const EAshenCombatPhase Phase = CombatComponent ? CombatComponent->GetPhase() : EAshenCombatPhase::Idle;
+					const float PhaseAlpha = CombatComponent ? CombatComponent->GetPhaseAlpha() : 0.f;
+
+					float PosW = 0.f;
+					float RRotW = 0.f;
+					float LRotW = 0.f;
+					const bool bUseBlockPose = (Phase == EAshenCombatPhase::Blocking);
+
+					if (bIsInspectingWeapon || bIsPlayingIdleFidget || Phase == EAshenCombatPhase::Staggered || (CombatComponent && CombatComponent->IsDead()))
+					{
+						PosW = 0.f; RRotW = 0.f; LRotW = 0.f;
+					}
+					else if (Phase == EAshenCombatPhase::Idle)
+					{
+						PosW = Guard.IdleWeight; RRotW = Guard.IdleWeight; LRotW = Guard.IdleWeight;
+					}
+					else if (Phase == EAshenCombatPhase::Blocking)
+					{
+						PosW = Guard.BlockWeight; RRotW = Guard.BlockWeight; LRotW = Guard.BlockWeight;
+					}
+					else if (Phase == EAshenCombatPhase::Windup)
+					{
+						PosW = FMath::Lerp(Guard.IdleWeight, Guard.WindupWeight, PhaseAlpha);
+						RRotW = 0.25f * (1.f - PhaseAlpha);
+						LRotW = Guard.WindupWeight;
+					}
+					else if (Phase == EAshenCombatPhase::Active)
+					{
+						PosW = Guard.ActiveWeight;
+						RRotW = 0.f;
+						LRotW = 0.45f;
+					}
+					else if (Phase == EAshenCombatPhase::Recovery)
+					{
+						PosW = FMath::Lerp(Guard.ActiveWeight, Guard.RecoveryWeight, PhaseAlpha);
+						RRotW = 0.50f * PhaseAlpha;
+						LRotW = Guard.RecoveryWeight;
+					}
+
+					const FVector CamWorldLoc = FirstPersonCamera->GetComponentLocation();
+					const FRotator CamWorldRot = Controller ? Controller->GetControlRotation() : FirstPersonCamera->GetComponentRotation();
+					const FTransform CamToWorld(CamWorldRot, CamWorldLoc);
+					const FTransform WorldToMeshCS = BodyMesh->GetComponentTransform().Inverse();
+					const FTransform CamToCS = CamToWorld * WorldToMeshCS;
+
+					const float HeightOffset = Guard.GuardHeightOffsetCm + (bHas1PGuardHeightOverride ? Override1PGuardHeightCm : 0.f);
+					const FVector RightTargetCam = (bUseBlockPose ? Guard.RightHandBlockTargetCm : Guard.RightHandIdleTargetCm) + FVector(0.f, 0.f, HeightOffset);
+					const FVector LeftTargetCam  = (bUseBlockPose ? Guard.LeftHandBlockTargetCm  : Guard.LeftHandIdleTargetCm)  + FVector(0.f, 0.f, HeightOffset);
+
+					ViewLayer.bActive = true;
+					ViewLayer.PosWeight = PosW;
+					ViewLayer.RightRotWeight = RRotW;
+					ViewLayer.LeftRotWeight = LRotW;
+					ViewLayer.CamToCSRot = CamToCS.GetRotation().GetNormalized();
+
+					const float NormPitch = FRotator::NormalizeAxis(CamWorldRot.Pitch);
+					ViewLayer.SpinePitchDeg = FMath::Clamp(NormPitch, -Guard.MaxSpinePitchDeg, Guard.MaxSpinePitchDeg) * 0.65f;
+
+					ViewLayer.RightTargetCS = CamToCS.TransformPosition(RightTargetCam);
+					ViewLayer.RightPoleCS   = CamToCS.TransformPosition(Guard.RightElbowPoleCamCm);
+					ViewLayer.LeftTargetCS  = CamToCS.TransformPosition(LeftTargetCam);
+					ViewLayer.LeftPoleCS    = CamToCS.TransformPosition(Guard.LeftElbowPoleCamCm);
+
+					// Solve exact CS hand rotations from socket_contract.json local transforms so blade & shield face camera targets with zero Euler guesswork
+					if (const USkeletalMeshSocket* WeapSock = BodyMesh->GetSocketByName(TEXT("weapon_r_socket")))
+					{
+						const FVector BladeUpCS   = CamToCS.TransformVectorNoScale(Guard.RightBladeUpCam).GetSafeNormal();
+						const FVector BladeEdgeCS = CamToCS.TransformVectorNoScale(Guard.RightBladeEdgeCam).GetSafeNormal();
+						if (!BladeUpCS.IsNearlyZero() && !BladeEdgeCS.IsNearlyZero())
+						{
+							const FQuat DesiredWeapCS = FRotationMatrix::MakeFromZX(BladeUpCS, BladeEdgeCS).ToQuat();
+							const FQuat WeapLocalRot  = WeapSock->GetSocketLocalTransform().GetRotation();
+							ViewLayer.DesiredRightHandCSRot = (DesiredWeapCS * WeapLocalRot.Inverse()).GetNormalized();
+							ViewLayer.bApplyRightHandRot = true;
+						}
+					}
+
+					if (const USkeletalMeshSocket* ShieldSock = BodyMesh->GetSocketByName(TEXT("shield_hand_l_socket")))
+					{
+						const FVector ShieldUpCam    = bUseBlockPose ? Guard.LeftShieldBlockUpCam    : Guard.LeftShieldUpCam;
+						const FVector ShieldFrontCam = bUseBlockPose ? Guard.LeftShieldBlockFrontCam : Guard.LeftShieldFrontCam;
+						const FVector ShieldUpCS     = CamToCS.TransformVectorNoScale(ShieldUpCam).GetSafeNormal();
+						const FVector ShieldFrontCS  = CamToCS.TransformVectorNoScale(ShieldFrontCam).GetSafeNormal();
+						if (!ShieldUpCS.IsNearlyZero() && !ShieldFrontCS.IsNearlyZero())
+						{
+							// socket_contract.json: shield_hand_l_socket +Z = crown/top, -Y = front face -> +Y = -front face
+							const FQuat DesiredShieldCS = FRotationMatrix::MakeFromZY(ShieldUpCS, -ShieldFrontCS).ToQuat();
+							const FQuat ShieldLocalRot  = ShieldSock->GetSocketLocalTransform().GetRotation();
+							ViewLayer.DesiredLeftHandCSRot = (DesiredShieldCS * ShieldLocalRot.Inverse()).GetNormalized();
+							ViewLayer.bApplyLeftHandRot = true;
+						}
+					}
+				}
+				BodyAnim->SetFirstPersonViewLayer(ViewLayer, bForceImmediate);
 			}
 			PrevActorYawForTurn = CurActorYaw;
 		}

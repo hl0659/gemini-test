@@ -30,6 +30,7 @@ public class AshenCombat : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AnimationCore"
 		});
 	}
 }

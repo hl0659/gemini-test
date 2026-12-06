@@ -7,7 +7,9 @@
 #include "Animation/AttributesRuntime.h"
 #include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
+#include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "TwoBoneIK.h"
 
 namespace
 {
@@ -229,8 +231,113 @@ void FAshenAnimInstanceProxy::ApplyWeaponClearanceControl(FCompactPose& InOutPos
 	}
 }
 
+void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer)
+{
+	if (!ViewLayer.bActive || (ViewLayer.PosWeight <= KINDA_SMALL_NUMBER && FMath::Abs(ViewLayer.SpinePitchDeg) <= KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	auto FindCompactIdx = [&](const FName BoneName) -> FCompactPoseBoneIndex
+	{
+		const int32 MeshIdx = RefSkel.FindBoneIndex(BoneName);
+		return (MeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
+	};
+
+	// 1. Clamped upper-spine pitch follow toward camera pitch (distributed across spine_03..05 before arm IK)
+	if (FMath::Abs(ViewLayer.SpinePitchDeg) > KINDA_SMALL_NUMBER)
+	{
+		static const FName SpineBones[3] = { TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") };
+		static const float SpineFracs[3] = { 0.30f, 0.35f, 0.35f };
+		FCSPose<FCompactPose> SpineCS;
+		SpineCS.InitPose(InOutPose);
+
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const FCompactPoseBoneIndex BoneIdx = FindCompactIdx(SpineBones[i]);
+			if (BoneIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			const FCompactPoseBoneIndex ParentIdx = BoneContainer.GetParentBoneIndex(BoneIdx);
+			if (ParentIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			const float SliceDeg = ViewLayer.SpinePitchDeg * SpineFracs[i];
+			const FQuat DeltaCam(FRotator(SliceDeg, 0.f, 0.f));
+			const FQuat DeltaCS = (ViewLayer.CamToCSRot * DeltaCam * ViewLayer.CamToCSRot.Inverse()).GetNormalized();
+
+			const FQuat BoneCSRot = SpineCS.GetComponentSpaceTransform(BoneIdx).GetRotation();
+			const FQuat ParentCSRot = SpineCS.GetComponentSpaceTransform(ParentIdx).GetRotation();
+			const FQuat NewBoneCSRot = (DeltaCS * BoneCSRot).GetNormalized();
+			InOutPose[BoneIdx].SetRotation((ParentCSRot.Inverse() * NewBoneCSRot).GetNormalized());
+		}
+	}
+
+	// 2. Two-Bone IK per arm in Component Space; write back ONLY upperarm/lowerarm/hand local transforms so
+	//    all 30 finger phalanges and metacarpals stay rigidly locked to the hand grip.
+	const float PosW = FMath::Clamp(ViewLayer.PosWeight, 0.f, 1.f);
+	if (PosW <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	FCSPose<FCompactPose> CSPose;
+	CSPose.InitPose(InOutPose);
+
+	auto SolveArmIK = [&](const FName UpperName, const FName LowerName, const FName HandName,
+		const FVector& TargetCS, const FVector& PoleCS,
+		bool bApplyRot, const FQuat& DesiredHandCSRot, float RotWeight)
+	{
+		const FCompactPoseBoneIndex UpperIdx = FindCompactIdx(UpperName);
+		const FCompactPoseBoneIndex LowerIdx = FindCompactIdx(LowerName);
+		const FCompactPoseBoneIndex HandIdx  = FindCompactIdx(HandName);
+		if (UpperIdx == INDEX_NONE || LowerIdx == INDEX_NONE || HandIdx == INDEX_NONE)
+		{
+			return;
+		}
+		const FCompactPoseBoneIndex UpperParentIdx = BoneContainer.GetParentBoneIndex(UpperIdx);
+		if (UpperParentIdx == INDEX_NONE)
+		{
+			return;
+		}
+
+		FTransform UpperCS = CSPose.GetComponentSpaceTransform(UpperIdx);
+		FTransform LowerCS = CSPose.GetComponentSpaceTransform(LowerIdx);
+		FTransform HandCS  = CSPose.GetComponentSpaceTransform(HandIdx);
+		const FTransform UpperParentCS = CSPose.GetComponentSpaceTransform(UpperParentIdx);
+		const FQuat OrigHandCSRot = HandCS.GetRotation();
+
+		const FVector BlendedEffector = FMath::Lerp(HandCS.GetLocation(), TargetCS, PosW);
+		AnimationCore::SolveTwoBoneIK(UpperCS, LowerCS, HandCS, PoleCS, BlendedEffector, /*bAllowStretching=*/false, 1.0, 1.0);
+
+		const float ClampedRotW = FMath::Clamp(RotWeight, 0.f, 1.f);
+		if (bApplyRot && ClampedRotW > KINDA_SMALL_NUMBER)
+		{
+			HandCS.SetRotation(FQuat::Slerp(OrigHandCSRot, DesiredHandCSRot, ClampedRotW).GetNormalized());
+		}
+
+		InOutPose[UpperIdx] = UpperCS.GetRelativeTransform(UpperParentCS);
+		InOutPose[LowerIdx] = LowerCS.GetRelativeTransform(UpperCS);
+		InOutPose[HandIdx]  = HandCS.GetRelativeTransform(LowerCS);
+	};
+
+	SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
+		ViewLayer.RightTargetCS, ViewLayer.RightPoleCS,
+		ViewLayer.bApplyRightHandRot, ViewLayer.DesiredRightHandCSRot, ViewLayer.RightRotWeight);
+
+	SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"),
+		ViewLayer.LeftTargetCS, ViewLayer.LeftPoleCS,
+		ViewLayer.bApplyLeftHandRot, ViewLayer.DesiredLeftHandCSRot, ViewLayer.LeftRotWeight);
+}
+
 void FAshenAnimInstanceProxy::ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer)
 {
+	// NOTE (A0 Review Nit #5): Intentionally overwrites lowerarm_twist_01/02 every frame because current
+	// retargeted John clips carry zero twist tracks. When A2's AnimBP introduces authored twist curves or
+	// post-process twist rigs that drive these bones directly, gate or disable this pass to avoid double-driving.
 	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
 	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
 
@@ -442,7 +549,13 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		}
 	}
 
-	// 6. Analytical forearm swing-twist distribution (prevents wrist candy-wrapping on retargeted clips with zero twist tracks)
+	// 6. Local-viewer-only 1P camera-space view layer (before forearm twist so twist follows IK'd wrists)
+	if (EvalSnapshot.FirstPersonViewLayer.bActive)
+	{
+		ApplyFirstPersonViewLayer(Output.Pose, BoneContainer, EvalSnapshot.FirstPersonViewLayer);
+	}
+
+	// 7. Analytical forearm swing-twist distribution (prevents wrist candy-wrapping on retargeted clips with zero twist tracks)
 	ApplyForearmTwistDistribution(Output.Pose, BoneContainer);
 
 	Output.Pose.NormalizeRotations();
@@ -586,6 +699,31 @@ void UAshenAnimInstance::SetWeaponClearanceConfig(float InShoulderBulk, bool bIn
 {
 	WeaponClearanceBulk = FMath::Clamp(InShoulderBulk, 0.f, 1.f);
 	bWeaponClearanceArmed = bInArmed;
+	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate)
+{
+	TargetFirstPersonViewLayer = InState;
+	if (bSnapImmediate || !FirstPersonViewLayer.bActive || !InState.bActive)
+	{
+		FirstPersonViewLayer = InState;
+	}
+	else
+	{
+		// Keep camera-space targets & rotations locked to current frame (zero lag on mouse look); smooth only blend weights
+		FirstPersonViewLayer.bActive = InState.bActive;
+		FirstPersonViewLayer.SpinePitchDeg = InState.SpinePitchDeg;
+		FirstPersonViewLayer.CamToCSRot = InState.CamToCSRot;
+		FirstPersonViewLayer.RightTargetCS = InState.RightTargetCS;
+		FirstPersonViewLayer.RightPoleCS = InState.RightPoleCS;
+		FirstPersonViewLayer.DesiredRightHandCSRot = InState.DesiredRightHandCSRot;
+		FirstPersonViewLayer.bApplyRightHandRot = InState.bApplyRightHandRot;
+		FirstPersonViewLayer.LeftTargetCS = InState.LeftTargetCS;
+		FirstPersonViewLayer.LeftPoleCS = InState.LeftPoleCS;
+		FirstPersonViewLayer.DesiredLeftHandCSRot = InState.DesiredLeftHandCSRot;
+		FirstPersonViewLayer.bApplyLeftHandRot = InState.bApplyLeftHandRot;
+	}
 	SyncProxySnapshot();
 }
 
@@ -779,6 +917,12 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	MoveSpeedAlpha = FMath::FInterpTo(MoveSpeedAlpha, TargetMoveSpeedNorm, DeltaSeconds, 10.f);
 	HandPoseBlendWeight = FMath::FInterpTo(HandPoseBlendWeight, TargetHandPoseBlendWeight, DeltaSeconds, 14.f);
+	if (TargetFirstPersonViewLayer.bActive)
+	{
+		FirstPersonViewLayer.PosWeight      = FMath::FInterpTo(FirstPersonViewLayer.PosWeight,      TargetFirstPersonViewLayer.PosWeight,      DeltaSeconds, 14.f);
+		FirstPersonViewLayer.RightRotWeight = FMath::FInterpTo(FirstPersonViewLayer.RightRotWeight, TargetFirstPersonViewLayer.RightRotWeight, DeltaSeconds, 14.f);
+		FirstPersonViewLayer.LeftRotWeight  = FMath::FInterpTo(FirstPersonViewLayer.LeftRotWeight,  TargetFirstPersonViewLayer.LeftRotWeight,  DeltaSeconds, 14.f);
+	}
 
 	if (PrevWalkBlendOutAlpha > 0.f)
 	{
@@ -911,6 +1055,7 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	Snapshot.HandPoseBlendWeight = HandPoseBlendWeight;
 	Snapshot.WeaponClearanceBulk = WeaponClearanceBulk;
 	Snapshot.bWeaponClearanceArmed = bWeaponClearanceArmed;
+	Snapshot.FirstPersonViewLayer = FirstPersonViewLayer;
 
 	for (const FActionSlotState& Slot : ActionSlots)
 	{
