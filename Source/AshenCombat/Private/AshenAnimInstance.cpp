@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenAnimInstance.h"
+#include "AshenCombatModule.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
@@ -9,6 +10,7 @@
 #include "AnimationRuntime.h"
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "TwoBoneIK.h"
 
 namespace
@@ -154,7 +156,8 @@ bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, 
 	return true;
 }
 
-void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight)
+void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight,
+	const FAshenGripContact& GripContact)
 {
 	if (Pose == EAshenHandPose::None || Weight <= KINDA_SMALL_NUMBER)
 	{
@@ -214,12 +217,129 @@ void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const 
 		CurBone.SetTranslation(FMath::Lerp(CurBone.GetTranslation(), RefLocal.GetTranslation(), ClampedW));
 	};
 
+	// Per-finger curls: the authored profile, or (grip poses with a resolved grip) a contact solve that closes each
+	// phalanx until it touches the grip cylinder, so fingers squeeze the handle instead of hovering over it.
+	static const TCHAR* FingerNames[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+	const float* ProfileCurls[4] = { Profile.IndexCurl, Profile.MiddleCurl, Profile.RingCurl, Profile.PinkyCurl };
+	const float SpreadPitch[4] = { -Profile.FingerSpreadPitch, 0.f, +Profile.FingerSpreadPitch * 0.5f, +Profile.FingerSpreadPitch };
+	float Curls[4][3];
+	for (int32 F = 0; F < 4; ++F)
+	{
+		for (int32 J = 0; J < 3; ++J)
+		{
+			Curls[F][J] = ProfileCurls[F][J];
+		}
+	}
+
+	const bool bSolveContact = GripContact.bValid
+		&& (Pose == EAshenHandPose::SwordGrip || Pose == EAshenHandPose::ShieldGrip);
+	if (bSolveContact)
+	{
+		const FName HandBoneName(*FString::Printf(TEXT("hand%s"), Suffix));
+		const int32 HandMeshIdx = RefSkel.FindBoneIndex(HandBoneName);
+
+		// Local transform of a bone as the solve sees it: candidate curl for the finger bones being solved,
+		// the current pose for anything else (metacarpals were locked to ref above).
+		auto LocalOf = [&](int32 MeshIdx) -> FTransform
+		{
+			const FCompactPoseBoneIndex CIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIdx));
+			return (CIdx != INDEX_NONE) ? InOutPose[CIdx] : RefBonePose[MeshIdx];
+		};
+		// Hand-space transform of MeshIdx given overridden locals for the finger chain.
+		auto HandSpace = [&](int32 MeshIdx, const TMap<int32, FTransform>& Overrides) -> FTransform
+		{
+			FTransform Acc = FTransform::Identity;
+			int32 Cur = MeshIdx;
+			int32 Guard = 0;
+			while (Cur != INDEX_NONE && Cur != HandMeshIdx && Guard++ < 8)
+			{
+				const FTransform* Ov = Overrides.Find(Cur);
+				Acc = Acc * (Ov ? *Ov : LocalOf(Cur));
+				Cur = RefSkel.GetParentIndex(Cur);
+			}
+			return Acc;
+		};
+
+		const float ContactDist = GripContact.GripRadiusCm + GripContact.FingerRadiusCm;
+		auto GapToGrip = [&](const FVector& A, const FVector& B) -> float
+		{
+			FVector OnSeg, OnAxis;
+			FMath::SegmentDistToSegmentSafe(A, B, GripContact.AxisStartHS, GripContact.AxisEndHS, OnSeg, OnAxis);
+			return FVector::Dist(OnSeg, OnAxis) - ContactDist;
+		};
+
+		if (HandMeshIdx != INDEX_NONE)
+		{
+			for (int32 F = 0; F < 4; ++F)
+			{
+				int32 Bones[3];
+				bool bChainOk = true;
+				for (int32 J = 0; J < 3; ++J)
+				{
+					Bones[J] = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s_0%d%s"), FingerNames[F], J + 1, Suffix)));
+					bChainOk &= (Bones[J] != INDEX_NONE && RefBonePose.IsValidIndex(Bones[J]));
+				}
+				if (!bChainOk)
+				{
+					continue;
+				}
+
+				TMap<int32, FTransform> Overrides;
+				auto SetCurl = [&](int32 J, float CurlDeg)
+				{
+					const FTransform& RefLocal = RefBonePose[Bones[J]];
+					const float Extra = (J == 0) ? SpreadPitch[F] : 0.f;
+					const FQuat Rot = (RefLocal.GetRotation() * FQuat(FRotator(Extra * SideSign, -CurlDeg, 0.f))).GetNormalized();
+					Overrides.Add(Bones[J], FTransform(Rot, RefLocal.GetTranslation(), RefLocal.GetScale3D()));
+				};
+				for (int32 J = 0; J < 3; ++J)
+				{
+					SetCurl(J, Curls[F][J]);
+				}
+
+				// Proximal to distal: scan each joint from a little looser than authored to much tighter, keep the
+				// first angle whose segment touches the grip. Segment J runs joint J -> joint J+1 (tip for J = 2,
+				// extrapolated along the distal bone by 85% of its own length).
+				static constexpr float LoosenDeg = 15.f;
+				static constexpr float TightenDeg = 50.f;
+				static constexpr float StepDeg = 2.5f;
+				for (int32 J = 0; J < 3; ++J)
+				{
+					const float MinCurl = FMath::Max(0.f, ProfileCurls[F][J] - LoosenDeg);
+					const float MaxCurl = ProfileCurls[F][J] + TightenDeg;
+					float Chosen = MaxCurl;
+					for (float C = MinCurl; C <= MaxCurl + KINDA_SMALL_NUMBER; C += StepDeg)
+					{
+						SetCurl(J, C);
+						const FTransform JointHS = HandSpace(Bones[J], Overrides);
+						FVector EndHS;
+						if (J < 2)
+						{
+							EndHS = HandSpace(Bones[J + 1], Overrides).GetLocation();
+						}
+						else
+						{
+							EndHS = JointHS.TransformPosition(RefBonePose[Bones[2]].GetTranslation() * 0.85f);
+						}
+						if (GapToGrip(JointHS.GetLocation(), EndHS) <= 0.f)
+						{
+							Chosen = C;
+							break;
+						}
+					}
+					Curls[F][J] = Chosen;
+					SetCurl(J, Chosen);
+				}
+			}
+		}
+	}
+
 	for (int32 J = 0; J < 3; ++J)
 	{
-		ApplyPhalanx(TEXT("index"),  J, Profile.IndexCurl[J],  (J == 0) ? -Profile.FingerSpreadPitch : 0.f);
-		ApplyPhalanx(TEXT("middle"), J, Profile.MiddleCurl[J], 0.f);
-		ApplyPhalanx(TEXT("ring"),   J, Profile.RingCurl[J],   (J == 0) ? +Profile.FingerSpreadPitch * 0.5f : 0.f);
-		ApplyPhalanx(TEXT("pinky"),  J, Profile.PinkyCurl[J],  (J == 0) ? +Profile.FingerSpreadPitch : 0.f);
+		for (int32 F = 0; F < 4; ++F)
+		{
+			ApplyPhalanx(FingerNames[F], J, Curls[F][J], (J == 0) ? SpreadPitch[F] : 0.f);
+		}
 		ApplyPhalanx(TEXT("thumb"),  J, Profile.ThumbCurl[J],  (J == 0) ? Profile.ThumbOpposePitch : 0.f);
 	}
 }
@@ -562,8 +682,8 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	// 4. Layered 30-Finger Hand Pose override (Left + Right individual MetaHuman phalanges)
 	if (EvalSnapshot.HandPoseBlendWeight > KINDA_SMALL_NUMBER)
 	{
-		ApplyHandPoseLayer(Output.Pose, BoneContainer, true,  EvalSnapshot.LeftHandPose,  EvalSnapshot.HandPoseBlendWeight);
-		ApplyHandPoseLayer(Output.Pose, BoneContainer, false, EvalSnapshot.RightHandPose, EvalSnapshot.HandPoseBlendWeight);
+		ApplyHandPoseLayer(Output.Pose, BoneContainer, true,  EvalSnapshot.LeftHandPose,  EvalSnapshot.HandPoseBlendWeight, EvalSnapshot.LeftGripContact);
+		ApplyHandPoseLayer(Output.Pose, BoneContainer, false, EvalSnapshot.RightHandPose, EvalSnapshot.HandPoseBlendWeight, EvalSnapshot.RightGripContact);
 	}
 
 	// 5. Step 3: Shoulder-Rest / Weapon Clearance Control (bulk-aware arm/weapon clearance in idle & locomotion;
@@ -1086,6 +1206,14 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	Snapshot.LeftHandPose = LeftHandPose;
 	Snapshot.RightHandPose = RightHandPose;
 	Snapshot.HandPoseBlendWeight = HandPoseBlendWeight;
+	LeftGripContact = (LeftHandPose == EAshenHandPose::ShieldGrip)
+		? ResolveGripContact(TEXT("shield_hand_l_socket"), TEXT("hand_l"), ShieldGripStartCm, ShieldGripEndCm, ShieldGripRadiusCm)
+		: FAshenGripContact();
+	RightGripContact = (RightHandPose == EAshenHandPose::SwordGrip)
+		? ResolveGripContact(TEXT("weapon_r_socket"), TEXT("hand_r"), SwordGripStartCm, SwordGripEndCm, SwordGripRadiusCm)
+		: FAshenGripContact();
+	Snapshot.LeftGripContact = LeftGripContact;
+	Snapshot.RightGripContact = RightGripContact;
 	Snapshot.WeaponClearanceBulk = WeaponClearanceBulk;
 	Snapshot.bWeaponClearanceArmed = bWeaponClearanceArmed;
 	Snapshot.FirstPersonViewLayer = FirstPersonViewLayer;
@@ -1105,4 +1233,31 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	}
 
 	GetProxyOnGameThread<FAshenAnimInstanceProxy>().SetSnapshot(Snapshot);
+}
+
+FAshenGripContact UAshenAnimInstance::ResolveGripContact(FName SocketName, FName HandBone, const FVector& StartCm, const FVector& EndCm, float RadiusCm)
+{
+	FAshenGripContact Out;
+	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
+	const USkeletalMeshSocket* Socket = Comp ? Comp->GetSocketByName(SocketName) : nullptr;
+	if (!Socket || Socket->BoneName != HandBone)
+	{
+		// Warning, not Error: logic tests run hand poses on meshes without gear sockets. A0GripAndReadability asserts
+		// the contact is valid on John, so a missing socket still fails a test there.
+		if (Comp && Comp->GetSkinnedAsset() && !bLoggedGripSocketError)
+		{
+			bLoggedGripSocketError = true;
+			UE_LOG(LogAshenCombat, Warning, TEXT("Grip contact: socket %s %s on %s; fingers fall back to the authored curl profile."),
+				*SocketName.ToString(), Socket ? *FString::Printf(TEXT("is on bone %s, expected %s"), *Socket->BoneName.ToString(), *HandBone.ToString()) : TEXT("missing"),
+				*GetNameSafe(Comp->GetSkinnedAsset()));
+		}
+		return Out;
+	}
+	const FTransform SocketInHand = Socket->GetSocketLocalTransform();
+	Out.AxisStartHS = SocketInHand.TransformPosition(StartCm);
+	Out.AxisEndHS = SocketInHand.TransformPosition(EndCm);
+	Out.GripRadiusCm = RadiusCm;
+	Out.FingerRadiusCm = FingerCapsuleRadiusCm;
+	Out.bValid = RadiusCm > 0.f;
+	return Out;
 }

@@ -88,6 +88,22 @@ struct ASHENCOMBAT_API FAshen1PViewLayerState
 	bool bApplyLeftHandRot = false;
 };
 
+/**
+ * Grip cylinder a hand pose closes around, in the HAND bone's space (resolved on the game thread from the weapon /
+ * shield socket). When valid, SwordGrip/ShieldGrip fingers curl until they touch it instead of using fixed angles.
+ */
+USTRUCT()
+struct ASHENCOMBAT_API FAshenGripContact
+{
+	GENERATED_BODY()
+
+	bool bValid = false;
+	FVector AxisStartHS = FVector::ZeroVector;
+	FVector AxisEndHS = FVector::ZeroVector;
+	float GripRadiusCm = 0.f;
+	float FingerRadiusCm = 0.f;
+};
+
 USTRUCT()
 struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 {
@@ -115,6 +131,8 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	EAshenHandPose LeftHandPose = EAshenHandPose::None;
 	EAshenHandPose RightHandPose = EAshenHandPose::None;
 	float HandPoseBlendWeight = 0.f;
+	FAshenGripContact LeftGripContact;
+	FAshenGripContact RightGripContact;
 
 	/** Step 3: Shoulder-Rest / Weapon Clearance Control bulk [0..1] + armed flag. */
 	float WeaponClearanceBulk = 0.f;
@@ -142,7 +160,8 @@ struct ASHENCOMBAT_API FAshenAnimInstanceProxy : public FAnimInstanceProxy
 
 private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
-	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight);
+	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight,
+		const FAshenGripContact& GripContact);
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
 	static void ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer);
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
@@ -186,6 +205,28 @@ public:
 	/** Configures the local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
 	void SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate = false);
 	const FAshen1PViewLayerState& GetFirstPersonViewLayer() const { return FirstPersonViewLayer; }
+
+	/**
+	 * Grip shapes the SwordGrip / ShieldGrip fingers close around, in socket space. MUST match
+	 * tools/pipeline/socket_contract.json "grip_shapes" (AshenPIE.A0GripAndReadability fails if they differ).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	FVector SwordGripStartCm = FVector(0.f, 0.f, -11.5f);
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	FVector SwordGripEndCm = FVector(0.f, 0.f, 7.5f);
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	float SwordGripRadiusCm = 1.7f;
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	FVector ShieldGripStartCm = FVector(0.f, 0.f, -6.5f);
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	FVector ShieldGripEndCm = FVector(0.f, 0.f, 6.5f);
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	float ShieldGripRadiusCm = 1.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	float FingerCapsuleRadiusCm = 1.1f;
+
+	/** Last resolved grip contact per hand (for tests/telemetry). Invalid if the socket is missing or on the wrong bone. */
+	const FAshenGripContact& GetGripContact(bool bLeftHand) const { return bLeftHand ? LeftGripContact : RightGripContact; }
 
 	EAshenHandPose GetLeftHandPose() const { return LeftHandPose; }
 	EAshenHandPose GetRightHandPose() const { return RightHandPose; }
@@ -294,6 +335,12 @@ protected:
 	EAshenHandPose RightHandPose = EAshenHandPose::None;
 	float HandPoseBlendWeight = 0.f;
 	float TargetHandPoseBlendWeight = 0.f;
+	FAshenGripContact LeftGripContact;
+	FAshenGripContact RightGripContact;
+	bool bLoggedGripSocketError = false;
+
+	/** Resolves a grip socket into hand-bone space; logs an error once (AGENTS honesty rule 6) if missing/misparented. */
+	FAshenGripContact ResolveGripContact(FName SocketName, FName HandBone, const FVector& StartCm, const FVector& EndCm, float RadiusCm);
 
 	float WeaponClearanceBulk = 0.f;
 	bool bWeaponClearanceArmed = false;

@@ -2291,6 +2291,20 @@ namespace AshenPIETestInternal
 				Test->TestTrue(TEXT("A0: Mutable runtime active"), bMutableActive);
 				Test->TestTrue(TEXT("A0: ABP_Body_PostProcess active under Mutable"), bPostProcessActive);
 
+				// Grip contact solve: runtime grip shapes must equal socket_contract.json, and both grips must resolve
+				// on John (otherwise fingers silently fall back to fixed curls).
+				auto VecEq = [](const FVector& A, const FVector& B) { return A.Equals(B, 0.01); };
+				Test->TestTrue(TEXT("A0: UAshenAnimInstance sword grip shape matches socket_contract.json"),
+					VecEq(AnimInst->SwordGripStartCm, Contract.GripStartCm) && VecEq(AnimInst->SwordGripEndCm, Contract.GripEndCm)
+					&& FMath::IsNearlyEqual(AnimInst->SwordGripRadiusCm, Contract.GripRadiusCm, 0.01f));
+				Test->TestTrue(TEXT("A0: UAshenAnimInstance shield grip shape matches socket_contract.json"),
+					VecEq(AnimInst->ShieldGripStartCm, Contract.ShieldStartCm) && VecEq(AnimInst->ShieldGripEndCm, Contract.ShieldEndCm)
+					&& FMath::IsNearlyEqual(AnimInst->ShieldGripRadiusCm, Contract.ShieldRadiusCm, 0.01f));
+				Test->TestTrue(TEXT("A0: finger capsule radius matches socket_contract.json"),
+					FMath::IsNearlyEqual(AnimInst->FingerCapsuleRadiusCm, Contract.FingerRadiusCm, 0.01f));
+				Test->TestTrue(TEXT("A0: right-hand sword grip contact resolved (weapon_r_socket on hand_r)"), AnimInst->GetGripContact(false).bValid);
+				Test->TestTrue(TEXT("A0: left-hand shield grip contact resolved (shield_hand_l_socket on hand_l)"), AnimInst->GetGripContact(true).bValid);
+
 				static const TCHAR* RightFingers[] = {
 					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
 					TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
@@ -2353,7 +2367,8 @@ namespace AshenPIETestInternal
 						{
 							const float GripMm = SignedDistPointToCylinderMm(LocalP, Contract.GripStartCm, Contract.GripEndCm, Contract.GripRadiusCm, Contract.FingerRadiusCm);
 							if (GripMm < OutMinGripMm) { OutMinGripMm = GripMm; OutWorstGripFinger = FNameStr; }
-							if (GripMm > OutMaxGripMm) { OutMaxGripMm = GripMm; }
+							// max_grip = how far a wrapping finger floats off the grip ("not squeezing"); thumb excluded
+							if (!S.StartsWith(TEXT("thumb")) && GripMm > OutMaxGripMm) { OutMaxGripMm = GripMm; }
 						}
 					}
 					for (const TCHAR* FNameStr : LeftFingers)
@@ -2367,7 +2382,7 @@ namespace AshenPIETestInternal
 						{
 							const float ShldMm = SignedDistPointToCylinderMm(LocalP, Contract.ShieldStartCm, Contract.ShieldEndCm, Contract.ShieldRadiusCm, Contract.FingerRadiusCm);
 							if (ShldMm < OutMinShieldMm) { OutMinShieldMm = ShldMm; OutWorstShieldFinger = FNameStr; }
-							if (ShldMm > OutMaxShieldMm) { OutMaxShieldMm = ShldMm; }
+							if (!S.StartsWith(TEXT("thumb")) && ShldMm > OutMaxShieldMm) { OutMaxShieldMm = ShldMm; }
 						}
 					}
 				};
