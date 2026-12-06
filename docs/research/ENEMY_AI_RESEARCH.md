@@ -231,3 +231,26 @@ These checks prove logic and timing only, not feel.
 - GDC Vault, *Deterministic vs. Replicated AI: For Honor*: https://gdcvault.com/play/1024035
 - GDC Vault, *Squad Coordination in Days Gone*: https://gdcvault.com/play/1027237/AI-Summit-Squad-Coordination-in
 - Epic docs: StateTree, Behavior Tree, Avoidance, Motion Warping, Mass Gameplay, CMC networking (links inline in 2.3 and 2.4)
+
+---
+
+## Addendum (2026-12-06) — Hayden playtest note: knight duels were *too easy* ("just hammering NPCs until they died")
+
+This contradicts the "too-fast telegraphs" reading above only on the surface: individual enemy swings are short, but
+the player rarely lets them happen. Likely causes in code (read, not yet measured in PIE):
+- **Flinch-lock.** Every clean non-heavy hit on an enemy that is idle, moving, or <50% into its windup triggers a
+  0.34 s flinch (`AshenCombatComponent.cpp:1146-1154`); heavies and overheads always interrupt. Player light attacks
+  are 0.20–0.23 s windup + 0.16 s active (`WeaponDataAsset.cpp:69-125`), so a chained light combo can re-flinch the
+  enemy before it ever reaches swing poise.
+- **No defensive answer while being hit.** The AI skips its logic while staggered (`AshenAIController.cpp:365`); the
+  reactive block is a single 42% roll per player windup, only from Idle in Approach/Circle (`:398-421`). Nothing
+  makes an enemy block a combo it is already eating, back off, dodge, or shove the player away.
+- **No hit-reaction budget / hyper-armour** for elites or rivals, and no AI awareness of player stamina or spam.
+
+Implications for the rebuild (A1–A2):
+- Per-enemy **poise/hit-reaction budget**: fodder flinches, elites and rivals flinch only on heavies/posture events;
+  after N flinches in a window, gain brief hyper-armour or a combo-breaker (shove, backstep, dodge).
+- **Defence that adapts to the player:** rivals block-chain repeated lights, parry predictable patterns, punish whiffs
+  and recovery; read stamina.
+- Headless checks to add: "max consecutive flinches before enemy acts" and "time-to-kill vs. light-spam bot" per enemy
+  type — a light-spam bot should *lose* to a rival.
