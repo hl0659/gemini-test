@@ -402,16 +402,17 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		if (UStaticMesh* ShieldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
-			if (!GetMesh()->DoesSocketExist(TEXT("shield_l_socket")))
+			const FName TargetShieldSocket = bUsingJohnMetaHuman ? FName(TEXT("shield_hand_l_socket")) : FName(TEXT("shield_l_socket"));
+			if (!GetMesh()->DoesSocketExist(TargetShieldSocket))
 			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'shield_l_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket '%s' on %s."), *TargetShieldSocket.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
 				ShieldMeshComp->SetStaticMesh(nullptr);
 				ShieldMeshComp->SetVisibility(false);
 			}
 			else
 			{
 				ShieldMeshComp->SetStaticMesh(ShieldMesh);
-				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TargetShieldSocket);
 				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
 				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
@@ -860,12 +861,15 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 	if (CombatComponent)
 	{
 		CombatComponent->PostureBreakDurationOverride = ActiveWaveConfig.PostureBreakDuration;
+		CombatComponent->ConfigureTimingAndPoise(ActiveWaveConfig.TellLeadSeconds, ActiveWaveConfig.bLightHitsFlinch,
+			ActiveWaveConfig.FlinchBudget, ActiveWaveConfig.FlinchWindowSeconds, ActiveWaveConfig.PoiseSeconds);
 		if (UWeaponDataAsset* Weapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon))
 		{
+			// AttackSpeedScale shortens Active/Recovery only. Windup is scaled once (Dexterity) inside
+			// UAshenCombatComponent::ComputeWindupDuration and floored by TellLeadSeconds, so the tell stays readable.
 			const float SpeedScale = FMath::Clamp(ActiveWaveConfig.AttackSpeedScale, 0.5f, 2.0f);
 			auto ScaleProfile = [&](FAshenAttackProfile& Prof)
 			{
-				Prof.WindupTime = FMath::Max(0.10f, Prof.WindupTime / SpeedScale);
 				Prof.ActiveTime = FMath::Max(0.08f, Prof.ActiveTime / SpeedScale);
 				Prof.RecoveryTime = FMath::Max(0.12f, Prof.RecoveryTime / SpeedScale);
 				Prof.BaseDamage *= ActiveWaveConfig.DamageMultiplier;
@@ -1119,6 +1123,28 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		break;
 	}
 
+	// A1 honest timing & poise per archetype (struct defaults = rival duellist: lights flinch, budget 2, 0.42 s tell).
+	switch (InRole)
+	{
+	case EAshenEnemyRole::PackSwarmer:
+		Cfg.TellLeadSeconds = 0.38f;
+		Cfg.bLightHitsFlinch = true;
+		Cfg.FlinchBudget = 3;
+		break;
+	case EAshenEnemyRole::HeavyBrute:
+		Cfg.TellLeadSeconds = 0.55f;
+		Cfg.bLightHitsFlinch = false; // Only heavies, guard-breaks and posture breaks stagger a troll
+		Cfg.FlinchBudget = 0;
+		break;
+	case EAshenEnemyRole::DungeonMiniBoss:
+		Cfg.TellLeadSeconds = 0.50f;
+		Cfg.bLightHitsFlinch = false;
+		Cfg.FlinchBudget = 0;
+		break;
+	default:
+		break;
+	}
+
 	ApplyWaveConfig(Cfg, Cfg.WaveNumber);
 	if (!HasActorBegunPlay())
 	{
@@ -1156,7 +1182,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	// Stage 2 Pillar 3: Trigger crisp 3D Parry-Window Glint Tell right at peak windup hold!
 	if (CombatComponent->GetPhase() == EAshenCombatPhase::Windup)
 	{
-		if (!bParryGlintTriggeredThisSwing && CombatComponent->GetPhaseAlpha() >= 0.56f)
+		if (!bParryGlintTriggeredThisSwing && CombatComponent->IsInParryableTell())
 		{
 			bParryGlintTriggeredThisSwing = true;
 			bParryTellActive = true;
@@ -1340,7 +1366,8 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		{
 			const FAshenAttackProfile& Prof = CombatComponent->GetEquippedWeapon()->GetAttackProfile(AttackVector);
 			const float SpeedMult = AttributeSet ? AttributeSet->GetAttackSpeedMultiplier() : 1.0f;
-			const float TargetDur = FMath::Max(0.25f, (Prof.WindupTime + Prof.ActiveTime + Prof.RecoveryTime) / FMath::Max(0.25f, SpeedMult));
+			const float WindupDur = CombatComponent->ComputeWindupDuration(Prof.WindupTime);
+			const float TargetDur = FMath::Max(0.25f, WindupDur + (Prof.ActiveTime + Prof.RecoveryTime) / FMath::Max(0.25f, SpeedMult));
 			const float Rate = FMath::Clamp(FMath::Max(0.05f, Anim->GetPlayLength()) / TargetDur, 0.55f, 1.45f);
 			AnimInst->PlayCombatAction(Anim, 0.14f, 0.20f, false, Rate, false);
 		}
@@ -1653,6 +1680,13 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		// Heavy Brutes / Mini-Bosses shrug off light flinch animations while mid-swing unless posture broken
 		if (bHyperArmorAttacks && !HitInfo.bIsHeavy && CombatComponent
 			&& (CombatComponent->GetPhase() == EAshenCombatPhase::Windup || CombatComponent->GetPhase() == EAshenCombatPhase::Active))
+		{
+			return;
+		}
+
+		// A1: only show a flinch when the combat logic actually flinched us. Hits shrugged off by poise (or by
+		// late-windup swing poise) must not visibly interrupt the enemy, or the visuals contradict the logic.
+		if (CombatComponent && (CombatComponent->WasLastHitAbsorbedByPoise() || !CombatComponent->IsStaggered()))
 		{
 			return;
 		}

@@ -591,9 +591,24 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 			WorldWrapper.TickTestWorld(0.02f);
 		}
 
+		// A1: the reactive block must come after a human-like delay (config 0.20-0.34 s), never on the same tick.
 		Knight->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
 		WorldWrapper.TickTestWorld(0.02f);
-		TestTrue(TEXT("AI reacts to player windup with Shield Block"), Enemy->GetCombatComponent()->IsBlocking());
+		TestFalse(TEXT("AI does not block on the same tick as the player's windup"), Enemy->GetCombatComponent()->IsBlocking());
+
+		float BlockDelaySeconds = -1.f;
+		for (int32 i = 1; i < 30; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+			if (Enemy->GetCombatComponent()->IsBlocking())
+			{
+				BlockDelaySeconds = 0.02f * (i + 1);
+				break;
+			}
+		}
+		TestTrue(TEXT("AI reacts to player windup with Shield Block"), BlockDelaySeconds > 0.f);
+		TestTrue(FString::Printf(TEXT("Reactive block delay %.2f s is human-like (0.18-0.40 s)"), BlockDelaySeconds),
+			BlockDelaySeconds >= 0.18f && BlockDelaySeconds <= 0.40f);
 		TestEqual(TEXT("AI state transitions to GuardBlock"), AI->GetDuelState(), EAshenDuelAIState::GuardBlock);
 	}
 
@@ -628,7 +643,8 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 				}
 			});
 
-		for (int32 i = 0; i < 150; ++i)
+		// A1: windups are floored by the tell lead (>= ~0.54 s), so allow 5 s instead of 3 s for three windups.
+		for (int32 i = 0; i < 250; ++i)
 		{
 			WorldWrapper.TickTestWorld(0.02f);
 			if (Enemy->GetCombatComponent()->GetQueuedAttack() != EAshenAttackVector::None)
@@ -1312,7 +1328,7 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 	if (Knight->GetWeaponMeshComp() && Knight->GetShieldMeshComp())
 	{
 		TestEqual(TEXT("Weapon attached to canonical weapon_r_socket"), Knight->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
-		TestEqual(TEXT("Shield attached to canonical shield_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_l_socket")));
+		TestEqual(TEXT("Shield attached to canonical shield_hand_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_hand_l_socket")));
 		TestTrue(TEXT("Weapon scale is 1.0"), Knight->GetWeaponMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 		TestTrue(TEXT("Shield scale is 1.0 (no 0.86 hack)"), Knight->GetShieldMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 	}
@@ -1332,8 +1348,27 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("Push node valid"), Push);
 		if (H1 && Push)
 		{
-			TestEqual(TEXT("H1 resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*H1), BashAnim);
-			TestEqual(TEXT("Push resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+			TestEqual(TEXT("H1 resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*H1), BashAnim);
+			TestEqual(TEXT("Push resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+		}
+		if (USkeletalMesh* BodySkm = Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr)
+		{
+			USkeleton* BodySkel = BodySkm->GetSkeleton();
+			const TSoftObjectPtr<UAnimSequence>* WeaponClips[] = {
+				&Weapon->AnimIdle, &Weapon->AnimSlashLeft, &Weapon->AnimSlashRight, &Weapon->AnimThrust,
+				&Weapon->AnimOverhead, &Weapon->AnimBlock, &Weapon->AnimParrySnap, &Weapon->AnimShieldBash,
+				&Weapon->AnimInspect, &Weapon->AnimIdleFidget
+			};
+			for (const TSoftObjectPtr<UAnimSequence>* ClipPtr : WeaponClips)
+			{
+				UAnimSequence* Seq = ClipPtr->LoadSynchronous();
+				TestNotNull(FString::Printf(TEXT("Weapon clip loads: %s"), *ClipPtr->ToString()), Seq);
+				if (Seq && BodySkel)
+				{
+					TestTrue(FString::Printf(TEXT("Weapon clip compatible with John skeleton: %s"), *Seq->GetName()),
+						BodySkel->IsCompatibleForEditor(Seq->GetSkeleton()));
+				}
+			}
 		}
 	}
 
@@ -1586,7 +1621,7 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 
 		// Verify 10 ring sockets + bracelets + earrings + scabbards + weapon sockets
 		const TCHAR* ExpectedSockets[] = {
-			TEXT("weapon_r_socket"), TEXT("shield_l_socket"),
+			TEXT("weapon_r_socket"), TEXT("shield_l_socket"), TEXT("shield_hand_l_socket"),
 			TEXT("scabbard_hip_l"), TEXT("scabbard_back"),
 			TEXT("ring_thumb_l"), TEXT("ring_index_l"), TEXT("ring_middle_l"), TEXT("ring_ring_l"), TEXT("ring_pinky_l"),
 			TEXT("ring_thumb_r"), TEXT("ring_index_r"), TEXT("ring_middle_r"), TEXT("ring_ring_r"), TEXT("ring_pinky_r"),
@@ -1797,6 +1832,117 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestEqual(TEXT("Rival wears shared MeshyGambeson"), RivalEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
 		TestTrue(TEXT("Rival wears shared Forma Hip Scabbard"), RivalEquip->GetHipScabbardComp() && RivalEquip->GetHipScabbardComp()->IsVisible());
 		TestTrue(TEXT("Rival wears shared Starter Belt"), RivalEquip->GetLoadout().bBelt);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenHonestTimingAndPoiseTest,
+	"AshenCombat.AI.HonestTimingAndPoise",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenHonestTimingAndPoiseTest::RunTest(const FString& Parameters)
+{
+	// Milestone A1 headless checks: fixed telegraph lead, flinch budget vs light-spam, elites ignore light hits.
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Rival = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(900.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenEnemyCharacter* Brute = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(900.f, 600.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Rival || !Brute)
+	{
+		AddError(TEXT("HonestTimingAndPoise: failed to spawn Knight/Rival/Brute"));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Knight->GetCharacterMovement()->GravityScale = 0.f;
+	Rival->GetCharacterMovement()->GravityScale = 0.f;
+	Brute->GetCharacterMovement()->GravityScale = 0.f;
+
+	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, false);
+	Brute->ApplyEnemyRole(EAshenEnemyRole::HeavyBrute, 0, false);
+	UAshenCombatComponent* RivalCombat = Rival->GetCombatComponent();
+	UAshenCombatComponent* BruteCombat = Brute->GetCombatComponent();
+	if (!RivalCombat || !BruteCombat)
+	{
+		AddError(TEXT("HonestTimingAndPoise: enemy CombatComponent missing"));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// Keep the AI out of the way: these checks drive the combat components directly.
+	if (AController* C = Rival->GetController()) { C->UnPossess(); }
+	if (AController* C = Brute->GetController()) { C->UnPossess(); }
+
+	// 1. Telegraph lead: parry tell starts TellLeadSeconds before Active, regardless of attack speed / Dexterity.
+	{
+		const float ExpectedLead = Rival->GetWaveConfig().TellLeadSeconds;
+		TestTrue(TEXT("Rival has a configured tell lead"), ExpectedLead > 0.f);
+		RivalCombat->ResetCombatState();
+		RivalCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+		for (int32 i = 0; i < 200 && RivalCombat->GetPhase() == EAshenCombatPhase::Windup; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.01f);
+		}
+		const float Lead = RivalCombat->GetTelemetry().LastTellToActiveSeconds;
+		TestTrue(FString::Printf(TEXT("Tell-to-Active lead %.3f s matches config %.3f s (+-0.02)"), Lead, ExpectedLead),
+			FMath::Abs(Lead - ExpectedLead) <= 0.02f);
+	}
+
+	// Simulated player light-spam: light hits every 0.46 s (the measured light-combo cadence), no posture damage.
+	auto SpamLightHits = [&](AAshenEnemyCharacter* Target, UAshenCombatComponent* TargetCombat, int32 NumHits)
+	{
+		Target->GetAttributeSet()->SetMaxHealth(10000.f);
+		Target->GetAttributeSet()->SetHealth(10000.f);
+		TargetCombat->ResetCombatState();
+		for (int32 Hit = 0; Hit < NumHits; ++Hit)
+		{
+			FAshenMeleeHitInfo Info;
+			Info.Attacker = Knight;
+			Info.AttackerCombat = Knight->GetCombatComponent();
+			Info.AttackVector = EAshenAttackVector::SlashRight;
+			Info.BaseDamage = 1.f;
+			Info.PostureDamage = 0.f;
+			Info.bIsHeavy = false;
+			Info.SwingDirection = FVector(1.f, 0.f, 0.f);
+			TargetCombat->ReceiveMeleeHit(Info);
+			for (int32 t = 0; t < 23; ++t)
+			{
+				WorldWrapper.TickTestWorld(0.02f);
+			}
+		}
+	};
+
+	// 2. Flinch budget: a rival can't be flinch-locked by light spam.
+	{
+		const int32 Budget = Rival->GetWaveConfig().FlinchBudget;
+		SpamLightHits(Rival, RivalCombat, 10);
+		const FAshenCombatTelemetry& T = RivalCombat->GetTelemetry();
+		TestTrue(FString::Printf(TEXT("Rival max consecutive flinches %d <= budget %d"), T.MaxConsecutiveFlinches, Budget),
+			Budget > 0 && T.MaxConsecutiveFlinches <= Budget);
+		TestTrue(TEXT("Rival gains poise under light spam"), T.PoiseTriggers >= 1 && T.HitsAbsorbedByPoise >= 1);
+	}
+
+	// 3. Elites: a troll never flinches from light hits.
+	{
+		SpamLightHits(Brute, BruteCombat, 6);
+		const FAshenCombatTelemetry& T = BruteCombat->GetTelemetry();
+		TestEqual(TEXT("Troll takes no flinches from light hits"), T.FlinchesTaken, 0);
+		TestEqual(TEXT("Troll absorbs every light hit"), T.HitsAbsorbedByPoise, 6);
 	}
 
 	WorldWrapper.EndPlayInTestWorld();

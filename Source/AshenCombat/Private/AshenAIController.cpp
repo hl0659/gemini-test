@@ -33,8 +33,25 @@ void AAshenAIController::OnPossess(APawn* InPawn)
 		{
 			ApplyWaveConfig(Enemy->GetWaveConfig());
 		}
+
+		if (UAshenCombatComponent* PrevCombat = PoiseBoundCombat.Get())
+		{
+			PrevCombat->OnPoiseTriggered.Remove(PoiseTriggeredHandle);
+		}
+		PoiseBoundCombat.Reset();
+		PoiseTriggeredHandle.Reset();
+		if (UAshenCombatComponent* Combat = Enemy->GetCombatComponent())
+		{
+			PoiseTriggeredHandle = Combat->OnPoiseTriggered.AddUObject(this, &AAshenAIController::HandlePoiseTriggered);
+			PoiseBoundCombat = Combat;
+		}
 	}
 	OnDuelRespawned();
+}
+
+void AAshenAIController::HandlePoiseTriggered(AActor* /*LastAttacker*/)
+{
+	bPendingComboBreaker = true;
 }
 
 void AAshenAIController::ApplyWaveConfig(const FAshenDuelWaveConfig& Config)
@@ -55,6 +72,8 @@ void AAshenAIController::OnDuelRespawned()
 	bEvaluatedPlayerWindup = false;
 	bHasAggroedPlayer = false;
 	bPendingBlockCounter = false;
+	PendingReactiveBlockTimer = 0.f;
+	bPendingComboBreaker = false;
 	bNavMeshUnavailable = false;
 	bUsingNavMeshPathing = false;
 	bBossEnragedPhase = false;
@@ -367,11 +386,30 @@ void AAshenAIController::Tick(float DeltaTime)
 		RemainingComboHits = 0;
 		bFeintPlannedThisSwing = false;
 		PendingFeintFollowupTimer = 0.f;
+		PendingReactiveBlockTimer = 0.f; // A block rolled before the stagger must not fire the instant it ends
 		StopMovement();
 		return;
 	}
 
 	const float Dist = FVector::Dist2D(Enemy->GetActorLocation(), PlayerKnight->GetActorLocation());
+
+	// A1 combo-breaker: the flinch budget was spent (light-spam). Answer as soon as we're free to act.
+	if (bPendingComboBreaker)
+	{
+		if (!EnemyCombat->HasPoise())
+		{
+			bPendingComboBreaker = false; // Poise expired before we got a window; drop it
+		}
+		else if (EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && Dist <= MaxAttackRangeCm + 40.f && !Enemy->IsCastingEmber())
+		{
+			bPendingComboBreaker = false;
+			PendingReactiveBlockTimer = 0.f;
+			// Swing back through the spam while poise holds. A normal planned attack: animated, telegraphed and
+			// parryable. (A shove/kick combo-breaker needs a real anim first: A2.)
+			BeginPlannedAttack(Enemy, EnemyCombat);
+			return;
+		}
+	}
 	const float DeltaZ = PlayerKnight->GetActorLocation().Z - Enemy->GetActorLocation().Z;
 	const bool bSameElevation = (FMath::Abs(DeltaZ) <= 115.f);
 	AttackCooldown = FMath::Max(0.f, AttackCooldown - DeltaTime);
@@ -395,33 +433,61 @@ void AAshenAIController::Tick(float DeltaTime)
 		FaceTargetSmoothly(PlayerKnight, DeltaTime);
 	}
 
-	// Deterministic per-windup Reactive Shield Guard roll
+	// Reactive Shield Guard: rolled once per player windup, fires after a human-like delay (A1), only when facing the
+	// player. Each recent flinch adds PressureBlockChancePerFlinch, so enemies learn to block a combo they're eating.
 	const UAshenCombatComponent* PlayerCombat = PlayerKnight->GetCombatComponent();
+	const bool bPlayerSwinging = PlayerCombat
+		&& (PlayerCombat->GetPhase() == EAshenCombatPhase::Windup || PlayerCombat->GetPhase() == EAshenCombatPhase::Active);
 	if (PlayerCombat && PlayerCombat->GetPhase() == EAshenCombatPhase::Windup && Dist <= MaxAttackRangeCm + 50.f)
 	{
 		if (!bEvaluatedPlayerWindup)
 		{
 			bEvaluatedPlayerWindup = true;
-			if ((DuelState == EAshenDuelAIState::CircleAndSpace || DuelState == EAshenDuelAIState::Approach)
+			const FVector ToPlayer = (PlayerKnight->GetActorLocation() - Enemy->GetActorLocation()).GetSafeNormal2D();
+			const bool bFacingPlayer = FVector::DotProduct(Enemy->GetActorForwardVector().GetSafeNormal2D(), ToPlayer) >= 0.35f;
+			const int32 RecentFlinches = EnemyCombat->GetRecentFlinchCount();
+			const bool bFootworkState = (DuelState == EAshenDuelAIState::CircleAndSpace || DuelState == EAshenDuelAIState::Approach);
+			if (bFacingPlayer && (bFootworkState || RecentFlinches > 0)
 				&& EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber())
 			{
-				const float BlockChance = bHasWaveConfig ? ActiveWaveConfig.ReactiveBlockChance : 0.42f;
+				const float BaseChance = bHasWaveConfig ? ActiveWaveConfig.ReactiveBlockChance : 0.42f;
+				const float PressureChance = bHasWaveConfig ? ActiveWaveConfig.PressureBlockChancePerFlinch * RecentFlinches : 0.f;
+				const float BlockChance = (BaseChance > 0.f) ? FMath::Clamp(BaseChance + PressureChance, 0.f, 1.f) : 0.f;
 				if (BlockChance > 0.f && (BlockChance >= 1.f || FMath::FRand() < BlockChance))
 				{
-					StopMovement();
-					bUsingNavMeshPathing = false;
-					EnemyCombat->StartBlock();
-					const float MinDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMin : 0.70f;
-					const float MaxDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMax : 1.10f;
-					EnterState(EAshenDuelAIState::GuardBlock, FMath::RandRange(MinDur, MaxDur));
-					return;
+					const float DelayMin = bHasWaveConfig ? ActiveWaveConfig.ReactionDelayMin : 0.20f;
+					const float DelayMax = bHasWaveConfig ? FMath::Max(DelayMin, ActiveWaveConfig.ReactionDelayMax) : 0.34f;
+					PendingReactiveBlockTimer = FMath::Max(KINDA_SMALL_NUMBER, FMath::RandRange(DelayMin, DelayMax));
 				}
 			}
 		}
 	}
-	else
+	else if (!bPlayerSwinging)
 	{
 		bEvaluatedPlayerWindup = false;
+	}
+
+	if (PendingReactiveBlockTimer > 0.f)
+	{
+		PendingReactiveBlockTimer -= DeltaTime;
+		if (PendingReactiveBlockTimer <= 0.f)
+		{
+			PendingReactiveBlockTimer = 0.f;
+			// Under pressure (recently flinched) also raise the guard while the player is recovering mid-combo, so the
+			// next light in the chain meets a shield instead of re-flinching us.
+			const bool bPlayerChaining = PlayerCombat && PlayerCombat->GetPhase() == EAshenCombatPhase::Recovery
+				&& EnemyCombat->GetRecentFlinchCount() > 0;
+			if ((bPlayerSwinging || bPlayerChaining) && EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber())
+			{
+				StopMovement();
+				bUsingNavMeshPathing = false;
+				EnemyCombat->StartBlock();
+				const float MinDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMin : 0.70f;
+				const float MaxDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMax : 1.10f;
+				EnterState(EAshenDuelAIState::GuardBlock, FMath::RandRange(MinDur, MaxDur));
+				return;
+			}
+		}
 	}
 
 	const float ChillMult = EnemyCombat->IsChilled() ? 0.60f : 1.0f;
@@ -642,10 +708,16 @@ void AAshenAIController::Tick(float DeltaTime)
 			break;
 		}
 
+		// A1: a feint must happen before the parry tell, so the tell always means "committed". With a tell lead the
+		// feint fires just before the tell would start; without one, the legacy windup fraction applies.
 		const float FeintFrac = bHasWaveConfig ? ActiveWaveConfig.FeintWindupFraction : 0.45f;
+		const float TellLead = EnemyCombat->GetTellLeadSeconds();
+		const bool bAtFeintPoint = (TellLead > 0.f)
+			? (EnemyCombat->GetWindupRemaining() <= TellLead + 0.06f && !EnemyCombat->IsInParryableTell())
+			: (EnemyCombat->GetPhaseAlpha() >= FeintFrac);
 		if (bFeintPlannedThisSwing
 			&& EnemyCombat->GetPhase() == EAshenCombatPhase::Windup
-			&& EnemyCombat->GetPhaseAlpha() >= FeintFrac)
+			&& bAtFeintPoint)
 		{
 			bFeintPlannedThisSwing = false;
 			bFeintedLastSwing = true;

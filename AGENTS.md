@@ -1,7 +1,7 @@
 # Ashen Spire — Agent Instructions (v2.2, Hayden-approved 2026-12-06)
 
 ### Roles
-- **Hayden** — art director and final gate. Owns: visual sign-off, design decisions, anything that spends money or
+- **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
   credits, tie-breaks between agents. Nothing visual is "done" until Hayden says so in live PIE.
 - **Builder** — the agent doing a task. Writes code, runs checks, captures evidence, writes the devlog entry.
 - **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini alternate roles per task.
@@ -33,7 +33,11 @@
    must be in git (LFS) or listed in `docs/ASSET_SOURCES.md` with where it lives.
 10. **Keep docs short and Hayden-facing chat minimal:** Target **≤100–120 lines** per research, proposal, or review doc
     (bullets and tables, not essays). Put agent-to-agent technical back-and-forth in git docs/PR comments; only surface
-    plain-English decisions and blockers Hayden actually needs to answer in chat.
+    plain-English decisions and blockers Hayden actually needs to answer in chat. A build goes to Hayden only with a
+    short note: what to try, what is known broken.
+11. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
+    (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; randomness that affects what
+    players see comes from a replicated seed.
 
 ### Honesty rules
 1. **Status words are fixed.** Use only:

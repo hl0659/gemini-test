@@ -12,17 +12,17 @@ UWeaponDataAsset::UWeaponDataAsset()
 	OffhandShieldMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")));
 	bHasOffhandShield = true;
 
-	// Default FP Skeletal Combat Animations (imported from Blender 5.2 into /Game/Art/Animations/FP_Knight/)
-	AnimIdle       = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Idle.A_FP_Knight_Idle")));
-	AnimSlashLeft  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_SlashLeft.A_FP_Knight_SlashLeft")));
-	AnimSlashRight = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_SlashRight.A_FP_Knight_SlashRight")));
-	AnimThrust     = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Thrust.A_FP_Knight_Thrust")));
-	AnimOverhead   = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Overhead.A_FP_Knight_Overhead")));
-	AnimBlock      = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Block.A_FP_Knight_Block")));
-	AnimParrySnap  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_ParrySnap.A_FP_Knight_ParrySnap")));
-	AnimShieldBash = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_ShieldBash.A_FP_Knight_ShieldBash")));
-	AnimInspect    = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_Inspect.A_FP_Knight_Inspect")));
-	AnimIdleFidget = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/FP_Knight/A_FP_Knight_IdleFidget.A_FP_Knight_IdleFidget")));
+	// Unified John AshenSpire SK_Ashen_MetaHuman Combat Animations (/Game/Art/Animations/JohnAshenSpire/Combat/)
+	AnimIdle       = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01.A_John_Combat_Idle_01")));
+	AnimSlashLeft  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05.A_John_Combat_Slash_05")));
+	AnimSlashRight = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03.A_John_Combat_Slash_03")));
+	AnimThrust     = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04.A_John_Combat_Attack_04")));
+	AnimOverhead   = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01.A_John_Combat_Slash_01")));
+	AnimBlock      = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle.A_John_Combat_BlockIdle")));
+	AnimParrySnap  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Block_01.A_John_Combat_Block_01")));
+	AnimShieldBash = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_02.A_John_Combat_Attack_02")));
+	AnimInspect    = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04")));
+	AnimIdleFidget = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_02.A_John_Combat_Idle_02")));
 
 	// Stage 2 MetaSound Combat Foley (/Game/Audio/MetaSounds/)
 	SFX_SwingLight    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingLight.MS_Ashen_SwingLight")));
@@ -391,12 +391,11 @@ UAnimSequence* UWeaponDataAsset::ResolveAnimForNode(const FAshenComboNode& Node)
 
 	switch (Node.SwingVector)
 	{
-	// SlashRight sweeps L->R, SlashLeft sweeps R->L (matching our imported FP_Knight clips)
-	case EAshenAttackVector::SlashRight: return AnimSlashLeft.LoadSynchronous();
-	case EAshenAttackVector::SlashLeft:  return AnimSlashRight.LoadSynchronous();
+	case EAshenAttackVector::SlashRight: return AnimSlashRight.LoadSynchronous();
+	case EAshenAttackVector::SlashLeft:  return AnimSlashLeft.LoadSynchronous();
 	case EAshenAttackVector::Thrust:     return AnimThrust.LoadSynchronous();
 	case EAshenAttackVector::Overhead:   return AnimOverhead.LoadSynchronous();
-	case EAshenAttackVector::ShieldBash: return AnimParrySnap.LoadSynchronous();
+	case EAshenAttackVector::ShieldBash: return AnimShieldBash.LoadSynchronous() ? AnimShieldBash.LoadSynchronous() : AnimParrySnap.LoadSynchronous();
 	default:                             return AnimSlashRight.LoadSynchronous();
 	}
 }

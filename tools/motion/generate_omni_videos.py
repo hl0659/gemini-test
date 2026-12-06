@@ -22,8 +22,10 @@ from typing import Any
 
 from google import genai
 from google.genai import types
+import os
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO_ROOT = Path(r"e:\AshenSpire")
+REPO_ROOT = Path(_REPO)
 ENV_FILE = REPO_ROOT / ".env"
 DEFAULT_MODEL = "gemini-omni-1.2-flash"
 

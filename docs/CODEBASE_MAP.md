@@ -6,14 +6,15 @@
 ---
 
 ## 1. Engine & Build Commands
-- **Engine:** UE 5.9 at `D:\UE5\UE_5.9` (upgraded from 5.8; safety tag `ue5.8-pre-5.9-backup` @ `1d38639`; `BuildSettingsVersion.V8`, `Unreal5_9`; enabled `Mutable`, `ChaosCloth`, `GraphDsl`, `ModelContextProtocol` + `AllToolsets`; `Kimodo`/`AnimGenOffline` ready to enable in Phase 2C) | **Blender:** `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`
+- **Machine paths:** scripts read only `$env:UE5_ROOT`, `$env:BLENDER_EXE` (and `ASHEN_LOCAL_AI_REPOS` for local-AI tools) via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`; repo paths resolve from the script location.
+- **Engine:** UE 5.9 (Hayden's PC: `UE5_ROOT=D:\UE5\UE_5.9`) (upgraded from 5.8; safety tag `ue5.8-pre-5.9-backup` @ `1d38639`; `BuildSettingsVersion.V8`, `Unreal5_9`; enabled `Mutable`, `ChaosCloth`, `GraphDsl`, `ModelContextProtocol` + `AllToolsets`; `Kimodo`/`AnimGenOffline` ready to enable in Phase 2C) | **Blender:** `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`
 - **MCP Servers (`~/.gemini/config/mcp_config.json`):**
   - **UE 5.9 Native MCP (`unreal-mcp`):** `http://127.0.0.1:8000/mcp` (`ModelContextProtocol` + `AllToolsets` incl. `NiagaraToolsets`, `MetaSoundToolset`, `StateTreeToolset`, `PCGToolset`, `SceneCaptureToolset`, `PerfToolset`, `AnimationAssistantToolset`, `LiveCodingToolset`, `Fab`). *(Legacy third-party `Plugins/EngineWire` v0.6.0 disabled in `AshenSpire.uproject` due to removed UE 5.9 Cascade `Particles/*.h` headers.)*
   - **Material Maker MCP (`material-maker`, v0.11.0):** `e:\Tools\Tool-MaterialMaker-MCP` + `e:\Tools\material-maker` + `E:\Tools\godot\Godot_v4.7.2-stable_win64_console.exe` → outputs to `ArtSource/MaterialMaker/`.
 - **One-Command Build + Test Check:** `powershell -NoProfile -ExecutionPolicy Bypass -File e:\AshenSpire\tools\run_checks.ps1` (Cold UBT build + `Automation RunTests AshenCombat+AshenWorld`, quiet PASS/FAIL summary).
 - **One-Command Real DX12 Live-PIE Verification + Telemetry:** `powershell -NoProfile -ExecutionPolicy Bypass -File e:\AshenSpire\tools\run_pie_verify.ps1` (runs `AshenPIE.LiveDungeonGymSmoke` under real DX12 `-Windowed -ResX=960 -ResY=540` — tests real BeginPlay, movement, sword combat vs. Chaos crates, live torch flicker, and writes `Saved/QA/PIEVerify/pie_telemetry.json`).
 - **Automated Material SM6 + Real DX12 Lumen Visual QA Gate:** `powershell -NoProfile -ExecutionPolicy Bypass -File e:\AshenSpire\tools\verify_visuals.ps1` (runs `UnrealEditor-Cmd.exe -RenderOffScreen -NoTextureStreaming` with real PIE `r.Nanite 1` and synchronous `UAshenPillar2AssetBuilder::FlushAllAssetCompilation()` to enforce 0 SM6 shader compile errors / 0 Default Material fallbacks across `/Game/Art/Materials/*` and `/Game/Art/VFX/Materials/*`, captures 12 real DX12 Lumen shots across 3 contact sheets: `L_MiniDungeon_lumen_qa_sheet.png`, `L_MiniDungeon_pillar2_qa_sheet.png`, and `L_MiniDungeon_pillar3_qa_sheet.png` spawning real `AAshenEnemyCharacter` roles for `flash` Visual QA).
-- **Clang Database (for `clangd`):** `& "D:\UE5\UE_5.9\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe" -mode=GenerateClangDatabase -project="e:\AshenSpire\AshenSpire.uproject" AshenSpireEditor Win64 Development -OutputDir="e:\AshenSpire"`
+- **Clang Database (for `clangd`):** `& "$env:UE5_ROOT\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe" -mode=GenerateClangDatabase -project="$PWD\AshenSpire.uproject" AshenSpireEditor Win64 Development -OutputDir="$PWD"` (from the repo root)
 - **Live Coding (when Editor is open):** UE Native MCP `LiveCodingToolset` (note: header/UPROPERTY additions require a cold build on next Editor restart).
 
 ---
@@ -87,13 +88,8 @@
 - **Forma Hard-Surface Pipeline (`forma-3d` globally installed on PATH):**
   - `tools/forma/import_forma_to_ue5.py` — Reusable headless UE 5.8 Interchange `.glb` importer (`CombineStaticMeshesBehavior.ALL`, preserves Forma Weighted Normals, auto-binds `/Game/Art/Materials/MI_Ashen_*`).
   - `tools/forma/build_knight_longsword.forma` — Verified reference `Forma-Pipe` template (`units("cm")`, 1:1 cm grip pivot, LSCM UVs).
-- **Workspace Rules & Skills (`.agents/`):**
-  - `.agents/rules/unbiased-visual-qa.md` (`always_on`) — Mandatory Fail-Closed Blind Adversarial Visual Critic protocol (`prep_visual_audit.py prep` → zero-context frontier `blind_visual_critic` subagent(s) → `prep_visual_audit.py verify` with `blockers=0` before any PIE handoff or "fixed" claim).
-  - `.agents/rules/asset-discipline.md` (`always_on`) — Asset Manifest Lock, shared Player/Rival gear rule, Forma tool boundary, 1-Asset Golden Gate, Blind Visual Critic sign-off.
-  - `.agents/rules/meshy-pbr-lookdev.md` (`glob` on art/Blender/UE5 scripts) — Mandatory High→Low Cycles bake, untainted Studio PBR grading, Gate 1 & Gate 2 thresholds.
-  - `.agents/skills/unbiased-visual-qa/SKILL.md` — Repeatable Blind Adversarial Visual Critic runbook (exact zero-hint subagent prompt, batching, zoom-crop prep, and SHA-256 receipt verifier).
-  - `.agents/skills/ashen-lookdev-bake/SKILL.md` — Repeatable 2-command Meshy High→Low Look-Dev runbook (`bake_meshy_golden.py` → `run_lookdev_studio.ps1`).
-  - `.agents/skills/ashen-rig-dismember/SKILL.md` — Repeatable Meshy auto-rig + Golden weight transfer, squeezed closed-fist grip, local `$0` bone-weight dismemberment, 100× cm export, and UE 5.8 retargeting lock runbook.
+- **Workspace Skills (`.agents/skills/`):** (v1 rules archived in `docs/archive/agents_v1/`; `AGENTS.md` is the only rule file)
+  - `.agents/skills/ashen-lookdev-bake/SKILL.md` — Meshy High→Low look-dev bake runbook (`bake_meshy_golden.py` → `run_lookdev_studio.ps1`).
 - **Golden Look-Dev, Rigging, Dismemberment & FP Audit (`tools/`):**
   - `tools/blender/bake_meshy_golden.py` — RTX 4080 OptiX Cycles High-to-Low PBR baker (`--low auto` `0 mm` co-located decimation preserving continuous UV charts via `delimit={'UV'}`, DirectX `-Y` normal, raytraced AO, mechanical PBR health gate + `0.00%` ray-miss check, Blender Gate 1 studio & 4-channel map sheets).
   - `tools/blender/rig_and_dismember_golden.py` — Transfers Meshy rig weights (`<2 mm`, `0` unweighted) onto Golden meshes, squeezes armed hands flush to grip radius + locks fingertip FCurves + adds `weapon_r_socket`, extracts watertight `$0` Golden-PBR severed chunks, scales `100×` to UE 5.8 cm, and renders 60 FPS QA reels.

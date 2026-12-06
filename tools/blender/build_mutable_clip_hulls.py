@@ -12,9 +12,10 @@ import os
 import bpy
 import bmesh
 from mathutils import Vector
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-BODY_FBX = r"e:\AshenSpire\ArtSource\Characters\JohnAshenSpire\MHC_JohnAshenSpire_Body.fbx"
-OUT_DIR  = r"e:\AshenSpire\ArtSource\Mutable\ClipHulls"
+BODY_FBX = os.path.join(_REPO, "ArtSource", "Characters", "JohnAshenSpire", "MHC_JohnAshenSpire_Body.fbx")
+OUT_DIR  = os.path.join(_REPO, "ArtSource", "Mutable", "ClipHulls")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 

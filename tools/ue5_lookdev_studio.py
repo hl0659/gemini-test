@@ -17,22 +17,23 @@ Creates a clean, standardized, neutral-lit PBR evaluation studio in UE 5.8:
 
 Environment variables (passed by tools/run_lookdev_studio.ps1):
   ASHEN_STUDIO_NAME     (default: AshHound_Golden)
-  ASHEN_STUDIO_FBX      (default: e:\AshenSpire\ArtSource\Exports\SM_AshHound_Golden.fbx)
-  ASHEN_STUDIO_TEX_DIR  (default: e:\AshenSpire\ArtSource\Textures\Golden\AshHound_Golden)
+  ASHEN_STUDIO_FBX      (default: <repo>/ArtSource/Exports/SM_AshHound_Golden.fbx)
+  ASHEN_STUDIO_TEX_DIR  (default: <repo>/ArtSource/Textures/Golden/AshHound_Golden)
 """
 
 import math
 import os
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
 EAL = unreal.EditorAssetLibrary
 MAT = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 
 ASSET_NAME = os.environ.get("ASHEN_STUDIO_NAME", "AshHound_Golden")
-FBX_PATH = os.environ.get("ASHEN_STUDIO_FBX", rf"e:\AshenSpire\ArtSource\Exports\SM_{ASSET_NAME}.fbx")
-TEX_DIR = os.environ.get("ASHEN_STUDIO_TEX_DIR", rf"e:\AshenSpire\ArtSource\Textures\Golden\{ASSET_NAME}")
-OUT_DIR = rf"e:\AshenSpire\Saved\QA\Studio_{ASSET_NAME}"
+FBX_PATH = os.environ.get("ASHEN_STUDIO_FBX", os.path.join(_REPO, "ArtSource", "Exports", f"SM_{ASSET_NAME}.fbx"))
+TEX_DIR = os.environ.get("ASHEN_STUDIO_TEX_DIR", os.path.join(_REPO, "ArtSource", "Textures", "Golden", ASSET_NAME))
+OUT_DIR = os.path.join(_REPO, "Saved", "QA", f"Studio_{ASSET_NAME}")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 

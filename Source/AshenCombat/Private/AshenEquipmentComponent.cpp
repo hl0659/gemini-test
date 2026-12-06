@@ -50,6 +50,8 @@ void UAshenEquipmentComponent::InitializeForBodyMesh(USkeletalMeshComponent* InB
 
 	BodyMeshRef = InBodyMesh;
 	LastObservedBodyMesh = InBodyMesh->GetSkeletalMeshAsset();
+	BasePostProcessAnimBP = LastObservedBodyMesh.IsValid() ? LastObservedBodyMesh->GetPostProcessAnimBlueprint().Get() : nullptr;
+	bMutableDroppedPostProcessAnimBP = false;
 	ActiveLoadout = InitialLoadout;
 	if (ActiveLoadout.Chest != EAshenChestGear::None)
 	{
@@ -477,18 +479,60 @@ float UAshenEquipmentComponent::GetShoulderClearanceBulk() const
 	return Bulk;
 }
 
+void UAshenEquipmentComponent::EnsurePostProcessAnimBP(USkeletalMeshComponent* BodyMesh)
+{
+	if (!BodyMesh)
+	{
+		return;
+	}
+	USkeletalMesh* CurrentMesh = BodyMesh->GetSkeletalMeshAsset();
+	if (!CurrentMesh || !BasePostProcessAnimBP)
+	{
+		return;
+	}
+
+	UClass* MeshPP = CurrentMesh->GetPostProcessAnimBlueprint().Get();
+	const bool bMissingOnGeneratedMesh = (MeshPP == nullptr);
+	const bool bMissingInstance = (BodyMesh->GetPostProcessInstance() == nullptr);
+	if (bMissingOnGeneratedMesh || bMissingInstance)
+	{
+		bMutableDroppedPostProcessAnimBP = bMissingOnGeneratedMesh;
+		UE_LOG(LogTemp, Display, TEXT("[MUTABLE_POSTPROCESS] Generated mesh '%s' post_process_abp=%s instance=%s -> applying override '%s' so forearm/arm twist bones remain active."),
+			*GetNameSafe(CurrentMesh),
+			*GetNameSafe(MeshPP),
+			*GetNameSafe(BodyMesh->GetPostProcessInstance()),
+			*GetNameSafe(BasePostProcessAnimBP));
+		BodyMesh->SetOverridePostProcessAnimBP(BasePostProcessAnimBP, /*bReinitAnimInstances=*/true);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("[MUTABLE_POSTPROCESS] Generated mesh '%s' inherited post_process_abp='%s' (instance active)."),
+			*GetNameSafe(CurrentMesh), *GetNameSafe(MeshPP));
+	}
+}
+
+bool UAshenEquipmentComponent::IsPostProcessAnimBPActive() const
+{
+	if (USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get())
+	{
+		return BodyMesh->GetPostProcessInstance() != nullptr;
+	}
+	return false;
+}
+
 void UAshenEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// When UE 5.9 Mutable finishes async mesh generation and swaps BodyMesh's SkeletalMeshAsset,
-	// immediately re-sync all LeaderPose followers (MetaHuman Head + Chaos Cloth Cloak) and notify listeners!
+	// ensure ABP_Body_PostProcess (forearm/arm twist solver) survives the swap, re-sync LeaderPose followers, and notify listeners!
 	if (USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get())
 	{
 		USkeletalMesh* CurrentMesh = BodyMesh->GetSkeletalMeshAsset();
 		if (CurrentMesh && CurrentMesh != LastObservedBodyMesh.Get())
 		{
 			LastObservedBodyMesh = CurrentMesh;
+			EnsurePostProcessAnimBP(BodyMesh);
 			if (AActor* Owner = GetOwner())
 			{
 				TInlineComponentArray<USkeletalMeshComponent*> OwnerSkels(Owner);

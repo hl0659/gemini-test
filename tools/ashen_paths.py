@@ -1,0 +1,45 @@
+"""The one place Python tools get machine paths from (PowerShell runners use tools/AshenEnv.ps1).
+
+Repo paths are resolved from this file's location (or ASHEN_REPO_ROOT if a host app hides __file__).
+Machine paths come only from environment variables, set once per PC:
+  UE5_ROOT     UE 5.9 install folder (contains Engine/)
+  BLENDER_EXE  full path to blender.exe
+Missing variables raise with a clear message instead of guessing a drive letter.
+
+Use from any script under tools/ (any depth):
+    import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "<..>"))
+    from ashen_paths import REPO_ROOT, repo_path
+"""
+import os
+from pathlib import Path
+
+REPO_ROOT = Path(os.environ.get("ASHEN_REPO_ROOT") or Path(__file__).resolve().parents[1])
+
+
+def repo_path(*parts: str) -> Path:
+    """Path inside the repo, e.g. repo_path("Saved", "QA", "KitGym")."""
+    return REPO_ROOT.joinpath(*parts)
+
+
+def _env_path(name: str, hint: str) -> Path:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"{name} is not set. Set it to {hint} (setx {name} <path>), then reopen the shell.")
+    return Path(value)
+
+
+def ue5_root() -> Path:
+    return _env_path("UE5_ROOT", "your UE 5.9 install folder (the one containing Engine/)")
+
+
+def blender_exe() -> Path:
+    return _env_path("BLENDER_EXE", "the full path of blender.exe")
+
+
+def unreal_insights_exe() -> Path:
+    return ue5_root() / "Engine" / "Binaries" / "Win64" / "UnrealInsights.exe"
+
+
+def local_ai_repos() -> Path:
+    """Folder holding cloned local-AI tool repos (kimodo, chord, gem-x, riganything, tangoflux...)."""
+    return _env_path("ASHEN_LOCAL_AI_REPOS", "the folder holding the cloned local-AI tool repos")

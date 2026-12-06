@@ -20,8 +20,9 @@ import tempfile
 import shutil
 import bpy
 import numpy as np
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO = r"e:\AshenSpire"
+REPO = _REPO
 VDB_DIR = os.path.join(REPO, "ArtSource", "VDB", "TorchFire")
 OUT_TEX_4K = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchFire_4K_8x8.png")
 OUT_TEX_SMOKE = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchSmoke_2K_8x8.png")

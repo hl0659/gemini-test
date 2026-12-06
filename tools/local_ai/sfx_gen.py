@@ -24,7 +24,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPOS_ROOT = Path(r"e:\Tools\local_ai_repos")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+
+REPOS_ROOT = local_ai_repos()
 
 
 def run_tangoflux(prompt: str, out_path: Path, duration: float, steps: int, seed: int) -> None:

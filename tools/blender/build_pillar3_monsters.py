@@ -28,8 +28,9 @@ from pathlib import Path
 import bpy
 import bmesh
 from mathutils import Euler, Matrix, Vector
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO_ROOT = Path(r"e:\AshenSpire")
+REPO_ROOT = Path(_REPO)
 EXPORT_DIR = REPO_ROOT / "ArtSource" / "Exports"
 QA_DIR = REPO_ROOT / "ArtSource" / "QA"
 BLEND_DIR = REPO_ROOT / "ArtSource" / "Blends"

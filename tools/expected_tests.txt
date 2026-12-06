@@ -1,0 +1,26 @@
+# Exact names of the automation tests tools/run_checks.ps1 must see pass (one per line).
+# tools/check_repo.py fails if this list and the tests defined in Source/ for the filter below differ.
+# Changing this file changes what judges the work: flag it for Reviewer + Hayden (AGENTS honesty rule 5).
+# filter: AshenCombat+AshenWorld
+AshenCombat.AI.CombosFeintsAndReactiveBlock
+AshenCombat.AI.HonestTimingAndPoise
+AshenCombat.AnimInstance.BlendAndHitstop
+AshenCombat.Combat.BranchingComboGraphAndPushAttack
+AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard
+AshenCombat.Combat.ParryClashBlockRiposte
+AshenCombat.DestructiblePhysicsPropShatter
+AshenCombat.Dismemberment.BodyTermAndRespawn
+AshenCombat.DuelWaves.DefaultConfigValidation
+AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory
+AshenCombat.JohnAshenSpireDualMeshAndPerspective
+AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses
+AshenCombat.KnockdownRagdoll.RolesAndStrengthThresholds
+AshenCombat.Pillar2LifeInTheHands
+AshenCombat.Pillar3MonstersAndRivals
+AshenCombat.Skills.ChannelToCastMagicSeam
+AshenCombat.Skills.FourSlotLoadoutAndDraftAbilities
+AshenCombat.Step3MutableEquipmentScabbardAndClearance
+AshenWorld.DungeonLoop.CampDeathSoulRecoveryAndCrystalThreshold
+AshenWorld.DungeonStitcher.DeterministicNonOverlappingLayout
+AshenWorld.LookDevRig.PresetsJsonAndMoodSwitching
+AshenWorld.Pillar3RivalSoulShardAbsorption

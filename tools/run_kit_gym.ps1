@@ -4,10 +4,12 @@
   under real UE 5.9 DX12 Lumen (-RenderOffScreen -NoTextureStreaming) and enforces 0 SM6 errors.
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$Proj  = "e:\AshenSpire\AshenSpire.uproject"
-$Py    = "e:\AshenSpire\tools\ue5_build_kit_gym.py"
-$Log   = "e:\AshenSpire\Saved\Logs\KitGym.log"
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$UECmd = Get-AshenEditorCmd
+$Proj  = $AshenProject
+$Py    = Join-Path $AshenRepoRoot "tools\ue5_build_kit_gym.py"
+$Log   = Join-Path $AshenRepoRoot "Saved\Logs\KitGym.log"
+$QaDir = Join-Path $AshenRepoRoot "Saved\QA\KitGym"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
 Write-Host "[KIT_GYM] Running UE 5.9 DX12 Lumen Kit v1 Importer & Dual-Lighting Capture..."
@@ -34,5 +36,5 @@ if (-not $pass) {
     exit 1
 }
 
-Write-Host "[KIT_GYM] PASS — 0 SM6 errors, 4 full-res 1280x720 captures saved in e:\AshenSpire\Saved\QA\KitGym\" -ForegroundColor Green
-Get-ChildItem e:\AshenSpire\Saved\QA\KitGym\*.png | Select-Object Name, Length, LastWriteTime
+Write-Host "[KIT_GYM] PASS — 0 SM6 errors, 4 full-res 1280x720 captures saved in $QaDir" -ForegroundColor Green
+Get-ChildItem (Join-Path $QaDir "*.png") | Select-Object Name, Length, LastWriteTime

@@ -27,7 +27,7 @@
 - **Goblin asset route:** Meshy (generate free concept preview and confirm credits with Hayden before spending).
 - **Doc & chat brevity (Hayden, 2026-12-06):** Keep research/proposal/review docs ≤100–120 lines; keep Hayden-facing
   chat to plain-English decisions/blockers only (technical back-and-forth stays in git docs).
-- **`.agents/skills/ashen-rig-dismember` is rejected** ("sucks"). Dismemberment is redesigned from
+- **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
 ## Work lanes
@@ -54,21 +54,28 @@
 
 ## Process
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; `.agents/rules/*` archived to `docs/archive/agents_v1/`).
-- [ ] Infra #1–#2: `tools/check_repo.py` + GitHub Actions + `tools/expected_tests.txt` + central `UE5_ROOT` /
-      `BLENDER_EXE` (`docs/proposals/INFRA_PROPOSAL.md`). Cloud lane.
+- [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
+      central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
+- [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
+      filter split still to do.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
 apart when hit — and wants to play again.
-- [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on the right socket, forearm
-      twist check under Mutable, `A_John_Combat_*` clips wired into `WeaponDataAsset`, grip looks right *in motion*.
-      Gear mm-polish moves to the Polish list. Phase 1 grip measurement (`INFRA_PROPOSAL.md` #3) if cheap.
-- [ ] **A1 — AI instrumentation + honest attack timing** (research phases 1–2): telemetry for tokens/tells/spacing;
-      single windup scaling with a readable minimum; animation-driven damage windows; strike no longer re-aims every
-      frame; human-like reaction delays.
-- [ ] **A2 — AI architecture rebuild** (phase 3): StateTree + C++ tasks replace the `Tick` switch; server-side director
-      with attack slots/tokens around each player; one data asset per enemy type; targets any player, not player 0;
-      server-authoritative from day one.
+- [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on `shield_hand_l_socket` (Checked),
+      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired into `WeaponDataAsset` (Checked),
+      Phase 1 grip measurement + fail self-test (Checked). **Next:** implement local-viewer-only 1P view layer
+      (`docs/proposals/CLAUDE_REVIEW_A0.md` Option C) + 4 review Should-fix items, then capture 2–3 guard-height stills
+      + 5–8 s PIE MP4 for Hayden sign-off.
+- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Checked on PC @ ba87501 incl. review fixes 5efb338: `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; combat feel needs Hayden; clip-timestamp timing deferred to A2)* telemetry;
+      single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
+      per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
+      "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone
+      (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
+      motion, so montage work waits for A2.)*
+- [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
+      StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
+      player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
 - [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend), pack of ~8 vs
       sword + 2 spells, first dismemberment pass on goblins.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash

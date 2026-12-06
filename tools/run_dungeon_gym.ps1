@@ -4,10 +4,12 @@
   (Side-by-Side Method 1 OpenVDB 3D SVT Volume vs Method 2 4K Optical-Flow Layered Fire).
 #>
 $ErrorActionPreference = "Stop"
-$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$Proj  = "e:\AshenSpire\AshenSpire.uproject"
-$Py    = "e:\AshenSpire\tools\ue5_build_dungeon_gym.py"
-$Log   = "e:\AshenSpire\Saved\Logs\DungeonGym.log"
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$UECmd = Get-AshenEditorCmd
+$Proj  = $AshenProject
+$Py    = Join-Path $AshenRepoRoot "tools\ue5_build_dungeon_gym.py"
+$Log   = Join-Path $AshenRepoRoot "Saved\Logs\DungeonGym.log"
+$QaDir = Join-Path $AshenRepoRoot "Saved\QA\DungeonGym"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
 Write-Host "[DNG_GYM] Running UE 5.9 DX12 Lumen Build & Capture (/Game/Maps/L_DungeonGym)..."
@@ -34,5 +36,5 @@ if (-not $pass) {
     exit 1
 }
 
-Write-Host "[DNG_GYM] PASS — 0 SM6 errors, 0 save errors, 6 full-res DX12 Lumen captures saved in e:\AshenSpire\Saved\QA\DungeonGym\" -ForegroundColor Green
-Get-ChildItem e:\AshenSpire\Saved\QA\DungeonGym\*.png | Select-Object Name, Length, LastWriteTime
+Write-Host "[DNG_GYM] PASS — 0 SM6 errors, 0 save errors, 6 full-res DX12 Lumen captures saved in $QaDir" -ForegroundColor Green
+Get-ChildItem (Join-Path $QaDir "*.png") | Select-Object Name, Length, LastWriteTime

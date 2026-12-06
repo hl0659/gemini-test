@@ -10,8 +10,9 @@ a detached shadow-blocker plate at Z=-8 so zero light leaks from below.
 import os
 import bpy
 import bmesh
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_FBX = r"e:\AshenSpire\ArtSource\Exports\KitV1\SM_Kit_Floor_400.fbx"
+OUT_FBX = os.path.join(_REPO, "ArtSource", "Exports", "KitV1", "SM_Kit_Floor_400.fbx")
 os.makedirs(os.path.dirname(OUT_FBX), exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

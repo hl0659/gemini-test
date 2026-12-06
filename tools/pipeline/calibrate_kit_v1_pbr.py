@@ -17,8 +17,9 @@ import os
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO = Path(r"e:\AshenSpire")
+REPO = Path(_REPO)
 CC0_ROOT = REPO / "ArtSource" / "Textures" / "CC0_Kit"
 OUT_ROOT = REPO / "ArtSource" / "Textures" / "Packed" / "KitV1"
 QA_DIR = REPO / "Saved" / "QA"

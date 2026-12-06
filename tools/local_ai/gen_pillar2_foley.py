@@ -14,11 +14,16 @@ import numpy as np
 import soundfile as sf
 import torch
 
-REPOS_ROOT = Path(r"e:\Tools\local_ai_repos")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+
+REPOS_ROOT = local_ai_repos()
 sys.path.insert(0, str(REPOS_ROOT / "tangoflux"))
 from tangoflux import TangoFluxInference
+import os
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_DIR = Path(r"e:\AshenSpire\ArtSource\Audio\Combat")
+OUT_DIR = Path(os.path.join(_REPO, "ArtSource", "Audio", "Combat"))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 CLIPS = [

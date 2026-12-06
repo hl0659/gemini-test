@@ -14,12 +14,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO_ROOT = Path(r"e:\AshenSpire")
+REPO_ROOT = Path(_REPO)
 ENV_FILE = REPO_ROOT / ".env"
-OMNI_SCRIPT = Path(
-    r"C:\Users\Hayden\.gemini\config\plugins\gemini-api\skills\gemini-omni-flash-api\scripts\video\generate_video.py"
-)
+# Lives in the Gemini CLI plugin folder under the user's home (not in this repo).
+OMNI_SCRIPT = (Path.home() / ".gemini" / "config" / "plugins" / "gemini-api" / "skills" / "gemini-omni-flash-api"
+               / "scripts" / "video" / "generate_video.py")
 
 
 def load_env_key() -> str:

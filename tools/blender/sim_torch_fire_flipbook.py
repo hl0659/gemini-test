@@ -20,10 +20,11 @@ import tempfile
 import bpy
 import bmesh
 from mathutils import Vector
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_TEX = r"e:\AshenSpire\ArtSource\Textures\VFX\T_Ashen_VFX_TorchFire_8x8.png"
-OUT_STRIP = r"e:\AshenSpire\Saved\QA\TorchFireFlipbook_4frame_strip.png"
-OUT_QUAD_DIR = r"e:\AshenSpire\ArtSource\Exports\DungeonV6"
+OUT_TEX = os.path.join(_REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchFire_8x8.png")
+OUT_STRIP = os.path.join(_REPO, "Saved", "QA", "TorchFireFlipbook_4frame_strip.png")
+OUT_QUAD_DIR = os.path.join(_REPO, "ArtSource", "Exports", "DungeonV6")
 os.makedirs(os.path.dirname(OUT_TEX), exist_ok=True)
 os.makedirs(os.path.dirname(OUT_STRIP), exist_ok=True)
 os.makedirs(OUT_QUAD_DIR, exist_ok=True)

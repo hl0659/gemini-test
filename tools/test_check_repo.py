@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Self-test for tools/check_repo.py: proves every rule can fail (AGENTS honesty rule 4).
+
+Builds a tiny throwaway repo, checks a clean copy passes, then plants one violation per rule and checks that
+exactly that rule fires.  Run: python tools/test_check_repo.py   (CI runs it before check_repo.py)
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+CLEAN = {
+    "Content/Art/SM_Rock.uasset": "",
+    "Source/Game/Private/Thing.cpp": 'static const TCHAR* P = TEXT("/Game/Art/SM_Rock.SM_Rock");\n'
+                                      'static const TCHAR* Q = TEXT("/Game/Art/SM_{Name}");\n',
+    "Source/Game/Private/Tests/T.cpp": 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT, "AshenCombat.A.B", F)\n',
+    "Source/AshenEditor/Private/AshenPillar2AssetBuilder.cpp": "auto* S = NewObject<USkeletalMeshSocket>(Sk);\n",
+    "tools/ue5_apply_socket_contract.py": "unreal.X.upsert_skeletal_mesh_socket(a)\n",
+    "tools/ok.py": "import os\nROOT = os.path.dirname(__file__)\n",
+    "tools/expected_tests.txt": "# filter: AshenCombat+AshenWorld\nAshenCombat.A.B\n",
+    "Config/Equipment/GearCatalog.json": '{"items": [{"m": "/Game/Art/SM_Rock.SM_Rock", "f": "ArtSource/A/x.fbx"}]}',
+    "tools/pipeline/socket_contract.json": '{"body": "/Game/Art/SM_Rock"}',
+    "docs/ASSET_SOURCES.md": "| `ArtSource/A/x.fbx` | source |\n",
+}
+
+# rule label -> (file, content) that must make exactly that rule fire
+VIOLATIONS = {
+    "game-path": ("tools/bad.py", 'P = "/Game/Art/SM_Missing.SM_Missing"\n'),
+    "machine-path": ("tools/bad.py", 'P = r"e:\\AshenSpire\\Saved"\n'),
+    "socket-writer": ("tools/bad.py", "unreal.X.upsert_skeletal_mesh_socket(a)\n"),
+    "catalog-ref": ("Config/Equipment/GearCatalog.json", '{"items": [{"f": "ArtSource/A/unlisted.fbx"}]}'),
+    "python-syntax": ("tools/bad.py", 'P = "C\\d"\n'),  # invalid escape -> SyntaxWarning
+    "test-list": ("Source/Game/Private/Tests/T2.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT2, "AshenWorld.New", F)\n'),
+}
+
+
+def run_in_fake_repo(extra: dict[str, str]) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory(prefix="check_repo_selftest_") as td:
+        root = Path(td)
+        for rel_path, text in {**CLEAN, **extra}.items():
+            p = root / rel_path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        shutil.copy(HERE / "check_repo.py", root / "tools" / "check_repo.py")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        r = subprocess.run([sys.executable, str(root / "tools" / "check_repo.py")], cwd=root,
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+
+def main() -> int:
+    problems = []
+    code, out = run_in_fake_repo({})
+    if code != 0:
+        problems.append(f"clean fake repo should pass, got exit {code}:\n{out}")
+    for rule, (path, text) in VIOLATIONS.items():
+        code, out = run_in_fake_repo({path: text})
+        fired = {line.split("]")[0].strip(" [") for line in out.splitlines() if line.strip().startswith("[")}
+        fired.discard("CHECK_REPO")
+        if code == 0 or fired != {rule}:
+            problems.append(f"planted '{rule}': exit {code}, rules fired {sorted(fired)}:\n{out}")
+    if problems:
+        print("[CHECK_REPO_SELFTEST] FAIL")
+        for p in problems:
+            print("  " + p.replace("\n", "\n  "))
+        return 1
+    print(f"[CHECK_REPO_SELFTEST] OK - clean repo passes, {len(VIOLATIONS)}/{len(VIOLATIONS)} planted violations caught "
+          "by exactly their rule")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
