@@ -22,7 +22,7 @@ $LogDir = Join-Path $RepoRoot "Saved\Logs\Checks"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 if ($ExpectedCount -le 0 -and $TestFilter -eq "AshenCombat+AshenWorld") {
-    $ExpectedCount = 21
+    $ExpectedCount = 22  # +1: AshenCombat.AI.HonestTimingAndPoise (Milestone A1)
 }
 
 $exitCode = 0
