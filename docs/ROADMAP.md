@@ -64,8 +64,9 @@ apart when hit — and wants to play again.
       forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired into `WeaponDataAsset` (Checked),
       Phase 1 grip measurement + fail self-test (Checked). **Open blocker (needs Hayden call):** 3P hip-level mocap clips sit
       below 1P camera framing; awaiting high-guard mocap vs 1P hand-IK decision + Hayden PIE sign-off.
-- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Unverified:
-      code on `claude/elegant-brahmagupta-jjtxq6` @ 255ae25, awaiting Gemini build + tests; clip-timestamp timing deferred to A2)* telemetry;
+- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Checked on PC @ f5cda91: `tools/run_checks.ps1` →
+      `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; review fixes 5efb338 Unverified; combat feel needs
+      Hayden; clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
       per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
       "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone
