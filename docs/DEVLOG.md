@@ -4,37 +4,6 @@
 
 ---
 
-## 2026-12-06 — Gemini — PC Verify of Merged A0+A1+INFRA, ASSET_SOURCES & Standalone FPS Profile (branch: gemini/pc-verify-infra-a0-a1)
-
-Status: Checked
-
-Changed:
-- Set persistent PC env vars (`setx UE5_ROOT "D:\UE5\UE_5.9"`, `setx BLENDER_EXE "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"`).
-- `docs/ASSET_SOURCES.md`: filled in provenance for Meshy gambeson (`01a245b1-efc9-710f-acf9-045428de1d4b`), temp `ROG_Boots_Medium.fbx` (Fab `ROG_Modular_Assets`), and `Ashen_MasterMale_Mannequin.blend` (`build_master_mannequin.py` from UE5-exportable `MHC_JohnAshenSpire_Body.fbx`).
-- `tools/pipeline/profile_insights.py`: fixed UE 5.9 `.rsp` unquoted paths + `Game Frames` steady-state event parsing (`avg/med/p95/p99`) + fail-closed gate on 0 frames/timers (was unconditionally returning `PASS` with `top_timers: []`).
-
-Checked (command → result):
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 6/6 planted violations caught by exactly their rule`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
-- `tools/run_checks.ps1` → `[BUILD] PASS` | `[TESTS] PASS (22/22 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=62.2, Moved=162.7cm, Mutable=True)`
-- `tools/pipeline/profile_insights.py` on Standalone `-game` 1920x1080 `L_DungeonGym` (RTX 4080, 3s warmup): default settings → `avg=8.06 ms (124.1 FPS), p95=10.08 ms` (`PASS`); `r.VSync 0; t.MaxFPS 0` → `avg=7.41 ms (135.0 FPS), p95=8.92 ms` (`PASS`); `--max-ms 5.0` → `FAIL` (exit 1). Steady GPU top 5 (`7.37 ms` GPU, `3.31 ms` GT work): ShadowDepths/VSM `1.63ms`, Lumen DiffuseIndirectAndAO `1.42ms`, PostProcessing/TSR `1.05ms`, ImageBasedVRS/CAS `0.94ms`, Nanite::DrawGeometry `0.74ms`.
-
-Not checked:
-- `AshenPIE.A0GripAndReadability` re-run on merged branch; Blender tool scripts under `BLENDER_EXE`; live Hayden PIE feel on A1.
-
-Known problems / still broken:
-- No 60 Hz cap or Standalone FPS regression (`124–135 FPS` steady); `run_pie_verify.ps1`'s `62.2 FPS` is Editor PIE overhead + `-NoTextureStreaming` + short warm-up/Chaos spike window.
-- A0 1P framing + 4 Should-fix items from `CLAUDE_REVIEW_A0.md` remain open.
-
-Needs from Hayden:
-- Confirm merge of this verified branch to `main` (or approve starting A0 1P framing Option C directly from it).
-
-Next step:
-- Implement A0 1P view layer (`CLAUDE_REVIEW_A0.md` Option C) + 4 A0 Should-fix items and capture 2–3 guard-height stills for Hayden.
-
----
-
 ## 2026-12-06 — Gemini — A0 1P View Layer (VT2 Framing), Root-Lock, Palm-Seated Grip & Review Fixes #1–#5 (branch: gemini/a0-1p-framing)
 
 Status: Checked (mechanical checks + 8/8 PIE stills; A0 visual sign-off still open — right-hand thumb pose handed to Claude for fresh eyes)
@@ -92,3 +61,33 @@ Needs from Hayden:
 Next step:
 - Gemini: build, run A0GripAndReadability, and report per-clip `min_grip_mm` / `max_grip_mm` before and after, plus a well-lit close-up of the right hand.
   If fingers clip into the hilt (`min_grip_mm` worse than −3.4), loosen `TightenDeg` or report it. Don't tune past 2 attempts.
+
+---
+
+## 2026-12-05 — Claude — A0 1P sword framing vs VT2, attempt 2   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 55a60b2..HEAD)
+
+Status: Checked (metrics only; visual not Hayden-approved)
+
+Changed:
+- `WeaponDataAsset.h` `FAshen1PGuardPose`: blade flat + back of fist to camera, top leans out; hand target (34,27,-15), elbow pole (5,22,-60).
+  Attempt 1 (`2fcb1c2`, from my note) gave an edge-on blade leaning across the view; correction in `CLAUDE_NOTE_1P_GRIP_PRESENTATION.md`.
+
+Checked (command → result):
+- `tools/run_checks.ps1 -SkipTests` → `[BUILD] PASS` / `Result: Succeeded`
+- `UnrealEditor-Cmd … Automation RunTests AshenPIE.A0GripAndReadability` (1920x1080) → `Result={Fail}` (self-test, see below); 8/8 shots written.
+- `[A0_1P_FRAME] Idle_Low` → `palm_facing_cam=-0.44` (was 0.35), `blade_lean_inward=0` (was 1). Block still `-0.14`, `lean_inward=1`.
+- `[A0_GRIP]` all clips → `min_grip_mm=-2.1 max_grip_mm=14.4 min_shield_mm=-0.8`.
+
+Not checked:
+- Hayden PIE look; 5–8 s MP4; full `run_checks.ps1` logic suite.
+
+Known problems / still broken:
+- Self-test fails: `1cm shield shift crosses 0mm (-0.8mm -> -5.5mm)` needs baseline >= 0; the ShieldGrip contact solve (`7d8fac3`) leaves -0.8 mm.
+  Same failure in Gemini's 04:30 run, before attempt 2. Not touched: changing it weakens my own check.
+- Stills: blade mostly off the right edge (BladeMid x=1.07); crossguard rises to the left (VT2 rises right). Block pose not retuned.
+
+Needs from Hayden:
+- Look at `Saved/QA/A0Readability/01*`. Two-attempt cap reached: approve one more tune (less outward lean) or go to an authored grip pose.
+
+Next step:
+- Per Hayden's call above.
