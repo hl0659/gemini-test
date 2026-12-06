@@ -15,12 +15,16 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_INSIGHTS_EXE = Path(r"D:\UE5\UE_5.8\Engine\Binaries\Win64\UnrealInsights.exe")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ashen_paths import unreal_insights_exe  # noqa: E402  (UE5_ROOT env var)
+
+DEFAULT_INSIGHTS_EXE = unreal_insights_exe() if os.environ.get("UE5_ROOT") else None
 
 
 def parse_timer_stats(csv_path: Path) -> list[dict]:
@@ -52,7 +56,7 @@ def main() -> int:
     ap.add_argument("--top", type=int, default=15, help="Top N hottest timers to include")
     args = ap.parse_args()
 
-    if not args.insights_exe.exists():
+    if args.insights_exe is None or not args.insights_exe.exists():
         print(json.dumps({"status": "FAIL", "error": f"UnrealInsights.exe not found at {args.insights_exe}"}))
         return 1
     if not args.trace.exists():

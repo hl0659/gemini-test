@@ -27,7 +27,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-GEMX_ROOT = Path(r"e:\Tools\local_ai_repos\gem-x")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+
+GEMX_ROOT = local_ai_repos() / "gem-x"
 GEMX_CONFIG = GEMX_ROOT / "weights" / "body_video_native77.yaml"
 SOMA_ASSETS = GEMX_ROOT / "assets" / "soma"
 GEM_INFER = Path(sys.executable).parent / "gem-infer.exe"

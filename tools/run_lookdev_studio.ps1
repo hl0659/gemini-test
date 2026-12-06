@@ -5,7 +5,8 @@
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = "e:\AshenSpire"
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$Repo = $AshenRepoRoot
 if (-not $Fbx)    { $Fbx    = "$Repo\ArtSource\Exports\SM_$Name.fbx" }
 if (-not $TexDir) { $TexDir = "$Repo\ArtSource\Textures\Golden\$Name" }
 
@@ -13,7 +14,7 @@ $env:ASHEN_STUDIO_NAME = $Name
 $env:ASHEN_STUDIO_FBX = $Fbx
 $env:ASHEN_STUDIO_TEX_DIR = $TexDir
 
-$UeCmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$UeCmd = Get-AshenEditorCmd
 $LogFile = "$Repo\Saved\Logs\lookdev_studio_$Name.log"
 New-Item -ItemType Directory -Force -Path "$Repo\Saved\Logs" | Out-Null
 

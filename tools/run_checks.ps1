@@ -14,10 +14,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$RepoRoot = $AshenRepoRoot
 $Project = Join-Path $RepoRoot "AshenSpire.uproject"
-$BuildBat = "D:\UE5\UE_5.9\Engine\Build\BatchFiles\Build.bat"
-$EditorCmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$BuildBat = Get-AshenBuildBat
+$EditorCmd = Get-AshenEditorCmd
 $LogDir = Join-Path $RepoRoot "Saved\Logs\Checks"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 

@@ -8,8 +8,9 @@ Generates 3 seamless 512x512 procedural VFX textures for realistic dark-fantasy 
 import os
 import numpy as np
 from PIL import Image
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_DIR = r"e:\AshenSpire\ArtSource\Textures\VFX"
+OUT_DIR = os.path.join(_REPO, "ArtSource", "Textures", "VFX")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 

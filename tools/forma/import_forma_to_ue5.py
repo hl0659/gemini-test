@@ -2,8 +2,8 @@
 Ashen Spire — Reusable Forma (.glb) -> UE 5.8 Interchange Importer
 ------------------------------------------------------------------
 Usage (headless):
-  UnrealEditor-Cmd.exe e:\AshenSpire\AshenSpire.uproject \
-    -ExecutePythonScript="e:\AshenSpire\tools\forma\import_forma_to_ue5.py --glb e:\AshenSpire\ArtSource\Exports\SM_Foo.glb --dest /Game/Art/Meshes/Props --name SM_Foo --nanite" \
+  UnrealEditor-Cmd.exe <repo>/AshenSpire.uproject \
+    -ExecutePythonScript="<repo>/tools/forma/import_forma_to_ue5.py --glb <repo>/ArtSource/Exports/SM_Foo.glb --dest /Game/Art/Meshes/Props --name SM_Foo --nanite" \
     -NullRHI -NoSplash -Unattended -NoSound -stdout
 
 Env var fallback (also supported if UE strips script args):

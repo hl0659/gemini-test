@@ -20,8 +20,9 @@ Ashen Spire — Modular Architecture Kit v1 Importer & Dual-Lighting /Game/Maps/
 
 import os
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
-REPO = r"e:\AshenSpire"
+REPO = _REPO
 TEX_SRC_DIR = os.path.join(REPO, "ArtSource", "Textures", "Packed", "KitV1")
 GLB_SRC_DIR = os.path.join(REPO, "ArtSource", "Exports", "KitV1")
 OUT_DIR = os.path.join(REPO, "Saved", "QA", "KitGym")

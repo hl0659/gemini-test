@@ -10,8 +10,9 @@ detached rear shadow-blocker plate at X=-18 so zero light leaks from behind.
 import os
 import bpy
 import bmesh
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_FBX = r"e:\AshenSpire\ArtSource\Exports\KitV1\SM_Kit_SurvivalWallStone_400.fbx"
+OUT_FBX = os.path.join(_REPO, "ArtSource", "Exports", "KitV1", "SM_Kit_SurvivalWallStone_400.fbx")
 os.makedirs(os.path.dirname(OUT_FBX), exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

@@ -10,8 +10,9 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import import_forma_to_ue5 as imp
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-GLB_DIR = r"e:\AshenSpire\ArtSource\Exports\CryptKit"
+GLB_DIR = os.path.join(_REPO, "ArtSource", "Exports", "CryptKit")
 
 BATCH = [
     ("SM_Crypt_DoorArch_01.glb",         "/Game/Art/Meshes/Architecture", "SM_Crypt_DoorArch_01",         True),

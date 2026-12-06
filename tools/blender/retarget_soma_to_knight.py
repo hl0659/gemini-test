@@ -35,8 +35,10 @@ from typing import Any
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
+import os
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO_ROOT = Path(r"e:\AshenSpire")
+REPO_ROOT = Path(_REPO)
 sys.path.insert(0, str(REPO_ROOT / "tools" / "blender"))
 
 BLEND_PATH = REPO_ROOT / "ArtSource" / "Blends" / "SKM_Enemy_Swordsman.blend"

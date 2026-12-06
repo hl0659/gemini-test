@@ -22,7 +22,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-KIMODO_REPO = Path(r"e:\Tools\local_ai_repos\kimodo")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+
+KIMODO_REPO = local_ai_repos() / "kimodo"
 
 
 def main() -> int:

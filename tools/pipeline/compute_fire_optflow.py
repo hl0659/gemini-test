@@ -19,8 +19,9 @@ import os
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO = r"e:\AshenSpire"
+REPO = _REPO
 IN_DIR = os.path.join(REPO, "Saved", "Scratch", "FireLoopFrames")
 OUT_MV = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchFire_MotionVec_8x8.png")
 OUT_QA = os.path.join(REPO, "Saved", "QA", "TorchFire_OptFlow_strip.png")

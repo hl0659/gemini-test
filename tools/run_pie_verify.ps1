@@ -10,8 +10,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = Split-Path -Parent $PSScriptRoot
-$UECmd = "D:\UE5\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$RepoRoot = $AshenRepoRoot
+$UECmd = Get-AshenEditorCmd
 $Proj  = Join-Path $RepoRoot "AshenSpire.uproject"
 $Log   = Join-Path $RepoRoot "Saved\Logs\PIEVerify.log"
 $QaDir = Join-Path $RepoRoot "Saved\QA\PIEVerify"

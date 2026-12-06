@@ -18,11 +18,12 @@ Single canonical gym powered by tools/lib/ue5_gym_common.py:
 import os
 import sys
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
-sys.path.insert(0, r"e:\AshenSpire\tools\lib")
+sys.path.insert(0, os.path.join(_REPO, "tools", "lib"))
 import ue5_gym_common as gym
 
-REPO = r"e:\AshenSpire"
+REPO = _REPO
 TEX_FIRE_4K = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchFire_4K_8x8.png")
 TEX_MV_2K = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchFire_MotionVec_8x8.png")
 TEX_SMOKE_2K = os.path.join(REPO, "ArtSource", "Textures", "VFX", "T_Ashen_VFX_TorchSmoke_2K_8x8.png")

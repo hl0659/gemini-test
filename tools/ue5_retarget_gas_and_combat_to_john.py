@@ -16,6 +16,7 @@ import json
 import math
 import os
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
 JOHN_BODY_PATH = "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body"
 JOHN_SKEL_PATH = "/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman"
@@ -28,7 +29,7 @@ OUT_LOCO_PKG = "/Game/Art/Animations/JohnAshenSpire/Locomotion"
 OUT_COMBAT_PKG = "/Game/Art/Animations/JohnAshenSpire/Combat"
 OUT_MM_PKG = "/Game/Art/Animations/JohnAshenSpire/MotionMatching"
 
-OUT_JSON = r"e:\AshenSpire\Saved\QA\JohnAshenSpire\john_retarget_report.json"
+OUT_JSON = os.path.join(_REPO, "Saved", "QA", "JohnAshenSpire", "john_retarget_report.json")
 
 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 eal = unreal.EditorAssetLibrary

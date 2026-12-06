@@ -6,16 +6,17 @@ ONE repeatable UE 5.9 onboarding script driven 100% by:
   - tools/pipeline/socket_contract.json
 
 Run via:
-  UnrealEditor-Cmd.exe e:\AshenSpire\AshenSpire.uproject -RenderOffScreen -Unattended -NoSplash -NoSound
-    -ExecutePythonScript=e:\AshenSpire\tools\ue5_sync_gear_catalog.py
+  UnrealEditor-Cmd.exe <repo>/AshenSpire.uproject -RenderOffScreen -Unattended -NoSplash -NoSound
+    -ExecutePythonScript=<repo>/tools/ue5_sync_gear_catalog.py
 (Delete Content/Art/Gear/Mutable/CO_Ashen_Hero_Base.uasset on disk first when rebuilding CO.)
 """
 import json
 import os
 import sys
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
-REPO_ROOT = r"e:\AshenSpire"
+REPO_ROOT = _REPO
 CATALOG_JSON = os.path.join(REPO_ROOT, "Config", "Equipment", "GearCatalog.json")
 JOHN_SKEL_PATH = "/Game/MetaHumans/Common/SK_Ashen_MetaHuman"
 

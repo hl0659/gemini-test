@@ -16,8 +16,9 @@ import random
 import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler, noise
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-OUT_DIR = r"e:\AshenSpire\ArtSource\Exports\KitV1"
+OUT_DIR = os.path.join(_REPO, "ArtSource", "Exports", "KitV1")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 

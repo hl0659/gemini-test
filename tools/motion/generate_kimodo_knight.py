@@ -28,7 +28,10 @@ os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 import numpy as np
 import torch
 
-KIMODO_REPO = Path(r"e:\Tools\local_ai_repos\kimodo")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+
+KIMODO_REPO = local_ai_repos() / "kimodo"
 if str(KIMODO_REPO) not in sys.path:
     sys.path.insert(0, str(KIMODO_REPO))
 

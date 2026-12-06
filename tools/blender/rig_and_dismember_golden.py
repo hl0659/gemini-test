@@ -32,8 +32,9 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-REPO_ROOT = Path(r"e:\AshenSpire")
+REPO_ROOT = Path(_REPO)
 
 
 def parse_args():

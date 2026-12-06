@@ -10,8 +10,9 @@
 import json
 import os
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
-OUT_DIR = r"e:\AshenSpire\Saved\QA\JohnAshenSpire"
+OUT_DIR = os.path.join(_REPO, "Saved", "QA", "JohnAshenSpire")
 os.makedirs(OUT_DIR, exist_ok=True)
 REPORT_PATH = os.path.join(OUT_DIR, "john_build_report.json")
 

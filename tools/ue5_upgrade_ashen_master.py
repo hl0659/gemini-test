@@ -9,6 +9,7 @@ creates calibrated Stage 2 crypt, monolith, cistern, sunlit highland, and emissi
 
 import os
 import unreal
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root, resolved from this file
 
 EAL = unreal.EditorAssetLibrary
 MAT_LIB = unreal.MaterialEditingLibrary
@@ -415,9 +416,9 @@ def create_stage2_mis():
 
     # Import all 3 high-contrast 2K CC0 dungeon stone texture sets via native UE 5.8 Interchange
     tex_sets = [
-        ("DungeonSlateFloor", r"e:\AshenSpire\ArtSource\Textures\Packed\DungeonSlateFloor"),
-        ("DungeonStoneWall",  r"e:\AshenSpire\ArtSource\Textures\Packed\DungeonStoneWall"),
-        ("DungeonStoneTrim",  r"e:\AshenSpire\ArtSource\Textures\Packed\DungeonStoneTrim"),
+        ("DungeonSlateFloor", os.path.join(_REPO, "ArtSource", "Textures", "Packed", "DungeonSlateFloor")),
+        ("DungeonStoneWall",  os.path.join(_REPO, "ArtSource", "Textures", "Packed", "DungeonStoneWall")),
+        ("DungeonStoneTrim",  os.path.join(_REPO, "ArtSource", "Textures", "Packed", "DungeonStoneTrim")),
     ]
     for base_name, folder in tex_sets:
         for suffix in ("D", "N", "ARM"):

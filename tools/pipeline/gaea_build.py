@@ -18,13 +18,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
+_PROGRAM_FILES = Path(os.environ.get("ProgramFiles", ""))
 DEFAULT_SWARM_CANDIDATES = [
-    Path(r"C:\Program Files\QuadSpinner\Gaea 3\Gaea.Swarm.exe"),
-    Path(r"C:\Program Files\QuadSpinner\Gaea 2\Gaea.Swarm.exe"),
+    _PROGRAM_FILES / "QuadSpinner" / "Gaea 3" / "Gaea.Swarm.exe",
+    _PROGRAM_FILES / "QuadSpinner" / "Gaea 2" / "Gaea.Swarm.exe",
 ]
 
 
