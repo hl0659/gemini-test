@@ -4,40 +4,6 @@
 
 ---
 
-## 2026-12-06 — Claude — A1 review fixes + INFRA #1–#2 repo checks   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 5efb338..f3234f6)
-
-Status: Checked (repo checks + CI) · Unverified (C++ fixes, run_checks.ps1 edits: need PC build)
-
-Changed:
-- `AshenAIController.cpp`, `AshenCombatComponent.cpp/.h`: Gemini A1 review fixes (stale reactive block after stagger; tell lead in phase time, re-armed on heavy promotion).
-- `tools/AshenEnv.ps1`, `tools/ashen_paths.py` (new): only readers of `UE5_ROOT`, `BLENDER_EXE`, `ASHEN_LOCAL_AI_REPOS`; ~40 tools scripts now resolve repo paths from their own location.
-- `tools/check_repo.py` + `tools/test_check_repo.py` (new): 6 repo invariants + self-test planting one violation per rule.
-- `tools/expected_tests.txt` (new) + `tools/run_checks.ps1`: exact passed test names must match the list (was a hard-coded 22). **Judge change — needs Reviewer + Hayden.**
-- `.github/workflows/repo-checks.yml` (new): self-test + check on every push; PRs touching tests/thresholds/checkers fail until labelled `test-change-approved`.
-- `docs/ASSET_SOURCES.md` (new): 8 catalog source files that live only on Hayden's PC.
-
-Checked (command → result):
-- `python3 tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 6/6 planted violations caught by exactly their rule`
-- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems` (failed with 8 catalog-ref problems before ASSET_SOURCES.md existed)
-- GitHub Actions run 47596332761 @ f3234f6 → `check-repo success`, `judge-change-tripwire success` with 6 warning annotations.
-
-Not checked:
-- C++ fixes and every `.ps1` edit — no UE/pwsh in the cloud lane. `Path={...}` parsing of UE test lines in `run_checks.ps1` is assumed.
-- Python tool scripts were only compiled, not run (need UE/Blender).
-
-Known problems / still broken:
-- `run_checks.ps1` and other runners now **require `UE5_ROOT`** (and Blender runners `BLENDER_EXE`); unset → clear error.
-
-Needs from Hayden:
-- Nothing. Judge changes (test-name matching, CI tripwire + `test-change-approved` label) Hayden-approved 2026-12-06.
-
-Next step:
-- Gemini: `setx UE5_ROOT <UE 5.9 folder>` once, rebuild, `tools/run_checks.ps1` → expect `22/22 … names match tools/expected_tests.txt`.
-- Gemini (Hayden asked): PIE smoke FPS trend 116.9 → 97.4 → 86.2 → 64.8 → 67.5 → 60.5 across sessions. Check for a 60 Hz cap
-  (vsync / `t.MaxFPS`), then one `tools/pipeline/profile_insights.py` capture in Standalone (not editor PIE): report avg/p95 ms and top 5 costs.
-
----
-
 ## 2026-12-06 — Gemini — PC Verify of Merged A0+A1+INFRA, ASSET_SOURCES & Standalone FPS Profile (branch: gemini/pc-verify-infra-a0-a1)
 
 Status: Checked
@@ -98,3 +64,31 @@ Needs from Hayden:
 
 Next step:
 - Claude: cold-review `gemini/a0-1p-framing` (1P view layer, root-lock, isolated sweep test) and propose/implement a clean fix for the right-hand thumb pose (or approve parking thumb micro-pose for A2/A3 authored clips).
+
+---
+
+## 2026-12-06 — Claude — A0 finger contact solve (squeeze the grip)   (branch: claude/elegant-brahmagupta-jjtxq6, merges gemini/a0-1p-framing @ da58083)
+
+Status: Unverified
+
+Hayden PIE (after Gemini's thumb/framing work): framing and thumb now OK; **only issue: fingers aren't squeezing the weapon.**
+
+Changed:
+- `AshenAnimInstance.cpp/.h`: SwordGrip/ShieldGrip index–pinky curls are solved per frame. Each joint is scanned from the authored curl
+  −15° to +50° in 2.5° steps, proximal to distal, and keeps the first angle where the finger capsule touches the grip cylinder.
+  Grip comes from `weapon_r_socket` / `shield_hand_l_socket`. Thumb uses the profile. A missing socket gives a warning and the fixed profile.
+- `AshenWorldTests.cpp` (A0GripAndReadability): asserts runtime grip shapes == `socket_contract.json` and both contacts resolve;
+  `max_grip_mm` / `max_shield_mm` now exclude the thumb so they mean "wrapping finger floats off the grip". **Measurement change, flagged.**
+
+Checked (command → result):
+- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - … 22 listed tests, 0 problems`
+
+Not checked:
+- Compiles, tests, how it looks: needs a PC build. No gate on `max_grip_mm` yet (INFRA #3 proposed ≤ 4.5 mm; set it from the first real numbers).
+
+Needs from Hayden:
+- One PIE look at the right hand (idle + a swing) once Gemini has built it.
+
+Next step:
+- Gemini: build, run A0GripAndReadability, and report per-clip `min_grip_mm` / `max_grip_mm` before and after, plus a well-lit close-up of the right hand.
+  If fingers clip into the hilt (`min_grip_mm` worse than −3.4), loosen `TightenDeg` or report it. Don't tune past 2 attempts.
