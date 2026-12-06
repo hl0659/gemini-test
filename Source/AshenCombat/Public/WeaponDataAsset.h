@@ -176,7 +176,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2: gauntlet in bottom-right corner ~(0.88,0.88) screen, crossguard ~(0.9,0.65)). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandIdleTargetCm = FVector(34.f, 27.f, -15.f);
+	FVector RightHandIdleTargetCm = FVector(34.f, 24.f, -15.f);
 
 	/** Camera-space hand_l guard target at Idle (VT2 tucked far-left shield, right edge ~22% screen width). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
@@ -199,10 +199,10 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (VT2: flat + crossguard face the camera, back of fist toward camera, forearm from lower-left, blade top leans OUT and exits the right edge). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeUpCam = FVector(0.10f, 0.35f, 0.93f);
+	FVector RightBladeUpCam = FVector(-0.05f, 0.20f, 0.98f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeEdgeCam = FVector(0.25f, 0.90f, -0.36f);
+	FVector RightBladeEdgeCam = FVector(0.45f, 0.88f, -0.16f);
 
 	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 tucked left-flank angle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
