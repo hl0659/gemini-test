@@ -24,6 +24,8 @@
 - **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour; too much of one enemy
   is boring. Temporary per-floor baseline (Hayden-approved 2026-12-06): ~3–4 enemy families with variants + 1–2 Rival
   Climbers + 1 boss (~8–10 distinct behaviours).
+- **1P weapon framing reference: Vermintide 2** (Hayden 2026-12-06: "elite framing for all the weapons"). Reference image sent to
+  Gemini; the 1P view layer's per-weapon guard poses aim for that look (full body stays, framing is local-viewer only).
 - **Goblin asset route:** Meshy (generate free concept preview and confirm credits with Hayden before spending).
 - **Doc & chat brevity (Hayden, 2026-12-06):** Keep research/proposal/review docs ≤100–120 lines; keep Hayden-facing
   chat to plain-English decisions/blockers only (technical back-and-forth stays in git docs).
@@ -69,7 +71,8 @@ apart when hit — and wants to play again.
       **Known bug (Hayden PIE 2026-12-06, screenshot in chat):** looking down with weapons drawn puts the camera inside the
       gambeson collar/chest (screen filled by cloth). Fold into the 1P view layer: camera near-clip/forward offset or
       local-viewer-only collar/neck hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
-- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Checked on PC @ f5cda91: `tools/run_checks.ps1` →
+- [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
+      tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ f5cda91: `tools/run_checks.ps1` →
       `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; review fixes 5efb338 Unverified; combat feel needs
       Hayden; clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
