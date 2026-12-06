@@ -118,6 +118,7 @@ private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
 	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight);
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
+	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
 
 	FAshenAnimEvalSnapshot EvalSnapshot;
 };

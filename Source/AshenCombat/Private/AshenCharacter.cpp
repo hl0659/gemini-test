@@ -206,11 +206,15 @@ bool AAshenCharacter::PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float Blend
 #if WITH_EDITOR
 	if (!BodySkel->IsCompatibleForEditor(AnimSkel))
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::PlayCompatibleBodyAnim: Incompatible skeleton for '%s' (%s vs body %s)."),
+			*GetNameSafe(AnimSeq), *GetNameSafe(AnimSkel), *GetNameSafe(BodySkel));
 		return false;
 	}
 #else
 	if (BodySkel != AnimSkel)
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::PlayCompatibleBodyAnim: Mismatched skeleton for '%s' (%s vs body %s)."),
+			*GetNameSafe(AnimSeq), *GetNameSafe(AnimSkel), *GetNameSafe(BodySkel));
 		return false;
 	}
 #endif
@@ -318,16 +322,16 @@ void AAshenCharacter::RefreshWeaponVisuals()
 		{
 			if (UStaticMesh* ShieldMesh = Weapon->OffhandShieldMesh.LoadSynchronous())
 			{
-				if (!BodyMesh->DoesSocketExist(TEXT("shield_l_socket")))
+				if (!BodyMesh->DoesSocketExist(TEXT("shield_hand_l_socket")))
 				{
-					UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: Missing required socket 'shield_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
+					UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: Missing required socket 'shield_hand_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
 					ShieldMeshComp->SetStaticMesh(nullptr);
 					ShieldMeshComp->SetVisibility(false);
 				}
 				else
 				{
 					ShieldMeshComp->SetStaticMesh(ShieldMesh);
-					ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+					ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_hand_l_socket"));
 					ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
 					ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 					ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
@@ -396,8 +400,8 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		{
 			switch (AttackVector)
 			{
-			case EAshenAttackVector::SlashRight: AnimToPlay = Weapon->AnimSlashLeft.LoadSynchronous(); break;
-			case EAshenAttackVector::SlashLeft:  AnimToPlay = Weapon->AnimSlashRight.LoadSynchronous(); break;
+			case EAshenAttackVector::SlashRight: AnimToPlay = Weapon->AnimSlashRight.LoadSynchronous(); break;
+			case EAshenAttackVector::SlashLeft:  AnimToPlay = Weapon->AnimSlashLeft.LoadSynchronous(); break;
 			case EAshenAttackVector::Thrust:     AnimToPlay = Weapon->AnimThrust.LoadSynchronous(); break;
 			case EAshenAttackVector::Overhead:   AnimToPlay = Weapon->AnimOverhead.LoadSynchronous(); break;
 			case EAshenAttackVector::ShieldBash: AnimToPlay = Weapon->AnimShieldBash.LoadSynchronous() ? Weapon->AnimShieldBash.LoadSynchronous() : Weapon->AnimParrySnap.LoadSynchronous(); break;
@@ -1216,16 +1220,16 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 	{
 		if (UStaticMesh* ShieldSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
-			if (!BodyMesh->DoesSocketExist(TEXT("shield_l_socket")))
+			if (!BodyMesh->DoesSocketExist(TEXT("shield_hand_l_socket")))
 			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'shield_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'shield_hand_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
 				ShieldMeshComp->SetStaticMesh(nullptr);
 				ShieldMeshComp->SetVisibility(false);
 			}
 			else
 			{
 				ShieldMeshComp->SetStaticMesh(ShieldSM);
-				ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_hand_l_socket"));
 				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
 				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));

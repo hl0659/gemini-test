@@ -1328,7 +1328,7 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 	if (Knight->GetWeaponMeshComp() && Knight->GetShieldMeshComp())
 	{
 		TestEqual(TEXT("Weapon attached to canonical weapon_r_socket"), Knight->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
-		TestEqual(TEXT("Shield attached to canonical shield_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_l_socket")));
+		TestEqual(TEXT("Shield attached to canonical shield_hand_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_hand_l_socket")));
 		TestTrue(TEXT("Weapon scale is 1.0"), Knight->GetWeaponMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 		TestTrue(TEXT("Shield scale is 1.0 (no 0.86 hack)"), Knight->GetShieldMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 	}
@@ -1348,8 +1348,27 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("Push node valid"), Push);
 		if (H1 && Push)
 		{
-			TestEqual(TEXT("H1 resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*H1), BashAnim);
-			TestEqual(TEXT("Push resolves to dedicated A_FP_Knight_ShieldBash"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+			TestEqual(TEXT("H1 resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*H1), BashAnim);
+			TestEqual(TEXT("Push resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+		}
+		if (USkeletalMesh* BodySkm = Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr)
+		{
+			USkeleton* BodySkel = BodySkm->GetSkeleton();
+			const TSoftObjectPtr<UAnimSequence>* WeaponClips[] = {
+				&Weapon->AnimIdle, &Weapon->AnimSlashLeft, &Weapon->AnimSlashRight, &Weapon->AnimThrust,
+				&Weapon->AnimOverhead, &Weapon->AnimBlock, &Weapon->AnimParrySnap, &Weapon->AnimShieldBash,
+				&Weapon->AnimInspect, &Weapon->AnimIdleFidget
+			};
+			for (const TSoftObjectPtr<UAnimSequence>* ClipPtr : WeaponClips)
+			{
+				UAnimSequence* Seq = ClipPtr->LoadSynchronous();
+				TestNotNull(FString::Printf(TEXT("Weapon clip loads: %s"), *ClipPtr->ToString()), Seq);
+				if (Seq && BodySkel)
+				{
+					TestTrue(FString::Printf(TEXT("Weapon clip compatible with John skeleton: %s"), *Seq->GetName()),
+						BodySkel->IsCompatibleForEditor(Seq->GetSkeleton()));
+				}
+			}
 		}
 	}
 
@@ -1602,7 +1621,7 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 
 		// Verify 10 ring sockets + bracelets + earrings + scabbards + weapon sockets
 		const TCHAR* ExpectedSockets[] = {
-			TEXT("weapon_r_socket"), TEXT("shield_l_socket"),
+			TEXT("weapon_r_socket"), TEXT("shield_l_socket"), TEXT("shield_hand_l_socket"),
 			TEXT("scabbard_hip_l"), TEXT("scabbard_back"),
 			TEXT("ring_thumb_l"), TEXT("ring_index_l"), TEXT("ring_middle_l"), TEXT("ring_ring_l"), TEXT("ring_pinky_l"),
 			TEXT("ring_thumb_r"), TEXT("ring_index_r"), TEXT("ring_middle_r"), TEXT("ring_ring_r"), TEXT("ring_pinky_r"),

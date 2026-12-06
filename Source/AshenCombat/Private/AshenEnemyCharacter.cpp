@@ -402,16 +402,17 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		if (UStaticMesh* ShieldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
 		{
-			if (!GetMesh()->DoesSocketExist(TEXT("shield_l_socket")))
+			const FName TargetShieldSocket = bUsingJohnMetaHuman ? FName(TEXT("shield_hand_l_socket")) : FName(TEXT("shield_l_socket"));
+			if (!GetMesh()->DoesSocketExist(TargetShieldSocket))
 			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'shield_l_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket '%s' on %s."), *TargetShieldSocket.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
 				ShieldMeshComp->SetStaticMesh(nullptr);
 				ShieldMeshComp->SetVisibility(false);
 			}
 			else
 			{
 				ShieldMeshComp->SetStaticMesh(ShieldMesh);
-				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_l_socket"));
+				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TargetShieldSocket);
 				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
 				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
 				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
