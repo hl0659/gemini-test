@@ -5,6 +5,10 @@
   .\tools\run_checks.ps1
   .\tools\run_checks.ps1 -SkipBuild
   .\tools\run_checks.ps1 -TestFilter "AshenCombat"
+.NOTES
+  With the default filter the exact test NAMES that pass must equal tools/expected_tests.txt (a missing, renamed,
+  skipped or extra test fails). With a custom -TestFilter only -ExpectedCount (if given) is enforced.
+  Machine paths come from tools/AshenEnv.ps1 (needs $env:UE5_ROOT).
 #>
 param(
     [switch]$SkipBuild,
@@ -22,8 +26,14 @@ $EditorCmd = Get-AshenEditorCmd
 $LogDir = Join-Path $RepoRoot "Saved\Logs\Checks"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-if ($ExpectedCount -le 0 -and $TestFilter -eq "AshenCombat+AshenWorld") {
-    $ExpectedCount = 22  # +1: AshenCombat.AI.HonestTimingAndPoise (Milestone A1)
+$ExpectedNames = @()
+$ExpectedFile = Join-Path $PSScriptRoot "expected_tests.txt"
+$filterLine = Get-Content $ExpectedFile | Where-Object { $_ -match "^#\s*filter:" } | Select-Object -First 1
+$listFilter = if ($filterLine) { ($filterLine -replace "^#\s*filter:\s*", "").Trim() } else { "" }
+if ($TestFilter -eq $listFilter) {
+    $ExpectedNames = @(Get-Content $ExpectedFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+    if ($ExpectedNames.Count -eq 0) { Write-Host "[TESTS] FAIL — $ExpectedFile lists no tests" -ForegroundColor Red; exit 1 }
+    $ExpectedCount = $ExpectedNames.Count
 }
 
 $exitCode = 0
@@ -58,8 +68,17 @@ if (-not $SkipTests -and $exitCode -eq 0) {
     $failed = ($results | Where-Object { $_.Line -notmatch "Result=\{Success\}" }).Count
     $testErrors = Select-String -Path $testLog -Pattern "LogAutomationController:\s*(Error|Warning):|LogAshenCombat:\s*Error:"
     $countMismatch = ($ExpectedCount -gt 0 -and $passed -ne $ExpectedCount)
-    if ($failed -gt 0 -or $passed -eq 0 -or $countMismatch -or $testErrors.Count -gt 0) {
-        Write-Host "[TESTS] FAIL (Passed=$passed, Expected=$ExpectedCount, Failed=$failed, LogErrors/Warnings=$($testErrors.Count)) — log: $testLog" -ForegroundColor Red
+    $nameProblems = @()
+    if ($ExpectedNames.Count -gt 0) {
+        # UE prints: Test Completed. Result={Success} Name={...} Path={AshenCombat.X.Y}
+        $passedNames = @($results | Where-Object { $_.Line -match "Result=\{Success\}" } | ForEach-Object {
+            if ($_.Line -match "Path=\{([^}]+)\}") { $Matches[1] } else { "<unparsed: $($_.Line.Trim())>" } })
+        $nameProblems += @($ExpectedNames | Where-Object { $passedNames -notcontains $_ } | ForEach-Object { "missing/not passed: $_" })
+        $nameProblems += @($passedNames | Where-Object { $ExpectedNames -notcontains $_ } | ForEach-Object { "not in expected_tests.txt: $_" })
+    }
+    if ($failed -gt 0 -or $passed -eq 0 -or $countMismatch -or $nameProblems.Count -gt 0 -or $testErrors.Count -gt 0) {
+        Write-Host "[TESTS] FAIL (Passed=$passed, Expected=$ExpectedCount, Failed=$failed, NameMismatches=$($nameProblems.Count), LogErrors/Warnings=$($testErrors.Count)) — log: $testLog" -ForegroundColor Red
+        $nameProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
         $results | ForEach-Object { Write-Host "  $($_.Line.Trim())" }
         if ($testErrors.Count -gt 0) {
             Write-Host "  --- Automation Errors/Warnings ---" -ForegroundColor Red
@@ -67,7 +86,8 @@ if (-not $SkipTests -and $exitCode -eq 0) {
         }
         exit 1
     }
-    Write-Host "[TESTS] PASS ($passed/$ExpectedCount logic tests succeeded, 0 automation warnings/errors)" -ForegroundColor Green
+    $nameNote = if ($ExpectedNames.Count -gt 0) { ", names match tools/expected_tests.txt" } else { "" }
+    Write-Host "[TESTS] PASS ($passed/$ExpectedCount logic tests succeeded$nameNote, 0 automation warnings/errors)" -ForegroundColor Green
     $results | ForEach-Object { Write-Host "  $($_.Line.Trim())" }
 }
 
