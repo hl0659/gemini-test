@@ -22,7 +22,11 @@
   loses the nuance). Non-combat polish (cloak clipping etc.) waits.
 - **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
 - **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour; too much of one enemy
-  is boring.
+  is boring. Temporary per-floor baseline (Hayden-approved 2026-12-06): ~3–4 enemy families with variants + 1–2 Rival
+  Climbers + 1 boss (~8–10 distinct behaviours).
+- **Goblin asset route:** Meshy (generate free concept preview and confirm credits with Hayden before spending).
+- **Doc & chat brevity (Hayden, 2026-12-06):** Keep research/proposal/review docs ≤100–120 lines; keep Hayden-facing
+  chat to plain-English decisions/blockers only (technical back-and-forth stays in git docs).
 - **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
@@ -49,9 +53,9 @@
 ---
 
 ## Process
-- [x] Agent contract v2.2 adopted as `AGENTS.md` (Hayden-approved 2026-12-06); v1 rules archived; dismember skill deleted.
-- [ ] Infra #1–#2: `tools/check_repo.py` + GitHub Actions + `tools/expected_tests.txt` + central `UE5_ROOT`
-      (`docs/proposals/INFRA_PROPOSAL.md`). Cloud lane.
+- [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; `.agents/rules/*` archived to `docs/archive/agents_v1/`).
+- [ ] Infra #1–#2: `tools/check_repo.py` + GitHub Actions + `tools/expected_tests.txt` + central `UE5_ROOT` /
+      `BLENDER_EXE` (`docs/proposals/INFRA_PROPOSAL.md`). Cloud lane.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
@@ -66,10 +70,9 @@ apart when hit — and wants to play again.
       (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
       motion, so montage work waits for A2.)*
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
-      StateTree + C++ tasks replace the `Tick` switch; server-side director
-      with attack slots/tokens around each player; one data asset per enemy type; targets any player, not player 0;
-      server-authoritative from day one.
-- [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (asset route TBD with Hayden), pack of ~8 vs
+      StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
+      player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
+- [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend), pack of ~8 vs
       sword + 2 spells, first dismemberment pass on goblins.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
       Hound), troll (early elite, reuse Highland Troll), one Rival Climber (no fairness cap). Each gets distinct
@@ -94,6 +97,4 @@ apart when hit — and wants to play again.
   replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`).
 
 ## Open questions for Hayden
-- Enemy count per floor — suggestion: 3–4 families × 1–2 behaviour variants + 1–2 Rival Climber types + boss
-  (≈8–10 distinct behaviours per floor).
-- Goblin asset route: Meshy (token approval) vs. other free route.
+- None blocking right now (v2.2, Milestone A roadmap, temporary per-floor enemy baseline, and Meshy-with-preview goblin route approved 2026-12-06).

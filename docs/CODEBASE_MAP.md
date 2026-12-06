@@ -1,5 +1,6 @@
 # Ashen Spire — Compact Codebase & Asset Map
 
+> **Index only — may be stale; always verify against the actual code before editing.**
 > Quick-reference index so agents jump straight to the right file & line range without blind exploration or reading UE5 engine source.
 
 ---

@@ -1,16 +1,10 @@
-# Ashen Spire — Agent Contract (v2.2, approved by Hayden 2026-12-06)
+# Ashen Spire — Agent Instructions (v2.2, Hayden-approved 2026-12-06)
 
 ### Roles
 - **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
   credits, tie-breaks between agents. Nothing visual is "done" until Hayden says so in live PIE.
 - **Builder** — the agent doing a task. Writes code, runs checks, captures evidence, writes the devlog entry.
 - **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini alternate roles per task.
-
-### Talking to Hayden
-- Hayden is the design lead, not a reviewer of agent internals. Chat with Hayden carries only plain-English
-  decisions, blockers and playable builds. Agent-to-agent technical back-and-forth lives in git docs / PR comments.
-- A build goes to Hayden only with a short note: what to try, what is known broken. Never make Hayden load UE just to
-  rediscover a known problem.
 
 ### Session start
 1. Read `docs/ROADMAP.md` → the one active task.
@@ -34,17 +28,18 @@
    `tools/ue5_apply_socket_contract.py`. Gear: only `Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py`
    → `tools/ue5_sync_gear_catalog.py`. If you find a second writer, delete it — don't add a third.
 8. **Delete what you replace** in the same branch. No `_v4`/`_v5` leftovers.
-9. **No machine-specific absolute paths** in scripts (`e:\AshenSpire\...`, `D:\UE5\...`, Blender path). Resolve from the
-   repo root and one central tool-path config (`UE5_ROOT`, `BLENDER_EXE`). Any source file a rebuild depends on must be in git (LFS) or
-   listed in `docs/ASSET_SOURCES.md` with where it lives.
-10. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
-    (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; any randomness that affects what
+9. **No machine-specific absolute paths** in scripts (`e:\AshenSpire\...`, `D:\UE5\...`). Resolve from the repo root
+   and one central engine/tool path config (`$env:UE5_ROOT`, `$env:BLENDER_EXE`). Any source file a rebuild depends on
+   must be in git (LFS) or listed in `docs/ASSET_SOURCES.md` with where it lives.
+10. **Keep docs short and Hayden-facing chat minimal:** Target **≤100–120 lines** per research, proposal, or review doc
+    (bullets and tables, not essays). Put agent-to-agent technical back-and-forth in git docs/PR comments; only surface
+    plain-English decisions and blockers Hayden actually needs to answer in chat. A build goes to Hayden only with a
+    short note: what to try, what is known broken.
+11. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
+    (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; randomness that affects what
     players see comes from a replicated seed.
-11. **Docs stay short.** Research, proposal and review docs ≤ ~120 lines: bullets and tables, `file:line` citations,
-    no essays. Design docs (`DESIGN_BIBLE`, `GAME_SYSTEMS_DESIGN`, `WORLD_BIBLE`) are vision, not backlog.
-12. **Stay lean.** Targeted reads, quiet logs; cheaper models for simple searches/summaries.
 
-### Honesty rules (the core of v2)
+### Honesty rules
 1. **Status words are fixed.** Use only:
    - **Unverified** — changed, not checked.
    - **Checked** — a check that *can fail* ran and passed. Must cite the exact command and the result line.
@@ -76,7 +71,7 @@
    - `Intentionally rough (ignore):` …
    - `Where to look:` map, camera, anim, frame.
 
-### Unattended visual harness (so work continues while Hayden is away)
+### Unattended visual harness
 Goal: agents can iterate overnight against signals that can fail, and Hayden wakes up to evidence, not claims.
 
 1. **One harness, real game.** Built on the existing `AshenPIE.*` `FScreenshotRequest` path (real PIE, real
@@ -120,11 +115,10 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
 
 ### Session end
 1. Update `docs/ROADMAP.md` checkboxes (a box is ticked only at Checked or Hayden-approved, as appropriate).
-2. Append a devlog entry in the format below.
+2. Append a devlog entry in the format below (max ~20 lines; keep 3 newest, archive the rest).
 3. Commit and push the branch. Hand off with: branch name + what the Reviewer should look at first.
 
-### DEVLOG entry format (max ~20 lines; keep the 3 newest entries, archive the rest)
-
+### `docs/DEVLOG.md` entry format
 ```
 ## YYYY-MM-DD — <Agent> — <task name>   (branch: <name>, commits: <first>..<last>)
 
@@ -134,8 +128,7 @@ Changed:
 - <file>: <one line on what and why>
 
 Checked (command → result):
-- tools/run_checks.ps1 → "[TESTS] PASS (Passed=21, Failed=0)"
-- <measurement> → <number> vs threshold <number>
+- <command> → <exact result line>
 
 Not checked:
 - <thing> — <why>
@@ -149,6 +142,5 @@ Needs from Hayden:
 Next step:
 - <one concrete step>
 ```
-
 Rules: claims must be checkable from the repo; no marketing adjectives ("silky", "pristine", "100% locked");
-no feature lists of things that already existed. Keep the 3 newest entries; archive the rest.
+no feature lists of things that already existed.
