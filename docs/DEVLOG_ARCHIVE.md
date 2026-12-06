@@ -513,3 +513,20 @@
 ### What Changed
 - Fixed Mutable `GroupType` (`COGT_ONE_OR_NONE`), banked Cloak off (`bCloak = false` deferred to Phase 2D), added focused DX12 White-Light audit tests (`AshenPIE.WhiteLightShieldGlovesAudit`, `WhiteLight1PGripAudit`, `WhiteLightCloakAudit`), and recorded exact `SK_Ashen_MetaHuman` hand coordinates.
 - Abandoned legacy `SKM_FP_KnightArms` in favor of **Option B — Unified Mutable 1P Arms/Gloves**, and paused `ShieldGlovesAudit` at the 2-iteration cap for architectural alignment.
+
+---
+
+## 2026-12-05 — Session 30: 5-Pillar Modular Equipment Foundation (Steps A & B) & MetaHuman Metacarpal Lock
+
+### What Changed
+- **Step A — 5-Pillar Plug-and-Play Modular Equipment Foundation (`docs/ASSET_SPEC.md` §5):**
+  - Built canonical Master Male Mannequin (`tools/blender/build_master_mannequin.py` → `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend`, 193 cm John body, 3 clearance shells `+4/+10/+18 mm`, 4 anatomical seam rings, 4 stress poses).
+  - Unified all Grip Archetype sockets (`weapon_r_socket`, `shield_l_socket`, `shield_hand_l_socket`, `scabbard_hip_l`) into ONE Single Source of Truth (`tools/pipeline/socket_contract.json` v2 + `tools/ue5_apply_socket_contract.py`), removing the `0.86f` shield scale hack in `AshenCharacter.cpp`.
+  - Added fast 4-second Blender fit gate (`tools/blender/verify_weapon_shield_fit.py`) using exact UE5↔Blender Y-conjugation (`F @ M_ue @ F`).
+- **Root-Cause Bug Solved — MetaHuman Metacarpal Lock (`Source/AshenCombat/Private/AshenAnimInstance.cpp`):**
+  - Locked all 16 `*_metacarpal*` + `*_metacarpal_slide*` bones to `RefBonePose` in `ApplyHandPoseLayer`, eliminating the 9–12 cm collapsed-knuckle retarget bug across all 24 `A_John_Combat_*` clips.
+- **Step B — Option 1 Heater Shield & Forma Weapons:**
+  - Rebuilt `SM_Shield_KnightHeater_01` (`tools/blender/build_knight_shield.py`) at 1:1 `46 × 70 cm` with sculpted central forged-iron handle + 1 smooth curved oiled-leather forearm strap; rebuilt seamless Forma `SM_Weapon_KnightLongsword_01` and `SM_Gear_StarterScabbard_01`.
+
+### How It Was Verified
+- `tools/run_checks.ps1`: **21/21 PASS**. Blind Visual Critic confirmed fingers no longer clip shield front boss, duplicate shield handle gone, and scabbard no longer stabs hanging hand; escalated remaining armor/wrist issues into Step C.
