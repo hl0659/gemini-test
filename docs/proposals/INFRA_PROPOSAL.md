@@ -1,4 +1,4 @@
-# PROPOSAL — Infrastructure (joint draft: Claude v2.0 + Gemini review edits v2.1, for Hayden sign-off)
+# PROPOSAL — Infrastructure (v2.2: Claude v2.0 + Gemini v2.1 edits + Claude corrections, for Hayden sign-off)
 
 > Status: **DRAFT, not in force.** Companion to `AGENTS_v2_PROPOSAL.md` and `GEMINI_REVIEW.md`.
 > Principle: only add infrastructure that makes fake progress harder or saves Hayden time. No gates that can't fail.
@@ -22,6 +22,8 @@ A single deterministic script, `tools/check_repo.py`, that fails (non-zero exit)
   is never ignored.)*
 
 Run it on every push via **GitHub Actions** (free, Linux, no UE). It runs in seconds and either agent can run it locally.
+The same workflow has a changed-paths step that flags any PR touching `tools/expected_tests.txt`, `Source/*/Tests/*`
+or measurement thresholds for Reviewer + Hayden sign-off.
 
 ## 2. Fail-closed C++ test runner
 - `tools/run_checks.ps1` (currently enforces hardcoded `ExpectedCount = 21` + fails on automation warnings/errors as of
@@ -40,8 +42,9 @@ Run it on every push via **GitHub Actions** (free, Linux, no UE). It runs in sec
   - **Phase 2:** skinned hand/glove vertices (`GetSkinnedVertexPosition`), after verifying whether Mutable's runtime
     `SkeletalMesh` exposes CPU vertex buffers (`bAllowCPUAccess`).
   - negative = penetration (mm), large positive on wrapping fingers = floating hand.
-- Default thresholds (Hayden to approve; tiered for gloved surface): crossguard never intersects index finger or thumb
-  (`0 mm`); gloved surface penetration `<= 2–3 mm`; wrapping fingers within `4–5 mm` of grip surface.
+- Default thresholds (Hayden to approve; tiered for gloved surface). A gate needs one number, not a range — proposed
+  starting values, tuned once Phase 1 produces real data: crossguard never intersects index finger or thumb (`0 mm`);
+  gloved surface penetration `<= 2.5 mm`; wrapping fingers within `4.5 mm` of grip surface.
 - Output: worst frame per clip (clip, frame, finger, mm) and an automatic screenshot of that exact frame.
 - **Prove it can fail:** offset the weapon socket by 1 cm and confirm it fires on the right finger, then confirm it
   passes when restored. Keep this as a permanent self-test.
@@ -64,12 +67,14 @@ false flags) → optional advisory AI critic (off by default until approved), on
 ## 6. Git LFS + Unreal file locking
 - The repo currently holds `1.31 GiB` loose objects + `179 MiB` pack in plain git, mostly `.uasset` textures. Every
   texture re-save adds another full copy forever.
-- Move `*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`, `*.jpg` to Git LFS. Commit the source files that rebuilds need
-  (e.g. `ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx`) under LFS instead of gitignoring them.
+- Move `*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`, `*.jpg` to Git LFS. Source files rebuilds need
+  (e.g. `ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx`, Meshy downloads, `.blend`) may stay on
+  Hayden's PC (decision 2026-12-06), but each must be listed in `docs/ASSET_SOURCES.md` with where it lives.
 - Enable LFS file locking for binary assets, so two agents can't both edit the same binary asset and silently lose one
   side.
-- **Cost & history decision for Hayden:** GitHub Free LFS quota is **1 GB storage / 1 GB bandwidth per month** (extra
-  packs are $5 / 50 GB). Confirm GitHub LFS quota before enabling, and apply LFS **going forward only** unless Hayden
+- **Cost & history decision for Hayden:** check the *current* GitHub LFS quota on Hayden's account before enabling
+  (v2.1 cited 1 GB storage / 1 GB bandwidth for Free; GitHub has changed LFS billing before — [UNVERIFIED]). If the
+  quota is that small, the existing ~1.3 GB of assets can't move to LFS anyway, and apply LFS **going forward only** unless Hayden
   explicitly wants a history rewrite.
 
 ## 7. Branch + PR flow as the agent communication channel

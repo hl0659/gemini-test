@@ -1,4 +1,4 @@
-# PROPOSAL — Agent Instructions v2 (joint draft: Claude v2.0 + Gemini review edits v2.1, for Hayden sign-off)
+# PROPOSAL — Agent Instructions v2 (v2.2: Claude v2.0 + Gemini v2.1 edits + Claude corrections, for Hayden sign-off)
 
 > Status: **DRAFT, not in force.** The current `AGENTS.md` still applies until Hayden approves a version of this.
 > Review notes & rationale for v2.1 edits: `docs/proposals/GEMINI_REVIEW.md`.
@@ -61,7 +61,8 @@ v2 is deliberately short. Every rule must be checkable by someone other than the
    → non-zero exit. Delete old outputs before a run so stale files can't be graded.
 5. **The Builder may not weaken the check that judges its own work** (thresholds, `tools/expected_tests.txt`, test
    assertions, skipped cases) without flagging it as a separate, reviewed change. Any PR touching test expectations or
-   measurement thresholds is explicitly flagged for Reviewer + Hayden sign-off.
+   measurement thresholds is flagged for Reviewer + Hayden sign-off by a CI changed-paths step (or `CODEOWNERS`) —
+   not by `check_repo.py`, which only sees repo state, not diffs.
 6. **Runtime code doesn't hide broken assets.** A missing socket/mesh/anim logs an error (and in tests, fails). No
    silent fallback to a raw bone, a different mesh, or Manny.
 
@@ -119,7 +120,8 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
 6. Unresolved disagreement → Hayden gets ≤5 lines: the two positions, the evidence, the trade-off.
 7. Agreement between two models is not proof. It counts when it rests on a check or measurement.
 8. **Solo-session fast-track:** When Hayden runs a single-agent session, Hayden may approve and merge a branch directly
-   without waiting for a cross-review round-trip unless Hayden asks for one.
+   without waiting for a cross-review round-trip unless Hayden asks for one. The fast-track never changes status words:
+   visual work is still only "Hayden-approved" when Hayden says so, and the devlog still needs its "Not checked" line.
 
 ### Session end
 1. Update `docs/ROADMAP.md` checkboxes (a box is ticked only at Checked or Hayden-approved, as appropriate).
