@@ -1683,6 +1683,13 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 			return;
 		}
 
+		// A1: only show a flinch when the combat logic actually flinched us. Hits shrugged off by poise (or by
+		// late-windup swing poise) must not visibly interrupt the enemy, or the visuals contradict the logic.
+		if (CombatComponent && (CombatComponent->WasLastHitAbsorbedByPoise() || !CombatComponent->IsStaggered()))
+		{
+			return;
+		}
+
 		const bool bFromLeft = (HitInfo.AttackVector == EAshenAttackVector::SlashRight);
 		UAnimSequence* Flinch = bFromLeft ? AnimHitFlinchLeft : AnimHitFlinchRight;
 		if (!Flinch)

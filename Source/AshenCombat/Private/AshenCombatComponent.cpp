@@ -913,6 +913,7 @@ void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureB
 
 EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo)
 {
+	bLastHitAbsorbedByPoise = false;
 	if (bIsDead)
 	{
 		return EAshenHitOutcome::CleanHit;
@@ -1085,8 +1086,25 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 	ApplyHitstop(bLethal ? 0.085f : (bIsRiposte ? 0.080f : HitInfo.HitstopSeconds));
 
-	// Directional knockback impulse on live target
-	if (!bLethal)
+	// A1 poise: decide now (before knockback) whether a non-lethal light hit is shrugged off. Heavies, overheads and
+	// guard-breaks always flinch; posture breaks and ripostes are never absorbed.
+	const bool bHasSwingPoise = (CurrentPhase == EAshenCombatPhase::Active)
+		|| (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.50f);
+	const bool bForcefulHit = HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead;
+	bool bAbsorbedByPoise = false;
+	if (!bLethal && !bJustBrokePosture && !bIsRiposte && !bForcefulHit && !bHasSwingPoise)
+	{
+		bAbsorbedByPoise = !bLightHitsFlinch || PoiseRemaining > 0.f || ConsumeFlinchBudget(HitInfo.Attacker);
+		if (bAbsorbedByPoise)
+		{
+			Telemetry.HitsAbsorbedByPoise++;
+			ConsecutiveFlinches = 0; // The flinch chain is broken
+			bLastHitAbsorbedByPoise = true;
+		}
+	}
+
+	// Directional knockback impulse on live target (none when poise shrugged the hit off)
+	if (!bLethal && !bAbsorbedByPoise)
 	{
 		if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 		{
@@ -1163,45 +1181,19 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 	{
 		// Late-windup swings (>= 50% windup) and Active swings have poise against light pokes so enemies can finish
 		// telegraphed parryable swings; Heavy blows, Shield Bash/Push, and Overheads still interrupt cleanly!
-		const bool bHasSwingPoise = (CurrentPhase == EAshenCombatPhase::Active)
-			|| (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.50f);
-		const bool bForcefulHit = HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead;
-		if (!bHasSwingPoise || bForcefulHit)
+		if ((!bHasSwingPoise || bForcefulHit) && !bAbsorbedByPoise)
 		{
-			// A1 poise: light hits may not flinch this archetype at all, and the flinch budget stops light-spam stunlock.
-			// Heavies/guard-breaks always flinch; posture breaks are handled above and are never absorbed.
-			const bool bLightHit = !bForcefulHit;
-			bool bAbsorbed = false;
-			if (bLightHit && !bLightHitsFlinch)
+			const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
+			TriggerStagger(FlinchDur, false, TEXT(""));
+			if (GetWorld())
 			{
-				bAbsorbed = true;
+				const float Now = GetWorld()->GetTimeSeconds();
+				RecentFlinchTimes.RemoveAll([this, Now](float T) { return Now - T > FlinchWindowSeconds; });
+				RecentFlinchTimes.Add(Now);
 			}
-			else if (bLightHit && PoiseRemaining > 0.f)
-			{
-				bAbsorbed = true;
-			}
-			else if (bLightHit && ConsumeFlinchBudget(HitInfo.Attacker))
-			{
-				bAbsorbed = true;
-			}
-
-			if (bAbsorbed)
-			{
-				Telemetry.HitsAbsorbedByPoise++;
-				ConsecutiveFlinches = 0; // The flinch chain is broken
-			}
-			else
-			{
-				const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
-				TriggerStagger(FlinchDur, false, TEXT(""));
-				if (GetWorld())
-				{
-					RecentFlinchTimes.Add(GetWorld()->GetTimeSeconds());
-				}
-				Telemetry.FlinchesTaken++;
-				ConsecutiveFlinches++;
-				Telemetry.MaxConsecutiveFlinches = FMath::Max(Telemetry.MaxConsecutiveFlinches, ConsecutiveFlinches);
-			}
+			Telemetry.FlinchesTaken++;
+			ConsecutiveFlinches++;
+			Telemetry.MaxConsecutiveFlinches = FMath::Max(Telemetry.MaxConsecutiveFlinches, ConsecutiveFlinches);
 		}
 	}
 
@@ -1469,12 +1461,33 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 		return;
 	}
 
-	// The enemy capsule (Pawn) is usually reported before the skeletal mesh, and only the first hit per actor counts.
-	// Put hits that carry a real bone first so HitBoneName (dismemberment zones, hit reactions) isn't NAME_None.
-	Hits.StableSort([](const FHitResult& A, const FHitResult& B)
+	// The enemy capsule (Pawn) is usually reported before the skeletal mesh, and only one hit per actor counts.
+	// Keep one hit per actor in first-seen order, preferring that actor's hit that carries a real bone, so
+	// HitBoneName (dismemberment zones, hit reactions) isn't NAME_None and cleave order is unchanged.
 	{
-		return A.BoneName != NAME_None && B.BoneName == NAME_None;
-	});
+		TArray<FHitResult> PerActorHits;
+		TMap<const AActor*, int32> ActorToHitIndex;
+		for (const FHitResult& Candidate : Hits)
+		{
+			const AActor* CandidateActor = Candidate.GetActor();
+			if (!CandidateActor)
+			{
+				continue;
+			}
+			if (const int32* Existing = ActorToHitIndex.Find(CandidateActor))
+			{
+				if (PerActorHits[*Existing].BoneName == NAME_None && Candidate.BoneName != NAME_None)
+				{
+					PerActorHits[*Existing] = Candidate;
+				}
+			}
+			else
+			{
+				ActorToHitIndex.Add(CandidateActor, PerActorHits.Add(Candidate));
+			}
+		}
+		Hits = MoveTemp(PerActorHits);
+	}
 
 	for (const FHitResult& Hit : Hits)
 	{
@@ -1790,9 +1803,9 @@ bool UAshenCombatComponent::ConsumeFlinchBudget(AActor* Attacker)
 		return false; // Budget left: this hit flinches normally
 	}
 
-	// Budget spent: shrug this hit off and gain poise for a moment.
+	// Budget spent: shrug this hit off and gain poise for a moment. Flinch history is kept, so the budget still
+	// counts over the whole window after poise ends and the AI keeps its pressure-block bonus.
 	PoiseRemaining = PoiseSeconds;
-	RecentFlinchTimes.Reset();
 	Telemetry.PoiseTriggers++;
 	RecordCombatEvent(TEXT("UNSHAKEN"));
 	OnPoiseTriggered.Broadcast(Attacker);

@@ -187,6 +187,9 @@ public:
 
 	int32 GetRecentFlinchCount() const;
 	bool HasPoise() const { return PoiseRemaining > 0.f; }
+	float GetTellLeadSeconds() const { return TellLeadSeconds; }
+	/** True if the most recent ReceiveMeleeHit was shrugged off by poise (no flinch, no knockback). */
+	bool WasLastHitAbsorbedByPoise() const { return bLastHitAbsorbedByPoise; }
 	const FAshenCombatTelemetry& GetTelemetry() const { return Telemetry; }
 
 	/** Fires when the flinch budget is spent and poise starts (AI uses it for a combo-breaker). */
@@ -276,6 +279,7 @@ protected:
 	float PoiseRemaining = 0.f;
 	TArray<float> RecentFlinchTimes;
 	int32 ConsecutiveFlinches = 0;
+	bool bLastHitAbsorbedByPoise = false;
 	float TellStartWorldTime = -1.f;
 	bool bTellStartedThisSwing = false;
 	FAshenCombatTelemetry Telemetry;

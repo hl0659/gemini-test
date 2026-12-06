@@ -403,22 +403,9 @@ void AAshenAIController::Tick(float DeltaTime)
 		{
 			bPendingComboBreaker = false;
 			PendingReactiveBlockTimer = 0.f;
-			const EAshenEnemyRole Role = Enemy->GetEnemyRole();
-			if (Role == EAshenEnemyRole::RivalSwordsman || Role == EAshenEnemyRole::RivalPyromancer)
-			{
-				// Humanoids shove the spammer off with a guard-breaking kick
-				StopMovement();
-				RemainingComboHits = 0;
-				bFeintPlannedThisSwing = false;
-				PendingFeintFollowupTimer = 0.f;
-				LastAttackVector = EAshenAttackVector::Kick;
-				EnemyCombat->RequestAttackVector(EAshenAttackVector::Kick);
-				EnterState(EAshenDuelAIState::Attacking, 1.6f);
-			}
-			else
-			{
-				BeginPlannedAttack(Enemy, EnemyCombat);
-			}
+			// Swing back through the spam while poise holds. A normal planned attack: animated, telegraphed and
+			// parryable. (A shove/kick combo-breaker needs a real anim first: A2.)
+			BeginPlannedAttack(Enemy, EnemyCombat);
 			return;
 		}
 	}
@@ -485,7 +472,11 @@ void AAshenAIController::Tick(float DeltaTime)
 		if (PendingReactiveBlockTimer <= 0.f)
 		{
 			PendingReactiveBlockTimer = 0.f;
-			if (bPlayerSwinging && EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber())
+			// Under pressure (recently flinched) also raise the guard while the player is recovering mid-combo, so the
+			// next light in the chain meets a shield instead of re-flinching us.
+			const bool bPlayerChaining = PlayerCombat && PlayerCombat->GetPhase() == EAshenCombatPhase::Recovery
+				&& EnemyCombat->GetRecentFlinchCount() > 0;
+			if ((bPlayerSwinging || bPlayerChaining) && EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber())
 			{
 				StopMovement();
 				bUsingNavMeshPathing = false;
@@ -716,10 +707,16 @@ void AAshenAIController::Tick(float DeltaTime)
 			break;
 		}
 
+		// A1: a feint must happen before the parry tell, so the tell always means "committed". With a tell lead the
+		// feint fires just before the tell would start; without one, the legacy windup fraction applies.
 		const float FeintFrac = bHasWaveConfig ? ActiveWaveConfig.FeintWindupFraction : 0.45f;
+		const float TellLead = EnemyCombat->GetTellLeadSeconds();
+		const bool bAtFeintPoint = (TellLead > 0.f)
+			? (EnemyCombat->GetWindupRemaining() <= TellLead + 0.06f && !EnemyCombat->IsInParryableTell())
+			: (EnemyCombat->GetPhaseAlpha() >= FeintFrac);
 		if (bFeintPlannedThisSwing
 			&& EnemyCombat->GetPhase() == EAshenCombatPhase::Windup
-			&& EnemyCombat->GetPhaseAlpha() >= FeintFrac)
+			&& bAtFeintPoint)
 		{
 			bFeintPlannedThisSwing = false;
 			bFeintedLastSwing = true;
