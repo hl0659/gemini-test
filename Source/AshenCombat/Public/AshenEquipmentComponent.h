@@ -96,6 +96,8 @@ public:
 	bool IsWeaponSheathed() const { return bWeaponSheathed; }
 	const FAshenEquipmentLoadout& GetLoadout() const { return ActiveLoadout; }
 	bool IsUsingMutableRuntime() const { return bMutableActive; }
+	bool IsPostProcessAnimBPActive() const;
+	bool DidMutableDropPostProcessAnimBP() const { return bMutableDroppedPostProcessAnimBP; }
 	FString GetChestDisplayName() const;
 
 	/** Returns normalized shoulder/chest bulk [0..1] for UAshenAnimInstance Weapon Clearance Control. */
@@ -117,6 +119,7 @@ protected:
 	void RefreshMutableInstance();
 	void RefreshFallbackModularSlots();
 	void RefreshCloakAndScabbard();
+	void EnsurePostProcessAnimBP(USkeletalMeshComponent* BodyMesh);
 	void UpdateScabbardPendulum(float DeltaTime);
 	USkeletalMeshComponent* EnsureFallbackSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName);
 
@@ -125,6 +128,11 @@ protected:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<USkeletalMesh> LastObservedBodyMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UClass> BasePostProcessAnimBP;
+
+	bool bMutableDroppedPostProcessAnimBP = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|Equipment")
 	FAshenEquipmentLoadout ActiveLoadout;

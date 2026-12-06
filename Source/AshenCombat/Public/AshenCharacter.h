@@ -143,7 +143,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
 
-	/** Offhand shield mesh attached directly to GetMesh() canonical shield_l_socket at 1:1 scale. */
+	/** Offhand shield mesh attached directly to GetMesh() canonical shield_hand_l_socket at 1:1 scale. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
 

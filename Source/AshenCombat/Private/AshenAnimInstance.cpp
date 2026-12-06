@@ -128,21 +128,7 @@ void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const 
 
 	const float ClampedW = FMath::Clamp(Weight, 0.f, 1.f);
 	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
-	const bool bIsFPKnightArms = (RefSkel.FindBoneIndex(TEXT("weapon_r")) != INDEX_NONE);
-	FFingerCurlProfile Profile = GetFingerCurlProfile(Pose);
-	if (bIsFPKnightArms && Pose == EAshenHandPose::SwordGrip)
-	{
-		// SKM_FP_KnightArms gauntlets already have ~30 deg RefPose pre-curl; exact measured closed-fist wrap
-		// seats all 4 steel fingers flush around the 3.4 cm leather hilt while thumb wraps cleanly BELOW crossguard!
-		Profile = {
-			{ 28.f, 44.f, 34.f },
-			{ 30.f, 46.f, 36.f },
-			{ 32.f, 48.f, 36.f },
-			{ 34.f, 48.f, 36.f },
-			{ 18.f, 28.f, 20.f },
-			-20.f, 0.f
-		};
-	}
+	const FFingerCurlProfile Profile = GetFingerCurlProfile(Pose);
 	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
 	const TCHAR* Suffix = bIsLeftHand ? TEXT("_l") : TEXT("_r");
 	const float SideSign = bIsLeftHand ? -1.f : 1.f;
@@ -241,6 +227,52 @@ void FAshenAnimInstanceProxy::ApplyWeaponClearanceControl(FCompactPose& InOutPos
 		ApplyBoneDelta(TEXT("hand_r"),     FRotator(+4.0f * Bulk, 0.f, -5.0f * Bulk));
 		ApplyBoneDelta(TEXT("lowerarm_l"), FRotator(0.f, +4.5f * Bulk, 0.f));
 	}
+}
+
+void FAshenAnimInstanceProxy::ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer)
+{
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
+
+	auto DistributeSide = [&](const TCHAR* HandName, const TCHAR* Twist01Name, const TCHAR* Twist02Name)
+	{
+		const int32 HandMeshIdx = RefSkel.FindBoneIndex(FName(HandName));
+		const int32 T1MeshIdx   = RefSkel.FindBoneIndex(FName(Twist01Name));
+		const int32 T2MeshIdx   = RefSkel.FindBoneIndex(FName(Twist02Name));
+		if (HandMeshIdx == INDEX_NONE || !RefBonePose.IsValidIndex(HandMeshIdx))
+		{
+			return;
+		}
+		const FCompactPoseBoneIndex HandIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(HandMeshIdx));
+		if (HandIdx == INDEX_NONE)
+		{
+			return;
+		}
+
+		// Extract pronation/supination twist delta of hand relative to its ref pose along forearm longitudinal axis (+X)
+		const FQuat RefHandQ = RefBonePose[HandMeshIdx].GetRotation();
+		FQuat HandDeltaQ = RefHandQ.Inverse() * InOutPose[HandIdx].GetRotation();
+		HandDeltaQ.EnforceShortestArcWith(FQuat::Identity);
+		FQuat SwingQ, TwistQ;
+		HandDeltaQ.ToSwingTwist(FVector(1.f, 0.f, 0.f), SwingQ, TwistQ);
+		TwistQ.EnforceShortestArcWith(FQuat::Identity);
+
+		auto ApplyTwist = [&](int32 TwistMeshIdx, float Ratio)
+		{
+			if (TwistMeshIdx == INDEX_NONE || !RefBonePose.IsValidIndex(TwistMeshIdx)) { return; }
+			const FCompactPoseBoneIndex TwistIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(TwistMeshIdx));
+			if (TwistIdx == INDEX_NONE) { return; }
+			const FQuat RefTwistQ = RefBonePose[TwistMeshIdx].GetRotation();
+			const FQuat PartialTwist = FQuat::Slerp(FQuat::Identity, TwistQ, Ratio).GetNormalized();
+			InOutPose[TwistIdx].SetRotation((RefTwistQ * PartialTwist).GetNormalized());
+		};
+
+		ApplyTwist(T1MeshIdx, 0.35f);
+		ApplyTwist(T2MeshIdx, 0.70f);
+	};
+
+	DistributeSide(TEXT("hand_l"), TEXT("lowerarm_twist_01_l"), TEXT("lowerarm_twist_02_l"));
+	DistributeSide(TEXT("hand_r"), TEXT("lowerarm_twist_01_r"), TEXT("lowerarm_twist_02_r"));
 }
 
 bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
@@ -409,6 +441,9 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			ApplyWeaponClearanceControl(Output.Pose, BoneContainer, EffectiveBulk, EvalSnapshot.bWeaponClearanceArmed);
 		}
 	}
+
+	// 6. Analytical forearm swing-twist distribution (prevents wrist candy-wrapping on retargeted clips with zero twist tracks)
+	ApplyForearmTwistDistribution(Output.Pose, BoneContainer);
 
 	Output.Pose.NormalizeRotations();
 	return true;

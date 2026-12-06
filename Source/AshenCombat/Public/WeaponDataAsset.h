@@ -188,7 +188,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
 	bool bHasOffhandShield = true;
 
-	// --- First-Person Skeletal Animations (played on SKM_FP_KnightArms) ---
+	// --- Unified First-Person Full-Body Skeletal Animations (SK_Ashen_MetaHuman) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimIdle;
 
