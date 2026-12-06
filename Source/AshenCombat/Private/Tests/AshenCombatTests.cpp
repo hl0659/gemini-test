@@ -1371,25 +1371,32 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 			}
 
 			// A0 Review #1/#2/#3: Verify combat clip blade-tip & shield-hand sweep direction signs match PerformActiveBladeSweep
-			if (USkeletalMeshComponent* BodyM = Knight->GetMesh())
+			// Use an isolated USkeletalMeshComponent (no async Mutable swap race in -NullRHI) so sampling is 100% deterministic.
+			if (USkeletalMeshComponent* EvalMesh = NewObject<USkeletalMeshComponent>(Knight))
 			{
-				if (UAshenAnimInstance* BodyAnim = Cast<UAshenAnimInstance>(BodyM->GetAnimInstance()))
+				EvalMesh->SetSkeletalMeshAsset(BodySkm);
+				EvalMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+				EvalMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
+				EvalMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+				EvalMesh->RegisterComponentWithWorld(World);
+				EvalMesh->InitAnim(true);
+
+				if (UAshenAnimInstance* EvalAnim = Cast<UAshenAnimInstance>(EvalMesh->GetAnimInstance()))
 				{
-					const FTransform InvActorXf = Knight->GetActorTransform().Inverse();
-					BodyM->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 					auto SampleActiveDelta = [&](UAnimSequence* Seq, FVector& OutBladeDelta, FVector& OutLeftHandDelta)
 					{
 						const float Len = FMath::Max(0.05f, Seq->GetPlayLength());
 						auto SampleAt = [&](float Frac, FVector& OutTip, FVector& OutL)
 						{
-							BodyAnim->ResetAnimState();
-							BodyAnim->PlayCombatAction(Seq, 0.0f, 0.0f, false, 1.0f, false);
-							BodyAnim->NativeUpdateAnimation(Len * Frac);
-							BodyM->RefreshBoneTransforms(nullptr);
-							BodyM->FinalizeBoneTransform();
-							const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
-							OutTip = InvActorXf.TransformPosition(WeapXf.TransformPosition(FVector(0.f, 0.f, 80.f)));
-							OutL   = InvActorXf.TransformPosition(BodyM->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace));
+							EvalAnim->ResetAnimState();
+							EvalAnim->PlayCombatAction(Seq, 0.0f, 0.0f, false, 1.0f, false);
+							EvalAnim->NativeUpdateAnimation(Len * Frac);
+							EvalMesh->RefreshBoneTransforms(nullptr);
+							EvalMesh->FinalizeBoneTransform();
+							// EvalMesh has RelativeRotation (0,-90,0) at origin, so WorldSpace == actor space (+X fwd, +Y right, +Z up)
+							const FTransform WeapXf = EvalMesh->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+							OutTip = WeapXf.TransformPosition(FVector(0.f, 0.f, 80.f));
+							OutL   = EvalMesh->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace);
 						};
 						FVector TipA, LA, TipB, LB;
 						SampleAt(0.25f, TipA, LA);
@@ -1402,28 +1409,28 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 					{
 						FVector BladeD, LeftD;
 						SampleActiveDelta(SlashL, BladeD, LeftD);
-						TestTrue(FString::Printf(TEXT("AnimSlashLeft (%s) sweeps Right->Left (dRight=%.1fcm < -5cm)"), *SlashL->GetName(), BladeD.Y), BladeD.Y < -5.f);
+						TestTrue(FString::Printf(TEXT("AnimSlashLeft (%s) sweeps Right->Left (dRight=%.1fcm < -25cm)"), *SlashL->GetName(), BladeD.Y), BladeD.Y < -25.f);
 					}
 					if (UAnimSequence* SlashR = Weapon->AnimSlashRight.LoadSynchronous())
 					{
 						FVector BladeD, LeftD;
 						SampleActiveDelta(SlashR, BladeD, LeftD);
-						TestTrue(FString::Printf(TEXT("AnimSlashRight (%s) sweeps Left->Right (dRight=%.1fcm > +5cm)"), *SlashR->GetName(), BladeD.Y), BladeD.Y > 5.f);
+						TestTrue(FString::Printf(TEXT("AnimSlashRight (%s) sweeps Left->Right (dRight=%.1fcm > +25cm)"), *SlashR->GetName(), BladeD.Y), BladeD.Y > 25.f);
 					}
 					if (UAnimSequence* Overhead = Weapon->AnimOverhead.LoadSynchronous())
 					{
 						FVector BladeD, LeftD;
 						SampleActiveDelta(Overhead, BladeD, LeftD);
-						TestTrue(FString::Printf(TEXT("AnimOverhead (%s) sweeps High->Low (dUp=%.1fcm < -5cm)"), *Overhead->GetName(), BladeD.Z), BladeD.Z < -5.f);
+						TestTrue(FString::Printf(TEXT("AnimOverhead (%s) sweeps High->Low (dUp=%.1fcm < -25cm)"), *Overhead->GetName(), BladeD.Z), BladeD.Z < -25.f);
 					}
 					if (BashAnim)
 					{
 						FVector BladeD, LeftD;
 						SampleActiveDelta(BashAnim, BladeD, LeftD);
-						TestTrue(FString::Printf(TEXT("AnimShieldBash (%s) drives shield hand_l forward (dFwd=%.1fcm > +5cm)"), *BashAnim->GetName(), LeftD.X), LeftD.X > 5.f);
+						TestTrue(FString::Printf(TEXT("AnimShieldBash (%s) drives shield hand_l forward (dFwd=%.1fcm > +25cm)"), *BashAnim->GetName(), LeftD.X), LeftD.X > 25.f);
 					}
-					BodyAnim->ReturnToLocomotion(0.0f);
 				}
+				EvalMesh->DestroyComponent();
 			}
 		}
 	}

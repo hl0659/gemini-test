@@ -174,49 +174,49 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson")
 	bool bEnable1PViewLayer = true;
 
-	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle. */
+	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2 bottom-right framing). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandIdleTargetCm = FVector(50.f, 34.f, -34.f);
+	FVector RightHandIdleTargetCm = FVector(42.f, 38.f, -28.f);
 
-	/** Camera-space hand_l guard target at Idle (keeps heater shield rim cleanly in lower-left edge). */
+	/** Camera-space hand_l guard target at Idle (VT2 far-left edge: pulled closer so arm reaches Y=-36 easily). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftHandIdleTargetCm = FVector(46.f, -38.f, -44.f);
+	FVector LeftHandIdleTargetCm = FVector(34.f, -36.f, -26.f);
 
 	/** Camera-space hand_r target while holding Block. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandBlockTargetCm = FVector(48.f, 36.f, -26.f);
+	FVector RightHandBlockTargetCm = FVector(42.f, 36.f, -20.f);
 
 	/** Camera-space hand_l target while holding Block (raises shield front-left without blinding sightline). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftHandBlockTargetCm = FVector(46.f, -18.f, -30.f);
+	FVector LeftHandBlockTargetCm = FVector(42.f, -16.f, -24.f);
 
 	/** Camera-space elbow pole hints so IK bends naturally down & outward. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightElbowPoleCamCm = FVector(12.f, 54.f, -58.f);
+	FVector RightElbowPoleCamCm = FVector(6.f, 56.f, -54.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftElbowPoleCamCm = FVector(12.f, -54.f, -58.f);
+	FVector LeftElbowPoleCamCm = FVector(4.f, -56.f, -54.f);
 
-	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space during Idle/Block. */
+	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (VT2 outward-up exit on right border). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeUpCam = FVector(0.38f, -0.14f, 0.91f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeEdgeCam = FVector(0.92f, -0.12f, -0.37f);
-
-	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space during Idle. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldUpCam = FVector(0.10f, 0.16f, 0.98f);
+	FVector RightBladeUpCam = FVector(0.28f, 0.56f, 0.78f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldFrontCam = FVector(0.82f, -0.56f, 0.10f);
+	FVector RightBladeEdgeCam = FVector(0.42f, -0.84f, 0.34f);
+
+	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 edge-angled left flank, ~22% screen width). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldUpCam = FVector(0.05f, 0.06f, 0.99f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldFrontCam = FVector(0.26f, -0.96f, 0.04f);
 
 	/** Desired shield_hand_l_socket orientation during active Block. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldBlockUpCam = FVector(0.08f, 0.16f, 0.98f);
+	FVector LeftShieldBlockUpCam = FVector(0.06f, 0.14f, 0.99f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldBlockFrontCam = FVector(0.94f, -0.32f, 0.10f);
+	FVector LeftShieldBlockFrontCam = FVector(0.92f, -0.38f, 0.06f);
 
 	/** Clamped upper-spine pitch follow toward camera pitch (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
