@@ -63,7 +63,8 @@ apart when hit — and wants to play again.
 - [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on the right socket, forearm
       twist check under Mutable, `A_John_Combat_*` clips wired into `WeaponDataAsset`, grip looks right *in motion*.
       Gear mm-polish moves to the Polish list. Phase 1 grip measurement (`INFRA_PROPOSAL.md` #3) if cheap.
-- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** telemetry;
+- [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Unverified:
+      code on `claude/elegant-brahmagupta-jjtxq6` @ 255ae25, awaiting Gemini build + tests; clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
       per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
       "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone

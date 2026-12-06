@@ -542,3 +542,28 @@
 - Built data-driven pipeline (`Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py` → `tools/ue5_sync_gear_catalog.py` → `/Game/Data/DT_AshenGear` → `CO_Ashen_Hero_Base`) and `Source/AshenCombat/Public/AshenGearTypes.h`.
 - Built starter gauntlets, trousers, belt, trimmed `Meshy_Gambeson`, temporary `Starter_Boots`, free `docs/concept/concept_starter_boots_v1.jpg`, and exported `ArtSource/Characters/MasterRig/live_combat_pose.json`.
 - Open visual blockers carried into the Roadmap Polish list (shield rear handle, crossguard seam/UVs, belt/scabbard clearance, cuff flare).
+
+---
+
+## 2026-12-05 — Session 32: Repo Diagnosis Reset — Commits 1–3 (Sole Socket Writer, Purge & Honest Gates, Unified 1P)
+
+### What Changed
+- **Commit 1 (`0da0b91`) — Sole Socket Writer, Hard Errors & Crate SFX:**
+  - Verified live sockets on `MHC_JohnAshenSpire_Body` (`delta_cm = [0, 0, 0]` vs `socket_contract.json`) and confirmed `ABP_Body_PostProcess` is assigned on the base body mesh, while retargeted clips have `[0, 0, 0]` twist bone tracks (Commit 4 must verify whether Mutable's generated mesh preserves `ABP_Body_PostProcess`).
+  - Consolidated all 21 sockets (`4` combat + `17` RPG accessory) into `tools/pipeline/socket_contract.json` + `tools/ue5_apply_socket_contract.py` (fail non-zero on error) and stripped conflicting socket writes from the 5 other John scripts.
+  - Replaced silent fallbacks (Manny mesh fallback, raw `hand_r`/`lowerarm_l`/`pelvis` socket drops, Mutable setup failures, missing-mesh/world test skips) with explicit `Error` logs / test failures; removed leftover Rival `0.86f` shield scale; fixed `AshenDestructibleProp.cpp:41-42` MetaSound paths (`MS_Ashen_BlockThud`, `MS_Ashen_PostureBreak`).
+- **Commit 2 (`896aea7`) — Repo Purge & Honest Gates (`-14,902` lines + 788 untracked ROG files):**
+  - Hardened `tools/run_checks.ps1` (enforces exact count `21/21` and fails on automation warnings/errors), `tools/run_pie_verify.ps1` (clears stale outputs and validates `pie_telemetry.json` thresholds), and `tools/blender/ashen_normalize_qa.py` (blocks FBX export on `FAIL`).
+  - Fixed two real engine warnings exposed by the stricter gate (`AshenGameMode` scaling a simulated ragdoll before respawn; `AshenLookDevRig` rotating a Stationary `DirectionalLight`), fixed flaky AI-feint RNG in `EnemyLiveBladeSweepAnd3DElevationGuard`, fixed stale 3-state `CycleChestAB` assumptions, and measured `player_moved_cm` strictly before tick-83 reach placement.
+  - Deleted 6 theater QA scripts, 28 dead one-off UE5/Blender/Forma scripts, `Content/ROG_Modular_Assets/`, `Content/Art/Gear/StarterROG/`, dead ROG C++ paths, and bloated process docs; trimmed `AGENTS.md`, `.agents/rules/asset-discipline.md`, and `docs/ROADMAP.md`.
+- **Commit 3 — 100% First-Person Unified John Body:**
+  - Removed the free-roam 3P gameplay camera/boom/orbit/toggle (`[Tab]`/`[MMB]`), `EAshenFPSleeveStyle`, `FirstPersonArmsMesh`, `ViewmodelRoot`, and the `0.48`-scale `SKM_FP_KnightArms` / `0.86` shield hack from `AAshenCharacter`.
+  - Unified `WeaponMeshComp` & `ShieldMeshComp` directly onto John's `GetMesh()` canonical sockets at `1.0` scale; `head` bone hides in 1P and unhides automatically for external cameras while arms/torso/legs remain visible.
+
+### How It Was Verified
+- `tools/run_checks.ps1`: **PASS** (`21/21` `-NullRHI` logic tests, `0` automation warnings/errors; proves C++ logic only, not visuals).
+- `tools/run_pie_verify.ps1`: **PASS** (`64.8 FPS`, `163.9 cm` input movement, `mutable_active=true`, `lit_torches=2`, `crates_damaged=1`).
+
+### Exact Next Step (Fresh Session)
+- **Commit 4:** Re-parent shield grip to `shield_hand_l_socket`, verify whether Mutable preserves `ABP_Body_PostProcess` for forearm twist bones, wire John's `A_John_Combat_*` clips into `WeaponDataAsset` with proper per-weapon grips/IK (replacing the fixed curl table), and fix remaining starter gear geometry/UV issues.
+- **Commit 5:** Strip tautology/pointer-only tests, add a rendered live-PIE mm-tolerance fit test, and make base body FBX/blend reproducible in VCS.
