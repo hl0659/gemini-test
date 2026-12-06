@@ -174,42 +174,42 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson")
 	bool bEnable1PViewLayer = true;
 
-	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2 bottom-right framing). */
+	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2 raised bottom-right handle + crossguard). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandIdleTargetCm = FVector(42.f, 38.f, -28.f);
+	FVector RightHandIdleTargetCm = FVector(36.f, 31.f, -20.f);
 
-	/** Camera-space hand_l guard target at Idle (VT2 far-left edge: pulled closer so arm reaches Y=-36 easily). */
+	/** Camera-space hand_l guard target at Idle (VT2 tucked far-left shield, right edge ~22% screen width). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftHandIdleTargetCm = FVector(34.f, -36.f, -26.f);
+	FVector LeftHandIdleTargetCm = FVector(32.f, -45.f, -23.f);
 
 	/** Camera-space hand_r target while holding Block. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandBlockTargetCm = FVector(42.f, 36.f, -20.f);
+	FVector RightHandBlockTargetCm = FVector(38.f, 32.f, -16.f);
 
 	/** Camera-space hand_l target while holding Block (raises shield front-left without blinding sightline). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftHandBlockTargetCm = FVector(42.f, -16.f, -24.f);
+	FVector LeftHandBlockTargetCm = FVector(40.f, -16.f, -24.f);
 
 	/** Camera-space elbow pole hints so IK bends naturally down & outward. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightElbowPoleCamCm = FVector(6.f, 56.f, -54.f);
+	FVector RightElbowPoleCamCm = FVector(6.f, 54.f, -52.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector LeftElbowPoleCamCm = FVector(4.f, -56.f, -54.f);
+	FVector LeftElbowPoleCamCm = FVector(2.f, -60.f, -50.f);
 
-	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (VT2 outward-up exit on right border). */
+	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (VT2 angled outward-up blade + crossguard). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeUpCam = FVector(0.28f, 0.56f, 0.78f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeEdgeCam = FVector(0.42f, -0.84f, 0.34f);
-
-	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 edge-angled left flank, ~22% screen width). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldUpCam = FVector(0.05f, 0.06f, 0.99f);
+	FVector RightBladeUpCam = FVector(0.24f, 0.46f, 0.85f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldFrontCam = FVector(0.26f, -0.96f, 0.04f);
+	FVector RightBladeEdgeCam = FVector(0.36f, -0.88f, 0.31f);
+
+	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 tucked left-flank angle). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldUpCam = FVector(0.14f, -0.10f, 0.98f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
+	FVector LeftShieldFrontCam = FVector(0.20f, -0.98f, 0.04f);
 
 	/** Desired shield_hand_l_socket orientation during active Block. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
@@ -224,7 +224,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 	/** Per-phase 1P view-layer position blend weights [0..1]. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
-	float IdleWeight = 0.92f;
+	float IdleWeight = 0.96f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
 	float BlockWeight = 0.96f;
