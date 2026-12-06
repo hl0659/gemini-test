@@ -74,7 +74,7 @@ Next step:
 Status: Checked (mechanical checks + 8/8 PIE stills; A0 visual sign-off awaits Hayden's guard-height choice & live PIE)
 
 Changed:
-- `WeaponDataAsset.h`, `AshenAnimInstance.*`, `AshenCharacter.*`, `AshenCombat.Build.cs`: implemented data-driven `FAshen1PGuardPose` local-viewer-only 1P view layer (`IsLocallyControlled() && !bExternalView && bArmedNow`) at end of `FAshenAnimInstanceProxy::Evaluate` before twist distribution (clamped upper-spine pitch + `AnimationCore::SolveTwoBoneIK` + socket-derived wrist alignment); documented twist overwrite (Nit #5).
+- `WeaponDataAsset.h`, `AshenAnimInstance.*`, `AshenCharacter.*`, `AshenCombat.Build.cs`: implemented data-driven `FAshen1PGuardPose` local-viewer-only 1P view layer (`IsLocallyControlled() && !bExternalView && bArmedNow`) at end of `FAshenAnimInstanceProxy::Evaluate` before twist distribution (clamped upper-spine pitch + `AnimationCore::SolveTwoBoneIK` + socket-derived wrist alignment); added hard root-lock + 14 cm horizontal pelvis drift clamp in `SampleSequencePose` (fixing H1 `A_John_Combat_Attack_02` walking ~140 cm out of the 1P camera); documented twist overwrite (Nit #5).
 - `AshenCombatTests.cpp` *(Review #1/#2/#3)*: added headless sweep-direction assertions in `Pillar2LifeInTheHands` confirming `SlashLeft` (`Slash_05`, R→L), `SlashRight` (`Slash_03`, L→R), `Overhead` (`Slash_01`, high→low), and `ShieldBash` (`Attack_02`, `hand_l` forward lunge `+204 cm`) match `PerformActiveBladeSweep`.
 - `AshenWorldTests.cpp` *(Review #4 + framing)*: added 1 cm threshold-crossing self-test on `shield_hand_l_socket` (`+1.0 mm` → `< 0 mm`), viewport projection telemetry, Low/Mid/High guard-height stills (`-6 / 0 / +6 cm`), and lit close-up grip shots confirming `pinky_02_r` `-16.9 mm` is capsule-radius overestimation, not leather penetration.
 
@@ -90,9 +90,10 @@ Not checked:
 Known problems / still broken:
 - In 1P PIE smoke, `max_forearm_twist_deg` hit `121.7°` during IK wrist alignment (3P external view stays `8.3°`); monitor cuff seam in live PIE.
 - `02_1P_SlashMid_GameLight.png` snapped near end of slash follow-through (blade mostly left/low of frame).
+- Noticed, not touched: `AshenCombat.AI.CombosFeintsAndReactiveBlock` hit a one-off RNG flake (`>= 3 windups`) on one run, passed on re-run.
 
 Needs from Hayden:
-- Pick guard height from the 3 stills (**Low**, **Mid**, or **High**) and approve live PIE combat feel to close A0.
+- Hayden picked **Mid Guard (`0 cm`)**; awaiting quick live PIE re-check after the H1 ghost-body root-lock fix (and A1 combat feel).
 
 Next step:
 - Lock Hayden's chosen `GuardHeightOffsetCm`, capture 5–8 s PIE MP4 if needed, then move to A2 (AI rebuild) + legacy map cleanup.

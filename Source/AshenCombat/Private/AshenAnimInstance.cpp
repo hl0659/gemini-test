@@ -115,9 +115,42 @@ bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, 
 		return false;
 	}
 
-	const bool bExtractRM = Sequence->bEnableRootMotion || Sequence->bForceRootLock;
-	FAnimExtractContext ExtractCtx(static_cast<double>(FMath::Max(0.f, Time)), bExtractRM, FDeltaTimeRecord(), bLoop);
+	FAnimExtractContext ExtractCtx(static_cast<double>(FMath::Max(0.f, Time)), /*bInExtractRootMotion=*/true, FDeltaTimeRecord(), bLoop);
 	Sequence->GetAnimationPose(OutPoseData, ExtractCtx);
+
+	// Hard root-lock + horizontal pelvis drift clamp: UE's GetAnimationPose still leaves root/pelvis
+	// horizontal travel in the pose when an asset lacks bEnableRootMotion/bForceRootLock (e.g. Mixamo lunges
+	// like A_John_Combat_Attack_02 walking 2m out of the capsule = "ghost body" in 1P!).
+	// Capsule displacement is driven by CharacterMovement / ConsumeRootMotionDelta(), never loose mesh drift.
+	FCompactPose& Pose = OutPoseData.GetPose();
+	if (Pose.GetNumBones() > 0)
+	{
+		const FCompactPoseBoneIndex RootIdx(0);
+		Pose[RootIdx].SetTranslation(FVector::ZeroVector);
+		Pose[RootIdx].SetRotation(FQuat::Identity);
+
+		const FReferenceSkeleton& RefSkel = RequiredBones.GetReferenceSkeleton();
+		const int32 PelvisMeshIdx = RefSkel.FindBoneIndex(TEXT("pelvis"));
+		const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
+		if (PelvisMeshIdx != INDEX_NONE && RefBonePose.IsValidIndex(PelvisMeshIdx))
+		{
+			const FCompactPoseBoneIndex PelvisIdx = RequiredBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(PelvisMeshIdx));
+			if (PelvisIdx != INDEX_NONE)
+			{
+				FVector PelvisT = Pose[PelvisIdx].GetTranslation();
+				const FVector RefPelvisT = RefBonePose[PelvisMeshIdx].GetTranslation();
+				const FVector2D DeltaXY(PelvisT.X - RefPelvisT.X, PelvisT.Y - RefPelvisT.Y);
+				constexpr float MaxPelvisDriftCm = 14.f;
+				if (DeltaXY.Size() > MaxPelvisDriftCm)
+				{
+					const FVector2D ClampedXY = DeltaXY.GetSafeNormal() * MaxPelvisDriftCm;
+					PelvisT.X = RefPelvisT.X + ClampedXY.X;
+					PelvisT.Y = RefPelvisT.Y + ClampedXY.Y;
+					Pose[PelvisIdx].SetTranslation(PelvisT);
+				}
+			}
+		}
+	}
 	return true;
 }
 
