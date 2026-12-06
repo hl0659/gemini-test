@@ -77,7 +77,7 @@ Known problems / still broken:
 - `run_checks.ps1` and other runners now **require `UE5_ROOT`** (and Blender runners `BLENDER_EXE`); unset → clear error.
 
 Needs from Hayden:
-- Sign-off on the judge changes (expected_tests.txt name matching, CI tripwire) — or tell Gemini to review them.
+- Nothing. Judge changes (test-name matching, CI tripwire + `test-change-approved` label) Hayden-approved 2026-12-06.
 
 Next step:
 - Gemini: `setx UE5_ROOT <UE 5.9 folder>` once, rebuild, `tools/run_checks.ps1` → expect `22/22 … names match tools/expected_tests.txt`.
