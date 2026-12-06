@@ -66,6 +66,7 @@ protected:
 	FVector ComputeAllyFlankSeparation(const AAshenEnemyCharacter* SelfEnemy, const AAshenCharacter* TargetKnight) const;
 	FVector ApplyObstacleAvoidance(const AAshenEnemyCharacter* SelfEnemy, const FVector& DesiredDir) const;
 	void BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAshenCombatComponent* EnemyCombat);
+	void HandlePoiseTriggered(AActor* LastAttacker);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|StateTree")
 	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
@@ -103,4 +104,11 @@ protected:
 	bool bBossEnragedPhase = false;
 	float NavRepathCooldown = 0.f;
 	float RangedCastCooldown = 1.1f;
+
+	// A1: reactive defence fires after a human-like delay instead of on the same tick as the player's windup.
+	float PendingReactiveBlockTimer = 0.f;
+	// A1: set when the combat component's flinch budget is spent; answered with a combo-breaker when free to act.
+	bool bPendingComboBreaker = false;
+	TWeakObjectPtr<UAshenCombatComponent> PoiseBoundCombat;
+	FDelegateHandle PoiseTriggeredHandle;
 };
