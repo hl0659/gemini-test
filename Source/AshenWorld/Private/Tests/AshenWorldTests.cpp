@@ -37,6 +37,8 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMeshActor.h"
+#include "Animation/AnimSequence.h"
+#include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/HUD.h"
@@ -46,7 +48,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Tests/AutomationCommon.h"
+#include "WeaponDataAsset.h"
 
 namespace AshenWorldTestHelpers
 {
@@ -875,7 +880,7 @@ namespace AshenPIETestInternal
 					}
 				}
 
-				// Track real live-PIE MetaHuman Face-to-Head weld accuracy while in 3P (head unhidden!) + Rival Knight!
+				// Track real live-PIE MetaHuman Face-to-Head weld accuracy + PostProcessAnimBP forearm twist under Mutable!
 				if (USkeletalMeshComponent* BodyMesh = PlayerChar->GetMesh())
 				{
 					if (USkeletalMesh* CurBodySkm = BodyMesh->GetSkeletalMeshAsset())
@@ -883,6 +888,25 @@ namespace AshenPIETestInternal
 						LastBodyMeshName = CurBodySkm->GetName();
 						LastBodyMatCount = CurBodySkm->GetNumMaterials();
 					}
+					bPostProcessAbpActive = (BodyMesh->GetPostProcessInstance() != nullptr);
+					if (const UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
+					{
+						bMutableDroppedPPAbp = Equip->DidMutableDropPostProcessAnimBP();
+					}
+					auto MeasureTwistDeg = [&](const FName ParentBone, const FName TwistBone)
+					{
+						if (BodyMesh->GetBoneIndex(ParentBone) != INDEX_NONE && BodyMesh->GetBoneIndex(TwistBone) != INDEX_NONE)
+						{
+							const FQuat ParentQ = BodyMesh->GetBoneQuaternion(ParentBone, EBoneSpaces::ComponentSpace);
+							const FQuat TwistQ  = BodyMesh->GetBoneQuaternion(TwistBone, EBoneSpaces::ComponentSpace);
+							FQuat RelQ          = ParentQ.Inverse() * TwistQ;
+							RelQ.EnforceShortestArcWith(FQuat::Identity);
+							const float Deg     = FMath::RadiansToDegrees(RelQ.GetAngle());
+							MaxForearmTwistDeg  = FMath::Max(MaxForearmTwistDeg, Deg);
+						}
+					};
+					MeasureTwistDeg(TEXT("lowerarm_l"), TEXT("lowerarm_twist_02_l"));
+					MeasureTwistDeg(TEXT("lowerarm_r"), TEXT("lowerarm_twist_02_r"));
 					if (TickCount >= 24)
 					{
 						if (USkeletalMeshComponent* HeadComp = PlayerChar->GetFullBodyHeadMeshComp())
@@ -958,6 +982,7 @@ namespace AshenPIETestInternal
 			Test->TestTrue(TEXT("Live PIE has Gate 3 AAshenEnemyCharacter with valid mesh, anim instance & weapon"), ValidEnemyVisuals >= 1);
 			Test->TestTrue(TEXT("Live PIE has Phase 2B AAshenLookDevRig with >= 4 Floor 1 presets loaded"), LookDevPresetCount >= 4);
 			Test->TestTrue(TEXT("Live PIE Player EquipmentComponent has UE 5.9 Mutable runtime active"), bPlayerMutableActive);
+			Test->TestTrue(TEXT("Live PIE ABP_Body_PostProcess instance is active under Mutable"), bPostProcessAbpActive);
 			if (PlayerChar.IsValid() && PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->GetLoadout().bCloak)
 			{
 				Test->TestTrue(TEXT("Live PIE Cloak component is attached & visible when bCloak=true"), PlayerChar->GetEquipmentComponent()->GetCloakMeshComp() != nullptr);
@@ -988,6 +1013,9 @@ namespace AshenPIETestInternal
 				TEXT("  \"enemies_valid_visuals\": %d,\n")
 				TEXT("  \"lookdev_presets_loaded\": %d,\n")
 				TEXT("  \"mutable_active\": %s,\n")
+				TEXT("  \"post_process_abp_active\": %s,\n")
+				TEXT("  \"mutable_dropped_pp_abp\": %s,\n")
+				TEXT("  \"max_forearm_twist_deg\": %.2f,\n")
 				TEXT("  \"body_mesh_name\": \"%s\",\n")
 				TEXT("  \"body_materials\": %d,\n")
 				TEXT("  \"cloak_sim_active\": %s,\n")
@@ -1003,6 +1031,9 @@ namespace AshenPIETestInternal
 				Crates.Num(), DamagedCrates, ShatteredCrates, SpawnedDebris,
 				Enemies.Num(), AliveEnemies, ValidEnemyVisuals, LookDevPresetCount,
 				bPlayerMutableActive ? TEXT("true") : TEXT("false"),
+				bPostProcessAbpActive ? TEXT("true") : TEXT("false"),
+				bMutableDroppedPPAbp ? TEXT("true") : TEXT("false"),
+				MaxForearmTwistDeg,
 				*LastBodyMeshName, LastBodyMatCount,
 				bCloakSimActive ? TEXT("true") : TEXT("false"),
 				bCloakSimSuspended ? TEXT("true") : TEXT("false"),
@@ -1032,6 +1063,9 @@ namespace AshenPIETestInternal
 		float MinTorchCd = FLT_MAX;
 		float MaxTorchCd = -FLT_MAX;
 		float MaxHeadSkullOffsetCm = 0.f;
+		bool bPostProcessAbpActive = false;
+		bool bMutableDroppedPPAbp = false;
+		float MaxForearmTwistDeg = 0.f;
 		FString LastBodyMeshName;
 		int32 LastBodyMatCount = 0;
 		bool bCloakSimActive = false;
@@ -1292,7 +1326,7 @@ namespace AshenPIETestInternal
 				}
 				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
 				{
-					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_l_socket"), RTS_World);
+					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 					const FVector ShCenter = ShXf.GetLocation();
 					// Rear oak & leather enarme straps face +Y in SM_Shield_KnightHeater_01 local space!
 					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
@@ -1926,7 +1960,7 @@ namespace AshenPIETestInternal
 			{
 				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
 				{
-					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_l_socket"), RTS_World);
+					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 					const FVector ShCenter = ShXf.GetLocation();
 					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);  // Inward toward wearer's chest/palm
 					const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);  // Arched top UP
@@ -2046,6 +2080,544 @@ bool FAshenWhiteLightShieldGlovesAuditTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLightShieldGlovesAuditCommand(this));
+	return true;
+}
+
+namespace AshenPIETestInternal
+{
+	struct FGripShapeContract
+	{
+		float FingerRadiusCm = 1.1f;
+		FVector GripStartCm = FVector(0.f, 0.f, -11.5f);
+		FVector GripEndCm   = FVector(0.f, 0.f, 7.5f);
+		float GripRadiusCm  = 1.7f;
+		FVector GuardMinCm  = FVector(-11.4f, -1.8f, 7.5f);
+		FVector GuardMaxCm  = FVector(11.4f, 1.8f, 10.0f);
+		FVector ShieldStartCm = FVector(0.f, 0.f, -6.5f);
+		FVector ShieldEndCm   = FVector(0.f, 0.f, 6.5f);
+		float ShieldRadiusCm  = 1.5f;
+
+		static bool LoadFromSocketContract(FGripShapeContract& Out)
+		{
+			const FString JsonPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("tools/pipeline/socket_contract.json"));
+			FString Raw;
+			if (!FFileHelper::LoadFileToString(Raw, *JsonPath))
+			{
+				return false;
+			}
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+			{
+				return false;
+			}
+			const TSharedPtr<FJsonObject>* ShapesObj = nullptr;
+			if (!Root->TryGetObjectField(TEXT("grip_shapes"), ShapesObj) || !ShapesObj || !(*ShapesObj).IsValid())
+			{
+				return false;
+			}
+			auto ReadVec = [](const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field, FVector& Dest) -> bool
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+				if (!Obj->TryGetArrayField(Field, Arr) || !Arr || Arr->Num() != 3) { return false; }
+				Dest = FVector((*Arr)[0]->AsNumber(), (*Arr)[1]->AsNumber(), (*Arr)[2]->AsNumber());
+				return true;
+			};
+			Out.FingerRadiusCm = static_cast<float>((*ShapesObj)->GetNumberField(TEXT("finger_capsule_radius_cm")));
+			const TSharedPtr<FJsonObject>* WeapObj = nullptr;
+			const TSharedPtr<FJsonObject>* ShldObj = nullptr;
+			if (!(*ShapesObj)->TryGetObjectField(TEXT("weapon_r_socket"), WeapObj) || !(*ShapesObj)->TryGetObjectField(TEXT("shield_hand_l_socket"), ShldObj))
+			{
+				return false;
+			}
+			const TSharedPtr<FJsonObject>* GripCyl = nullptr;
+			const TSharedPtr<FJsonObject>* GuardBox = nullptr;
+			const TSharedPtr<FJsonObject>* ShldCyl = nullptr;
+			if (!(*WeapObj)->TryGetObjectField(TEXT("grip_cylinder"), GripCyl)
+				|| !(*WeapObj)->TryGetObjectField(TEXT("crossguard_box"), GuardBox)
+				|| !(*ShldObj)->TryGetObjectField(TEXT("handle_cylinder"), ShldCyl))
+			{
+				return false;
+			}
+			if (!ReadVec(*GripCyl, TEXT("start_cm"), Out.GripStartCm) || !ReadVec(*GripCyl, TEXT("end_cm"), Out.GripEndCm)) { return false; }
+			Out.GripRadiusCm = static_cast<float>((*GripCyl)->GetNumberField(TEXT("radius_cm")));
+			if (!ReadVec(*GuardBox, TEXT("min_cm"), Out.GuardMinCm) || !ReadVec(*GuardBox, TEXT("max_cm"), Out.GuardMaxCm)) { return false; }
+			if (!ReadVec(*ShldCyl, TEXT("start_cm"), Out.ShieldStartCm) || !ReadVec(*ShldCyl, TEXT("end_cm"), Out.ShieldEndCm)) { return false; }
+			Out.ShieldRadiusCm = static_cast<float>((*ShldCyl)->GetNumberField(TEXT("radius_cm")));
+			return true;
+		}
+	};
+
+	static float SignedDistPointToCylinderMm(const FVector& LocalPtCm, const FVector& SegA, const FVector& SegB, float CylRadiusCm, float FingerRadiusCm)
+	{
+		const FVector AB = SegB - SegA;
+		const float LenSq = FMath::Max(1e-4f, AB.SizeSquared());
+		const float T = FMath::Clamp(FVector::DotProduct(LocalPtCm - SegA, AB) / LenSq, 0.f, 1.f);
+		const FVector Closest = FMath::Lerp(SegA, SegB, T);
+		const float DistCm = FVector::Dist(LocalPtCm, Closest);
+		return (DistCm - CylRadiusCm - FingerRadiusCm) * 10.f;
+	}
+
+	static float SignedDistPointToBoxMm(const FVector& LocalPtCm, const FVector& BoxMin, const FVector& BoxMax, float FingerRadiusCm)
+	{
+		const FVector Clamped(
+			FMath::Clamp(LocalPtCm.X, BoxMin.X, BoxMax.X),
+			FMath::Clamp(LocalPtCm.Y, BoxMin.Y, BoxMax.Y),
+			FMath::Clamp(LocalPtCm.Z, BoxMin.Z, BoxMax.Z));
+		const bool bInside = (LocalPtCm.X >= BoxMin.X && LocalPtCm.X <= BoxMax.X
+			&& LocalPtCm.Y >= BoxMin.Y && LocalPtCm.Y <= BoxMax.Y
+			&& LocalPtCm.Z >= BoxMin.Z && LocalPtCm.Z <= BoxMax.Z);
+		float DistCm = 0.f;
+		if (bInside)
+		{
+			const float DX = FMath::Min(LocalPtCm.X - BoxMin.X, BoxMax.X - LocalPtCm.X);
+			const float DY = FMath::Min(LocalPtCm.Y - BoxMin.Y, BoxMax.Y - LocalPtCm.Y);
+			const float DZ = FMath::Min(LocalPtCm.Z - BoxMin.Z, BoxMax.Z - LocalPtCm.Z);
+			DistCm = -FMath::Min3(DX, DY, DZ);
+		}
+		else
+		{
+			DistCm = FVector::Dist(LocalPtCm, Clamped);
+		}
+		return (DistCm - FingerRadiusCm) * 10.f;
+	}
+
+	/**
+	 * Real DX12 PIE A0 Character Readability, Mutable Twist-Bone, and Phase 1 Grip SDF Measurement.
+	 * Runs on /Game/Maps/L_DungeonGym (real game lighting & exposure, real AAshenCharacter, Mutable on):
+	 *   1) Verifies ABP_Body_PostProcess & forearm twist rotation under Mutable.
+	 *   2) Measures Phase 1 finger-capsule signed distances (mm) to sword grip/crossguard & shield handle
+	 *      across all armed A_John_Combat_* clips.
+	 *   3) Runs the permanent socket-offset fail self-test (proving the detector catches a shifted socket).
+	 *   4) Captures 6 real game-lighting PIE shots (3x 1P gameplay camera + 3x external inspection cameras).
+	 */
+	class FAshenA0GripAndReadabilityCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenA0GripAndReadabilityCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("A0GripAndReadability: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC) { return false; }
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				{
+					PlayerChar = *It;
+					break;
+				}
+				if (!PlayerChar.IsValid()) { return false; }
+
+				if (!FGripShapeContract::LoadFromSocketContract(Contract))
+				{
+					Test->AddError(TEXT("A0GripAndReadability: Failed to load grip_shapes from tools/pipeline/socket_contract.json"));
+					return true;
+				}
+
+				if (AHUD* Hud = PC->GetHUD())
+				{
+					Hud->bShowHUD = false;
+				}
+
+				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
+				{
+					if (AAshenEnemyCharacter* E = *It)
+					{
+						E->SetActorHiddenInGame(true);
+						E->SetActorEnableCollision(false);
+					}
+				}
+
+				FActorSpawnParameters SP;
+				SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				InspectCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("A0Readability"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				TArray<FString> OldFiles;
+				IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(ShotDir, TEXT("*.*")), true, false);
+				for (const FString& Old : OldFiles)
+				{
+					IFileManager::Get().Delete(*FPaths::Combine(ShotDir, Old), false, true);
+				}
+
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			USkeletalMeshComponent* BodyM = PlayerChar.IsValid() ? PlayerChar->GetMesh() : nullptr;
+			UAshenAnimInstance* AnimInst = BodyM ? Cast<UAshenAnimInstance>(BodyM->GetAnimInstance()) : nullptr;
+			const UWeaponDataAsset* Weapon = (PlayerChar.IsValid() && PlayerChar->GetCombatComponent())
+				? PlayerChar->GetCombatComponent()->GetEquippedWeapon()
+				: nullptr;
+			if (!PC || !BodyM || !AnimInst || !Weapon)
+			{
+				Test->AddError(TEXT("A0GripAndReadability: Missing PlayerController, BodyMesh, UAshenAnimInstance, or WeaponDataAsset"));
+				return true;
+			}
+
+			// Wait 24 ticks for Mutable async mesh compile + warm-up
+			if (TickCount == 24)
+			{
+				bMutableActive = PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->IsUsingMutableRuntime();
+				bPostProcessActive = (BodyM->GetPostProcessInstance() != nullptr);
+				bMutableDroppedPP = PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->DidMutableDropPostProcessAnimBP();
+				Test->TestTrue(TEXT("A0: Mutable runtime active"), bMutableActive);
+				Test->TestTrue(TEXT("A0: ABP_Body_PostProcess active under Mutable"), bPostProcessActive);
+
+				static const TCHAR* RightFingers[] = {
+					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
+					TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+					TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
+					TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r"),
+					TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r")
+				};
+				static const TCHAR* LeftFingers[] = {
+					TEXT("index_01_l"), TEXT("index_02_l"), TEXT("index_03_l"),
+					TEXT("middle_01_l"), TEXT("middle_02_l"), TEXT("middle_03_l"),
+					TEXT("ring_01_l"), TEXT("ring_02_l"), TEXT("ring_03_l"),
+					TEXT("pinky_01_l"), TEXT("pinky_02_l"), TEXT("pinky_03_l"),
+					TEXT("thumb_01_l"), TEXT("thumb_02_l"), TEXT("thumb_03_l")
+				};
+				const TSoftObjectPtr<UAnimSequence>* ClipSlots[] = {
+					&Weapon->AnimIdle, &Weapon->AnimSlashRight, &Weapon->AnimSlashLeft,
+					&Weapon->AnimThrust, &Weapon->AnimOverhead, &Weapon->AnimBlock,
+					&Weapon->AnimParrySnap, &Weapon->AnimShieldBash
+				};
+
+				auto MeasureTwist = [&]()
+				{
+					auto CheckSide = [&](const FName ParentB, const FName TwistB)
+					{
+						if (BodyM->GetBoneIndex(ParentB) != INDEX_NONE && BodyM->GetBoneIndex(TwistB) != INDEX_NONE)
+						{
+							const FQuat PQ = BodyM->GetBoneQuaternion(ParentB, EBoneSpaces::ComponentSpace);
+							const FQuat TQ = BodyM->GetBoneQuaternion(TwistB, EBoneSpaces::ComponentSpace);
+							FQuat RelQ = PQ.Inverse() * TQ;
+							RelQ.EnforceShortestArcWith(FQuat::Identity);
+							const float Deg = FMath::RadiansToDegrees(RelQ.GetAngle());
+							MaxForearmTwistDeg = FMath::Max(MaxForearmTwistDeg, Deg);
+						}
+					};
+					CheckSide(TEXT("lowerarm_l"), TEXT("lowerarm_twist_02_l"));
+					CheckSide(TEXT("lowerarm_r"), TEXT("lowerarm_twist_02_r"));
+				};
+
+				auto EvaluatePoseGrip = [&](const FTransform& WeapXf, const FTransform& ShldXf,
+					float& OutMinGuardMm, FString& OutWorstGuardFinger,
+					float& OutMinGripMm, float& OutMaxGripMm, FString& OutWorstGripFinger,
+					float& OutMinShieldMm, float& OutMaxShieldMm, FString& OutWorstShieldFinger)
+				{
+					OutMinGuardMm = FLT_MAX;
+					OutMinGripMm = FLT_MAX;
+					OutMaxGripMm = -FLT_MAX;
+					OutMinShieldMm = FLT_MAX;
+					OutMaxShieldMm = -FLT_MAX;
+
+					for (const TCHAR* FNameStr : RightFingers)
+					{
+						const FName BoneN(FNameStr);
+						if (BodyM->GetBoneIndex(BoneN) == INDEX_NONE) { continue; }
+						const FVector WorldP = BodyM->GetBoneLocation(BoneN, EBoneSpaces::WorldSpace);
+						const FVector LocalP = WeapXf.InverseTransformPosition(WorldP);
+						const float GuardMm = SignedDistPointToBoxMm(LocalP, Contract.GuardMinCm, Contract.GuardMaxCm, Contract.FingerRadiusCm);
+						if (GuardMm < OutMinGuardMm) { OutMinGuardMm = GuardMm; OutWorstGuardFinger = FNameStr; }
+						const FString S(FNameStr);
+						if (S.Contains(TEXT("_02_")) || S.Contains(TEXT("_03_")))
+						{
+							const float GripMm = SignedDistPointToCylinderMm(LocalP, Contract.GripStartCm, Contract.GripEndCm, Contract.GripRadiusCm, Contract.FingerRadiusCm);
+							if (GripMm < OutMinGripMm) { OutMinGripMm = GripMm; OutWorstGripFinger = FNameStr; }
+							if (GripMm > OutMaxGripMm) { OutMaxGripMm = GripMm; }
+						}
+					}
+					for (const TCHAR* FNameStr : LeftFingers)
+					{
+						const FName BoneN(FNameStr);
+						if (BodyM->GetBoneIndex(BoneN) == INDEX_NONE) { continue; }
+						const FVector WorldP = BodyM->GetBoneLocation(BoneN, EBoneSpaces::WorldSpace);
+						const FVector LocalP = ShldXf.InverseTransformPosition(WorldP);
+						const FString S(FNameStr);
+						if (S.Contains(TEXT("_02_")) || S.Contains(TEXT("_03_")))
+						{
+							const float ShldMm = SignedDistPointToCylinderMm(LocalP, Contract.ShieldStartCm, Contract.ShieldEndCm, Contract.ShieldRadiusCm, Contract.FingerRadiusCm);
+							if (ShldMm < OutMinShieldMm) { OutMinShieldMm = ShldMm; OutWorstShieldFinger = FNameStr; }
+							if (ShldMm > OutMaxShieldMm) { OutMaxShieldMm = ShldMm; }
+						}
+					}
+				};
+
+				const float SampleFracs[4] = { 0.05f, 0.30f, 0.55f, 0.80f };
+				for (const TSoftObjectPtr<UAnimSequence>* SlotPtr : ClipSlots)
+				{
+					UAnimSequence* Seq = SlotPtr->LoadSynchronous();
+					if (!Seq)
+					{
+						Test->AddError(FString::Printf(TEXT("A0: Missing weapon clip %s"), *SlotPtr->ToString()));
+						continue;
+					}
+					float ClipMinGuard = FLT_MAX, ClipMinGrip = FLT_MAX, ClipMaxGrip = -FLT_MAX;
+					float ClipMinShld = FLT_MAX, ClipMaxShld = -FLT_MAX;
+					FString WorstGuardF, WorstGripF, WorstShldF;
+
+					for (float Frac : SampleFracs)
+					{
+						AnimInst->PlayCombatAction(Seq, 0.0f, 0.0f, false, 1.0f, false);
+						const float TargetT = FMath::Max(0.01f, Seq->GetPlayLength() * Frac);
+						AnimInst->UpdateAnimation(TargetT, false);
+						BodyM->RefreshBoneTransforms(nullptr);
+						MeasureTwist();
+
+						const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+						const FTransform ShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
+						float gMm, rMin, rMax, sMin, sMax;
+						FString gF, rF, sF;
+						EvaluatePoseGrip(WeapXf, ShldXf, gMm, gF, rMin, rMax, rF, sMin, sMax, sF);
+
+						if (gMm < ClipMinGuard) { ClipMinGuard = gMm; WorstGuardF = gF; }
+						if (rMin < ClipMinGrip) { ClipMinGrip = rMin; WorstGripF = rF; }
+						ClipMaxGrip = FMath::Max(ClipMaxGrip, rMax);
+						if (sMin < ClipMinShld) { ClipMinShld = sMin; WorstShldF = sF; }
+						ClipMaxShld = FMath::Max(ClipMaxShld, sMax);
+					}
+
+					if (!bSelfTestRan)
+					{
+						bSelfTestRan = true;
+						const FTransform BaseWeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+						const FTransform BaseShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
+						const FTransform Shift1CmXf = FTransform(FVector(0.f, 0.f, -1.0f)) * BaseWeapXf;
+						const FTransform Shift9CmXf = FTransform(FVector(0.f, 0.f, -9.0f)) * BaseWeapXf;
+						float baseGuard = 0.f, s1Guard = 0.f, s9Guard = 0.f, d1, d2, d3, d4;
+						FString baseF, s1F, s9F, df1, df2;
+						EvaluatePoseGrip(BaseWeapXf, BaseShldXf, baseGuard, baseF, d1, d2, df1, d3, d4, df2);
+						EvaluatePoseGrip(Shift1CmXf, BaseShldXf, s1Guard, s1F, d1, d2, df1, d3, d4, df2);
+						EvaluatePoseGrip(Shift9CmXf, BaseShldXf, s9Guard, s9F, d1, d2, df1, d3, d4, df2);
+						SelfTestDelta1CmMm = baseGuard - s1Guard;
+						SelfTestShift5CmGuardMm = s9Guard;
+						SelfTestFiredFinger = s9F;
+						bSelfTestPassed = (SelfTestDelta1CmMm > 5.0f) && (SelfTestShift5CmGuardMm < 0.0f);
+						Test->TestTrue(FString::Printf(TEXT("A0 Self-Test: 1cm socket shift changes guard distance by %.1fmm (>5mm) & 9cm shift triggers intersection (%.1fmm on %s)"),
+							SelfTestDelta1CmMm, SelfTestShift5CmGuardMm, *SelfTestFiredFinger), bSelfTestPassed);
+					}
+
+					FString ClipLine = FString::Printf(
+						TEXT("    {\"clip\":\"%s\",\"min_guard_mm\":%.1f,\"worst_guard_finger\":\"%s\",\"min_grip_mm\":%.1f,\"max_grip_mm\":%.1f,\"worst_grip_finger\":\"%s\",\"min_shield_mm\":%.1f,\"max_shield_mm\":%.1f,\"worst_shield_finger\":\"%s\"}"),
+						*Seq->GetName(), ClipMinGuard, *WorstGuardF, ClipMinGrip, ClipMaxGrip, *WorstGripF, ClipMinShld, ClipMaxShld, *WorstShldF);
+					ClipJsonLines.Add(ClipLine);
+					UE_LOG(LogTemp, Display, TEXT("[A0_GRIP] %s"), *ClipLine);
+				}
+
+				Test->TestTrue(FString::Printf(TEXT("A0: Forearm twist bones actively rotate under Mutable (got %.1f deg >= 5 deg)"), MaxForearmTwistDeg),
+					MaxForearmTwistDeg >= 5.f);
+
+				AnimInst->ReturnToLocomotion(0.0f);
+				BodyM->RefreshBoneTransforms(nullptr);
+			}
+
+			auto Snap = [&](const TCHAR* FileName)
+			{
+				const FString FullPath = FPaths::Combine(ShotDir, FileName);
+				ExpectedShots.Add(FullPath);
+				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+			};
+			auto AimExternal = [&](const FVector& CamPos, const FVector& LookAt, float Fov = 38.f)
+			{
+				if (InspectCam.IsValid())
+				{
+					InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+					if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(Fov); }
+					PC->SetViewTarget(InspectCam.Get());
+				}
+			};
+
+			// Shot 1: 1P Gameplay Camera — Armed Idle (keep PlayerStart Yaw facing into the lit room!)
+			if (TickCount == 28)
+			{
+				PC->SetViewTarget(PlayerChar.Get());
+				FRotator CurRot = PC->GetControlRotation();
+				CurRot.Pitch = -4.f;
+				PC->SetControlRotation(CurRot);
+			}
+			else if (TickCount == 31) { Snap(TEXT("01_1P_Idle_GameLight.png")); }
+
+			// Shot 2: 1P Gameplay Camera — Real Live Combat Swing (LMB press -> mid-swing)
+			else if (TickCount == 33)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackPressed();
+				}
+			}
+			else if (TickCount == 35)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->RequestAttackReleased();
+				}
+			}
+			else if (TickCount == 41) { Snap(TEXT("02_1P_SlashMid_GameLight.png")); }
+
+			// Shot 3: 1P Gameplay Camera — Real Raised Shield Block (RMB hold -> BlockIdle)
+			else if (TickCount == 52)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->ResetCombatState();
+					Combat->StartBlock();
+				}
+			}
+			else if (TickCount == 58) { Snap(TEXT("03_1P_Block_GameLight.png")); }
+
+			// Shot 4: External Fixed Camera — Full Armed Stance (head unhidden automatically)
+			else if (TickCount == 62)
+			{
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->StopBlock();
+				}
+				const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
+				const FVector Fwd = PlayerChar->GetActorForwardVector();
+				const FVector Right = PlayerChar->GetActorRightVector();
+				AimExternal(Base + Fwd * 210.f + Right * 95.f + FVector(0.f, 0.f, 125.f), Base + FVector(0.f, 0.f, 108.f), 40.f);
+			}
+			else if (TickCount == 65) { Snap(TEXT("04_Ext_ArmedStance_GameLight.png")); }
+
+			// Shot 5: External Close-Up — Right Gloved Hand on Longsword Hilt
+			else if (TickCount == 68)
+			{
+				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+				const FVector P = WeapXf.GetLocation();
+				const FVector Fwd = PlayerChar->GetActorForwardVector();
+				const FVector Right = PlayerChar->GetActorRightVector();
+				AimExternal(P + Fwd * 34.f + Right * 26.f + FVector(0.f, 0.f, 12.f), P + FVector(0.f, 0.f, 2.f), 34.f);
+			}
+			else if (TickCount == 71) { Snap(TEXT("05_Ext_RightHandSwordGrip_GameLight.png")); }
+
+			// Shot 6: External Close-Up — Left Gloved Hand on Shield Handle (shield_hand_l_socket)
+			else if (TickCount == 74)
+			{
+				const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
+				const FVector P = ShXf.GetLocation();
+				const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
+				const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);
+				const FVector ArmDir  = ShXf.GetUnitAxis(EAxis::X);
+				AimExternal(P + RearDir * 42.f + UpDir * 18.f + ArmDir * 22.f, P + RearDir * 4.f, 38.f);
+			}
+			else if (TickCount == 77) { Snap(TEXT("06_Ext_LeftHandShieldGrip_GameLight.png")); }
+
+			// Finalize report & verify all shots exist on disk (fail-closed!)
+			else if (TickCount >= 82)
+			{
+				int32 MissingShots = 0;
+				for (const FString& ShotPath : ExpectedShots)
+				{
+					if (!IFileManager::Get().FileExists(*ShotPath))
+					{
+						++MissingShots;
+						Test->AddError(FString::Printf(TEXT("A0GripAndReadability: Missing screenshot %s"), *ShotPath));
+					}
+				}
+
+				const FString ReportPath = FPaths::Combine(ShotDir, TEXT("a0_grip_report.json"));
+				const FString ReportJson = FString::Printf(
+					TEXT("{\n")
+					TEXT("  \"map\": \"/Game/Maps/L_DungeonGym\",\n")
+					TEXT("  \"mutable_active\": %s,\n")
+					TEXT("  \"post_process_abp_active\": %s,\n")
+					TEXT("  \"mutable_dropped_pp_abp\": %s,\n")
+					TEXT("  \"max_forearm_twist_deg\": %.2f,\n")
+					TEXT("  \"self_test_passed\": %s,\n")
+					TEXT("  \"self_test_1cm_delta_mm\": %.1f,\n")
+					TEXT("  \"self_test_5cm_guard_mm\": %.1f,\n")
+					TEXT("  \"self_test_fired_finger\": \"%s\",\n")
+					TEXT("  \"shots_expected\": %d,\n")
+					TEXT("  \"shots_missing\": %d,\n")
+					TEXT("  \"clips\": [\n%s\n  ]\n")
+					TEXT("}\n"),
+					bMutableActive ? TEXT("true") : TEXT("false"),
+					bPostProcessActive ? TEXT("true") : TEXT("false"),
+					bMutableDroppedPP ? TEXT("true") : TEXT("false"),
+					MaxForearmTwistDeg,
+					bSelfTestPassed ? TEXT("true") : TEXT("false"),
+					SelfTestDelta1CmMm,
+					SelfTestShift5CmGuardMm,
+					*SelfTestFiredFinger,
+					ExpectedShots.Num(),
+					MissingShots,
+					*FString::Join(ClipJsonLines, TEXT(",\n")));
+				FFileHelper::SaveStringToFile(ReportJson, *ReportPath);
+				UE_LOG(LogTemp, Display, TEXT("[A0_GRIP_REPORT] Saved %s (twist=%.1fdeg pp_active=%d dropped=%d self_test=%d shots=%d/%d)"),
+					*ReportPath, MaxForearmTwistDeg, bPostProcessActive ? 1 : 0, bMutableDroppedPP ? 1 : 0,
+					bSelfTestPassed ? 1 : 0, ExpectedShots.Num() - MissingShots, ExpectedShots.Num());
+				return true;
+			}
+
+			++TickCount;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		FGripShapeContract Contract;
+		bool bSetupDone = false;
+		bool bMutableActive = false;
+		bool bPostProcessActive = false;
+		bool bMutableDroppedPP = false;
+		bool bSelfTestRan = false;
+		bool bSelfTestPassed = false;
+		float MaxForearmTwistDeg = 0.f;
+		float SelfTestDelta1CmMm = 0.f;
+		float SelfTestShift5CmGuardMm = 0.f;
+		FString SelfTestFiredFinger;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TArray<FString> ExpectedShots;
+		TArray<FString> ClipJsonLines;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> InspectCam;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenA0GripAndReadabilityTest,
+	"AshenPIE.A0GripAndReadability",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenA0GripAndReadabilityTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_DungeonGym")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_DungeonGym for A0 grip & readability check"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenA0GripAndReadabilityCommand(this));
 	return true;
 }
 

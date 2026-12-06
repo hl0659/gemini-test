@@ -4,31 +4,6 @@
 
 ---
 
-## 2026-12-05 — Session 32: Repo Diagnosis Reset — Commits 1–3 (Sole Socket Writer, Purge & Honest Gates, Unified 1P)
-
-### What Changed
-- **Commit 1 (`0da0b91`) — Sole Socket Writer, Hard Errors & Crate SFX:**
-  - Verified live sockets on `MHC_JohnAshenSpire_Body` (`delta_cm = [0, 0, 0]` vs `socket_contract.json`) and confirmed `ABP_Body_PostProcess` is assigned on the base body mesh, while retargeted clips have `[0, 0, 0]` twist bone tracks (Commit 4 must verify whether Mutable's generated mesh preserves `ABP_Body_PostProcess`).
-  - Consolidated all 21 sockets (`4` combat + `17` RPG accessory) into `tools/pipeline/socket_contract.json` + `tools/ue5_apply_socket_contract.py` (fail non-zero on error) and stripped conflicting socket writes from the 5 other John scripts.
-  - Replaced silent fallbacks (Manny mesh fallback, raw `hand_r`/`lowerarm_l`/`pelvis` socket drops, Mutable setup failures, missing-mesh/world test skips) with explicit `Error` logs / test failures; removed leftover Rival `0.86f` shield scale; fixed `AshenDestructibleProp.cpp:41-42` MetaSound paths (`MS_Ashen_BlockThud`, `MS_Ashen_PostureBreak`).
-- **Commit 2 (`896aea7`) — Repo Purge & Honest Gates (`-14,902` lines + 788 untracked ROG files):**
-  - Hardened `tools/run_checks.ps1` (enforces exact count `21/21` and fails on automation warnings/errors), `tools/run_pie_verify.ps1` (clears stale outputs and validates `pie_telemetry.json` thresholds), and `tools/blender/ashen_normalize_qa.py` (blocks FBX export on `FAIL`).
-  - Fixed two real engine warnings exposed by the stricter gate (`AshenGameMode` scaling a simulated ragdoll before respawn; `AshenLookDevRig` rotating a Stationary `DirectionalLight`), fixed flaky AI-feint RNG in `EnemyLiveBladeSweepAnd3DElevationGuard`, fixed stale 3-state `CycleChestAB` assumptions, and measured `player_moved_cm` strictly before tick-83 reach placement.
-  - Deleted 6 theater QA scripts, 28 dead one-off UE5/Blender/Forma scripts, `Content/ROG_Modular_Assets/`, `Content/Art/Gear/StarterROG/`, dead ROG C++ paths, and bloated process docs; trimmed `AGENTS.md`, `.agents/rules/asset-discipline.md`, and `docs/ROADMAP.md`.
-- **Commit 3 — 100% First-Person Unified John Body:**
-  - Removed the free-roam 3P gameplay camera/boom/orbit/toggle (`[Tab]`/`[MMB]`), `EAshenFPSleeveStyle`, `FirstPersonArmsMesh`, `ViewmodelRoot`, and the `0.48`-scale `SKM_FP_KnightArms` / `0.86` shield hack from `AAshenCharacter`.
-  - Unified `WeaponMeshComp` & `ShieldMeshComp` directly onto John's `GetMesh()` canonical sockets at `1.0` scale; `head` bone hides in 1P and unhides automatically for external cameras while arms/torso/legs remain visible.
-
-### How It Was Verified
-- `tools/run_checks.ps1`: **PASS** (`21/21` `-NullRHI` logic tests, `0` automation warnings/errors; proves C++ logic only, not visuals).
-- `tools/run_pie_verify.ps1`: **PASS** (`64.8 FPS`, `163.9 cm` input movement, `mutable_active=true`, `lit_torches=2`, `crates_damaged=1`).
-
-### Exact Next Step (Fresh Session)
-- **Commit 4:** Re-parent shield grip to `shield_hand_l_socket`, verify whether Mutable preserves `ABP_Body_PostProcess` for forearm twist bones, wire John's `A_John_Combat_*` clips into `WeaponDataAsset` with proper per-weapon grips/IK (replacing the fixed curl table), and fix remaining starter gear geometry/UV issues.
-- **Commit 5:** Strip tautology/pointer-only tests, add a rendered live-PIE mm-tolerance fit test, and make base body FBX/blend reproducible in VCS.
-
----
-
 ## 2026-12-06 — Session 33 (Claude, cloud lane): Planning Reset, Research, Proposals v2.2
 
 ### Changed
@@ -99,4 +74,35 @@ Needs from Hayden:
 Next step:
 - **Gemini (PC lane):** Start A0 (shield on `shield_hand_l_socket`, Mutable `ABP_Body_PostProcess` check, wire `A_John_Combat_*` clips into `WeaponDataAsset`).
 - **Claude (cloud lane):** Read `GEMINI_REVIEW_SESSION33.md`, build `check_repo.py` + CI + A1 C++ timing/flinch-lock/telemetry fixes.
+
+---
+
+## 2026-12-06 — Gemini — A0 Partial: Shield-Hand Socket, Mutable Twist Fix, John Combat Clips & Phase 1 Grip Gate (branch: `gemini/a0-character-readability`)
+
+Status: Checked (mechanical checks passed; A0 remains open pending Hayden's 1P framing decision & PIE visual sign-off)
+
+Changed:
+- `AshenCharacter.cpp`, `AshenEnemyCharacter.cpp`, `socket_contract.json`, `SK_Ashen_MetaHuman.uasset`: attached shield to `shield_hand_l_socket` (`hand_l`, calibrated `[8.5, 0.3, -1.7] cm` via `ue5_apply_socket_contract.py`); added `grip_shapes` to `socket_contract.json`.
+- `AshenEquipmentComponent.*`, `AshenAnimInstance.*`: verified Mutable inherits `ABP_Body_PostProcess_C`, added override safeguard + analytical forearm swing-twist distribution (`lowerarm_twist_01/02_l/r`); removed dead `SKM_FP_KnightArms` branch.
+- `WeaponDataAsset.*`, `AshenCharacter.cpp`: wired all 10 combat anim slots to John's `A_John_Combat_*` clips; `PlayCompatibleBodyAnim()` now logs `Error` on skeleton mismatch.
+- `AshenCombatTests.cpp` *(flagged for Reviewer + Hayden)*: updated 2 legacy assertions (`shield_l_socket` → `shield_hand_l_socket`, `A_FP_Knight_ShieldBash` → John clip) and added skeleton-compatibility checks across all 10 weapon clips.
+- `AshenWorldTests.cpp`: added twist telemetry to `LiveDungeonGymSmoke` and new `AshenPIE.A0GripAndReadability` (Phase 1 grip SDF + 1cm/9cm fail self-test + 6 game-lighting PIE shots).
+
+Checked (command → result):
+- `tools/run_checks.ps1` → `[TESTS] PASS (21/21 logic tests succeeded, 0 automation warnings/errors)`
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=67.5, Moved=155.3cm, Mutable=True)` (`post_process_abp_active=true`, `max_forearm_twist_deg=23.47`)
+- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`self_test_passed=true`, `1cm_delta=10.0mm`, `9cm_guard=-9.8mm`, `min_shield_mm=+1.0mm`, `shots=6/6`)
+
+Not checked:
+- 5–8 s PIE MP4 motion capture (deferred until 1P framing decision below); live Hayden PIE visual sign-off.
+
+Known problems / still broken:
+- **1P framing (hit 2-attempt cap):** `A_John_Combat_*` are 3P hip-level mocap clips, so sword & shield sit below the 1P eye camera (`01_1P_Idle_GameLight.png`, `02_1P_SlashMid_GameLight.png`). Attempt 2 (lowering camera + Euler upperarm lift) caused collar occlusion and was reverted.
+- Phase 1 sword grip bone-capsule SDF reports `min_grip_mm=-16.9mm` on `pinky_02_r` (needs oval-grip / Phase 2 skinned-vertex calibration before gating).
+
+Needs from Hayden:
+- **1P framing choice:** (A) source/retarget true high-guard 1P-readable combat clips onto John's skeleton, OR (B) use camera-space 2-bone hand IK targets for 1P idle/block while blending to mocap for swings.
+
+Next step:
+- Execute Hayden's chosen 1P framing path, capture 5–8 s PIE MP4 + stills, and hand off for Hayden PIE sign-off to close A0.
 

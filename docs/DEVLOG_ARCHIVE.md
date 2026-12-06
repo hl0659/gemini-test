@@ -542,3 +542,12 @@
 - Built data-driven pipeline (`Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py` → `tools/ue5_sync_gear_catalog.py` → `/Game/Data/DT_AshenGear` → `CO_Ashen_Hero_Base`) and `Source/AshenCombat/Public/AshenGearTypes.h`.
 - Built starter gauntlets, trousers, belt, trimmed `Meshy_Gambeson`, temporary `Starter_Boots`, free `docs/concept/concept_starter_boots_v1.jpg`, and exported `ArtSource/Characters/MasterRig/live_combat_pose.json`.
 - Open visual blockers carried into the Roadmap Polish list (shield rear handle, crossguard seam/UVs, belt/scabbard clearance, cuff flare).
+
+---
+
+## 2026-12-05 — Session 32: Repo Diagnosis Reset — Commits 1–3 (Sole Socket Writer, Purge & Honest Gates, Unified 1P)
+
+*(Archived from `docs/DEVLOG.md` to keep the 3 newest entries active.)*
+- Commit 1 (`0da0b91`): sole socket writer (`socket_contract.json` + `ue5_apply_socket_contract.py`), hard errors on missing assets/sockets, fixed crate MetaSound paths.
+- Commit 2 (`896aea7`): hardened `run_checks.ps1`, `run_pie_verify.ps1`, `ashen_normalize_qa.py`; purged dead ROG assets & theater scripts.
+- Commit 3 (`45e304e`): removed 3P gameplay camera and legacy FP arms; unified 1P onto John's full body.

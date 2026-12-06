@@ -60,9 +60,10 @@
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
 apart when hit — and wants to play again.
-- [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on the right socket, forearm
-      twist check under Mutable, `A_John_Combat_*` clips wired into `WeaponDataAsset`, grip looks right *in motion*.
-      Gear mm-polish moves to the Polish list. Phase 1 grip measurement (`INFRA_PROPOSAL.md` #3) if cheap.
+- [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on `shield_hand_l_socket` (Checked),
+      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired into `WeaponDataAsset` (Checked),
+      Phase 1 grip measurement + fail self-test (Checked). **Open blocker (needs Hayden call):** 3P hip-level mocap clips sit
+      below 1P camera framing; awaiting high-guard mocap vs 1P hand-IK decision + Hayden PIE sign-off.
 - [ ] **A1 — AI instrumentation + honest attack timing** (research phases 1–2): telemetry for tokens/tells/spacing;
       single windup scaling with a readable minimum; animation-driven damage windows; strike no longer re-aims every
       frame; human-like reaction delays.
