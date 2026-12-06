@@ -2373,6 +2373,14 @@ namespace AshenPIETestInternal
 				};
 
 				const float SampleFracs[4] = { 0.05f, 0.30f, 0.55f, 0.80f };
+				// Disable 1P view layer while auditing raw 3P clip grip & sweep kinematics
+				PlayerChar->Set1PGuardHeightOverrideCm(0.f);
+				if (InspectCam.IsValid())
+				{
+					PC->SetViewTarget(InspectCam.Get());
+					PlayerChar->Tick(0.016f);
+				}
+
 				for (const TSoftObjectPtr<UAnimSequence>* SlotPtr : ClipSlots)
 				{
 					UAnimSequence* Seq = SlotPtr->LoadSynchronous();
@@ -2413,17 +2421,28 @@ namespace AshenPIETestInternal
 						const FTransform BaseShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 						const FTransform Shift1CmXf = FTransform(FVector(0.f, 0.f, -1.0f)) * BaseWeapXf;
 						const FTransform Shift9CmXf = FTransform(FVector(0.f, 0.f, -9.0f)) * BaseWeapXf;
-						float baseGuard = 0.f, s1Guard = 0.f, s9Guard = 0.f, d1, d2, d3, d4;
-						FString baseF, s1F, s9F, df1, df2;
-						EvaluatePoseGrip(BaseWeapXf, BaseShldXf, baseGuard, baseF, d1, d2, df1, d3, d4, df2);
-						EvaluatePoseGrip(Shift1CmXf, BaseShldXf, s1Guard, s1F, d1, d2, df1, d3, d4, df2);
-						EvaluatePoseGrip(Shift9CmXf, BaseShldXf, s9Guard, s9F, d1, d2, df1, d3, d4, df2);
+						float baseGuard = 0.f, s1Guard = 0.f, s9Guard = 0.f, d1, d2, baseShld = 0.f, d4;
+						FString baseF, s1F, s9F, df1, baseShldF;
+						EvaluatePoseGrip(BaseWeapXf, BaseShldXf, baseGuard, baseF, d1, d2, df1, baseShld, d4, baseShldF);
+						EvaluatePoseGrip(Shift1CmXf, BaseShldXf, s1Guard, s1F, d1, d2, df1, d4, d4, df1);
+						EvaluatePoseGrip(Shift9CmXf, BaseShldXf, s9Guard, s9F, d1, d2, df1, d4, d4, df1);
+
+						// A0 Review #4: Assert a 1 cm offset on shield_hand_l_socket (baseline +1.0 mm) crosses the < 0.0 mm threshold on the expected finger!
+						const FVector WorstFingerW = BodyM->GetBoneLocation(FName(*baseShldF), EBoneSpaces::WorldSpace);
+						const FVector ShiftTowardFingerW = (WorstFingerW - BaseShldXf.GetLocation()).GetSafeNormal() * 1.0f;
+						FTransform Shift1CmShldXf = BaseShldXf;
+						Shift1CmShldXf.AddToTranslation(ShiftTowardFingerW);
+						float s1Shld = 0.f, d5, d6, d7, d8;
+						FString df2, df3, s1ShldF;
+						EvaluatePoseGrip(BaseWeapXf, Shift1CmShldXf, d5, df2, d6, d7, df3, s1Shld, d8, s1ShldF);
+
 						SelfTestDelta1CmMm = baseGuard - s1Guard;
 						SelfTestShift5CmGuardMm = s9Guard;
-						SelfTestFiredFinger = s9F;
-						bSelfTestPassed = (SelfTestDelta1CmMm > 5.0f) && (SelfTestShift5CmGuardMm < 0.0f);
-						Test->TestTrue(FString::Printf(TEXT("A0 Self-Test: 1cm socket shift changes guard distance by %.1fmm (>5mm) & 9cm shift triggers intersection (%.1fmm on %s)"),
-							SelfTestDelta1CmMm, SelfTestShift5CmGuardMm, *SelfTestFiredFinger), bSelfTestPassed);
+						SelfTestFiredFinger = s1ShldF;
+						const bool bShield1CmCrossed = (baseShld >= 0.0f) && (s1Shld < 0.0f);
+						bSelfTestPassed = (SelfTestDelta1CmMm > 5.0f) && (SelfTestShift5CmGuardMm < 0.0f) && bShield1CmCrossed;
+						Test->TestTrue(FString::Printf(TEXT("A0 Self-Test: 1cm weapon shift delta=%.1fmm (>5mm), 9cm guard=%.1fmm (<0), 1cm shield shift crosses 0mm (%.1fmm -> %.1fmm on %s)"),
+							SelfTestDelta1CmMm, SelfTestShift5CmGuardMm, baseShld, s1Shld, *s1ShldF), bSelfTestPassed);
 					}
 
 					FString ClipLine = FString::Printf(
@@ -2431,6 +2450,43 @@ namespace AshenPIETestInternal
 						*Seq->GetName(), ClipMinGuard, *WorstGuardF, ClipMinGrip, ClipMaxGrip, *WorstGripF, ClipMinShld, ClipMaxShld, *WorstShldF);
 					ClipJsonLines.Add(ClipLine);
 					UE_LOG(LogTemp, Display, TEXT("[A0_GRIP] %s"), *ClipLine);
+				}
+
+				// Measure actor-space hand_r & hand_l motion deltas across Active window (0.25..0.65) for ALL John combat attack/slash/block clips (A0 Review #1, #2, #3)
+				{
+					static const TCHAR* AuditClipNames[] = {
+						TEXT("A_John_Combat_Slash_01"), TEXT("A_John_Combat_Slash_02"), TEXT("A_John_Combat_Slash_03"),
+						TEXT("A_John_Combat_Slash_04"), TEXT("A_John_Combat_Slash_05"),
+						TEXT("A_John_Combat_Attack_01"), TEXT("A_John_Combat_Attack_02"), TEXT("A_John_Combat_Attack_03"),
+						TEXT("A_John_Combat_Attack_04"), TEXT("A_John_Combat_Block_01")
+					};
+					const FTransform InvActorXf = PlayerChar->GetActorTransform().Inverse();
+					for (const TCHAR* ClipName : AuditClipNames)
+					{
+						const FString ObjPath = FString::Printf(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/%s.%s"), ClipName, ClipName);
+						UAnimSequence* AuditSeq = LoadObject<UAnimSequence>(nullptr, *ObjPath);
+						if (!AuditSeq) { continue; }
+						const float Len = FMath::Max(0.05f, AuditSeq->GetPlayLength());
+						auto SampleHandsActor = [&](float Frac, FVector& OutR, FVector& OutL)
+						{
+							AnimInst->PlayCombatAction(AuditSeq, 0.0f, 0.0f, false, 1.0f, false);
+							AnimInst->UpdateAnimation(Len * Frac, false);
+							BodyM->RefreshBoneTransforms(nullptr);
+							const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+							const FVector BladeTipW = WeapXf.TransformPosition(FVector(0.f, 0.f, 80.f));
+							OutR = InvActorXf.TransformPosition(BladeTipW);
+							OutL = InvActorXf.TransformPosition(BodyM->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace));
+						};
+						FVector RStart, LStart, RMid, LMid, REnd, LEnd;
+						SampleHandsActor(0.25f, RStart, LStart);
+						SampleHandsActor(0.45f, RMid, LMid);
+						SampleHandsActor(0.65f, REnd, LEnd);
+						const FVector DR = REnd - RStart;
+						const FVector DL = LEnd - LStart;
+						const float PeakLFwd = FMath::Max3(LStart.X, LMid.X, LEnd.X) - LStart.X;
+						UE_LOG(LogTemp, Display, TEXT("[A0_CLIP_SWEEP] %s (len=%.2fs): BladeTip dFwd=%.1f dRight=%.1f dUp=%.1f | HandL dFwd=%.1f peakFwd=%.1f dRight=%.1f dUp=%.1f"),
+							ClipName, Len, DR.X, DR.Y, DR.Z, DL.X, PeakLFwd, DL.Y, DL.Z);
+					}
 				}
 
 				Test->TestTrue(FString::Printf(TEXT("A0: Forearm twist bones actively rotate under Mutable (got %.1f deg >= 5 deg)"), MaxForearmTwistDeg),
@@ -2446,6 +2502,27 @@ namespace AshenPIETestInternal
 				ExpectedShots.Add(FullPath);
 				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
 			};
+			auto Log1PFraming = [&](const TCHAR* Label)
+			{
+				int32 VX = 0, VY = 0;
+				PC->GetViewportSize(VX, VY);
+				if (VX <= 0 || VY <= 0) { return; }
+				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+				const FTransform ShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
+				const FVector BladeMidW = WeapXf.TransformPosition(FVector(0.f, 0.f, 45.f));
+				const FVector BladeTipW = WeapXf.TransformPosition(FVector(0.f, 0.f, 90.f));
+				const FVector ShieldCtrW = ShldXf.TransformPosition(FVector(0.f, 0.f, 10.f));
+				FVector2D SBladeMid, SBladeTip, SShield;
+				const bool bBM = PC->ProjectWorldLocationToScreen(BladeMidW, SBladeMid, true);
+				const bool bBT = PC->ProjectWorldLocationToScreen(BladeTipW, SBladeTip, true);
+				const bool bSH = PC->ProjectWorldLocationToScreen(ShieldCtrW, SShield, true);
+				auto InBounds = [&](bool bOk, const FVector2D& P) { return bOk && P.X >= 0.f && P.X <= VX && P.Y >= 0.f && P.Y <= VY; };
+				UE_LOG(LogTemp, Display, TEXT("[A0_1P_FRAME] %s: BladeMid=(%.2f,%.2f,on=%d) BladeTip=(%.2f,%.2f,on=%d) Shield=(%.2f,%.2f,on=%d)"),
+					Label,
+					SBladeMid.X / VX, SBladeMid.Y / VY, InBounds(bBM, SBladeMid) ? 1 : 0,
+					SBladeTip.X / VX, SBladeTip.Y / VY, InBounds(bBT, SBladeTip) ? 1 : 0,
+					SShield.X / VX, SShield.Y / VY, InBounds(bSH, SShield) ? 1 : 0);
+			};
 			auto AimExternal = [&](const FVector& CamPos, const FVector& LookAt, float Fov = 38.f)
 			{
 				if (InspectCam.IsValid())
@@ -2456,35 +2533,58 @@ namespace AshenPIETestInternal
 				}
 			};
 
-			// Shot 1: 1P Gameplay Camera — Armed Idle (keep PlayerStart Yaw facing into the lit room!)
+			// Shots 1a/1b/1c: 1P Gameplay Camera — Low (-6cm), Mid (0cm), High (+6cm) Guard Height presets for Hayden
 			if (TickCount == 28)
 			{
+				PC->ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
 				PC->SetViewTarget(PlayerChar.Get());
 				FRotator CurRot = PC->GetControlRotation();
 				CurRot.Pitch = -4.f;
 				PC->SetControlRotation(CurRot);
+				PlayerChar->Set1PGuardHeightOverrideCm(-6.f);
 			}
-			else if (TickCount == 31) { Snap(TEXT("01_1P_Idle_GameLight.png")); }
-
-			// Shot 2: 1P Gameplay Camera — Real Live Combat Swing (LMB press -> mid-swing)
-			else if (TickCount == 33)
+			else if (TickCount == 31) { Log1PFraming(TEXT("Idle_Low")); Snap(TEXT("01a_1P_Idle_LowGuard.png")); }
+			else if (TickCount == 33) { PlayerChar->Set1PGuardHeightOverrideCm(0.f); }
+			else if (TickCount == 36) { Log1PFraming(TEXT("Idle_Mid")); Snap(TEXT("01b_1P_Idle_MidGuard.png")); }
+			else if (TickCount == 38)
 			{
+				// Bright well-lit 1P inspection shot (temporary fill on player so hand/thumb/hilt are 100% readable!)
+				if (!InspectFillLight.IsValid() && PlayerChar.IsValid())
+				{
+					UPointLightComponent* Fill = NewObject<UPointLightComponent>(PlayerChar.Get());
+					Fill->SetIntensity(8000.f);
+					Fill->SetAttenuationRadius(260.f);
+					Fill->SetLightColor(FLinearColor(1.0f, 0.94f, 0.85f));
+					Fill->SetCastShadows(false);
+					Fill->RegisterComponent();
+					Fill->AttachToComponent(PlayerChar->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					Fill->SetRelativeLocation(FVector(25.f, 15.f, 70.f));
+					InspectFillLight = Fill;
+				}
+			}
+			else if (TickCount == 41) { Snap(TEXT("01c_1P_Idle_WellLit.png")); }
+
+			// Shot 2: 1P Gameplay Camera — Real Live Combat Swing (Mid guard, LMB press -> mid-swing)
+			else if (TickCount == 43)
+			{
+				if (InspectFillLight.IsValid()) { InspectFillLight->DestroyComponent(); InspectFillLight = nullptr; }
+				PlayerChar->Clear1PGuardHeightOverride();
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{
 					Combat->RequestAttackPressed();
 				}
 			}
-			else if (TickCount == 35)
+			else if (TickCount == 45)
 			{
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{
 					Combat->RequestAttackReleased();
 				}
 			}
-			else if (TickCount == 41) { Snap(TEXT("02_1P_SlashMid_GameLight.png")); }
+			else if (TickCount == 51) { Log1PFraming(TEXT("SlashMid")); Snap(TEXT("02_1P_SlashMid_GameLight.png")); }
 
 			// Shot 3: 1P Gameplay Camera — Real Raised Shield Block (RMB hold -> BlockIdle)
-			else if (TickCount == 52)
+			else if (TickCount == 62)
 			{
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{
@@ -2492,10 +2592,10 @@ namespace AshenPIETestInternal
 					Combat->StartBlock();
 				}
 			}
-			else if (TickCount == 58) { Snap(TEXT("03_1P_Block_GameLight.png")); }
+			else if (TickCount == 68) { Log1PFraming(TEXT("Block")); Snap(TEXT("03_1P_Block_GameLight.png")); }
 
-			// Shot 4: External Fixed Camera — Full Armed Stance (head unhidden automatically)
-			else if (TickCount == 62)
+			// Shot 4: External Fixed Camera — Full Armed Stance (head unhidden, 1P view layer OFF -> untouched 3P pose!)
+			else if (TickCount == 72)
 			{
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 				{
@@ -2506,33 +2606,46 @@ namespace AshenPIETestInternal
 				const FVector Right = PlayerChar->GetActorRightVector();
 				AimExternal(Base + Fwd * 210.f + Right * 95.f + FVector(0.f, 0.f, 125.f), Base + FVector(0.f, 0.f, 108.f), 40.f);
 			}
-			else if (TickCount == 65) { Snap(TEXT("04_Ext_ArmedStance_GameLight.png")); }
+			else if (TickCount == 75) { Snap(TEXT("04_Ext_ArmedStance_GameLight.png")); }
 
-			// Shot 5: External Close-Up — Right Gloved Hand on Longsword Hilt
-			else if (TickCount == 68)
+			// Shot 5: External Lit Close-Up — Right Gloved Hand on Longsword Hilt (pause anims for crisp zero-blur grip inspection)
+			else if (TickCount == 78)
 			{
+				BodyM->bPauseAnims = true;
 				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
 				const FVector P = WeapXf.GetLocation();
 				const FVector Fwd = PlayerChar->GetActorForwardVector();
 				const FVector Right = PlayerChar->GetActorRightVector();
-				AimExternal(P + Fwd * 34.f + Right * 26.f + FVector(0.f, 0.f, 12.f), P + FVector(0.f, 0.f, 2.f), 34.f);
+				const FVector CamPos = P + Fwd * 30.f + Right * 24.f + FVector(0.f, 0.f, 10.f);
+				AimExternal(CamPos, P + FVector(0.f, 0.f, 1.f), 32.f);
+				if (!InspectFillLight.IsValid() && InspectCam.IsValid())
+				{
+					UPointLightComponent* Fill = NewObject<UPointLightComponent>(InspectCam.Get());
+					Fill->SetIntensity(3500.f);
+					Fill->SetAttenuationRadius(180.f);
+					Fill->SetLightColor(FLinearColor(1.0f, 0.96f, 0.90f));
+					Fill->SetCastShadows(false);
+					Fill->RegisterComponent();
+					Fill->AttachToComponent(InspectCam->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					InspectFillLight = Fill;
+				}
 			}
-			else if (TickCount == 71) { Snap(TEXT("05_Ext_RightHandSwordGrip_GameLight.png")); }
+			else if (TickCount == 81) { Snap(TEXT("05_Ext_RightHandSwordGrip_Lit.png")); }
 
-			// Shot 6: External Close-Up — Left Gloved Hand on Shield Handle (shield_hand_l_socket)
-			else if (TickCount == 74)
+			// Shot 6: External Lit Close-Up — Left Gloved Hand on Shield Handle (shield_hand_l_socket)
+			else if (TickCount == 84)
 			{
 				const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 				const FVector P = ShXf.GetLocation();
 				const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
 				const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);
 				const FVector ArmDir  = ShXf.GetUnitAxis(EAxis::X);
-				AimExternal(P + RearDir * 42.f + UpDir * 18.f + ArmDir * 22.f, P + RearDir * 4.f, 38.f);
+				AimExternal(P + RearDir * 38.f + UpDir * 16.f + ArmDir * 20.f, P + RearDir * 3.f, 36.f);
 			}
-			else if (TickCount == 77) { Snap(TEXT("06_Ext_LeftHandShieldGrip_GameLight.png")); }
+			else if (TickCount == 87) { Snap(TEXT("06_Ext_LeftHandShieldGrip_Lit.png")); BodyM->bPauseAnims = false; }
 
 			// Finalize report & verify all shots exist on disk (fail-closed!)
-			else if (TickCount >= 82)
+			else if (TickCount >= 92)
 			{
 				int32 MissingShots = 0;
 				for (const FString& ShotPath : ExpectedShots)
@@ -2602,6 +2715,7 @@ namespace AshenPIETestInternal
 		TArray<FString> ClipJsonLines;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 		TWeakObjectPtr<ACameraActor> InspectCam;
+		TWeakObjectPtr<UPointLightComponent> InspectFillLight;
 	};
 }
 

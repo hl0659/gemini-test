@@ -6,16 +6,13 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 
 | File | Kind | Made by / from | Used by | Licence | Approved |
 |---|---|---|---|---|---|
-| `ArtSource/Exports/SM_StarterGambeson_Meshy.fbx` | source mesh | Meshy (task id: unrecorded) | `onboard_gear.py` (`Meshy_Gambeson`) | Meshy terms, non-commercial | — |
+| `ArtSource/Exports/SM_StarterGambeson_Meshy.fbx` | source mesh | Meshy `image_to_3d` (`task_id=01a245b1-efc9-710f-acf9-045428de1d4b`, 35 cr, 2026-12-05) | `onboard_gear.py` (`Meshy_Gambeson`) | Meshy terms, non-commercial | — |
 | `ArtSource/Meshy/starter_gambeson_v1/SKM_Gear_Meshy_Gambeson_John.fbx` | generated | `onboard_gear.py` `meshy_upper` | `ue5_sync_gear_catalog.py` import | derived | — |
 | `ArtSource/Gear/Starter/SKM_Gear_Starter_Trousers_John.fbx` | generated | `onboard_gear.py` `native_trousers` | UE import | derived | — |
-| `ArtSource/ROG_Starter/RawFBX/ROG_Boots_Medium.fbx` | source mesh | origin unrecorded (temporary boots) | `onboard_gear.py` (`Starter_Boots`) | **unknown — check** | — |
+| `ArtSource/ROG_Starter/RawFBX/ROG_Boots_Medium.fbx` | source mesh | Free Fab modular RPG armor pack (`ROG_Modular_Assets`, temporary placeholder until replaced) | `onboard_gear.py` (`Starter_Boots`) | Fab Standard EULA (verify sharing terms; scheduled for replacement) | — |
 | `ArtSource/Gear/Starter/SKM_Gear_Starter_Boots_John.fbx` | generated | `onboard_gear.py` `rigid_boots` | UE import | derived | — |
 | `ArtSource/Gear/Starter/SKM_Gear_Starter_Gloves_John.fbx` | generated | `onboard_gear.py` `native_gauntlets` | UE import | derived | — |
 | `ArtSource/Gear/SKM_Gear_StarterBelt_John.fbx` | generated | `onboard_gear.py` `native_belt` | UE import | derived | — |
-| `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend` | source rig | origin unrecorded | `socket_contract.json` master mannequin | unknown | — |
+| `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend` | generated rig | `tools/blender/build_master_mannequin.py` from `ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx` (re-exportable from UE `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body`) | `socket_contract.json` master mannequin | Epic MetaHuman EULA (UE-only) | — |
 
-Gaps to fill on the PC lane (not blocking): Meshy task id for the gambeson, origin + licence of `ROG_Boots_Medium.fbx`
-and the master mannequin `.blend`, and whether the John base body FBX
-(`ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx`, used by `tools/blender/build_mutable_clip_hulls.py`)
-can be re-exported from UE.
+All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.

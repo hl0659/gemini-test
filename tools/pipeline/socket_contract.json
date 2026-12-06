@@ -29,12 +29,12 @@
     "weapon_r_socket": {
       "archetype": "1H_Primary",
       "bone": "hand_r",
-      "location_cm": [-10.9, 4.2, 4.6],
+      "location_cm": [-8.0, 2.8, 0.55],
       "axis_x": [-0.9272, 0.0, -0.3746],
       "axis_y": [0.0, -1.0, 0.0],
       "axis_z": [-0.3746, 0.0, 0.9272],
       "scale": [1.0, 1.0, 1.0],
-      "notes": "22-deg martial handshake cant in hand_r space. Seats right hand squarely on upper-middle leather grip (clears crossguard cleanly above thumb/index AND keeps pommel cleanly below pinky)."
+      "notes": "22-deg martial handshake cant in hand_r space, seated in curled-palm center (-8.0, +2.8, +0.55) leaving one snug thumb-width (~1.5cm) between gloved index finger and crossguard ferrule."
     },
     "shield_l_socket": {
       "archetype": "Strapped_Forearm_Shield",

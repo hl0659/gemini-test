@@ -58,23 +58,23 @@
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; `.agents/rules/*` archived to `docs/archive/agents_v1/`).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
-- [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Unverified: needs PC run); Logic/Render
+- [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
       filter split still to do.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
 apart when hit — and wants to play again.
 - [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on `shield_hand_l_socket` (Checked),
-      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired into `WeaponDataAsset` (Checked),
-      Phase 1 grip measurement + fail self-test (Checked). **Open blocker (needs Hayden call):** 3P hip-level mocap clips sit
-      below 1P camera framing; awaiting high-guard mocap vs 1P hand-IK decision + Hayden PIE sign-off.
+      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired + root-locked + sweep-direction checked (Checked),
+      Phase 1 grip measurement + 1 cm threshold-crossing self-test + palm-centered 4-finger grip (`-3.4 mm`) (Checked), local-only 1P Two-Bone IK view layer (`FAshen1PGuardPose`)
+      tuned to VT2 reference (Checked). Hayden PIE 2026-12-06: thumb/framing now OK; **open: fingers don't squeeze the grip**
+      (contact solve, Claude) + live PIE sign-off.
       **Known bug (Hayden PIE 2026-12-06, screenshot in chat):** looking down with weapons drawn puts the camera inside the
       gambeson collar/chest (screen filled by cloth). Fold into the 1P view layer: camera near-clip/forward offset or
       local-viewer-only collar/neck hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
-      tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ f5cda91: `tools/run_checks.ps1` →
-      `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; review fixes 5efb338 Unverified; combat feel needs
-      Hayden; clip-timestamp timing deferred to A2)* telemetry;
+      tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
+      `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
       per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
       "way too easy"); phase timing from authored per-clip timestamps at PlayRate 1.0; hit traces return the real bone
