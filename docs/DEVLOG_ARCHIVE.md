@@ -819,3 +819,31 @@ Needs from Hayden:
 
 Next step:
 - Per Hayden's call above.
+
+---
+
+## 2026-12-06 — Claude — A0 finger contact solve (squeeze the grip)   (branch: claude/elegant-brahmagupta-jjtxq6, merges gemini/a0-1p-framing @ da58083)
+
+Status: Unverified
+
+Hayden PIE (after Gemini's thumb/framing work): framing and thumb now OK; **only issue: fingers aren't squeezing the weapon.**
+
+Changed:
+- `AshenAnimInstance.cpp/.h`: SwordGrip/ShieldGrip index–pinky curls are solved per frame. Each joint is scanned from the authored curl
+  −15° to +50° in 2.5° steps, proximal to distal, and keeps the first angle where the finger capsule touches the grip cylinder.
+  Grip comes from `weapon_r_socket` / `shield_hand_l_socket`. Thumb uses the profile. A missing socket gives a warning and the fixed profile.
+- `AshenWorldTests.cpp` (A0GripAndReadability): asserts runtime grip shapes == `socket_contract.json` and both contacts resolve;
+  `max_grip_mm` / `max_shield_mm` now exclude the thumb so they mean "wrapping finger floats off the grip". **Measurement change, flagged.**
+
+Checked (command → result):
+- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - … 22 listed tests, 0 problems`
+
+Not checked:
+- Compiles, tests, how it looks: needs a PC build. No gate on `max_grip_mm` yet (INFRA #3 proposed ≤ 4.5 mm; set it from the first real numbers).
+
+Needs from Hayden:
+- One PIE look at the right hand (idle + a swing) once Gemini has built it.
+
+Next step:
+- Gemini: build, run A0GripAndReadability, and report per-clip `min_grip_mm` / `max_grip_mm` before and after, plus a well-lit close-up of the right hand.
+  If fingers clip into the hilt (`min_grip_mm` worse than −3.4), loosen `TightenDeg` or report it. Don't tune past 2 attempts.

@@ -1,0 +1,109 @@
+units("cm")
+
+# Arming sword (Oakeshott Type XII-ish), one-handed. Milestone A test weapon (docs/SCOPE_DECISIONS.md).
+# Socket contract (weapon_r_socket): origin = primary grip centre, +Z = blade tip, +X = striking edge,
+# crossguard base at Z = +7.5 cm. Overall ~95.8 cm: blade 77 cm, grip 11.4 cm, wheel pommel.
+# Grip is oversized on purpose (~4.2 x 3.5 cm): John is 193 cm, and a real-world 3.3 cm grip let his fingertips
+# curl into his palm (Hayden-approved grip pose, 2026-12-06). Blade, guard and pommel keep real proportions.
+
+# ------------------------------------------------------------------
+# 1. BLADE (Z = 9.0 .. 86.0 cm), lenticular section with a fuller over the first ~60%
+# ------------------------------------------------------------------
+def blade_ring(hw, ht, fd) = [
+    (hw, 0),
+    (hw * 0.52, ht * 0.68),
+    (hw * 0.22, ht * 1.04),
+    (0, ht - fd),
+    (-hw * 0.22, ht * 1.04),
+    (-hw * 0.52, ht * 0.68),
+    (-hw, 0),
+    (-hw * 0.52, -ht * 0.68),
+    (-hw * 0.22, -ht * 1.04),
+    (0, -(ht - fd)),
+    (hw * 0.22, -ht * 1.04),
+    (hw * 0.52, -ht * 0.68)
+]
+
+blade = loft([
+    ( 9.0, blade_ring(2.55, 0.36, 0.10)),
+    (12.0, blade_ring(2.50, 0.35, 0.12)),
+    (25.0, blade_ring(2.32, 0.31, 0.13)),
+    (40.0, blade_ring(2.12, 0.27, 0.12)),
+    (52.0, blade_ring(1.95, 0.24, 0.08)),
+    (58.0, blade_ring(1.86, 0.22, 0.00)),
+    (68.0, blade_ring(1.62, 0.20, 0.00)),
+    (76.0, blade_ring(1.25, 0.17, 0.00)),
+    (81.0, blade_ring(0.82, 0.14, 0.00)),
+    (84.5, blade_ring(0.36, 0.10, 0.00)),
+    (86.0, blade_ring(0.05, 0.04, 0.00))
+]) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_ForgedSteel", color=(0.48, 0.49, 0.52), metallic=0.96, roughness=0.24)
+
+# ------------------------------------------------------------------
+# 2. STRAIGHT CROSSGUARD (19 cm span, Z = 7.5 .. 9.3), slightly flared tips
+# ------------------------------------------------------------------
+# Lofted along local Z, then rot(0,90,0) maps loft Z -> world X and ring -X -> world Z.
+def guard_oct(zm, hy, hz) = [
+    (-(zm - hz * 0.68),  hy),
+    (-(zm - hz),         hy * 0.68),
+    (-(zm - hz),        -hy * 0.68),
+    (-(zm - hz * 0.68), -hy),
+    (-(zm + hz * 0.68), -hy),
+    (-(zm + hz),        -hy * 0.68),
+    (-(zm + hz),         hy * 0.68),
+    (-(zm + hz * 0.68),  hy)
+]
+
+crossguard = loft([
+    (-9.5, guard_oct(8.4, 0.50, 0.50)),
+    (-9.1, guard_oct(8.4, 0.78, 0.74)),
+    (-8.2, guard_oct(8.4, 0.60, 0.58)),
+    (-3.0, guard_oct(8.4, 0.68, 0.66)),
+    (-2.4, guard_oct(8.4, 1.45, 0.90)),
+    ( 0.0, guard_oct(8.4, 1.55, 0.90)),
+    ( 2.4, guard_oct(8.4, 1.45, 0.90)),
+    ( 3.0, guard_oct(8.4, 0.68, 0.66)),
+    ( 8.2, guard_oct(8.4, 0.60, 0.58)),
+    ( 9.1, guard_oct(8.4, 0.78, 0.74)),
+    ( 9.5, guard_oct(8.4, 0.50, 0.50))
+]) | rot(0, 90, 0) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.38)
+
+# ------------------------------------------------------------------
+# 3. OVAL LEATHER-WRAPPED GRIP (Z = -3.8 .. +7.6, ~4.2 x 3.5 cm), oval long axis along the edge (X)
+# ------------------------------------------------------------------
+def oval_ring(rx, ry, n=20) = [(rx * cos(2 * pi * k / n), ry * sin(2 * pi * k / n)) for k in range(n)]
+
+def grip_station(i) = (
+    -3.8 + (i / 16) * 11.4,
+    oval_ring(
+        2.08 * (0.88 + 0.14 * sin(pi * (i / 16))) * (1.0 + 0.022 * sin((i / 16) * 16.0 * pi)),
+        1.69 * (0.88 + 0.14 * sin(pi * (i / 16))) * (1.0 + 0.022 * sin((i / 16) * 16.0 * pi))
+    )
+)
+
+grip = loft([grip_station(i) for i in range(17)]) | smooth(angle=45, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WornLeather", color=(0.09, 0.06, 0.04), metallic=0.0, roughness=0.62)
+
+# ------------------------------------------------------------------
+# 4. WHEEL POMMEL (centre Z = -6.8, Ø 5.9 cm, disc faces the blade flats) + ferrule
+# ------------------------------------------------------------------
+_wheel = revolve([
+    (0.05, -1.70),
+    (0.70, -1.65),
+    (1.10, -1.35),
+    (2.30, -1.15),
+    (2.85, -0.70),
+    (2.95,  0.00),
+    (2.85,  0.70),
+    (2.30,  1.15),
+    (1.10,  1.35),
+    (0.70,  1.65),
+    (0.05,  1.70)
+], segs=28) | rot(90, 0, 0) | move(0, 0, -6.8)
+
+_ferrule = loft([
+    (-4.3, oval_ring(1.69, 1.40)),
+    (-4.0, oval_ring(1.98, 1.63)),
+    (-3.4, oval_ring(1.98, 1.63)),
+    (-3.1, oval_ring(1.82, 1.50))
+])
+
+pommel = _wheel | add(_ferrule) | smooth(angle=36, weighted=true) | unwrap(angle=45, margin=0.01) | mat("MI_Ashen_WroughtIron", color=(0.08, 0.08, 0.09), metallic=0.90, roughness=0.38)

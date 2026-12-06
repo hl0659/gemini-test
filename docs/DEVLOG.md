@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-12-06 — Claude — A0 arming sword + hand-posed grip in Blender   (branch: claude/scope-cut-milestone-a)
+
+Status: Hayden-approved (grip pose in Blender, palm-side view); not yet in UE
+
+Changed:
+- `tools/forma/build_arming_sword.forma` → `ArtSource/Forma/SM_Weapon_ArmingSword_01.glb`: 95.8 cm arming sword; grip oversized
+  to ~4.24 x 3.45 cm because John's fingers (knuckle..tip ~9-10.6 cm) are longer than a 3.3 cm grip's circumference.
+- `tools/blender/ashen_grip_wrap.py`: the approved workflow - Hayden places the handle, each finger wraps base→tip
+  (joint closes until the NEXT segment lands), ring/pinky pressed ~3-4 mm into neighbours. Helpers in
+  `ashen_grip_solver.py`; `ashen_grip_guard.py` = live "solid hand" readout for manual posing.
+- `tools/blender/grip_placements.json`, `grip_reference_poses.json`: approved placement + pose `step6_four_fingers_pressed`.
+
+Checked (command → result):
+- `forma-3d eval --strict --scene` → `OK parts=4`, all parts watertight, 0 non-manifold edges.
+
+Not checked:
+- UE import, FBX round trip of the pose onto `SK_Ashen_MetaHuman`, in-game look. `socket_contract.json` grip_shapes still
+  describe the longsword (radius 1.7) - update when the arming sword replaces it on `weapon_r_socket`.
+
+Known problems / still broken:
+- Physics-squeeze and automatic grip search approaches failed (fingers hooked or closed backwards); abandoned.
+  `tools/blender/ashen_grip_physics.py` left untracked, not committed.
+
+Needs from Hayden:
+- Nothing; next is exporting the pose to UE.
+
+Next step:
+- Export the grip pose as a 1-frame animation, layer it onto the finger bones in `UAshenAnimInstance` (applied after
+  the metacarpal reset), place `weapon_r_socket` from `weapon_matrix_in_hand_space`, delete the curl table.
+
+---
+
 ## 2026-12-06 — Claude — Record Milestone A scope cut in repo docs   (branch: gemini/a0-1p-ready-presentation, uncommitted)
 
 Status: Unverified (docs only)
@@ -60,29 +92,3 @@ Next step:
 - Claude: cold-review `gemini/a0-1p-framing` (1P view layer, root-lock, isolated sweep test) and propose/implement a clean fix for the right-hand thumb pose (or approve parking thumb micro-pose for A2/A3 authored clips).
 
 ---
-
-## 2026-12-06 — Claude — A0 finger contact solve (squeeze the grip)   (branch: claude/elegant-brahmagupta-jjtxq6, merges gemini/a0-1p-framing @ da58083)
-
-Status: Unverified
-
-Hayden PIE (after Gemini's thumb/framing work): framing and thumb now OK; **only issue: fingers aren't squeezing the weapon.**
-
-Changed:
-- `AshenAnimInstance.cpp/.h`: SwordGrip/ShieldGrip index–pinky curls are solved per frame. Each joint is scanned from the authored curl
-  −15° to +50° in 2.5° steps, proximal to distal, and keeps the first angle where the finger capsule touches the grip cylinder.
-  Grip comes from `weapon_r_socket` / `shield_hand_l_socket`. Thumb uses the profile. A missing socket gives a warning and the fixed profile.
-- `AshenWorldTests.cpp` (A0GripAndReadability): asserts runtime grip shapes == `socket_contract.json` and both contacts resolve;
-  `max_grip_mm` / `max_shield_mm` now exclude the thumb so they mean "wrapping finger floats off the grip". **Measurement change, flagged.**
-
-Checked (command → result):
-- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - … 22 listed tests, 0 problems`
-
-Not checked:
-- Compiles, tests, how it looks: needs a PC build. No gate on `max_grip_mm` yet (INFRA #3 proposed ≤ 4.5 mm; set it from the first real numbers).
-
-Needs from Hayden:
-- One PIE look at the right hand (idle + a swing) once Gemini has built it.
-
-Next step:
-- Gemini: build, run A0GripAndReadability, and report per-clip `min_grip_mm` / `max_grip_mm` before and after, plus a well-lit close-up of the right hand.
-  If fingers clip into the hilt (`min_grip_mm` worse than −3.4), loosen `TightenDeg` or report it. Don't tune past 2 attempts.
