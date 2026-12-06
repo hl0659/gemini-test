@@ -174,9 +174,9 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson")
 	bool bEnable1PViewLayer = true;
 
-	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (VT2 lower-right corner framing). */
+	/** Camera-space (+X forward, +Y right, +Z up) hand_r guard target at Idle (fist half off bottom-right edge). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
-	FVector RightHandIdleTargetCm = FVector(39.f, 37.5f, -24.f);
+	FVector RightHandIdleTargetCm = FVector(39.f, 38.f, -25.f);
 
 	/** Camera-space hand_l guard target at Idle (VT2 tucked far-left shield, right edge ~22% screen width). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
@@ -197,12 +197,12 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
 	FVector LeftElbowPoleCamCm = FVector(2.f, -60.f, -50.f);
 
-	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (VT2 angled outward-up blade + crossguard). */
+	/** Desired weapon_r_socket blade (+Z) and cutting-edge (+X) directions in camera space (ready combat grip: edge toward enemy, back of fist toward camera, top leaning inward). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeUpCam = FVector(0.24f, 0.46f, 0.85f);
+	FVector RightBladeUpCam = FVector(0.25f, -0.20f, 0.95f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector RightBladeEdgeCam = FVector(0.76f, -0.64f, 0.12f);
+	FVector RightBladeEdgeCam = FVector(0.90f, 0.20f, -0.35f);
 
 	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 tucked left-flank angle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")

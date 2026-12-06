@@ -2524,19 +2524,43 @@ namespace AshenPIETestInternal
 				if (VX <= 0 || VY <= 0) { return; }
 				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
 				const FTransform ShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
+				const FVector HiltW     = WeapXf.GetLocation();
 				const FVector BladeMidW = WeapXf.TransformPosition(FVector(0.f, 0.f, 45.f));
 				const FVector BladeTipW = WeapXf.TransformPosition(FVector(0.f, 0.f, 90.f));
 				const FVector ShieldCtrW = ShldXf.TransformPosition(FVector(0.f, 0.f, 10.f));
-				FVector2D SBladeMid, SBladeTip, SShield;
+				FVector2D SHilt, SBladeMid, SBladeTip, SShield;
+				const bool bH  = PC->ProjectWorldLocationToScreen(HiltW, SHilt, true);
 				const bool bBM = PC->ProjectWorldLocationToScreen(BladeMidW, SBladeMid, true);
 				const bool bBT = PC->ProjectWorldLocationToScreen(BladeTipW, SBladeTip, true);
 				const bool bSH = PC->ProjectWorldLocationToScreen(ShieldCtrW, SShield, true);
 				auto InBounds = [&](bool bOk, const FVector2D& P) { return bOk && P.X >= 0.f && P.X <= VX && P.Y >= 0.f && P.Y <= VY; };
-				UE_LOG(LogTemp, Display, TEXT("[A0_1P_FRAME] %s: BladeMid=(%.2f,%.2f,on=%d) BladeTip=(%.2f,%.2f,on=%d) Shield=(%.2f,%.2f,on=%d)"),
+
+				// Claude presentation metrics (CLAUDE_NOTE_1P_GRIP_PRESENTATION.md):
+				// 1) palm_facing_cam: dot(hand_r +Y palm normal, dir palm->cam); inspect > 0, ready target < -0.3
+				// 2) blade_lean_inward: screen-space X of blade tip moves inward toward screen center vs hilt
+				// 3) grip_depth_cm: distance from palm center (mid of middle_metacarpal_r..middle_01_r) to grip axis
+				FVector CamLoc;
+				FRotator CamRot;
+				PC->GetPlayerViewPoint(CamLoc, CamRot);
+				const FTransform HandRW = BodyM->GetBoneTransform(BodyM->GetBoneIndex(TEXT("hand_r")));
+				const FVector PalmNormalW = HandRW.GetUnitAxis(EAxis::Y).GetSafeNormal();
+				const FVector PalmCtrW = (BodyM->GetBoneIndex(TEXT("middle_metacarpal_r")) != INDEX_NONE && BodyM->GetBoneIndex(TEXT("middle_01_r")) != INDEX_NONE)
+					? 0.5f * (BodyM->GetBoneLocation(TEXT("middle_metacarpal_r"), EBoneSpaces::WorldSpace) + BodyM->GetBoneLocation(TEXT("middle_01_r"), EBoneSpaces::WorldSpace))
+					: HandRW.GetLocation();
+				const float PalmFacingCam = FVector::DotProduct(PalmNormalW, (CamLoc - PalmCtrW).GetSafeNormal());
+				const float BladeScreenDx = (bH && bBM) ? ((SBladeMid.X - SHilt.X) / VX) : 0.f;
+				const bool bBladeLeanInward = (BladeScreenDx < 0.f);
+				const FVector GripA = WeapXf.TransformPosition(Contract.GripStartCm);
+				const FVector GripB = WeapXf.TransformPosition(Contract.GripEndCm);
+				const FVector ClosestOnAxis = FMath::ClosestPointOnSegment(PalmCtrW, GripA, GripB);
+				const float GripDepthCm = FVector::Dist(PalmCtrW, ClosestOnAxis);
+
+				UE_LOG(LogTemp, Display, TEXT("[A0_1P_FRAME] %s: BladeMid=(%.2f,%.2f,on=%d) BladeTip=(%.2f,%.2f,on=%d) Shield=(%.2f,%.2f,on=%d) | palm_facing_cam=%.2f (target<-0.3) blade_lean_inward=%d (dx=%.3f) grip_depth_cm=%.2f"),
 					Label,
 					SBladeMid.X / VX, SBladeMid.Y / VY, InBounds(bBM, SBladeMid) ? 1 : 0,
 					SBladeTip.X / VX, SBladeTip.Y / VY, InBounds(bBT, SBladeTip) ? 1 : 0,
-					SShield.X / VX, SShield.Y / VY, InBounds(bSH, SShield) ? 1 : 0);
+					SShield.X / VX, SShield.Y / VY, InBounds(bSH, SShield) ? 1 : 0,
+					PalmFacingCam, bBladeLeanInward ? 1 : 0, BladeScreenDx, GripDepthCm);
 			};
 			auto AimExternal = [&](const FVector& CamPos, const FVector& LookAt, float Fov = 38.f)
 			{
