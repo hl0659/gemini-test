@@ -63,9 +63,9 @@
 Goal: Hayden plays ~10 minutes in one dungeon with a 1h sword + 2 basic spells against varied, smart enemies that come
 apart when hit — and wants to play again.
 - [ ] **A0 — Finish character readability (old Commit 4, trimmed):** shield/off-hand grip on `shield_hand_l_socket` (Checked),
-      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired + sweep-direction checked (Checked),
-      Phase 1 grip measurement + 1 cm threshold-crossing self-test (Checked), local-only 1P Two-Bone IK view layer (`FAshen1PGuardPose`)
-      implemented + 3 guard-height stills captured (Checked). **Needs Hayden:** pick Low / Mid / High guard height + live PIE sign-off.
+      forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired + root-locked + sweep-direction checked (Checked),
+      Phase 1 grip measurement + 1 cm threshold-crossing self-test + palm-centered 4-finger grip (`-3.4 mm`) (Checked), local-only 1P Two-Bone IK view layer (`FAshen1PGuardPose`)
+      tuned to VT2 reference (Checked). **Open:** right-hand thumb pose (hit 2-attempt cap; handed to Claude for fresh eyes on `gemini/a0-1p-framing`) + live PIE sign-off.
 - [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Checked on PC @ ba87501 incl. review fixes 5efb338: `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; combat feel needs Hayden; clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
       per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
