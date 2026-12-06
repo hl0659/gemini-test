@@ -66,6 +66,9 @@ apart when hit — and wants to play again.
       forearm twist under Mutable + analytical swing-twist (Checked), `A_John_Combat_*` wired into `WeaponDataAsset` (Checked),
       Phase 1 grip measurement + fail self-test (Checked). **Open blocker (needs Hayden call):** 3P hip-level mocap clips sit
       below 1P camera framing; awaiting high-guard mocap vs 1P hand-IK decision + Hayden PIE sign-off.
+      **Known bug (Hayden PIE 2026-12-06, screenshot in chat):** looking down with weapons drawn puts the camera inside the
+      gambeson collar/chest (screen filled by cloth). Fold into the 1P view layer: camera near-clip/forward offset or
+      local-viewer-only collar/neck hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
 - [ ] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Checked on PC @ f5cda91: `tools/run_checks.ps1` →
       `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; review fixes 5efb338 Unverified; combat feel needs
       Hayden; clip-timestamp timing deferred to A2)* telemetry;
