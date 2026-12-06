@@ -26,3 +26,12 @@ Add to `A0GripAndReadability`, idle + block, 1P camera:
 - `grip_depth_cm` = distance from the palm centre (mid `middle_metacarpal_r`) to the grip axis; report it, gate later.
 Then one still per change for Hayden. Two-attempt cap applies. If it still reads as "inspect" after that, the clip pose
 itself is the limit and high-guard idle mocap (A2) is the fix.
+
+## Correction (Claude, 2026-12-05, after Hayden's PIE shot of attempt 1)
+Attempt 1 (`2fcb1c2`) followed the table above and was wrong on two rows. The VT2 ref shows:
+- **Blade facing:** flat + crossguard toward the camera (crossguard runs across the screen), not edge-on. Edge-forward made the blade a thin pole.
+- **Blade lean:** top leans **out**, exiting the right edge ~25–35% from the top, not inward. Inward made it cross the view.
+- **Hand:** gauntlet in the bottom-right corner, on screen; forearm comes from lower-left (back of fist toward camera).
+Attempt 2 (data only): `RightBladeUpCam (0.10,0.35,0.93)`, `RightBladeEdgeCam (0.25,0.90,-0.36)`,
+`RightHandIdleTargetCm (34,27,-15)`, `RightElbowPoleCamCm (5,22,-60)`. Expected: `palm_facing_cam ≈ -0.4`,
+`blade_lean_inward = 0`. This is the 2nd attempt: if Hayden still rejects it, stop and go to an authored idle pose.

@@ -2537,7 +2537,7 @@ namespace AshenPIETestInternal
 
 				// Claude presentation metrics (CLAUDE_NOTE_1P_GRIP_PRESENTATION.md):
 				// 1) palm_facing_cam: dot(hand_r +Y palm normal, dir palm->cam); inspect > 0, ready target < -0.3
-				// 2) blade_lean_inward: screen-space X of blade tip moves inward toward screen center vs hilt
+				// 2) blade_lean_inward: screen-space X of blade tip moves inward toward screen center vs hilt (VT2 ref target = 0: blade leans OUT to the right edge)
 				// 3) grip_depth_cm: distance from palm center (mid of middle_metacarpal_r..middle_01_r) to grip axis
 				FVector CamLoc;
 				FRotator CamRot;
