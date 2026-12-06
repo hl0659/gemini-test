@@ -91,6 +91,13 @@ void UAshenCombatComponent::ResetCombatState()
 	QueuedAttack = EAshenAttackVector::None;
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
+	bHasLockedSweepAim = false;
+	PoiseRemaining = 0.f;
+	RecentFlinchTimes.Reset();
+	ConsecutiveFlinches = 0;
+	bTellStartedThisSwing = false;
+	TellStartWorldTime = -1.f;
+	Telemetry = FAshenCombatTelemetry();
 	if (Attributes)
 	{
 		Attributes->SetHealth(Attributes->GetMaxHealth());
@@ -212,6 +219,11 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		}
 	}
 
+	if (PoiseRemaining > 0.f)
+	{
+		PoiseRemaining = FMath::Max(0.f, PoiseRemaining - DeltaTime);
+	}
+
 	// Hitstop micro-freeze (pauses swing progression briefly on impact for tactile weight)
 	if (HitstopTimer > 0.f)
 	{
@@ -256,6 +268,12 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	if (CurrentPhase == EAshenCombatPhase::Windup)
 	{
 		PhaseElapsed += ActionDt;
+
+		if (!bTellStartedThisSwing && IsInParryableTell() && GetWorld())
+		{
+			bTellStartedThisSwing = true;
+			TellStartWorldTime = GetWorld()->GetTimeSeconds();
+		}
 
 		if (bUsingComboGraphAttack && EquippedWeapon)
 		{
@@ -624,8 +642,7 @@ bool UAshenCombatComponent::BeginComboNode(int32 NodeIndex, int32 OriginNodeInde
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
 
-	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
-	PhaseDuration = Node->WindupTime / FMath::Max(0.25f, SpeedMult);
+	PhaseDuration = ComputeWindupDuration(Node->WindupTime);
 	TransitionPhase(EAshenCombatPhase::Windup);
 	return true;
 }
@@ -660,8 +677,7 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 	bIsHeavyAttack = true;
 	bPendingHeavyPromotion = false;
 
-	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
-	PhaseDuration = HeavyNode->WindupTime / FMath::Max(0.25f, SpeedMult);
+	PhaseDuration = ComputeWindupDuration(HeavyNode->WindupTime);
 
 	SyncCombatTags();
 	OnCombatPhaseChanged.Broadcast(EAshenCombatPhase::Windup, CurrentAttack);
@@ -718,8 +734,7 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
 
-	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
-	PhaseDuration = Profile.WindupTime / FMath::Max(0.25f, SpeedMult);
+	PhaseDuration = ComputeWindupDuration(Profile.WindupTime);
 	TransitionPhase(EAshenCombatPhase::Windup);
 }
 
@@ -731,6 +746,7 @@ void UAshenCombatComponent::StartBlock()
 	}
 
 	bBlockButtonHeld = true;
+	NoteSelfAction();
 
 	// Vermintide Block-Cancel: cleanly cancel out of Idle, any Windup (including Heavy charge!), or Recovery (>= 20%)!
 	const bool bCanBlockCancel =
@@ -1149,10 +1165,43 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		// telegraphed parryable swings; Heavy blows, Shield Bash/Push, and Overheads still interrupt cleanly!
 		const bool bHasSwingPoise = (CurrentPhase == EAshenCombatPhase::Active)
 			|| (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.50f);
-		if (!bHasSwingPoise || HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead)
+		const bool bForcefulHit = HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead;
+		if (!bHasSwingPoise || bForcefulHit)
 		{
-			const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
-			TriggerStagger(FlinchDur, false, TEXT(""));
+			// A1 poise: light hits may not flinch this archetype at all, and the flinch budget stops light-spam stunlock.
+			// Heavies/guard-breaks always flinch; posture breaks are handled above and are never absorbed.
+			const bool bLightHit = !bForcefulHit;
+			bool bAbsorbed = false;
+			if (bLightHit && !bLightHitsFlinch)
+			{
+				bAbsorbed = true;
+			}
+			else if (bLightHit && PoiseRemaining > 0.f)
+			{
+				bAbsorbed = true;
+			}
+			else if (bLightHit && ConsumeFlinchBudget(HitInfo.Attacker))
+			{
+				bAbsorbed = true;
+			}
+
+			if (bAbsorbed)
+			{
+				Telemetry.HitsAbsorbedByPoise++;
+				ConsecutiveFlinches = 0; // The flinch chain is broken
+			}
+			else
+			{
+				const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
+				TriggerStagger(FlinchDur, false, TEXT(""));
+				if (GetWorld())
+				{
+					RecentFlinchTimes.Add(GetWorld()->GetTimeSeconds());
+				}
+				Telemetry.FlinchesTaken++;
+				ConsecutiveFlinches++;
+				Telemetry.MaxConsecutiveFlinches = FMath::Max(Telemetry.MaxConsecutiveFlinches, ConsecutiveFlinches);
+			}
 		}
 	}
 
@@ -1164,6 +1213,43 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 {
 	CurrentPhase = NewPhase;
 	PhaseElapsed = 0.f;
+
+	if (NewPhase == EAshenCombatPhase::Windup)
+	{
+		Telemetry.AttacksStarted++;
+		bTellStartedThisSwing = false;
+		TellStartWorldTime = -1.f;
+		bHasLockedSweepAim = false;
+		NoteSelfAction();
+	}
+	else if (NewPhase == EAshenCombatPhase::Active)
+	{
+		if (bTellStartedThisSwing && GetWorld())
+		{
+			const float Lead = GetWorld()->GetTimeSeconds() - TellStartWorldTime;
+			Telemetry.LastTellToActiveSeconds = Lead;
+			Telemetry.MinTellToActiveSeconds = (Telemetry.MinTellToActiveSeconds < 0.f) ? Lead : FMath::Min(Telemetry.MinTellToActiveSeconds, Lead);
+		}
+		else
+		{
+			Telemetry.LastTellToActiveSeconds = -1.f;
+		}
+
+		// AI swings (CombatTargetActor set) lock their aim now: the strike commits to where the target was when the
+		// blade started moving. Player swings keep following the camera (no target actor).
+		bHasLockedSweepAim = false;
+		const AActor* OwnerActor = GetOwner();
+		const AActor* Target = CombatTargetActor.Get();
+		if (OwnerActor && Target)
+		{
+			FVector EyeLoc;
+			FRotator EyeRot;
+			OwnerActor->GetActorEyesViewPoint(EyeLoc, EyeRot);
+			const FVector ToTarget = (Target->GetActorLocation() + FVector(0.f, 0.f, 22.f)) - EyeLoc;
+			LockedSweepAim = ToTarget.IsNearlyZero() ? EyeRot : ToTarget.Rotation();
+			bHasLockedSweepAim = true;
+		}
+	}
 
 	if (EquippedWeapon && CurrentAttack != EAshenAttackVector::None)
 	{
@@ -1311,13 +1397,10 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	FRotator EyeRot;
 	OwnerChar->GetActorEyesViewPoint(EyeLoc, EyeRot);
 
-	if (AActor* Target = CombatTargetActor.Get())
+	// Use the aim locked at Active start (not a per-tick re-aim at the target), so sidesteps during the swing work.
+	if (bHasLockedSweepAim)
 	{
-		const FVector ToTarget = (Target->GetActorLocation() + FVector(0.f, 0.f, 22.f)) - EyeLoc;
-		if (!ToTarget.IsNearlyZero())
-		{
-			EyeRot = ToTarget.Rotation();
-		}
+		EyeRot = LockedSweepAim;
 	}
 
 	FVector LocalDir = FVector::ForwardVector;
@@ -1385,6 +1468,13 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	{
 		return;
 	}
+
+	// The enemy capsule (Pawn) is usually reported before the skeletal mesh, and only the first hit per actor counts.
+	// Put hits that carry a real bone first so HitBoneName (dismemberment zones, hit reactions) isn't NAME_None.
+	Hits.StableSort([](const FHitResult& A, const FHitResult& B)
+	{
+		return A.BoneName != NAME_None && B.BoneName == NAME_None;
+	});
 
 	for (const FHitResult& Hit : Hits)
 	{
@@ -1628,6 +1718,85 @@ void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>&
 		const FRotator Rot = ImpactNormal.IsNearlyZero() ? FRotator::ZeroRotator : ImpactNormal.GetSafeNormal().Rotation();
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
+}
+
+bool UAshenCombatComponent::IsInParryableTell() const
+{
+	if (CurrentPhase == EAshenCombatPhase::Active)
+	{
+		return true;
+	}
+	if (CurrentPhase != EAshenCombatPhase::Windup)
+	{
+		return false;
+	}
+	// Fixed lead before the strike when configured (enemies); legacy windup fraction otherwise (player).
+	return (TellLeadSeconds > 0.f) ? (GetWindupRemaining() <= TellLeadSeconds) : (GetPhaseAlpha() >= 0.45f);
+}
+
+float UAshenCombatComponent::ComputeWindupDuration(float AuthoredWindupSeconds) const
+{
+	// Single attack-speed scaling (Dexterity), then a floor so the full tell lead plus a short anticipation always fits.
+	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+	const float Scaled = AuthoredWindupSeconds / FMath::Max(0.25f, SpeedMult);
+	constexpr float MinAnticipationBeforeTell = 0.12f;
+	return (TellLeadSeconds > 0.f) ? FMath::Max(Scaled, TellLeadSeconds + MinAnticipationBeforeTell) : Scaled;
+}
+
+void UAshenCombatComponent::ConfigureTimingAndPoise(float InTellLeadSeconds, bool bInLightHitsFlinch, int32 InFlinchBudget, float InFlinchWindowSeconds, float InPoiseSeconds)
+{
+	TellLeadSeconds = FMath::Max(0.f, InTellLeadSeconds);
+	bLightHitsFlinch = bInLightHitsFlinch;
+	FlinchBudget = FMath::Max(0, InFlinchBudget);
+	FlinchWindowSeconds = FMath::Max(0.f, InFlinchWindowSeconds);
+	PoiseSeconds = FMath::Max(0.f, InPoiseSeconds);
+	PoiseRemaining = 0.f;
+	RecentFlinchTimes.Reset();
+}
+
+int32 UAshenCombatComponent::GetRecentFlinchCount() const
+{
+	if (!GetWorld())
+	{
+		return 0;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	int32 Count = 0;
+	for (const float T : RecentFlinchTimes)
+	{
+		if (Now - T <= FlinchWindowSeconds)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void UAshenCombatComponent::NoteSelfAction()
+{
+	ConsecutiveFlinches = 0;
+}
+
+bool UAshenCombatComponent::ConsumeFlinchBudget(AActor* Attacker)
+{
+	if (FlinchBudget <= 0 || !GetWorld())
+	{
+		return false; // Unlimited flinches (legacy / player default)
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	RecentFlinchTimes.RemoveAll([this, Now](float T) { return Now - T > FlinchWindowSeconds; });
+	if (RecentFlinchTimes.Num() < FlinchBudget)
+	{
+		return false; // Budget left: this hit flinches normally
+	}
+
+	// Budget spent: shrug this hit off and gain poise for a moment.
+	PoiseRemaining = PoiseSeconds;
+	RecentFlinchTimes.Reset();
+	Telemetry.PoiseTriggers++;
+	RecordCombatEvent(TEXT("UNSHAKEN"));
+	OnPoiseTriggered.Broadcast(Attacker);
+	return true;
 }
 
 float UAshenCombatComponent::GetPhaseAlpha() const

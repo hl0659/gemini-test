@@ -102,6 +102,37 @@ struct ASHENCOMBAT_API FAshenDuelWaveConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|AI")
 	float AggressiveCloseChance = 0.20f;
 
+	// --- Honest timing & poise (Milestone A1) ---
+	/** Seconds between the parry tell (glint/HUD) and the strike becoming Active. Fixed lead, not a windup fraction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Timing", meta = (ClampMin = "0.0"))
+	float TellLeadSeconds = 0.42f;
+
+	/** Human-like delay before a reactive block/defence fires after the player starts a swing (uniform min..max). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Timing", meta = (ClampMin = "0.0"))
+	float ReactionDelayMin = 0.20f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Timing", meta = (ClampMin = "0.0"))
+	float ReactionDelayMax = 0.34f;
+
+	/** Extra reactive-block chance per flinch taken inside the flinch window ("block the combo you're eating"). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|AI")
+	float PressureBlockChancePerFlinch = 0.30f;
+
+	/** Light hits (non-heavy, non-overhead, non-guard-break) cause a flinch at all. False for elites/brutes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Poise")
+	bool bLightHitsFlinch = true;
+
+	/** Flinches allowed inside FlinchWindowSeconds before poise kicks in (0 = unlimited). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Poise", meta = (ClampMin = "0"))
+	int32 FlinchBudget = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Poise", meta = (ClampMin = "0.0"))
+	float FlinchWindowSeconds = 2.0f;
+
+	/** Seconds of flinch immunity once the budget is spent (heavies/posture breaks still land). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Poise", meta = (ClampMin = "0.0"))
+	float PoiseSeconds = 1.2f;
+
 	// --- Visual Distinction ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Visuals")
 	float MeshScale = 0.95f;

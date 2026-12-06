@@ -67,6 +67,39 @@ struct FAshenMeleeHitInfo
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FAshenHitImpactEvent, AActor* /*HitActor*/, const FHitResult& /*HitResult*/, bool /*bHeavy*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenCombatActionEvent, EAshenCombatPhase /*NewPhase*/, EAshenAttackVector /*AttackVector*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenReceivedHitEvent, const FAshenMeleeHitInfo& /*HitInfo*/, EAshenHitOutcome /*Outcome*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAshenPoiseTriggeredSignature, AActor* /*LastAttacker*/);
+
+/** Headless-checkable combat timing counters (Milestone A1 telemetry). Reset by ResetCombatState(). */
+USTRUCT(BlueprintType)
+struct FAshenCombatTelemetry
+{
+	GENERATED_BODY()
+
+	/** Attacks that reached Windup. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	int32 AttacksStarted = 0;
+
+	/** Seconds from parry-tell start to Active on the most recent swing (-1 = no tell this swing). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	float LastTellToActiveSeconds = -1.f;
+
+	/** Smallest tell-to-Active lead seen since reset (-1 = none yet). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	float MinTellToActiveSeconds = -1.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	int32 FlinchesTaken = 0;
+
+	/** Longest flinch chain: flinches in a row with no attack/block started and no hit shrugged off in between. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	int32 MaxConsecutiveFlinches = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	int32 HitsAbsorbedByPoise = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Telemetry")
+	int32 PoiseTriggers = 0;
+};
 
 /**
  * Core Melee Combat state machine supporting:
@@ -143,7 +176,21 @@ public:
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
 	bool IsDead() const { return bIsDead; }
 	bool IsInHitstop() const { return HitstopTimer > 0.f; }
-	bool IsInParryableTell() const { return (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.45f) || CurrentPhase == EAshenCombatPhase::Active; }
+	bool IsInParryableTell() const;
+	float GetWindupRemaining() const { return CurrentPhase == EAshenCombatPhase::Windup ? FMath::Max(0.f, PhaseDuration - PhaseElapsed) : 0.f; }
+
+	/** Effective windup after the single attack-speed scaling, floored so TellLeadSeconds always fits. */
+	float ComputeWindupDuration(float AuthoredWindupSeconds) const;
+
+	/** Configure honest timing + poise (enemies; player keeps defaults = legacy behaviour). */
+	void ConfigureTimingAndPoise(float InTellLeadSeconds, bool bInLightHitsFlinch, int32 InFlinchBudget, float InFlinchWindowSeconds, float InPoiseSeconds);
+
+	int32 GetRecentFlinchCount() const;
+	bool HasPoise() const { return PoiseRemaining > 0.f; }
+	const FAshenCombatTelemetry& GetTelemetry() const { return Telemetry; }
+
+	/** Fires when the flinch budget is spent and poise starts (AI uses it for a combo-breaker). */
+	FAshenPoiseTriggeredSignature OnPoiseTriggered;
 	FString GetLastCombatEventText() const { return LastEventText; }
 	float GetLastEventAge() const { return LastEventAge; }
 
@@ -215,6 +262,26 @@ protected:
 
 	FVector PrevSweepTipWorld = FVector::ZeroVector;
 	bool bHasPrevSweepTip = false;
+
+	// Strike aim is locked when Active begins so a sidestep during the swing actually dodges it.
+	FRotator LockedSweepAim = FRotator::ZeroRotator;
+	bool bHasLockedSweepAim = false;
+
+	// --- Honest timing & poise (A1). Defaults = legacy behaviour (player). ---
+	float TellLeadSeconds = 0.f;
+	bool bLightHitsFlinch = true;
+	int32 FlinchBudget = 0;
+	float FlinchWindowSeconds = 2.0f;
+	float PoiseSeconds = 1.2f;
+	float PoiseRemaining = 0.f;
+	TArray<float> RecentFlinchTimes;
+	int32 ConsecutiveFlinches = 0;
+	float TellStartWorldTime = -1.f;
+	bool bTellStartedThisSwing = false;
+	FAshenCombatTelemetry Telemetry;
+
+	void NoteSelfAction();
+	bool ConsumeFlinchBudget(AActor* Attacker);
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> HitActorsThisSwing;
