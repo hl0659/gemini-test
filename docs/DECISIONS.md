@@ -54,12 +54,17 @@ One one-handed sword, first person only, so the early gates test melee feel and 
   so only the first three fingers + thumb and crossguard sit in frame (pommel/pinky below bottom edge, straight wrist);
   empty left off-hand pulled back slightly less with thumb/index ridge angled up-inward. Brief off-hand brace on L1
   windup is approved before clearing out of frame during the slash.
-- **1P Combat Kinematics & Gate Thresholds (Hayden, 2026-12-07):** Author 1P sword swings (`L1`) and the kicking leg
-  in **body-driven FK** (`spine → clavicle → upperarm → lowerarm → hand` so the sword moves purely as a product of the
-  arm/hand; `thigh_l → calf_l → foot_l` so the knee straightens cleanly without an IK pole). Approved replacing the two
-  legacy IK guardrails (`Kick` `reach <= 0.975` → FK knee bend `<= 15°` at push/hold + planted right-leg reach `< 0.97`;
-  `L1` `hand_fwd <= 0.48 m` → elbow-before-wrist whip timing + blade-tip travel `>= 2.5×` hand travel + camera
-  clearance). Lock L1 + Kick in PIE before scaling to L2/L3/H1/Block/Push.
+- **1P Combat Kinematics & Gate Thresholds (Hayden, 2026-12-07):**
+  - **1P Sword Swings (T1 + T2, Hayden 2026-12-07):** Data-driven camera-space `FAshen1PSwingPath` recipes (`HandCam`,
+    `ElbowPoleCam`, `BladeUpCam`, `BladeEdgeCam`, centripetal Catmull-Rom + shortest-arc Slerp, path-only `0.96` reach
+    clamp, zero-lag direct weights, `0.10 s` interrupt fade-out) on `FAshenComboNode` drive local 1P right-arm IK while
+    the underlying 1P clip drives torso twist + off-hand brace/clear; **T2** samples the same `FAshen1PSwingPath` from
+    deterministic `FirstPersonCameraBaseWorldLocation` for server-safe Active hit sweeps so visible blade and hitbox
+    stay aligned (`<= 2°`). Heavy windup hold moved to `FAshenComboNode::HeavyApexHoldSeconds`. **T3 skipped:** 1P
+    `GuardIdle` stays clean and steady; `GripTightness` squeeze-on-windup/hit parked in Polish list.
+  - **1P Kick:** Remains authored in **body-driven FK on the kicking leg** (`thigh_l → calf_l → foot_l`, knee bend
+    `<= 15°` at push/hold, planted right-leg reach `< 0.97`, `foot_dorsi_deg = -16°` so boot sole presses flat forward).
+    Lock L1 + Kick in PIE before scaling `FAshen1PSwingPath` to L2/L3/H1–H3/Push/PushAttack/Block.
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.

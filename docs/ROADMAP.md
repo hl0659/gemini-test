@@ -88,10 +88,10 @@ slice (A3.5).
       clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
       +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
       A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
-      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked, awaiting Hayden live PIE sign-off): `LightSlash_L1`
-      2-o'clock cock-back + brief left-hand brace + wider diagonal cleave + low-arc recovery; `Kick` push peak aligned
-      to `0.18–0.30 s` Active window (`1.317 m`) + local-only `-7.5°` 1P camera pitch dip; scale to L2/L3/H1/Block/Push
-      after live PIE sign-off.
+      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked, awaiting Hayden live PIE sign-off): `LightSlash_L1` moved to
+      data-driven T1 `FAshen1PSwingPath` recipe + T2 unified server-safe hit sweep (`max_err=0.41 cm` in real PIE);
+      `Kick` push peak aligned to `0.18–0.30 s` Active window (`1.317 m`), flat-forward boot sole (`foot_dorsi=-16°`),
+      + local-only `-7.5°` 1P camera pitch dip; scale `FAshen1PSwingPath` to L2/L3/H1–H3/Push/Block after PIE sign-off.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
@@ -123,7 +123,8 @@ slice (A3.5).
 
 ## Polish list (not scheduled)
 - Gear mm-fit items from DEVLOG Session 31 (shield rear handle, crossguard seam/UVs, belt/scabbard, cuff flare),
-  replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`).
+  replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`),
+  `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07).
 
 ## Open questions for Hayden
 - None blocking Milestone A right now (flag commits `5d97419`/`07c20f4`, Battle Surge tuning, and A1.5 render-and-critique workflow approved 2026-12-06).
