@@ -4,6 +4,39 @@
 
 ---
 
+## 2026-12-06 — Claude — Remove the shield (Milestone A)   (branch: claude/remove-shield, commits: bd600ec..bdf3d86 + docs)
+
+Status: Checked (build + logic tests + PIE smoke); feel of H1 sweep / Push / Kick needs Hayden in live PIE
+
+Changed:
+- `WeaponDataAsset.*`, `AshenCombatComponent.*`: VT2 Sword moveset (Hayden): H1 heavy sweep; Push = shove from the
+  sword guard (`ShieldBash` vector → `Push`); Push-Attack a blockable stab; `bIgnoresShield` → `bUnblockable` (spells only).
+- `AshenGameplayAbility.*`, `AshenSkillDataAsset.cpp`, HUD: `UAshenGA_Kick` on Q runs `KickProfile`; Shield Charge deleted.
+- `AshenCharacter.*`, `AshenEnemyCharacter.*`: shield mesh comps, `bEquipShield`, 1P shield-orientation code deleted.
+- Tests (commit bdf3d86, flagged): new asserts for H1/Push/Kick; shield asserts removed; `WhiteLightShieldGlovesAudit` deleted.
+
+Checked (command → result):
+- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
+- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=48.2, Moved=176.7cm, Mutable=True)`
+- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}`, `shots=8/8`
+- `python tools/check_repo.py` → `OK - 601 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
+
+Not checked:
+- Kick/Push/H1 feel in live PIE; `WhiteLightCharacterAudit` (edited, not run); commits not built one by one.
+
+Known problems / still broken:
+- Kick has no animation (player plays nothing; A1.5 needs one leg clip). Push uses the old shield-bash clip (Attack_02).
+- PIE smoke FPS 48.2 vs 68.9 last run (threshold 45); cause not looked at (fresh build/cold editor likely).
+- Kept per Hayden: shield mesh, `build_knight_shield.py`, `shield_*` sockets, `ShieldGrip` pose, `MS_Ashen_ShieldBash`.
+
+Needs from Hayden:
+- Sign-off on flagged test commit bdf3d86; live PIE try of H1 sweep, Push (RMB+LMB) and Kick (Q).
+
+Next step:
+- A1.5: author the 1P kick and push clips.
+
+---
+
 ## 2026-12-06 — Claude — A0 grip, poses and look-down in UE   (branch: claude/scope-cut-milestone-a, commits: c8424d2..26c72a1)
 
 Status: Checked (mechanical + PIE checks); visual result needs Hayden-approved in live PIE
@@ -65,28 +98,3 @@ Needs from Hayden:
 Next step:
 - Export the grip pose as a 1-frame animation, layer it onto the finger bones in `UAshenAnimInstance` (applied after
   the metacarpal reset), place `weapon_r_socket` from `weapon_matrix_in_hand_space`, delete the curl table.
-
----
-
-## 2026-12-06 — Claude — Record Milestone A scope cut in repo docs   (branch: gemini/a0-1p-ready-presentation, uncommitted)
-
-Status: Unverified (docs only)
-
-Changed:
-- `docs/SCOPE_DECISIONS.md`: added to the repo (was written outside it, untracked).
-- `docs/ROADMAP.md`: Milestone A rewritten to the cut scope (arming sword, 1P only, kick + battle surge, no shield/spells);
-  new A1.5 (1P combat set + base kit) and A3.5 (first real playtest = goblin slice); work lanes note Claude's desktop link.
-- `AGENTS.md`: rule 5 relaxed (agents may author motion/art; Hayden still judges); rule 6 = combat 1P, 3P exploration later.
-- `docs/DESIGN_BIBLE.md`: dummy training allowed (per scope doc).
-
-Checked (command → result):
-- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Other docs (README, DESIGN_BIBLE §4 class acquisition) still describe the old scope; `SCOPE_DECISIONS.md` wins where they disagree.
-
-Needs from Hayden:
-- A1.5 animation source call; commit/push of these doc changes.
-
-Next step:
-- A0: arming sword via Forma-Pipe, then pose the grip by eye in Blender.

@@ -96,6 +96,8 @@ slice (A3.5).
       (proposal: agent-authored key poses in Blender, Hayden judges). Mocap stays for third person (enemy knights,
       player 3P) per `SCOPE_DECISIONS.md`. Kick = posture-breaking boot; battle surge = meter from clean hits/blocks/
       parries, spent for a few seconds of faster attacks and no flinching. Both on Q/E, any one-handed weapon.
+      Done so far (branch `claude/remove-shield`, Checked): shield + Shield Charge removed; combo graph = VT2 Sword
+      moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick clip yet).
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

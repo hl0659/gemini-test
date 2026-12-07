@@ -5,6 +5,31 @@
 
 ---
 
+## 2026-12-06 — Claude — Record Milestone A scope cut in repo docs   (branch: gemini/a0-1p-ready-presentation, uncommitted)
+
+Status: Unverified (docs only)
+
+Changed:
+- `docs/SCOPE_DECISIONS.md`: added to the repo (was written outside it, untracked).
+- `docs/ROADMAP.md`: Milestone A rewritten to the cut scope (arming sword, 1P only, kick + battle surge, no shield/spells);
+  new A1.5 (1P combat set + base kit) and A3.5 (first real playtest = goblin slice); work lanes note Claude's desktop link.
+- `AGENTS.md`: rule 5 relaxed (agents may author motion/art; Hayden still judges); rule 6 = combat 1P, 3P exploration later.
+- `docs/DESIGN_BIBLE.md`: dummy training allowed (per scope doc).
+
+Checked (command → result):
+- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
+
+Not checked:
+- Other docs (README, DESIGN_BIBLE §4 class acquisition) still describe the old scope; `SCOPE_DECISIONS.md` wins where they disagree.
+
+Needs from Hayden:
+- A1.5 animation source call; commit/push of these doc changes.
+
+Next step:
+- A0: arming sword via Forma-Pipe, then pose the grip by eye in Blender.
+
+---
+
 ## 2026-12-06 — Gemini — A0 1P View Layer (VT2 Framing), Root-Lock, Palm-Seated Grip & Review Fixes #1–#5 (branch: gemini/a0-1p-framing)
 
 Status: Checked (mechanical checks + 8/8 PIE stills; A0 visual sign-off still open — right-hand thumb pose handed to Claude for fresh eyes)
