@@ -73,8 +73,14 @@ struct ASHENCOMBAT_API FAshen1PViewLayerState
 
 	bool bActive = false;
 	float PosWeight = 0.f;
+	/** Independent left-arm position IK weight (< 0 mirrors PosWeight for legacy callers; 0 leaves left arm clip-driven). */
+	float LeftPosWeight = -1.f;
 	float RightRotWeight = 0.f;
 	float LeftRotWeight = 0.f;
+	/** When true, weights come directly from FAshen1PSwingPath (bypassing 14/s weight lag in NativeUpdateAnimation). */
+	bool bDirectWeights = false;
+	/** When true, clamp right-arm IK effector reach to <= 0.96 * arm length (path-driven arms only; guard poses untouched). */
+	bool bClampRightArmReach = false;
 	float SpinePitchDeg = 0.f;
 	FQuat CamToCSRot = FQuat::Identity;
 

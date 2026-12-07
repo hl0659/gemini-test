@@ -85,6 +85,38 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.HitstopSeconds = 0.044f;
 		N.ForwardLungeImpulse = 135.f;
 		N.ProceduralWeightScale = 0.95f;
+		// T1/T2 Data-driven 1P diagonal Oberhau recipe (UE camera space: +X fwd, +Y right, +Z up, cm).
+		// Starts/ends at exact A_John_1P_GuardIdle framing; drives both local 1P right-arm IK and server-safe hit sweep.
+		N.SwingPath.bEnabled = true;
+		N.SwingPath.PosWeight = 1.0f;
+		N.SwingPath.RotWeight = 1.0f;
+		N.SwingPath.WindupEase = 1.35f;
+		N.SwingPath.ActiveEase = 0.80f;
+		N.SwingPath.RecoveryEase = 1.45f;
+		N.SwingPath.EntryBlendAlpha = 0.14f;
+		N.SwingPath.ExitBlendAlpha = 0.84f;
+		auto AddL1Key = [&N](EAshenSwingPhase Ph, float Al, FVector Hand, FVector Pole, FVector Up, FVector Edge)
+		{
+			FAshen1PSwingKey K;
+			K.Phase = Ph;
+			K.Alpha = Al;
+			K.HandCam = Hand;
+			K.ElbowPoleCam = Pole;
+			K.BladeUpCam = Up.GetSafeNormal();
+			K.BladeEdgeCam = Edge.GetSafeNormal();
+			N.SwingPath.Keys.Add(K);
+		};
+		// Windup: GuardIdle -> rising 2-o'clock cock-back -> peak high-right chamber (kept inside right third so blade gleams cleanly)
+		AddL1Key(EAshenSwingPhase::Windup,   0.00f, FVector(34.f,  24.f, -22.f), FVector(-6.f, 42.f, -34.f), FVector(-0.04f,  0.14f,  0.99f), FVector(0.89f, -0.42f,  0.16f));
+		AddL1Key(EAshenSwingPhase::Windup,   0.60f, FVector(34.f,  29.f,  -8.f), FVector(-2.f, 50.f, -26.f), FVector(-0.14f,  0.48f,  0.86f), FVector(0.84f, -0.38f,  0.39f));
+		AddL1Key(EAshenSwingPhase::Windup,   1.00f, FVector(33.f,  31.f,  -2.f), FVector(-4.f, 54.f, -20.f), FVector(-0.18f,  0.58f,  0.79f), FVector(0.78f, -0.34f,  0.52f));
+		// Active: Explosive upper-right diagonal cleave -> gleaming center crosshair slice -> wide low-left follow-through
+		AddL1Key(EAshenSwingPhase::Active,   0.22f, FVector(44.f,  20.f,  -4.f), FVector( 4.f, 46.f, -24.f), FVector( 0.56f,  0.42f,  0.71f), FVector(0.52f, -0.78f, -0.35f));
+		AddL1Key(EAshenSwingPhase::Active,   0.55f, FVector(48.f,  -2.f, -10.f), FVector( 6.f, 30.f, -32.f), FVector( 0.80f, -0.32f,  0.51f), FVector(0.36f, -0.76f, -0.54f));
+		AddL1Key(EAshenSwingPhase::Active,   1.00f, FVector(42.f, -24.f, -22.f), FVector( 4.f, 10.f, -40.f), FVector( 0.64f, -0.68f, -0.36f), FVector(0.28f, -0.48f, -0.83f));
+		// Recovery: Low-arc return underneath center reticle -> exact GuardIdle
+		AddL1Key(EAshenSwingPhase::Recovery, 0.45f, FVector(36.f,   4.f, -28.f), FVector( 0.f, 30.f, -46.f), FVector( 0.48f,  0.36f, -0.80f), FVector(0.72f, -0.58f,  0.38f));
+		AddL1Key(EAshenSwingPhase::Recovery, 1.00f, FVector(34.f,  24.f, -22.f), FVector(-6.f, 42.f, -34.f), FVector(-0.04f,  0.14f,  0.99f), FVector(0.89f, -0.42f,  0.16f));
 		ComboNodes.Add(MoveTemp(N));
 	}
 
@@ -435,4 +467,194 @@ bool UWeaponDataAsset::IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) 
 	return (Anim1P_GuardIdle.ToSoftObjectPath() == SeqPath)
 		|| (Anim1P_LightSlash_L1.ToSoftObjectPath() == SeqPath)
 		|| (Anim1P_Kick.ToSoftObjectPath() == SeqPath);
+}
+
+namespace AshenSwingPathInternal
+{
+	static float PhaseBaseT(EAshenSwingPhase Phase)
+	{
+		switch (Phase)
+		{
+		case EAshenSwingPhase::Windup:   return 0.f;
+		case EAshenSwingPhase::Active:   return 1.f;
+		case EAshenSwingPhase::Recovery: return 2.f;
+		default:                         return 0.f;
+		}
+	}
+
+	static FQuat MakeWeaponQuatFromKey(const FAshen1PSwingKey& K)
+	{
+		const FVector Z = K.BladeUpCam.GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
+		FVector X = K.BladeEdgeCam.GetSafeNormal(SMALL_NUMBER, FVector::ForwardVector);
+		if (FMath::Abs(FVector::DotProduct(Z, X)) > 0.999f)
+		{
+			X = (FMath::Abs(Z.X) < 0.9f) ? FVector::ForwardVector : FVector::RightVector;
+		}
+		return FRotationMatrix::MakeFromZX(Z, X).ToQuat().GetNormalized();
+	}
+
+	static FVector EvalCentripetalCatmullRom(const FVector& P0, const FVector& P1, const FVector& P2, const FVector& P3, float U)
+	{
+		auto Step = [](float PrevT, const FVector& A, const FVector& B) -> float
+		{
+			const float Dist = FVector::Dist(A, B);
+			return PrevT + FMath::Max(1e-3f, FMath::Sqrt(Dist));
+		};
+		const float T0 = 0.f;
+		const float T1 = Step(T0, P0, P1);
+		const float T2 = Step(T1, P1, P2);
+		const float T3 = Step(T2, P2, P3);
+		const float T = FMath::Lerp(T1, T2, FMath::Clamp(U, 0.f, 1.f));
+
+		auto LerpKnot = [](const FVector& A, const FVector& B, float Ta, float Tb, float TCur) -> FVector
+		{
+			const float Denom = Tb - Ta;
+			return (Denom > KINDA_SMALL_NUMBER) ? (((Tb - TCur) / Denom) * A + ((TCur - Ta) / Denom) * B) : A;
+		};
+
+		const FVector A1 = LerpKnot(P0, P1, T0, T1, T);
+		const FVector A2 = LerpKnot(P1, P2, T1, T2, T);
+		const FVector A3 = LerpKnot(P2, P3, T2, T3, T);
+		const FVector B1 = LerpKnot(A1, A2, T0, T2, T);
+		const FVector B2 = LerpKnot(A2, A3, T1, T3, T);
+		return LerpKnot(B1, B2, T1, T2, T);
+	}
+}
+
+float FAshen1PSwingPath::EvalTimelineT(EAshenSwingPhase Phase, float PhaseAlpha) const
+{
+	const float ClampedA = FMath::Clamp(PhaseAlpha, 0.f, 1.f);
+	float Exp = 1.f;
+	switch (Phase)
+	{
+	case EAshenSwingPhase::Windup:   Exp = FMath::Clamp(WindupEase,   0.1f, 4.f); break;
+	case EAshenSwingPhase::Active:   Exp = FMath::Clamp(ActiveEase,   0.1f, 4.f); break;
+	case EAshenSwingPhase::Recovery: Exp = FMath::Clamp(RecoveryEase, 0.1f, 4.f); break;
+	default: return 0.f;
+	}
+	return AshenSwingPathInternal::PhaseBaseT(Phase) + FMath::Pow(ClampedA, Exp);
+}
+
+float FAshen1PSwingPath::ComputeBlendFactor(EAshenSwingPhase Phase, float PhaseAlpha) const
+{
+	const float ClampedA = FMath::Clamp(PhaseAlpha, 0.f, 1.f);
+	if (Phase == EAshenSwingPhase::Windup)
+	{
+		if (EntryBlendAlpha <= KINDA_SMALL_NUMBER) { return 1.f; }
+		return FMath::SmoothStep(0.f, EntryBlendAlpha, ClampedA);
+	}
+	if (Phase == EAshenSwingPhase::Active)
+	{
+		return 1.f;
+	}
+	if (Phase == EAshenSwingPhase::Recovery)
+	{
+		if (ExitBlendAlpha >= 1.f - KINDA_SMALL_NUMBER) { return 1.f; }
+		return 1.f - FMath::SmoothStep(ExitBlendAlpha, 1.f, ClampedA);
+	}
+	return 0.f;
+}
+
+bool FAshen1PSwingPath::Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1PSwingSample& OutSample) const
+{
+	if (Keys.Num() == 0)
+	{
+		return false;
+	}
+
+	struct FOrderedKey
+	{
+		float KeyT;
+		const FAshen1PSwingKey* Key;
+	};
+	TArray<FOrderedKey, TInlineAllocator<12>> Ordered;
+	Ordered.Reserve(Keys.Num());
+	for (const FAshen1PSwingKey& K : Keys)
+	{
+		const float KT = AshenSwingPathInternal::PhaseBaseT(K.Phase) + FMath::Clamp(K.Alpha, 0.f, 1.f);
+		Ordered.Add({ KT, &K });
+	}
+	Ordered.Sort([](const FOrderedKey& A, const FOrderedKey& B) { return A.KeyT < B.KeyT; });
+
+	auto FillFromSingle = [&](const FAshen1PSwingKey& K)
+	{
+		OutSample.HandCam = K.HandCam;
+		OutSample.ElbowPoleCam = K.ElbowPoleCam;
+		OutSample.WeaponCamRot = AshenSwingPathInternal::MakeWeaponQuatFromKey(K);
+		OutSample.BladeUpCam = OutSample.WeaponCamRot.GetAxisZ().GetSafeNormal();
+		OutSample.BladeEdgeCam = OutSample.WeaponCamRot.GetAxisX().GetSafeNormal();
+	};
+
+	if (Ordered.Num() == 1)
+	{
+		FillFromSingle(*Ordered[0].Key);
+		return true;
+	}
+
+	const float QueryT = EvalTimelineT(Phase, PhaseAlpha);
+	if (QueryT <= Ordered[0].KeyT)
+	{
+		FillFromSingle(*Ordered[0].Key);
+		return true;
+	}
+	if (QueryT >= Ordered.Last().KeyT)
+	{
+		FillFromSingle(*Ordered.Last().Key);
+		return true;
+	}
+
+	int32 Seg = 0;
+	for (int32 i = 0; i < Ordered.Num() - 1; ++i)
+	{
+		if (QueryT <= Ordered[i + 1].KeyT)
+		{
+			Seg = i;
+			break;
+		}
+	}
+
+	const float T1 = Ordered[Seg].KeyT;
+	const float T2 = Ordered[Seg + 1].KeyT;
+	const float Span = T2 - T1;
+	const float U = (Span > KINDA_SMALL_NUMBER) ? FMath::Clamp((QueryT - T1) / Span, 0.f, 1.f) : 0.f;
+
+	const FAshen1PSwingKey& K1 = *Ordered[Seg].Key;
+	const FAshen1PSwingKey& K2 = *Ordered[Seg + 1].Key;
+
+	const FVector P1 = K1.HandCam;
+	const FVector P2 = K2.HandCam;
+	const FVector P0 = (Seg > 0) ? Ordered[Seg - 1].Key->HandCam : (P1 - (P2 - P1));
+	const FVector P3 = (Seg + 2 < Ordered.Num()) ? Ordered[Seg + 2].Key->HandCam : (P2 + (P2 - P1));
+
+	const FVector E1 = K1.ElbowPoleCam;
+	const FVector E2 = K2.ElbowPoleCam;
+	const FVector E0 = (Seg > 0) ? Ordered[Seg - 1].Key->ElbowPoleCam : (E1 - (E2 - E1));
+	const FVector E3 = (Seg + 2 < Ordered.Num()) ? Ordered[Seg + 2].Key->ElbowPoleCam : (E2 + (E2 - E1));
+
+	OutSample.HandCam = AshenSwingPathInternal::EvalCentripetalCatmullRom(P0, P1, P2, P3, U);
+	OutSample.ElbowPoleCam = AshenSwingPathInternal::EvalCentripetalCatmullRom(E0, E1, E2, E3, U);
+
+	const FQuat Q1 = AshenSwingPathInternal::MakeWeaponQuatFromKey(K1);
+	FQuat Q2 = AshenSwingPathInternal::MakeWeaponQuatFromKey(K2);
+	Q2.EnforceShortestArcWith(Q1);
+	OutSample.WeaponCamRot = FQuat::Slerp(Q1, Q2, U).GetNormalized();
+	OutSample.BladeUpCam = OutSample.WeaponCamRot.GetAxisZ().GetSafeNormal();
+	OutSample.BladeEdgeCam = OutSample.WeaponCamRot.GetAxisX().GetSafeNormal();
+	return true;
+}
+
+bool UWeaponDataAsset::ComputeBladeSweepSampleCam(const FAshenComboNode& Node, float ActiveAlpha, FVector& OutHiltCam, FVector& OutTipCam) const
+{
+	if (!Node.SwingPath.bEnabled)
+	{
+		return false;
+	}
+	FAshen1PSwingSample Sample;
+	if (!Node.SwingPath.Sample(EAshenSwingPhase::Active, ActiveAlpha, Sample))
+	{
+		return false;
+	}
+	OutHiltCam = Sample.HandCam;
+	OutTipCam = Sample.HandCam + Sample.BladeUpCam * FMath::Max(10.f, BladeLengthCm);
+	return true;
 }

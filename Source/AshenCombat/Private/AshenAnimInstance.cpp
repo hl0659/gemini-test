@@ -253,7 +253,9 @@ void FAshenAnimInstanceProxy::ApplyWeaponClearanceControl(FCompactPose& InOutPos
 
 void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer)
 {
-	if (!ViewLayer.bActive || (ViewLayer.PosWeight <= KINDA_SMALL_NUMBER && FMath::Abs(ViewLayer.SpinePitchDeg) <= KINDA_SMALL_NUMBER))
+	const float RightPosW = FMath::Clamp(ViewLayer.PosWeight, 0.f, 1.f);
+	const float LeftPosW  = (ViewLayer.LeftPosWeight >= 0.f) ? FMath::Clamp(ViewLayer.LeftPosWeight, 0.f, 1.f) : RightPosW;
+	if (!ViewLayer.bActive || (RightPosW <= KINDA_SMALL_NUMBER && LeftPosW <= KINDA_SMALL_NUMBER && FMath::Abs(ViewLayer.SpinePitchDeg) <= KINDA_SMALL_NUMBER))
 	{
 		return;
 	}
@@ -298,8 +300,7 @@ void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose,
 
 	// 2. Two-Bone IK per arm in Component Space; write back ONLY upperarm/lowerarm/hand local transforms so
 	//    all 30 finger phalanges and metacarpals stay rigidly locked to the hand grip.
-	const float PosW = FMath::Clamp(ViewLayer.PosWeight, 0.f, 1.f);
-	if (PosW <= KINDA_SMALL_NUMBER)
+	if (RightPosW <= KINDA_SMALL_NUMBER && LeftPosW <= KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
@@ -308,9 +309,13 @@ void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose,
 	CSPose.InitPose(InOutPose);
 
 	auto SolveArmIK = [&](const FName UpperName, const FName LowerName, const FName HandName,
-		const FVector& TargetCS, const FVector& PoleCS,
+		const FVector& TargetCS, const FVector& PoleCS, float ArmPosW, bool bClampReach,
 		bool bApplyRot, const FQuat& DesiredHandCSRot, float RotWeight)
 	{
+		if (ArmPosW <= KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
 		const FCompactPoseBoneIndex UpperIdx = FindCompactIdx(UpperName);
 		const FCompactPoseBoneIndex LowerIdx = FindCompactIdx(LowerName);
 		const FCompactPoseBoneIndex HandIdx  = FindCompactIdx(HandName);
@@ -330,7 +335,19 @@ void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose,
 		const FTransform UpperParentCS = CSPose.GetComponentSpaceTransform(UpperParentIdx);
 		const FQuat OrigHandCSRot = HandCS.GetRotation();
 
-		const FVector BlendedEffector = FMath::Lerp(HandCS.GetLocation(), TargetCS, PosW);
+		FVector BlendedEffector = FMath::Lerp(HandCS.GetLocation(), TargetCS, ArmPosW);
+		if (bClampReach)
+		{
+			const float UpperLen = FVector::Dist(UpperCS.GetLocation(), LowerCS.GetLocation());
+			const float LowerLen = FVector::Dist(LowerCS.GetLocation(), HandCS.GetLocation());
+			const float MaxReach = 0.96f * (UpperLen + LowerLen);
+			const FVector FromShoulder = BlendedEffector - UpperCS.GetLocation();
+			const float Dist = FromShoulder.Size();
+			if (MaxReach > KINDA_SMALL_NUMBER && Dist > MaxReach)
+			{
+				BlendedEffector = UpperCS.GetLocation() + FromShoulder * (MaxReach / Dist);
+			}
+		}
 		AnimationCore::SolveTwoBoneIK(UpperCS, LowerCS, HandCS, PoleCS, BlendedEffector, /*bAllowStretching=*/false, 1.0, 1.0);
 
 		const float ClampedRotW = FMath::Clamp(RotWeight, 0.f, 1.f);
@@ -345,11 +362,11 @@ void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose,
 	};
 
 	SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
-		ViewLayer.RightTargetCS, ViewLayer.RightPoleCS,
+		ViewLayer.RightTargetCS, ViewLayer.RightPoleCS, RightPosW, ViewLayer.bClampRightArmReach,
 		ViewLayer.bApplyRightHandRot, ViewLayer.DesiredRightHandCSRot, ViewLayer.RightRotWeight);
 
 	SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"),
-		ViewLayer.LeftTargetCS, ViewLayer.LeftPoleCS,
+		ViewLayer.LeftTargetCS, ViewLayer.LeftPoleCS, LeftPosW, false,
 		ViewLayer.bApplyLeftHandRot, ViewLayer.DesiredLeftHandCSRot, ViewLayer.LeftRotWeight);
 }
 
@@ -776,7 +793,7 @@ void UAshenAnimInstance::SetWeaponClearanceConfig(float InShoulderBulk, bool bIn
 void UAshenAnimInstance::SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate)
 {
 	TargetFirstPersonViewLayer = InState;
-	if (bSnapImmediate || !FirstPersonViewLayer.bActive || !InState.bActive)
+	if (bSnapImmediate || InState.bDirectWeights || !FirstPersonViewLayer.bActive || !InState.bActive)
 	{
 		FirstPersonViewLayer = InState;
 	}
@@ -784,6 +801,8 @@ void UAshenAnimInstance::SetFirstPersonViewLayer(const FAshen1PViewLayerState& I
 	{
 		// Keep camera-space targets & rotations locked to current frame (zero lag on mouse look); smooth only blend weights
 		FirstPersonViewLayer.bActive = InState.bActive;
+		FirstPersonViewLayer.bDirectWeights = false;
+		FirstPersonViewLayer.bClampRightArmReach = InState.bClampRightArmReach;
 		FirstPersonViewLayer.SpinePitchDeg = InState.SpinePitchDeg;
 		FirstPersonViewLayer.CamToCSRot = InState.CamToCSRot;
 		FirstPersonViewLayer.RightTargetCS = InState.RightTargetCS;
@@ -999,9 +1018,20 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	HandPoseBlendWeight = FMath::FInterpTo(HandPoseBlendWeight, TargetHandPoseBlendWeight, DeltaSeconds, 14.f);
 	if (TargetFirstPersonViewLayer.bActive)
 	{
-		FirstPersonViewLayer.PosWeight      = FMath::FInterpTo(FirstPersonViewLayer.PosWeight,      TargetFirstPersonViewLayer.PosWeight,      DeltaSeconds, 14.f);
-		FirstPersonViewLayer.RightRotWeight = FMath::FInterpTo(FirstPersonViewLayer.RightRotWeight, TargetFirstPersonViewLayer.RightRotWeight, DeltaSeconds, 14.f);
-		FirstPersonViewLayer.LeftRotWeight  = FMath::FInterpTo(FirstPersonViewLayer.LeftRotWeight,  TargetFirstPersonViewLayer.LeftRotWeight,  DeltaSeconds, 14.f);
+		if (TargetFirstPersonViewLayer.bDirectWeights)
+		{
+			FirstPersonViewLayer.PosWeight      = TargetFirstPersonViewLayer.PosWeight;
+			FirstPersonViewLayer.LeftPosWeight  = TargetFirstPersonViewLayer.LeftPosWeight;
+			FirstPersonViewLayer.RightRotWeight = TargetFirstPersonViewLayer.RightRotWeight;
+			FirstPersonViewLayer.LeftRotWeight  = TargetFirstPersonViewLayer.LeftRotWeight;
+		}
+		else
+		{
+			FirstPersonViewLayer.PosWeight      = FMath::FInterpTo(FirstPersonViewLayer.PosWeight,      TargetFirstPersonViewLayer.PosWeight,      DeltaSeconds, 14.f);
+			FirstPersonViewLayer.LeftPosWeight  = TargetFirstPersonViewLayer.LeftPosWeight;
+			FirstPersonViewLayer.RightRotWeight = FMath::FInterpTo(FirstPersonViewLayer.RightRotWeight, TargetFirstPersonViewLayer.RightRotWeight, DeltaSeconds, 14.f);
+			FirstPersonViewLayer.LeftRotWeight  = FMath::FInterpTo(FirstPersonViewLayer.LeftRotWeight,  TargetFirstPersonViewLayer.LeftRotWeight,  DeltaSeconds, 14.f);
+		}
 	}
 
 	if (PrevWalkBlendOutAlpha > 0.f)

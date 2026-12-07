@@ -224,6 +224,14 @@ public:
 
 	const UWeaponDataAsset* GetEquippedWeapon() const { return EquippedWeapon; }
 
+	/**
+	 * Deterministic, server-safe T2 sweep segment computation. Uses `ActiveNode->SwingPath` when enabled
+	 * (aligning the swept ray with the visible camera-space blade tip), else falls back to legacy per-vector yaw/pitch tables.
+	 */
+	void ComputeActiveSweepSegmentWorld(const FAshenComboNode* ActiveNode, EAshenAttackVector AttackVector, float Alpha,
+		const FVector& SweepOrigin, const FRotator& AimRot, float ReachCm,
+		FVector& OutBladeStart, FVector& OutBladeTip, FVector& OutWorldDir) const;
+
 	FAshenHitImpactEvent OnHitImpact;
 	FAshenCombatActionEvent OnCombatPhaseChanged;
 	FAshenReceivedHitEvent OnReceivedHit;

@@ -85,6 +85,106 @@ struct ASHENCOMBAT_API FAshenAttackProfile
 	float KnockdownForcePerStrength = 0.f;
 };
 
+UENUM(BlueprintType)
+enum class EAshenSwingPhase : uint8
+{
+	Windup   UMETA(DisplayName = "Windup"),
+	Active   UMETA(DisplayName = "Active"),
+	Recovery UMETA(DisplayName = "Recovery")
+};
+
+/**
+ * One camera-space keyframe along a 1P weapon swing recipe (`FAshen1PSwingPath`).
+ * Coordinates use UE camera space (+X forward, +Y right, +Z up) in cm, matching `FAshen1PGuardPose`.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshen1PSwingKey
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	EAshenSwingPhase Phase = EAshenSwingPhase::Windup;
+
+	/** Normalized progress [0..1] within Phase so retiming Windup/Active/Recovery keeps keys aligned to impact. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 0.f;
+
+	/** Camera-space hand_r target (cm: +X forward, +Y right, +Z up). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector HandCam = FVector(34.f, 24.f, -22.f);
+
+	/** Camera-space right elbow pole hint (cm) to keep elbow bend natural across wide swings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector ElbowPoleCam = FVector(-6.f, 42.f, -34.f);
+
+	/** Desired weapon_r_socket blade (+Z tip) direction in camera space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector BladeUpCam = FVector(-0.04f, 0.14f, 0.99f);
+
+	/** Desired weapon_r_socket cutting-edge (+X) direction in camera space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector BladeEdgeCam = FVector(0.89f, -0.42f, 0.16f);
+};
+
+/** Evaluated sample from `FAshen1PSwingPath::Sample` in UE camera space. */
+struct ASHENCOMBAT_API FAshen1PSwingSample
+{
+	FVector HandCam = FVector::ZeroVector;
+	FVector ElbowPoleCam = FVector::ZeroVector;
+	FQuat WeaponCamRot = FQuat::Identity;
+	FVector BladeUpCam = FVector::UpVector;
+	FVector BladeEdgeCam = FVector::ForwardVector;
+};
+
+/**
+ * Data-driven camera-space 1P sword swing recipe evaluated via centripetal Catmull-Rom + shortest-arc Slerp.
+ * Drives both the local-viewer 1P arm IK (T1) and the server-safe Active hit sweep ray (T2).
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshen1PSwingPath
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	bool bEnabled = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	TArray<FAshen1PSwingKey> Keys;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PosWeight = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RotWeight = 1.f;
+
+	/** Per-phase power easing (>1 eases in slowly, <1 whips fast early). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float WindupEase = 1.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float ActiveEase = 0.80f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float RecoveryEase = 1.45f;
+
+	/** Fraction of Windup over which right-arm IK ramps in from 0 -> 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float EntryBlendAlpha = 0.14f;
+
+	/** Fraction of Recovery after which right-arm IK ramps back out 1 -> 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.5", ClampMax = "1.0"))
+	float ExitBlendAlpha = 0.84f;
+
+	/** Maps (Phase, PhaseAlpha) onto continuous timeline [0..3] with per-phase easing. */
+	float EvalTimelineT(EAshenSwingPhase Phase, float PhaseAlpha) const;
+
+	/** Smooth [0..1] entry/exit blend envelope so transitions to/from GuardIdle have zero pop. */
+	float ComputeBlendFactor(EAshenSwingPhase Phase, float PhaseAlpha) const;
+
+	/** Evaluates centripetal Catmull-Rom HandCam/ElbowPoleCam + shortest-arc Slerp weapon rotation. Returns false if Keys is empty. */
+	bool Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1PSwingSample& OutSample) const;
+};
+
 /**
  * Single node in a weapon's Vermintide-style Branching Combo Graph.
  * NextLightIndex / NextHeavyIndex define explicit transition edges;
@@ -175,6 +275,14 @@ struct ASHENCOMBAT_API FAshenComboNode
 	/** Scales procedural FP camera torque & sway weight for this attack node. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ProceduralWeightScale = 1.0f;
+
+	/** Clip time (seconds) at which a held heavy attack freezes at peak Windup apex. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float HeavyApexHoldSeconds = 0.30f;
+
+	/** Optional data-driven 1P camera-space swing recipe (T1 visuals + T2 unified server-safe hit sweep). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FAshen1PSwingPath SwingPath;
 };
 
 /**
@@ -265,6 +373,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TSoftObjectPtr<UStaticMesh> WeaponMesh;
+
+	/** Canonical grip-origin to blade-tip length (cm) along weapon_r_socket +Z (SM_Weapon_ArmingSword_01 = 76 cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
+	float BladeLengthCm = 76.f;
 
 	// --- Unified First-Person Full-Body Skeletal Animations (SK_Ashen_MetaHuman) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
@@ -422,4 +534,10 @@ public:
 	UAnimSequence* ResolveFirstPersonAnimForNode(const FAshenComboNode& Node) const;
 	/** True when Sequence is one of this weapon's authored 1P clips (arms/hands are camera-authored, so 1P IK & clearance yield). */
 	bool IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) const;
+
+	/**
+	 * Server-safe T2 sweep helper: evaluates Node.SwingPath at ActiveAlpha and returns camera-space hilt & blade-tip
+	 * positions using BladeLengthCm. Returns false if Node.SwingPath is disabled or empty.
+	 */
+	bool ComputeBladeSweepSampleCam(const FAshenComboNode& Node, float ActiveAlpha, FVector& OutHiltCam, FVector& OutTipCam) const;
 };

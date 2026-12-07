@@ -5,6 +5,7 @@
 #include "AbilitySystemInterface.h"
 #include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
+#include "AshenCharacter.h"
 #include "AshenCombatModule.h"
 #include "AshenDestructibleProp.h"
 #include "AshenGameplayTags.h"
@@ -1441,6 +1442,56 @@ void UAshenCombatComponent::SyncCombatTags()
 	SetTag(AshenGameplayTags::Combat_Attack_PushAttack, bAttacking && IsPushAttackActive());
 }
 
+void UAshenCombatComponent::ComputeActiveSweepSegmentWorld(const FAshenComboNode* ActiveNode, EAshenAttackVector AttackVector, float Alpha,
+	const FVector& SweepOrigin, const FRotator& AimRot, float ReachCm,
+	FVector& OutBladeStart, FVector& OutBladeTip, FVector& OutWorldDir) const
+{
+	FVector HiltCam = FVector::ZeroVector;
+	FVector TipCam = FVector::ZeroVector;
+	if (EquippedWeapon && ActiveNode && EquippedWeapon->ComputeBladeSweepSampleCam(*ActiveNode, Alpha, HiltCam, TipCam))
+	{
+		const FVector LocalDir = TipCam.GetSafeNormal(SMALL_NUMBER, FVector::ForwardVector);
+		OutWorldDir = AimRot.RotateVector(LocalDir).GetSafeNormal();
+		OutBladeStart = SweepOrigin + AimRot.RotateVector(HiltCam);
+		OutBladeTip = SweepOrigin + OutWorldDir * ReachCm;
+		return;
+	}
+
+	FVector LocalDir = FVector::ForwardVector;
+	if (AttackVector == EAshenAttackVector::SlashLeft)
+	{
+		const float YawDeg = FMath::Lerp(44.f, -48.f, Alpha);
+		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
+	}
+	else if (AttackVector == EAshenAttackVector::SlashRight)
+	{
+		const float YawDeg = FMath::Lerp(-44.f, 48.f, Alpha);
+		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
+	}
+	else if (AttackVector == EAshenAttackVector::Overhead)
+	{
+		const float PitchDeg = FMath::Lerp(40.f, -38.f, Alpha);
+		LocalDir = FRotator(PitchDeg, 0.f, 0.f).Vector();
+	}
+	else if (AttackVector == EAshenAttackVector::Thrust)
+	{
+		LocalDir = FVector::ForwardVector;
+	}
+	else if (AttackVector == EAshenAttackVector::Push)
+	{
+		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
+		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
+	}
+	else if (AttackVector == EAshenAttackVector::Kick)
+	{
+		LocalDir = FRotator(-12.f, 0.f, 0.f).Vector();
+	}
+
+	OutWorldDir = AimRot.RotateVector(LocalDir).GetSafeNormal();
+	OutBladeStart = SweepOrigin + OutWorldDir * 24.f;
+	OutBladeTip = SweepOrigin + OutWorldDir * ReachCm;
+}
+
 void UAshenCombatComponent::PerformActiveBladeSweep()
 {
 	ACharacter* OwnerChar = Cast<ACharacter>(GetOwner());
@@ -1475,45 +1526,27 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	FRotator EyeRot;
 	OwnerChar->GetActorEyesViewPoint(EyeLoc, EyeRot);
 
-	// Use the aim locked at Active start (not a per-tick re-aim at the target), so sidesteps during the swing work.
+	// For path-driven player swings (T2), originate sweeps at deterministic FirstPersonCameraBaseWorldLocation
+	// so the swept ray aligns with the 1P camera-space blade tip without BaseEyeHeight (~18 cm) vertical offset.
+	FVector SweepOrigin = EyeLoc;
+	if (ActiveNode && ActiveNode->SwingPath.bEnabled)
+	{
+		if (const AAshenCharacter* AshenChar = Cast<AAshenCharacter>(OwnerChar))
+		{
+			SweepOrigin = AshenChar->GetFirstPersonCameraBaseWorldLocation();
+		}
+	}
+
+	// Use locked aim when set (AI swings lock aim at Active start so sidesteps work; players steer live with ControlRotation).
 	if (bHasLockedSweepAim)
 	{
 		EyeRot = LockedSweepAim;
 	}
 
-	FVector LocalDir = FVector::ForwardVector;
-	if (CurrentAttack == EAshenAttackVector::SlashLeft)
-	{
-		const float YawDeg = FMath::Lerp(44.f, -48.f, Alpha);
-		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
-	}
-	else if (CurrentAttack == EAshenAttackVector::SlashRight)
-	{
-		const float YawDeg = FMath::Lerp(-44.f, 48.f, Alpha);
-		LocalDir = FRotator(-6.f, YawDeg, 0.f).Vector();
-	}
-	else if (CurrentAttack == EAshenAttackVector::Overhead)
-	{
-		const float PitchDeg = FMath::Lerp(40.f, -38.f, Alpha);
-		LocalDir = FRotator(PitchDeg, 0.f, 0.f).Vector();
-	}
-	else if (CurrentAttack == EAshenAttackVector::Thrust)
-	{
-		LocalDir = FVector::ForwardVector;
-	}
-	else if (CurrentAttack == EAshenAttackVector::Push)
-	{
-		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
-		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
-	}
-	else if (CurrentAttack == EAshenAttackVector::Kick)
-	{
-		LocalDir = FRotator(-12.f, 0.f, 0.f).Vector();
-	}
-
-	const FVector WorldDir = EyeRot.RotateVector(LocalDir).GetSafeNormal();
-	const FVector BladeStart = EyeLoc + WorldDir * 24.f;
-	const FVector BladeTip = EyeLoc + WorldDir * ReachCm;
+	FVector BladeStart = FVector::ZeroVector;
+	FVector BladeTip = FVector::ZeroVector;
+	FVector WorldDir = FVector::ForwardVector;
+	ComputeActiveSweepSegmentWorld(ActiveNode, CurrentAttack, Alpha, SweepOrigin, EyeRot, ReachCm, BladeStart, BladeTip, WorldDir);
 
 	const FVector SwingVelocityDir = bHasPrevSweepTip
 		? (BladeTip - PrevSweepTipWorld).GetSafeNormal(SMALL_NUMBER, WorldDir)

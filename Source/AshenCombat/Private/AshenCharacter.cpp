@@ -683,9 +683,11 @@ void AAshenCharacter::Tick(float DeltaTime)
 	{
 		if (UAshenAnimInstance* AnimInst = Cast<UAshenAnimInstance>(GetMesh()->GetAnimInstance()))
 		{
+			const FAshenComboNode* HoldNode = CombatComponent->GetActiveComboNode();
+			const float HoldSec = HoldNode ? HoldNode->HeavyApexHoldSeconds : 0.30f;
 			const bool bHoldingHeavyApex = CombatComponent->IsHeavyAttack()
 				&& CombatComponent->GetPhase() == EAshenCombatPhase::Windup
-				&& AnimInst->GetActiveActionTime() >= 0.30f;
+				&& AnimInst->GetActiveActionTime() >= HoldSec;
 			AnimInst->SetHoldAtApex(bHoldingHeavyApex);
 		}
 		GetMesh()->bPauseAnims = CombatComponent->IsInHitstop();
@@ -1287,6 +1289,15 @@ bool AAshenCharacter::IsLocalFirstPersonViewer() const
 	return (ViewTarget == nullptr || ViewTarget == this);
 }
 
+FVector AAshenCharacter::GetFirstPersonCameraBaseWorldLocation() const
+{
+	if (const UCapsuleComponent* Cap = GetCapsuleComponent())
+	{
+		return Cap->GetComponentTransform().TransformPosition(FirstPersonCameraBaseCm);
+	}
+	return GetActorLocation() + FirstPersonCameraBaseCm;
+}
+
 float AAshenCharacter::ComputeKickCameraPitchDipDeg() const
 {
 	if (!IsLocalFirstPersonViewer() || KickCameraPitchDipDeg <= 0.f)
@@ -1587,51 +1598,33 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				}
 
 				// Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch).
-				// When an authored A1.5 1P clip is active, Two-Bone IK stays at 0 so the clip drives arms/hands cleanly,
-				// keeping only subtle upper-spine pitch follow (off during Kick so pitch doesn't fight the lean-back).
+				// Priority:
+				//   1. Active combo node with data-driven `FAshen1PSwingPath` (T1): drives right sword arm directly in camera
+				//      space with 0.96 reach clamp and zero 14/s weight lag; left arm & torso stay driven by the underlying clip.
+				//   2. Smooth 0.10 s fade-out from last sampled path pose if a path-driven swing is interrupted mid-flight
+				//      (LMB-hold promotion to heavy, chain-cancel, stagger, block, dodge).
+				//   3. Authored 1P clip without a SwingPath (GuardIdle, Kick): arm IK stays at 0 so the clip drives cleanly.
+				//   4. Legacy 3P fallback clips: Guard/Block camera-space IK.
 				// Remote co-op observers and external inspection cameras always see the untouched 3P pose.
 				FAshen1PViewLayerState ViewLayer;
 				const bool bLocalFirstPerson = bLocal1PViewer && bArmedNow && FirstPersonCamera != nullptr && Weapon != nullptr;
-				if (bLocalFirstPerson && (bDriving1PAuthored || Weapon->FirstPersonGuardPose.bEnable1PViewLayer))
+				const FAshenComboNode* ActiveComboNode = CombatComponent ? CombatComponent->GetActiveComboNode() : nullptr;
+				const bool bInSwingPhase = (Phase == EAshenCombatPhase::Windup || Phase == EAshenCombatPhase::Active || Phase == EAshenCombatPhase::Recovery);
+				const bool bSwingPathActive = bLocalFirstPerson && bInSwingPhase
+					&& !bIsInspectingWeapon && !bIsPlayingIdleFidget
+					&& !(CombatComponent && CombatComponent->IsDead())
+					&& ActiveComboNode && ActiveComboNode->SwingPath.bEnabled && ActiveComboNode->SwingPath.Keys.Num() > 0;
+
+				if (!bSwingPathActive && (!bLocalFirstPerson || bForceImmediate))
+				{
+					bWasPathDrivingRightArm = false;
+					PathInterruptFadeAlpha = 0.f;
+				}
+
+				if (bLocalFirstPerson && (bSwingPathActive || bWasPathDrivingRightArm || bDriving1PAuthored || Weapon->FirstPersonGuardPose.bEnable1PViewLayer))
 				{
 					const FAshen1PGuardPose& Guard = Weapon->FirstPersonGuardPose;
 					const float PhaseAlpha = CombatComponent ? CombatComponent->GetPhaseAlpha() : 0.f;
-
-					float PosW = 0.f;
-					float RRotW = 0.f;
-					float LRotW = 0.f;
-					const bool bUseBlockPose = (Phase == EAshenCombatPhase::Blocking);
-
-					if (bDriving1PAuthored || bIsInspectingWeapon || bIsPlayingIdleFidget || Phase == EAshenCombatPhase::Staggered || (CombatComponent && CombatComponent->IsDead()))
-					{
-						PosW = 0.f; RRotW = 0.f; LRotW = 0.f;
-					}
-					else if (Phase == EAshenCombatPhase::Idle)
-					{
-						PosW = Guard.IdleWeight; RRotW = Guard.IdleWeight; LRotW = Guard.IdleWeight;
-					}
-					else if (Phase == EAshenCombatPhase::Blocking)
-					{
-						PosW = Guard.BlockWeight; RRotW = Guard.BlockWeight; LRotW = Guard.BlockWeight;
-					}
-					else if (Phase == EAshenCombatPhase::Windup)
-					{
-						PosW = FMath::Lerp(Guard.IdleWeight, Guard.WindupWeight, PhaseAlpha);
-						RRotW = 0.25f * (1.f - PhaseAlpha);
-						LRotW = Guard.WindupWeight;
-					}
-					else if (Phase == EAshenCombatPhase::Active)
-					{
-						PosW = Guard.ActiveWeight;
-						RRotW = 0.f;
-						LRotW = 0.45f;
-					}
-					else if (Phase == EAshenCombatPhase::Recovery)
-					{
-						PosW = FMath::Lerp(Guard.ActiveWeight, Guard.RecoveryWeight, PhaseAlpha);
-						RRotW = 0.50f * PhaseAlpha;
-						LRotW = Guard.RecoveryWeight;
-					}
 
 					const FVector CamWorldLoc = FirstPersonCamera->GetComponentLocation();
 					const FRotator CamWorldRot = Controller ? Controller->GetControlRotation() : FirstPersonCamera->GetComponentRotation();
@@ -1639,41 +1632,159 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					const FTransform WorldToMeshCS = BodyMesh->GetComponentTransform().Inverse();
 					const FTransform CamToCS = CamToWorld * WorldToMeshCS;
 
-					const float HeightOffset = Guard.GuardHeightOffsetCm + (bHas1PGuardHeightOverride ? Override1PGuardHeightCm : 0.f);
-					const FVector RightTargetCam = (bUseBlockPose ? Guard.RightHandBlockTargetCm : Guard.RightHandIdleTargetCm) + FVector(0.f, 0.f, HeightOffset);
-					const FVector LeftTargetCam  = (bUseBlockPose ? Guard.LeftHandBlockTargetCm  : Guard.LeftHandIdleTargetCm)  + FVector(0.f, 0.f, HeightOffset);
-
-					ViewLayer.bActive = true;
-					ViewLayer.PosWeight = PosW;
-					ViewLayer.RightRotWeight = RRotW;
-					ViewLayer.LeftRotWeight = LRotW;
-					ViewLayer.CamToCSRot = CamToCS.GetRotation().GetNormalized();
-
 					const float NormPitch = FRotator::NormalizeAxis(CamWorldRot.Pitch);
 					const bool bKickingNow = CombatComponent && CombatComponent->IsKicking();
-					const float PitchScale = bDriving1PAuthored ? (bKickingNow ? 0.f : 0.55f) : 0.65f;
+					const float PitchScale = (bDriving1PAuthored || bSwingPathActive) ? (bKickingNow ? 0.f : 0.55f) : 0.65f;
+
+					ViewLayer.bActive = true;
+					ViewLayer.CamToCSRot = CamToCS.GetRotation().GetNormalized();
 					ViewLayer.SpinePitchDeg = FMath::Clamp(NormPitch, -Guard.MaxSpinePitchDeg, Guard.MaxSpinePitchDeg) * PitchScale;
 
-					ViewLayer.RightTargetCS = CamToCS.TransformPosition(RightTargetCam);
-					ViewLayer.RightPoleCS   = CamToCS.TransformPosition(Guard.RightElbowPoleCamCm);
-					ViewLayer.LeftTargetCS  = CamToCS.TransformPosition(LeftTargetCam);
-					ViewLayer.LeftPoleCS    = CamToCS.TransformPosition(Guard.LeftElbowPoleCamCm);
-
-					// Solve exact CS hand rotations from socket_contract.json local transforms so the blade faces camera targets with zero Euler guesswork
-					if (const USkeletalMeshSocket* WeapSock = BodyMesh->GetSocketByName(TEXT("weapon_r_socket")))
+					bool bHandledByPath = false;
+					if (bSwingPathActive)
 					{
-						const FVector BladeUpCS   = CamToCS.TransformVectorNoScale(Guard.RightBladeUpCam).GetSafeNormal();
-						const FVector BladeEdgeCS = CamToCS.TransformVectorNoScale(Guard.RightBladeEdgeCam).GetSafeNormal();
-						if (!BladeUpCS.IsNearlyZero() && !BladeEdgeCS.IsNearlyZero())
+						const EAshenSwingPhase SwingPhase = (Phase == EAshenCombatPhase::Active)
+							? EAshenSwingPhase::Active
+							: (Phase == EAshenCombatPhase::Recovery ? EAshenSwingPhase::Recovery : EAshenSwingPhase::Windup);
+						FAshen1PSwingSample PathSample;
+						if (ActiveComboNode->SwingPath.Sample(SwingPhase, PhaseAlpha, PathSample))
 						{
-							const FQuat DesiredWeapCS = FRotationMatrix::MakeFromZX(BladeUpCS, BladeEdgeCS).ToQuat();
-							const FQuat WeapLocalRot  = WeapSock->GetSocketLocalTransform().GetRotation();
-							ViewLayer.DesiredRightHandCSRot = (DesiredWeapCS * WeapLocalRot.Inverse()).GetNormalized();
-							ViewLayer.bApplyRightHandRot = true;
+							const float BlendEnv = ActiveComboNode->SwingPath.ComputeBlendFactor(SwingPhase, PhaseAlpha);
+							const float PathPosW = FMath::Clamp(ActiveComboNode->SwingPath.PosWeight * BlendEnv, 0.f, 1.f);
+							const float PathRotW = FMath::Clamp(ActiveComboNode->SwingPath.RotWeight * BlendEnv, 0.f, 1.f);
+							const float HeightOffset = Guard.GuardHeightOffsetCm + (bHas1PGuardHeightOverride ? Override1PGuardHeightCm : 0.f);
+
+							ViewLayer.PosWeight = PathPosW;
+							ViewLayer.LeftPosWeight = 0.f; // Left off-hand stays clip-driven (windup brace -> clear)
+							ViewLayer.RightRotWeight = PathRotW;
+							ViewLayer.LeftRotWeight = 0.f;
+							ViewLayer.bDirectWeights = true;
+							ViewLayer.bClampRightArmReach = true;
+
+							ViewLayer.RightTargetCS = CamToCS.TransformPosition(PathSample.HandCam + FVector(0.f, 0.f, HeightOffset));
+							ViewLayer.RightPoleCS   = CamToCS.TransformPosition(PathSample.ElbowPoleCam + FVector(0.f, 0.f, HeightOffset));
+
+							if (const USkeletalMeshSocket* WeapSock = BodyMesh->GetSocketByName(TEXT("weapon_r_socket")))
+							{
+								const FVector BladeUpCS   = CamToCS.TransformVectorNoScale(PathSample.BladeUpCam).GetSafeNormal();
+								const FVector BladeEdgeCS = CamToCS.TransformVectorNoScale(PathSample.BladeEdgeCam).GetSafeNormal();
+								if (!BladeUpCS.IsNearlyZero() && !BladeEdgeCS.IsNearlyZero())
+								{
+									const FQuat DesiredWeapCS = FRotationMatrix::MakeFromZX(BladeUpCS, BladeEdgeCS).ToQuat();
+									const FQuat WeapLocalRot  = WeapSock->GetSocketLocalTransform().GetRotation();
+									ViewLayer.DesiredRightHandCSRot = (DesiredWeapCS * WeapLocalRot.Inverse()).GetNormalized();
+									ViewLayer.bApplyRightHandRot = true;
+								}
+							}
+
+							bWasPathDrivingRightArm = true;
+							PathInterruptFadeAlpha = 1.f;
+							LastPathPosWeight = PathPosW;
+							LastPathRotWeight = PathRotW;
+							LastPathRightTargetCS = ViewLayer.RightTargetCS;
+							LastPathRightPoleCS = ViewLayer.RightPoleCS;
+							LastPathRightHandCSRot = ViewLayer.DesiredRightHandCSRot;
+							bHandledByPath = true;
+						}
+					}
+					else if (bWasPathDrivingRightArm)
+					{
+						// Interrupted mid-swing (promotion, chain-cancel, stagger, block, dodge): ease out from last sampled pose
+						if (LastPathPosWeight <= 0.05f && LastPathRotWeight <= 0.05f)
+						{
+							bWasPathDrivingRightArm = false;
+							PathInterruptFadeAlpha = 0.f;
+						}
+						else
+						{
+							PathInterruptFadeAlpha = FMath::Max(0.f, PathInterruptFadeAlpha - FMath::Clamp(DeltaTime, 0.001f, 0.05f) / 0.10f);
+							if (PathInterruptFadeAlpha > KINDA_SMALL_NUMBER)
+							{
+								ViewLayer.PosWeight = LastPathPosWeight * PathInterruptFadeAlpha;
+								ViewLayer.LeftPosWeight = 0.f;
+								ViewLayer.RightRotWeight = LastPathRotWeight * PathInterruptFadeAlpha;
+								ViewLayer.LeftRotWeight = 0.f;
+								ViewLayer.bDirectWeights = true;
+								ViewLayer.bClampRightArmReach = true;
+								ViewLayer.RightTargetCS = LastPathRightTargetCS;
+								ViewLayer.RightPoleCS = LastPathRightPoleCS;
+								ViewLayer.DesiredRightHandCSRot = LastPathRightHandCSRot;
+								ViewLayer.bApplyRightHandRot = true;
+								bHandledByPath = true;
+							}
+							else
+							{
+								bWasPathDrivingRightArm = false;
+							}
 						}
 					}
 
-					// Free off-hand: no rotation target; the hand keeps its animated rotation.
+					if (!bHandledByPath)
+					{
+						float PosW = 0.f;
+						float RRotW = 0.f;
+						float LRotW = 0.f;
+						const bool bUseBlockPose = (Phase == EAshenCombatPhase::Blocking);
+
+						if (bDriving1PAuthored || bIsInspectingWeapon || bIsPlayingIdleFidget || Phase == EAshenCombatPhase::Staggered || (CombatComponent && CombatComponent->IsDead()))
+						{
+							PosW = 0.f; RRotW = 0.f; LRotW = 0.f;
+						}
+						else if (Phase == EAshenCombatPhase::Idle)
+						{
+							PosW = Guard.IdleWeight; RRotW = Guard.IdleWeight; LRotW = Guard.IdleWeight;
+						}
+						else if (Phase == EAshenCombatPhase::Blocking)
+						{
+							PosW = Guard.BlockWeight; RRotW = Guard.BlockWeight; LRotW = Guard.BlockWeight;
+						}
+						else if (Phase == EAshenCombatPhase::Windup)
+						{
+							PosW = FMath::Lerp(Guard.IdleWeight, Guard.WindupWeight, PhaseAlpha);
+							RRotW = 0.25f * (1.f - PhaseAlpha);
+							LRotW = Guard.WindupWeight;
+						}
+						else if (Phase == EAshenCombatPhase::Active)
+						{
+							PosW = Guard.ActiveWeight;
+							RRotW = 0.f;
+							LRotW = 0.45f;
+						}
+						else if (Phase == EAshenCombatPhase::Recovery)
+						{
+							PosW = FMath::Lerp(Guard.ActiveWeight, Guard.RecoveryWeight, PhaseAlpha);
+							RRotW = 0.50f * PhaseAlpha;
+							LRotW = Guard.RecoveryWeight;
+						}
+
+						const float HeightOffset = Guard.GuardHeightOffsetCm + (bHas1PGuardHeightOverride ? Override1PGuardHeightCm : 0.f);
+						const FVector RightTargetCam = (bUseBlockPose ? Guard.RightHandBlockTargetCm : Guard.RightHandIdleTargetCm) + FVector(0.f, 0.f, HeightOffset);
+						const FVector LeftTargetCam  = (bUseBlockPose ? Guard.LeftHandBlockTargetCm  : Guard.LeftHandIdleTargetCm)  + FVector(0.f, 0.f, HeightOffset);
+
+						ViewLayer.PosWeight = PosW;
+						ViewLayer.LeftPosWeight = -1.f;
+						ViewLayer.RightRotWeight = RRotW;
+						ViewLayer.LeftRotWeight = LRotW;
+
+						ViewLayer.RightTargetCS = CamToCS.TransformPosition(RightTargetCam);
+						ViewLayer.RightPoleCS   = CamToCS.TransformPosition(Guard.RightElbowPoleCamCm);
+						ViewLayer.LeftTargetCS  = CamToCS.TransformPosition(LeftTargetCam);
+						ViewLayer.LeftPoleCS    = CamToCS.TransformPosition(Guard.LeftElbowPoleCamCm);
+
+						// Solve exact CS hand rotations from socket_contract.json local transforms so the blade faces camera targets with zero Euler guesswork
+						if (const USkeletalMeshSocket* WeapSock = BodyMesh->GetSocketByName(TEXT("weapon_r_socket")))
+						{
+							const FVector BladeUpCS   = CamToCS.TransformVectorNoScale(Guard.RightBladeUpCam).GetSafeNormal();
+							const FVector BladeEdgeCS = CamToCS.TransformVectorNoScale(Guard.RightBladeEdgeCam).GetSafeNormal();
+							if (!BladeUpCS.IsNearlyZero() && !BladeEdgeCS.IsNearlyZero())
+							{
+								const FQuat DesiredWeapCS = FRotationMatrix::MakeFromZX(BladeUpCS, BladeEdgeCS).ToQuat();
+								const FQuat WeapLocalRot  = WeapSock->GetSocketLocalTransform().GetRotation();
+								ViewLayer.DesiredRightHandCSRot = (DesiredWeapCS * WeapLocalRot.Inverse()).GetNormalized();
+								ViewLayer.bApplyRightHandRot = true;
+							}
+						}
+					}
 				}
 				BodyAnim->SetFirstPersonViewLayer(ViewLayer, bForceImmediate);
 			}

@@ -85,6 +85,8 @@ public:
 	void Clear1PGuardHeightOverride() { bHas1PGuardHeightOverride = false; Override1PGuardHeightCm = 0.f; UpdateFirstPersonBodyState(0.f, true); }
 	/** Local-viewer-only 1P camera pitch dip target (deg, positive = look down) synced to Anim1P_Kick progress. */
 	float ComputeKickCameraPitchDipDeg() const;
+	/** Server-safe deterministic 1P camera base world location (CapsuleTransform * FirstPersonCameraBaseCm). */
+	FVector GetFirstPersonCameraBaseWorldLocation() const;
 
 	/** Broadcast when player triggers Shrine/Dungeon actions (X Interact/Bank, V Swap Loadout, N Reroll Seed, G Reset). */
 	FAshenDungeonInputEvent OnDungeonInputAction;
@@ -339,6 +341,15 @@ protected:
 	float KickCameraPitchDipDeg = 7.5f;
 	/** Smoothed active dip (deg) so an interrupted Kick eases back to 0 smoothly instead of snapping in one frame. */
 	float SmoothedKickCameraPitchDipDeg = 0.f;
+
+	// Smooth interrupt fade-out for FAshen1PSwingPath (avoids 1-frame snap on LMB-hold promotion, chain-cancel, stagger, block, dodge)
+	bool bWasPathDrivingRightArm = false;
+	float PathInterruptFadeAlpha = 0.f;
+	float LastPathPosWeight = 0.f;
+	float LastPathRotWeight = 0.f;
+	FVector LastPathRightTargetCS = FVector::ZeroVector;
+	FVector LastPathRightPoleCS = FVector::ZeroVector;
+	FQuat LastPathRightHandCSRot = FQuat::Identity;
 	float BlockBlendAlpha = 0.f;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
