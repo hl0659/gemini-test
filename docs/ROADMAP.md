@@ -87,9 +87,11 @@ slice (A3.5).
       = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick
       clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
       +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
-      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique (Hayden
-      2026-12-07 feedback on `a15/1p-anim-bakeoff`: add cock-back anticipation + longer arc to `LightSlash_L1`, raise
-      1P Kick into camera view, tweak left-hand + wider motion).
+      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
+      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked, awaiting Hayden live PIE sign-off): `LightSlash_L1`
+      2-o'clock cock-back + brief left-hand brace + wider diagonal cleave + low-arc recovery; `Kick` push peak aligned
+      to `0.18–0.30 s` Active window (`1.317 m`) + local-only `-7.5°` 1P camera pitch dip; scale to L2/L3/H1/Block/Push
+      after live PIE sign-off.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

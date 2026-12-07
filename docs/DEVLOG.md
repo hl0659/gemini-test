@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-07 — Gemini — A1.5 1P L1 cock-back/arc & Active-aligned Kick + 7.5° cam dip   (branch: a15/1p-motion-pass, commits: a8e0d94..HEAD)
+
+Status: Checked (Blender FK gates + UE 5.9 import + build + 25/25 logic + 4/4 real DX12 PIE render + 5s PIE MP4 + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `tools/blender/author_1p_winner.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_{LightSlash_L1,Kick}.uasset`: kept `GuardIdle` byte-identical; re-authored FK `L1` with visible 2-o'clock cock-back (`f03–f06`, `4/4` on screen), brief left-hand windup brace before clearing, wider diagonal cleave (`f08–f10` `tip_ndc` `+0.248 → -0.847`, `ratio=2.92`, `elb_pk=f7 < wri_pk=f9`), and low-arc recovery (`0` reticle hits); re-authored FK `Kick` with peak hip push moved into the `0.18–0.30 s` Active window (`f06→f09`, `foot_f09_z=1.317 m` inside `[1.18, 1.34] m`, `push_bend=12.0°`, `hold_drift=0.0025 m`, `planted_r_reach=0.9589`).
+- `Source/AshenCombat/{Public,Private}/AshenCharacter.*`: overrode `CalcCamera` to apply a local-viewer-only `-7.5°` pitch dip (`ComputeKickCameraPitchDipDeg`, synced deterministically to `Anim1P_Kick` progress & weight) without mutating `ControlRotation` or external cameras.
+- `tools/blender/render_1p_anim_review.py`: fixed `CLIP_PHASES["kick"]` to `(0,0.18)/(0.18,0.30)/(0.30,0.77)`, fixed left-foot `ball_l` telemetry, mirrored `-7.5°` 1P Kick camera dip.
+- Flagged Rule-5 commit (`742f871`): registered `AshenPIE.A15CombatMotionCapture` in `tools/expected_render_tests.txt`; shifted Kick gate check frames to Active `f06–f09` and added stricter L1 windup/reticle + Kick dipped-boot/torso-clearance gates (all existing numeric thresholds unchanged).
+
+Checked (command → result):
+- `author_1p_winner.py` → exit 0 (`L1`: `windup_guard=4/4`, `recovery_reticle_hits=[]`, `ratio=2.92`, `elb_pk=f7 < wri_pk=f9`, `min_cam=0.434 m`; `Kick`: `foot_f09_z=1.317 m`, `push_bend=12.0°`, `hold_drift=0.0025 m`, `ball_dipped_ndc_y=-0.461` at `f09–f11`).
+- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `errors: []`, `worst_finger_3d_rot_err_deg: 0.0` on all 3 clips.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `25/25 PASS`, Render `4/4 PASS` (`FPS=87.6, Moved=122.6cm, Mutable=True`, incl. `A15CombatMotionCapture`); `a15_1p_combat_pie.mp4` (`1,186,684 bytes`) & `a15_review_contact_sheet.png` visually inspected.
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 617 game-path refs, 33 catalog refs, 77 python files, 29 listed tests, 101 doc links, 0 problems`.
+
+Not checked:
+- Live interactive PIE playtest & feel (needs Hayden); `L2/L3/H1–H3/Block/Push` (deferred until L1 + Kick PIE sign-off); `NM_Client` co-op replication of Kick/L1. Noticed, not touched: `CameraPunchPitch`/`CameraPunchRoll` in `AshenCharacter.cpp` are written/decayed but not wired into `CalcCamera`; `tools/peer_claude.ps1` does not check `%APPDATA%\npm` on PATH; `A15CombatMotionCapture` should fold into `VisualHarnessTier1` presets later.
+
+Known problems / still broken:
+- Kick still has no 3P clip for remote observers; `a15/review-followups` STR Kick tuning (`Base=200, PerSTR=36`, blocking `HeavyBrute` knockdown) still awaiting Hayden PIE call.
+
+Needs from Hayden:
+- Live PIE visual sign-off on `a15/1p-motion-pass` (L1 cock-back/diagonal cleave/recovery + `[Q]` Kick 1P boot visibility & `-7.5°` camera dip) + Rule-5 sign-off on `742f871`.
+
+Next step:
+- Hayden live PIE sign-off on `a15/1p-motion-pass`, then proceed to held visual/PIE branches (`a0/lookdown-collar`, `a3/gore-hitbone`).
+
+---
+
 ## 2026-12-07 — Gemini — Sculta/Hullyeah spike & OpenCode goblin wrapper   (branch: infra/wrong-systems-goblin-tooling, commits: 81bad28..HEAD)
 
 Status: Checked (all CLI/repo/Sculta/Hullyeah checks passed; temporary UE showcase `/Game/Maps/L_WrongSystemsSpike` & `/Game/Test/WrongSystemsSpike/` cleaned up after Hayden's look)
@@ -63,34 +93,3 @@ Needs from Hayden:
 
 Next step:
 - Continue Milestone A true next steps (A1.5 1P animation pass + A0/A3 PIE sign-off).
-
----
-
-## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..a74d5d0)
-
-Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks + Claude cold review cleared; Hayden approved merge & rules 2026-12-06; visual weight waits for A1.5 clips)
-
-Changed:
-- `AshenCombatComponent.*`, `AshenGameplayTags.*`: server-authoritative replicated Battle Surge meter (`BattleSurgeMeter`) + `BattleSurgeEndServerTime` (compared via `AGameStateBase::GetServerWorldTimeSeconds()` so co-op clients stay in sync, zero per-tick dirty rep); +12.5 on clean damaging melee hits (capped once per swing, not Push), blocks, and parries (gated to owners with Battle Surge equipped; no gain while active); `GetEffectiveAttackSpeedMultiplier` (+25% melee speed, excludes Kick); poise-absorbs hit flinches while active (posture break and lethal hits still apply); `Combat.State.BattleSurge` tag synced on both start and expiry; `IsKicking()` locks out sword swings/pushes until the full front kick completes.
-- `WeaponDataAsset.cpp`: `KickProfile` tuned to snappy launch (`0.14 s`) + committed follow-through (`0.14 s` active, `0.40 s` recovery) per Hayden PIE feedback.
-- `AshenGameplayAbility.*`, `AshenSkillDataAsset.*`, `AshenSkillComponent.*`: `UAshenGA_BattleSurge` (`ServerOnly` GAS policy) on `[E]` (data-driven tuning on `UAshenSkillDataAsset`; `CheckCost`/ready check before `CommitAbility`); `Knight_OverheadStrike` kept in `AvailableMainSkills`; `SyncBattleSurgeConfig()` enables meter only when equipped.
-- `AshenCharacter.cpp`, `AshenHUD.cpp`, `AshenDungeonGameMode.cpp`: attack anim `TotalDuration` synced to `GetEffectiveAttackSpeedMultiplier`; `[E]` slot card shows meter % bar and `ACTIVE Xs` countdown.
-- Tests (commits `9c33fef`, `a74d5d0`, Hayden-approved 2026-12-06): updated `FourSlotLoadoutAndDraftAbilities` default `[E]` (still equips `OverheadStrike` for coverage), added `AshenCombat.Skills.BattleSurge` (covers multi-target once-per-swing cap, Kick swing lockout, Push-connected 0 gain) + `tools/expected_tests.txt`.
-
-Checked (command → result):
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 602 game-path refs, 33 catalog refs, 68 python files, 23 listed tests, 93 doc links, 0 problems`
-- `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)` (first run before `a74d5d0` hit pre-existing RNG flake in `CombosFeintsAndReactiveBlock` line 662; re-runs passed 23/23)
-- Standalone 1080p `profile_insights.py` (on `main @ 790961a`) → `avg=7.612 ms (131.4 FPS), p95=8.891 ms` (`PASS`)
-
-Not checked:
-- Live multiplayer replication of `BattleSurgeMeter` / `BattleSurgeEndServerTime` (no client/server test harness yet); live PIE feel of Battle Surge / Kick / Push / A0 grip (batched for Hayden).
-
-Known problems / still broken:
-- Noticed, not touched: `AshenDungeonGameMode.cpp:589-590` camp preset only cycles `AvailableMainSkills[0..1]` (`OverheadStrike` at `[2]` unreachable via camp swap); Kick still lacks a 1P leg clip (A1.5 anim phase).
-
-Needs from Hayden:
-- Combined live PIE playtest of A0 + VT2 Sword + Kick + Battle Surge.
-
-Next step:
-- Merged to `main` (`5d249f1`).
