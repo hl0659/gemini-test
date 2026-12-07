@@ -40,6 +40,7 @@ class ASHENCOMBAT_API AAshenAIController : public AAIController
 public:
 	AAshenAIController();
 
+	virtual void BeginPlay() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void Tick(float DeltaTime) override;
 
@@ -74,12 +75,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|StateTree")
 	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
 
-	/** Replicated-ready deterministic seed owned by the server/encounter spawner. */
+	/** Server-owned deterministic seed passed from an encounter/dungeon seed (AI controllers are server-only). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Determinism")
 	int32 AISeed = 1337;
 
 	FRandomStream AIRng;
-	int32 RespawnCount = 0;
+	int32 RespawnCount = -1;
 	float CircleCloseBiasCm = -8.f;
 
 	FAshenDuelWaveConfig ActiveWaveConfig;

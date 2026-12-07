@@ -16,11 +16,20 @@
 AAshenAIController::AAshenAIController()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	AIRng.Initialize(AISeed);
 	StateTreeAIComponent = CreateDefaultSubobject<UStateTreeAIComponent>(TEXT("StateTreeAIComponent"));
 	if (StateTreeAIComponent)
 	{
 		StateTreeAIComponent->SetStartLogicAutomatically(false);
+	}
+}
+
+void AAshenAIController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (RespawnCount < 0)
+	{
+		RespawnCount = 0;
+		ReinitializeAIRng();
 	}
 }
 
@@ -72,8 +81,8 @@ void AAshenAIController::SetAISeed(int32 InSeed)
 
 void AAshenAIController::ReinitializeAIRng()
 {
-	const uint32 Combined = HashCombineFast(GetTypeHash(AISeed), GetTypeHash(RespawnCount));
-	AIRng.Initialize(static_cast<int32>(Combined));
+	const uint32 Mixed = (static_cast<uint32>(AISeed) * 2654435761u) ^ (static_cast<uint32>(FMath::Max(0, RespawnCount)) * 2246822519u);
+	AIRng.Initialize(static_cast<int32>(Mixed));
 }
 
 void AAshenAIController::OnDuelRespawned()
@@ -82,8 +91,8 @@ void AAshenAIController::OnDuelRespawned()
 	AttackPatternIndex = 0;
 	StrafeSign = 1.f;
 	CircleCloseBiasCm = -8.f;
-	ReinitializeAIRng();
 	RespawnCount++;
+	ReinitializeAIRng();
 	bFeintPlannedThisSwing = false;
 	bFeintedLastSwing = false;
 	PendingFeintFollowupTimer = 0.f;
