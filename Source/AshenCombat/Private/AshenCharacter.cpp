@@ -57,7 +57,7 @@ AAshenCharacter::AAshenCharacter()
 	// First-Person Camera (178 cm above floor, +10 cm forward at true anatomical eye socket for 6'4" John AshenSpire)
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
-	FirstPersonCamera->SetRelativeLocation(FVector(10.f, 0.f, 82.f));
+	FirstPersonCamera->SetRelativeLocation(FirstPersonCameraBaseCm);
 	FirstPersonCamera->bUsePawnControlRotation = true;
 	FirstPersonCamera->FieldOfView = BaseFOV;
 
@@ -1473,6 +1473,28 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				BodyAnim->SetHandPoses(LeftPose, RightPose, 1.0f);
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
 				BodyAnim->SetWeaponClearanceConfig(ArmorBulk, bArmedNow);
+
+				// Look-down eye blend (local 1P only): the fixed capsule camera floats above and behind the crouched combat
+				// stance, so looking down showed the inside of the collar. Blend toward the animated eye point as pitch drops.
+				if (FirstPersonCamera)
+				{
+					FVector CamTargetCm = FirstPersonCameraBaseCm;
+					if (IsLocallyControlled() && !bExternalView && BodyMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+					{
+						const FRotator CtrlRot = GetControlRotation();
+						const float DownDeg = -FRotator::NormalizeAxis(CtrlRot.Pitch);
+						const float EyeAlpha = FMath::SmoothStep(LookDownStartPitchDeg, LookDownFullPitchDeg, DownDeg);
+						if (EyeAlpha > 0.f)
+						{
+							const FVector EyeW = BodyMesh->GetBoneLocation(TEXT("head"), EBoneSpaces::WorldSpace)
+								+ FRotator(0.f, CtrlRot.Yaw, 0.f).RotateVector(LookDownEyeOffsetCm);
+							const FVector EyeCm = GetCapsuleComponent()->GetComponentTransform().InverseTransformPosition(EyeW);
+							CamTargetCm = FMath::Lerp(FirstPersonCameraBaseCm, EyeCm, EyeAlpha);
+						}
+					}
+					SmoothedFirstPersonCameraCm = bForceImmediate ? CamTargetCm : FMath::VInterpTo(SmoothedFirstPersonCameraCm, CamTargetCm, DeltaTime, 12.f);
+					FirstPersonCamera->SetRelativeLocation(SmoothedFirstPersonCameraCm);
+				}
 
 				// Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch).
 				// Remote co-op observers and external inspection cameras always see the untouched 3P pose.

@@ -190,6 +190,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float BaseFOV = 92.f;
 
+	/** Fixed 1P camera spot on the capsule (cm), used when looking level or up. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	FVector FirstPersonCameraBaseCm = FVector(10.f, 0.f, 82.f);
+
+	/** Look-down eye blend: below this downward pitch (deg) the local 1P camera starts moving toward the animated eye
+	 *  point, reaching it at LookDownFullPitchDeg. Stops the camera looking into the collar in the crouched combat stance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	float LookDownStartPitchDeg = 30.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	float LookDownFullPitchDeg = 60.f;
+
+	/** Eye point = head bone + this offset in control-yaw space (forward, right, up), cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	FVector LookDownEyeOffsetCm = FVector(10.f, 0.f, 8.f);
+
 	// --- Movement Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> SFX_FootstepStone;
@@ -251,6 +267,7 @@ protected:
 	bool bHasFullBodyMesh = false;
 	bool bUsingSplitBodyHead = false;
 	bool bFirstPersonHeadHidden = false;
+	FVector SmoothedFirstPersonCameraCm = FVector(10.f, 0.f, 82.f);
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
 	UPROPERTY()
