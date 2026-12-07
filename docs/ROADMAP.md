@@ -94,10 +94,11 @@ slice (A3.5).
       (evaluating free + paid packs alongside GEM-X). Branch 1 (`a16/mutable-arms1p`, Checked): two-component Mutable
       `CO_Ashen_Hero_Base` (`Body` + `Arms1P`, `0/0/0` leaks armored & bare). Branch 2 (`a16/split-rig`, Checked):
       camera-attached `FirstPersonArmsMesh` + `FirstPersonWeaponMeshComp` (`FirstPerson` FOV `84°` / scale `0.45`),
-      deleted runtime arm IK/spine-pitch (`FAshen1PViewLayerState`), hid 3P `upperarm_l/r` + `head` & `OwnerNoSee` split
-      head cape in local 1P (`arm_vs_cam_pitch = 12.76–12.77°` across `0°/-60°/-80°`), exported `L1.SwingPath` via
-      `tools/ue5_export_1p_swing_path.py`, and phase-locked `Arms1P` combo playback (`l1_live_sweep_align_max_deg = 1.65° <= 6.0°`).
-      Next: Hayden PIE sign-off on `a16/split-rig` + retarget chosen Fab/GEM-X 1P sword & creature packs onto Split-Rig.
+      deleted runtime arm IK/spine-pitch (`FAshen1PViewLayerState`), gated 3P `upperarm_l/r`+`head` hiding & split-head
+      `OwnerNoSee` strictly on `IsLocalFirstPersonViewer()` (verified co-op/remote unhidden, look-down clearance
+      `19.40/20.35/23.24 cm`), exported `L1.SwingPath` via `tools/ue5_export_1p_swing_path.py`, and phase-locked `Arms1P`
+      combo playback (`l1_live_sweep_align_max_deg <= 6.0°`, socket-space). Next: Hayden PIE sign-off on `a16/split-rig`
+      + retarget chosen Fab/GEM-X 1P sword & creature packs onto Split-Rig.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
