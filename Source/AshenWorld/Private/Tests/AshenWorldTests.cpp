@@ -3336,6 +3336,37 @@ namespace AshenPIETestInternal
 					}
 					else if (Sub == 2)
 					{
+						// Fail-closed check for local-only 1P Kick camera pitch dip (S2): verify real PlayerCameraManager
+						// pitch dips ~7.5 deg below ControlRotation in 1P Kick Active and stays 0 deg on external InspectCam.
+						if (FCString::Strcmp(S.FileName, TEXT("09_1P_Kick_f09_Push.png")) == 0)
+						{
+							if (!PC->PlayerCameraManager)
+							{
+								Test->AddError(TEXT("A15CombatMotionCapture: Missing PlayerCameraManager for 1P Kick dip check"));
+							}
+							else
+							{
+								const float PitchDeltaDeg = FRotator::NormalizeAxis(
+									PC->PlayerCameraManager->GetCameraRotation().Pitch - PC->GetControlRotation().Pitch);
+								if (PitchDeltaDeg > -6.5f || PitchDeltaDeg < -8.5f)
+								{
+									Test->AddError(FString::Printf(
+										TEXT("A15CombatMotionCapture: Expected 1P Kick camera pitch dip in [-8.5, -6.5] deg at f09, got %.2f deg"),
+										PitchDeltaDeg));
+								}
+							}
+						}
+						else if (FCString::Strcmp(S.FileName, TEXT("12_Ext3Q_Kick_f09_Push.png")) == 0)
+						{
+							const float ExtDipDeg = PlayerChar->ComputeKickCameraPitchDipDeg();
+							if (!FMath::IsNearlyZero(ExtDipDeg, 0.01f))
+							{
+								Test->AddError(FString::Printf(
+									TEXT("A15CombatMotionCapture: External InspectCam must not trigger Kick dip (got %.2f deg)"),
+									ExtDipDeg));
+							}
+						}
+
 						const FString FullPath = FPaths::Combine(ShotDir, S.FileName);
 						ExpectedShots.Add(FullPath);
 						FScreenshotRequest::RequestScreenshot(FullPath, false, false);
