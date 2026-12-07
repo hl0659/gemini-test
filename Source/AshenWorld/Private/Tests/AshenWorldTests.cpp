@@ -3413,15 +3413,37 @@ namespace AshenPIETestInternal
 					if (!bMp4L1SecondPressed && Elapsed >= 3.50) { bMp4L1SecondPressed = true; Combat->RequestAttackPressed(); }
 					if (!bMp4L1SecondReleased && Elapsed >= 3.58) { bMp4L1SecondReleased = true; Combat->RequestAttackReleased(); }
 
+					if (Combat->GetPhase() == EAshenCombatPhase::Windup
+						&& Combat->GetCurrentAttack() != EAshenAttackVector::Kick
+						&& Combat->GetCurrentAttack() != EAshenAttackVector::None
+						&& Combat->GetPhaseAlpha() >= 0.75f
+						&& Mp4L1WindupFrame < 0)
+					{
+						Mp4L1WindupFrame = Mp4CapturedCount;
+					}
 					if (Combat->GetPhase() == EAshenCombatPhase::Active)
 					{
 						if (Combat->GetCurrentAttack() == EAshenAttackVector::Kick && Mp4KickActiveFrame < 0)
 						{
 							Mp4KickActiveFrame = Mp4CapturedCount;
 						}
-						else if (Combat->GetCurrentAttack() != EAshenAttackVector::Kick && Combat->GetCurrentAttack() != EAshenAttackVector::None && Mp4L1ActiveFrame < 0)
+						else if (Combat->GetCurrentAttack() != EAshenAttackVector::Kick && Combat->GetCurrentAttack() != EAshenAttackVector::None)
 						{
-							Mp4L1ActiveFrame = Mp4CapturedCount;
+							if (Mp4L1ActiveFrame < 0)
+							{
+								Mp4L1ActiveFrame = Mp4CapturedCount;
+							}
+							const FAshen1PViewLayerState& VL = AnimInst->GetFirstPersonViewLayer();
+							if (VL.bActive && VL.bDirectWeights && VL.PosWeight >= 0.9f)
+							{
+								// Evaluate bones for THIS tick's ViewLayer before measuring so screenshot stalls never compare against stale previous-tick bones
+								BodyM->RefreshBoneTransforms(nullptr);
+								const FVector HandCS = BodyM->GetComponentTransform().InverseTransformPosition(
+									BodyM->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace));
+								const float ErrCm = FVector::Dist(HandCS, VL.RightTargetCS);
+								Mp4L1PathMaxErrCm = FMath::Max(Mp4L1PathMaxErrCm, ErrCm);
+								++Mp4L1PathSamples;
+							}
 						}
 					}
 				}
@@ -3447,6 +3469,8 @@ namespace AshenPIETestInternal
 				if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real LMB L1 entered Active phase during capture (frame=%d)"), Mp4L1ActiveFrame), Mp4L1ActiveFrame >= 0);
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real [Q] Kick entered Active phase during capture (frame=%d)"), Mp4KickActiveFrame), Mp4KickActiveFrame >= 0);
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: L1 FAshen1PSwingPath drove hand_r directly during Active (samples=%d, max_err=%.2f cm <= 10 cm)"),
+					Mp4L1PathSamples, Mp4L1PathMaxErrCm), Mp4L1PathSamples >= 1 && Mp4L1PathMaxErrCm <= 10.0f);
 				int32 Missing = 0;
 				for (const FString& Path : ExpectedShots)
 				{
@@ -3468,10 +3492,10 @@ namespace AshenPIETestInternal
 				{
 					Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing %d/%d MP4 frames"), MissingMp4, ExpectedMp4Frames.Num()));
 				}
-				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d outputs + %d/%d MP4 frames (l1_active_frame=%d kick_active_frame=%d) to %s"),
+				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d outputs + %d/%d MP4 frames (l1_windup=%d l1_active=%d kick_active=%d l1_path_samples=%d l1_path_max_err_cm=%.2f) to %s"),
 					ExpectedShots.Num() - Missing, ExpectedShots.Num(),
 					ExpectedMp4Frames.Num() - MissingMp4, ExpectedMp4Frames.Num(),
-					Mp4L1ActiveFrame, Mp4KickActiveFrame, *ShotDir);
+					Mp4L1WindupFrame, Mp4L1ActiveFrame, Mp4KickActiveFrame, Mp4L1PathSamples, Mp4L1PathMaxErrCm, *ShotDir);
 				return true;
 			}
 
@@ -3504,8 +3528,11 @@ namespace AshenPIETestInternal
 		bool bMp4KickTriggered = false;
 		bool bMp4L1SecondPressed = false;
 		bool bMp4L1SecondReleased = false;
+		int32 Mp4L1WindupFrame = -1;
 		int32 Mp4L1ActiveFrame = -1;
 		int32 Mp4KickActiveFrame = -1;
+		int32 Mp4L1PathSamples = 0;
+		float Mp4L1PathMaxErrCm = 0.f;
 		TArray<FShotSpec> Shots;
 		TArray<FString> ExpectedShots;
 		TArray<FString> ExpectedMp4Frames;

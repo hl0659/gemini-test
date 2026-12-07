@@ -2375,4 +2375,106 @@ bool FAshenHonestTimingAndPoiseTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenSwingPathAndUnifiedSweepTest,
+	"AshenCombat.Combat.SwingPathAndUnifiedSweep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenSwingPathAndUnifiedSweepTest::RunTest(const FString& Parameters)
+{
+	// 1. Edge cases on FAshen1PSwingPath::Sample (empty, single-key, unsorted keys, exact endpoints)
+	{
+		FAshen1PSwingPath EmptyPath;
+		FAshen1PSwingSample Sample;
+		TestFalse(TEXT("Empty SwingPath returns false"), EmptyPath.Sample(EAshenSwingPhase::Active, 0.5f, Sample));
+
+		FAshen1PSwingPath SinglePath;
+		FAshen1PSwingKey OnlyKey;
+		OnlyKey.Phase = EAshenSwingPhase::Active;
+		OnlyKey.Alpha = 0.5f;
+		OnlyKey.HandCam = FVector(42.f, 12.f, -8.f);
+		SinglePath.Keys.Add(OnlyKey);
+		TestTrue(TEXT("Single-key SwingPath succeeds"), SinglePath.Sample(EAshenSwingPhase::Windup, 0.f, Sample));
+		TestTrue(TEXT("Single-key returns exact HandCam"), Sample.HandCam.Equals(OnlyKey.HandCam, 0.01f));
+
+		FAshen1PSwingPath SortedPath;
+		FAshen1PSwingKey K0; K0.Phase = EAshenSwingPhase::Windup;   K0.Alpha = 0.f; K0.HandCam = FVector(34.f, 24.f, -22.f);
+		FAshen1PSwingKey K1; K1.Phase = EAshenSwingPhase::Active;   K1.Alpha = 0.5f; K1.HandCam = FVector(50.f, -4.f, -14.f);
+		FAshen1PSwingKey K2; K2.Phase = EAshenSwingPhase::Recovery; K2.Alpha = 1.f; K2.HandCam = FVector(34.f, 24.f, -22.f);
+		SortedPath.Keys = { K0, K1, K2 };
+
+		FAshen1PSwingPath UnsortedPath;
+		UnsortedPath.Keys = { K2, K0, K1 };
+
+		FAshen1PSwingSample S1, S2;
+		TestTrue(TEXT("Sorted sample succeeds"), SortedPath.Sample(EAshenSwingPhase::Active, 0.25f, S1));
+		TestTrue(TEXT("Unsorted sample succeeds"), UnsortedPath.Sample(EAshenSwingPhase::Active, 0.25f, S2));
+		TestTrue(TEXT("Unsorted keys match sorted HandCam"), S1.HandCam.Equals(S2.HandCam, 0.01f));
+		TestTrue(TEXT("Unsorted keys match sorted WeaponCamRot"), S1.WeaponCamRot.Equals(S2.WeaponCamRot, 0.001f));
+	}
+
+	// 2. Default L1 SwingPath: bounded centripetal Catmull-Rom (no near-plane overshoot), shortest-arc continuity, exact endpoints
+	UWeaponDataAsset* Weapon = NewObject<UWeaponDataAsset>();
+	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
+	const FAshenComboNode* L1 = Weapon->GetComboNode(L1Idx);
+	TestNotNull(TEXT("Default weapon has L1 combo node"), L1);
+	if (!L1) { return false; }
+
+	TestTrue(TEXT("L1 SwingPath is enabled with >= 5 keys"), L1->SwingPath.bEnabled && L1->SwingPath.Keys.Num() >= 5);
+	TestTrue(TEXT("L1 HeavyApexHoldSeconds is positive data field"), L1->HeavyApexHoldSeconds > 0.f);
+
+	FAshen1PSwingSample StartS, EndS;
+	TestTrue(TEXT("L1 Windup 0.0 samples"), L1->SwingPath.Sample(EAshenSwingPhase::Windup, 0.f, StartS));
+	TestTrue(TEXT("L1 Recovery 1.0 samples"), L1->SwingPath.Sample(EAshenSwingPhase::Recovery, 1.f, EndS));
+	TestTrue(TEXT("L1 start & end match GuardIdle HandCam"), StartS.HandCam.Equals(EndS.HandCam, 0.01f));
+
+	FQuat PrevQ = StartS.WeaponCamRot;
+	float MinFwdCm = 999.f;
+	const EAshenSwingPhase Phases[3] = { EAshenSwingPhase::Windup, EAshenSwingPhase::Active, EAshenSwingPhase::Recovery };
+	for (int32 p = 0; p < 3; ++p)
+	{
+		for (int32 s = 0; s <= 20; ++s)
+		{
+			const float A = static_cast<float>(s) / 20.f;
+			FAshen1PSwingSample Cur;
+			TestTrue(TEXT("Dense L1 sample valid"), L1->SwingPath.Sample(Phases[p], A, Cur));
+			MinFwdCm = FMath::Min(MinFwdCm, Cur.HandCam.X);
+			const float QDot = FMath::Abs(PrevQ | Cur.WeaponCamRot);
+			TestTrue(FString::Printf(TEXT("L1 quat continuous phase=%d step=%d dot=%.3f"), p, s, QDot), QDot > 0.70f);
+			PrevQ = Cur.WeaponCamRot;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("L1 HandCam stays clear of camera near plane (min X=%.1f cm >= 20 cm)"), MinFwdCm), MinFwdCm >= 20.f);
+
+	// 3. T2 Unified server-safe hit sweep matches visible camera-space blade tip within <= 2.0 deg and sweeps R -> L across center
+	UAshenCombatComponent* Combat = NewObject<UAshenCombatComponent>();
+	Combat->EquippedWeapon = Weapon;
+	const FVector Origin(100.f, 200.f, 180.f);
+	const FRotator AimRot(-12.f, 35.f, 0.f); // non-zero yaw + pitch to verify full 3D rotation
+	float FirstTipY = 0.f;
+	float LastTipY = 0.f;
+	bool bCrossedCenter = false;
+	for (int32 i = 0; i <= 4; ++i)
+	{
+		const float A = static_cast<float>(i) / 4.f;
+		FVector HiltCam, TipCam;
+		TestTrue(TEXT("ComputeBladeSweepSampleCam succeeds on L1"), Weapon->ComputeBladeSweepSampleCam(*L1, A, HiltCam, TipCam));
+		if (i == 0) { FirstTipY = TipCam.Y; }
+		if (i == 4) { LastTipY = TipCam.Y; }
+		if (FMath::Abs(TipCam.Y) < 40.f && TipCam.X > 60.f) { bCrossedCenter = true; }
+
+		FVector BladeStart, BladeTip, WorldDir;
+		Combat->ComputeActiveSweepSegmentWorld(L1, L1->SwingVector, A, Origin, AimRot, L1->ReachCm, BladeStart, BladeTip, WorldDir);
+
+		const FVector ExpectedWorldDir = AimRot.RotateVector(TipCam.GetSafeNormal()).GetSafeNormal();
+		const float ErrDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(WorldDir, ExpectedWorldDir), -1.f, 1.f)));
+		TestTrue(FString::Printf(TEXT("T2 sweep ray matches visible blade tip at alpha=%.2f (err=%.3f deg <= 2.0 deg)"), A, ErrDeg), ErrDeg <= 2.0f);
+		TestTrue(TEXT("T2 BladeStart starts at rotated camera-space hilt"), BladeStart.Equals(Origin + AimRot.RotateVector(HiltCam), 0.1f));
+	}
+	TestTrue(FString::Printf(TEXT("L1 T2 sweep arcs R->L (firstY=%.1f > 20, lastY=%.1f < -40)"), FirstTipY, LastTipY),
+		FirstTipY > 20.f && LastTipY < -40.f && bCrossedCenter);
+
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

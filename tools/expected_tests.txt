@@ -8,6 +8,7 @@ AshenCombat.AnimInstance.BlendAndHitstop
 AshenCombat.Combat.BranchingComboGraphAndPushAttack
 AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard
 AshenCombat.Combat.ParryClashBlockRiposte
+AshenCombat.Combat.SwingPathAndUnifiedSweep
 AshenCombat.DestructiblePhysicsPropShatter
 AshenCombat.Director.ArchetypeValidation
 AshenCombat.Director.TwelveEnemySoak120s
