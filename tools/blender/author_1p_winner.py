@@ -218,13 +218,35 @@ def apply_fk_left_leg(
     bpy.context.view_layer.update()
 
 
-def project_cam_ndc(pt_w: Vector) -> tuple[float, float, float]:
-    """Return (ndc_x, ndc_y, fwd_m) for UE 92 deg HFOV 16:9 camera; +/-1 are frame edges."""
+def project_cam_ndc(pt_w: Vector, pitch_down_deg: float = 0.0) -> tuple[float, float, float]:
+    """Return (ndc_x, ndc_y, fwd_m) for UE 92 deg HFOV 16:9 camera; +/-1 are frame edges.
+
+    pitch_down_deg > 0 tilts camera forward axis downward (matching C++ KickCameraPitchDipDeg).
+    """
     d = pt_w - A.CAM_POS
     r, f, u = -d.x, -d.y, d.z
+    if abs(pitch_down_deg) > 1e-5:
+        rad = math.radians(pitch_down_deg)
+        c, s = math.cos(rad), math.sin(rad)
+        # Tilting camera DOWN by +rad moves a point at (f, u) to (f*c - u*s, f*s + u*c) in camera frame
+        f, u = f * c - u * s, f * s + u * c
     if f <= 1e-4:
         return (0.0, 0.0, f)
     return (r / (f * TAN_HALF_HFOV), u / (f * TAN_HALF_VFOV), f)
+
+
+def kick_cam_pitch_dip_deg(u: float, peak_deg: float = 7.5) -> float:
+    """Deterministic local-1P kick camera pitch dip curve matching AAshenCharacter::CalcCamera."""
+    def smoothstep(a: float, b: float, x: float) -> float:
+        t = max(0.0, min(1.0, (x - a) / max(1e-5, b - a)))
+        return t * t * (3.0 - 2.0 * t)
+    if u < 0.06 or u > 0.87:
+        return 0.0
+    if u < 0.24:
+        return peak_deg * smoothstep(0.06, 0.24, u)
+    if u <= 0.54:
+        return peak_deg
+    return peak_deg * (1.0 - smoothstep(0.54, 0.87, u))
 
 
 def winner_guard_base() -> dict:
@@ -387,104 +409,126 @@ def author_winner_l1(
         "hand_l": (0.0, 0.0),
     }
 
-    # Core torso rotation drives the swing from the body outward
-    spine_yaw_keys = [(0.00, 3.0), (0.20, -20.0), (0.233, -6.0), (0.267, 8.0), (0.30, 16.0), (0.35, 19.0), (0.433, 14.0), (dur, 3.0)]
-    spine_pitch_keys = [(0.00, -3.0), (0.20, -6.0), (0.267, 3.0), (0.333, 6.0), (0.433, 4.0), (dur, -3.0)]
-    spine_roll_keys = [(0.00, 0.0), (0.20, -5.0), (0.30, 5.0), (0.433, 3.0), (dur, 0.0)]
+    # Core torso rotation drives the swing from the body outward (wider windup coil + follow-through)
+    spine_yaw_keys = [(0.00, 3.0), (0.10, -4.0), (0.20, -9.0), (0.233, -1.0), (0.267, 10.0), (0.30, 19.0), (0.35, 24.0), (0.433, 18.0), (dur, 3.0)]
+    spine_pitch_keys = [(0.00, -3.0), (0.20, -5.0), (0.267, 2.5), (0.333, 6.0), (0.433, 4.0), (dur, -3.0)]
+    spine_roll_keys = [(0.00, 0.0), (0.20, -4.5), (0.30, 5.5), (0.433, 3.5), (dur, 0.0)]
 
-    # Left off-hand drops cleanly out of frame during the right-arm cut
+    # Left off-hand: brief counterbalance brace during L1 windup (Hayden 2026-12-07), then clears cleanly out of frame during slash
     l_hand_keys = [
-        (0.00, base["l_hand_w"]),
-        (0.16, A.cam_to_world(-0.38, 0.22, -0.36)),
-        (0.34, A.cam_to_world(-0.46, 0.14, -0.42)),
-        (0.50, A.cam_to_world(-0.34, 0.28, -0.30)),
-        (dur,  base["l_hand_w"]),
+        (0.00,  base["l_hand_w"]),
+        (0.08,  A.cam_to_world(-0.20, 0.35, -0.15)),  # f02-03: crisp inward brace while coiling torso
+        (0.14,  A.cam_to_world(-0.24, 0.32, -0.20)),  # f04: holding brace briefly before clearing
+        (0.20,  A.cam_to_world(-0.44, 0.20, -0.38)),  # f06: clears bottom-left before blade crosses
+        (0.34,  A.cam_to_world(-0.50, 0.14, -0.44)),  # f10: stays completely out of frame during cleave
+        (0.48,  A.cam_to_world(-0.36, 0.26, -0.30)),  # f14: smooth return
+        (dur,   base["l_hand_w"]),
     ]
 
     # Pure FK right-arm curves (clavicle -> upperarm -> single-hinge elbow -> forearm pronation + wrist snap)
-    # Kept inside +/-80 deg forearm twist clamp and elevated so hand_r + forearm stay visible driving the cleave!
-    fk_blend_keys = [(0.000, 0.0), (0.067, 0.85), (0.133, 1.0), (0.433, 1.0), (0.500, 0.65), (dur, 0.0)]
-    clav_lift_keys = [(0.000, 3.5), (0.200, 15.0), (0.267, 13.0), (0.300, 10.0), (0.333, 6.0), (0.433, 3.0), (dur, 3.5)]
-    clav_fwd_keys = [(0.000, 0.0), (0.200, -5.0), (0.267, 5.0), (0.333, 11.0), (0.433, 6.0), (dur, 0.0)]
+    # Hayden 2026-12-07: VT2-style visible upper-right 2-o'clock cock-back anticipation (f03-f06, hand out at ~0.38m
+    # so pommel never shoves into camera), longer & wider ~40 deg diagonal cleave (f07-f11, never vertical at f08),
+    # and clean low-arc recovery (f12-f18) well below center reticle.
+    fk_blend_keys = [(0.000, 0.0), (0.067, 0.85), (0.133, 1.0), (0.467, 1.0), (0.533, 0.55), (dur, 0.0)]
+    clav_lift_keys = [(0.000, 3.5), (0.133, 11.0), (0.200, 14.0), (0.267, 12.0), (0.300, 9.0), (0.333, 5.0), (0.433, 0.0), (dur, 3.5)]
+    clav_fwd_keys = [(0.000, 0.0), (0.100, 6.0), (0.200, 7.0), (0.267, 11.0), (0.333, 14.0), (0.433, 8.0), (dur, 0.0)]
     sh_raise_keys = [
         (0.000, 52.0),
-        (0.100, 84.0),
-        (0.200, 102.0),  # f06: shoulder raised high-right
-        (0.233, 100.0),  # f07: entering high-right with gloved hand visible in 1P
-        (0.267,  94.0),  # f08: hand & full diagonal blade tip on screen upper-right -> center!
-        (0.300,  93.0),  # f09: hand & blade cleaving diagonally across center -> left (hand visible!)
-        (0.333,  78.0),  # f10: driving down-left through follow-through
-        (0.400,  58.0),  # f12: follow-through settle low-left
-        (0.500,  50.0),  # f15: smooth low recovery
-        (dur,    52.0),
+        (0.100, 76.0),   # f03: lifting sword smoothly up-right into 2-o'clock anticipation
+        (0.167, 88.0),   # f05: coiled high-right cock-back (gleaming blade angled ~45 deg up-right!)
+        (0.200, 94.0),   # f06: peak high-right anticipation brace
+        (0.233, 98.0),   # f07: elbow whips open from upper-right, hand & hilt elevated on screen
+        (0.267, 96.0),   # f08: bold ~40 deg diagonal cleave sweeping upper-right -> center (hand + tip on screen!)
+        (0.300, 90.0),   # f09: driving diagonally across center crosshair -> left
+        (0.333, 76.0),   # f10: wide sweeping follow-through across lower-left
+        (0.367, 58.0),   # f11: full low-left cleave finish
+        (0.433, 34.0),   # f13: low-arc recovery (keeps blade well below center reticle!)
+        (0.467, 32.0),   # f14: passing low underneath reticle
+        (0.517, 42.0),   # f15.5: back on right side, lifting toward guard
+        (dur,   52.0),
     ]
     sh_azimuth_keys = [
         (0.000,  28.0),
-        (0.100,  26.0),
-        (0.200,  24.0),  # f06: high-right chamber
-        (0.233,  16.0),  # f07: entering upper-right on screen
-        (0.267,   8.0),  # f08: entering upper-right on screen with tip + hand visible
-        (0.300, -14.0),  # f09: sweeping across enemy chest
-        (0.333, -24.0),  # f10: low-left on-screen cleave finish
-        (0.400, -24.0),  # f12: settle low-left
-        (0.500,  16.0),  # f15: recovering right
+        (0.100,  16.0),  # f03: hand stays comfortably right of center (never shoving pommel at nose!)
+        (0.167,  14.0),  # f05: high-right VT2 cock-back framing (crossguard + blade clearly visible)
+        (0.200,  16.0),  # f06: peak coiled anticipation at right third
+        (0.233,  14.0),  # f07: unleashing from upper-right
+        (0.267,   8.0),  # f08: entering clearly in upper-right quadrant (long R->L diagonal arc!)
+        (0.300, -16.0),  # f09: driving aggressively across center -> left
+        (0.333, -28.0),  # f10: wide follow-through lower-left (tip cleanly inside left frame!)
+        (0.367, -34.0),  # f11: extended low-left finish
+        (0.433, -22.0),  # f13: low-arc return starting right
+        (0.467,   4.0),  # f14: crossing low underneath
+        (0.517,  22.0),  # f15.5: back on right side before lifting to guard
         (dur,    28.0),
     ]
     sh_roll_keys = [
         (0.000, -12.0),
-        (0.100, -12.0),
-        (0.200, -12.0),  # f06: high-right chamber plane
-        (0.233, -28.0),  # f07: internal rotation sets diagonal cleave plane early
-        (0.267, -48.0),  # f08: angled diagonal cleave plane (prevents vertical edge-on blade!)
-        (0.300, -58.0),  # f09: full diagonal drive through center
-        (0.333, -60.0),  # f10: low-left finish
-        (0.400, -38.0),  # f12: softening roll
-        (0.500,  -8.0),
+        (0.100, -28.0),  # f03: tilts blade cleanly up-right (~2 o'clock) from the start of windup!
+        (0.167, -34.0),  # f05: crisp VT2 2-o'clock cock-back silhouette (like f07 gold pose!)
+        (0.200, -36.0),  # f06: coiled diagonal chamber ready to cleave
+        (0.233, -44.0),  # f07: internal rotation drives into diagonal cut
+        (0.267, -56.0),  # f08: committed diagonal Oberhau plane entering upper-right
+        (0.300, -68.0),  # f09: full diagonal drive through center
+        (0.333, -68.0),  # f10: wide low-left follow-through
+        (0.367, -58.0),  # f11: low-left finish
+        (0.433, -48.0),  # f13: keeps blade tilted low-outward during recovery
+        (0.467, -42.0),  # f14: blade flat/low underneath reticle
+        (0.517, -20.0),  # f15.5: easing toward guard angle on right side
         (dur,   -12.0),
     ]
     elbow_bend_keys = [
         (0.000, 68.0),
-        (0.100, 64.0),
-        (0.200, 58.0),   # f06: athletic high-right chamber bend
-        (0.233, 34.0),   # f07: elbow whips open FIRST (24 deg/frame!)
-        (0.267, 24.0),   # f08: elbow opens to 156 deg interior
-        (0.300, 22.0),   # f09: elbow holds near extension while wrist/forearm whips!
-        (0.333, 26.0),   # f10: extended follow-through
-        (0.400, 40.0),   # f12: absorbing momentum
-        (0.500, 64.0),
+        (0.100, 50.0),   # f03: pushes hand smoothly forward-out (~0.40m) as blade cocks up-right
+        (0.167, 44.0),   # f05: athletic VT2 high-right cock-back (zero pommel crowding!)
+        (0.200, 44.0),   # f06: held coil at top of windup
+        (0.233, 22.0),   # f07: elbow whips open FIRST (22 deg/frame!)
+        (0.267, 18.0),   # f08: wide reach arc across upper-right -> center
+        (0.300, 17.0),   # f09: extended while wrist/forearm whips!
+        (0.333, 22.0),   # f10: wide extended follow-through
+        (0.367, 28.0),   # f11: absorbing momentum low-left
+        (0.433, 52.0),   # f13: tucking arm low underneath reticle
+        (0.500, 64.0),   # f15: smooth return
         (dur,   68.0),
     ]
     # Strictly inside [-80, +80] forearm twist clamp! Positive +X pronation whips blade RIGHT -> LEFT.
     wrist_roll_keys = [
         (0.000, -76.0),
-        (0.100, -79.0),
-        (0.200, -79.0),  # f06: supinated cock (at safe -79 deg limit, zero twist-clamp pinching!)
-        (0.233, -75.0),  # f07: holding wrist lag while elbow opens first!
-        (0.267, -54.0),  # f08: pronating diagonally across upper-center
-        (0.300, -14.0),  # f09: PEAK forearm pronation + wrist whip (+40 deg/frame RIGHT -> LEFT!)
-        (0.333,  -4.0),  # f10: full low-left finish
-        (0.400, -24.0),
-        (0.500, -64.0),
+        (0.100, -72.0),
+        (0.167, -70.0),  # f05: blade angled up-right at ~45 deg (clean gleaming steel!)
+        (0.200, -72.0),  # f06: supinated cock (clean 2-o'clock blade silhouette!)
+        (0.233, -68.0),  # f07: holding wrist lag while elbow opens first!
+        (0.267, -52.0),  # f08: entering upper-right on diagonal slash plane!
+        (0.300,  -4.0),  # f09: PEAK forearm pronation + wrist whip (+48 deg/frame RIGHT -> LEFT!)
+        (0.333,  +8.0),  # f10: wide low-left finish (well inside +/-80 clamp)
+        (0.367,  +4.0),  # f11: held follow-through
+        (0.433, -18.0),  # f13: sweeping low underneath
+        (0.467, -30.0),  # f14: still tilted low-right underneath reticle
+        (0.517, -58.0),  # f15.5: rotating back toward guard on right side
         (dur,   -76.0),
     ]
     wrist_ulnar_keys = [
         (0.000,   0.0),
-        (0.100,  +6.0),
-        (0.200, +10.0),  # f06: radial cock back for crisp whip travel
-        (0.233,  +6.0),  # f07: wrist lags behind elbow extension!
-        (0.267, -30.0),  # f08: diagonal blade tip enters cleanly on-screen upper-right!
-        (0.300, -56.0),  # f09: PEAK 3D wrist whip (pronation + ulnar AFTER elbow peak!)
-        (0.333, -62.0),  # f10: whip finish low-left
-        (0.400, -34.0),
-        (0.500,  -6.0),
+        (0.100,   0.0),  # f03: blade rises cleanly without flopping horizontal
+        (0.167,  +2.0),  # f05: blade points cleanly up-right (~2 o'clock)
+        (0.200,  +2.0),  # f06: coiled wrist ready to whip
+        (0.233,  -2.0),  # f07: wrist lags behind elbow extension!
+        (0.267, -28.0),  # f08: diagonal blade enters upper-right quadrant (tip cleanly inside top edge!)
+        (0.300, -58.0),  # f09: PEAK 3D wrist whip (pronation + ulnar AFTER elbow peak!)
+        (0.333, -66.0),  # f10: wide sweep through lower-left
+        (0.367, -64.0),  # f11: low-left finish
+        (0.433, -60.0),  # f13: keep blade angled low-down so tip NEVER pokes up through center reticle!
+        (0.467, -54.0),  # f14: still low beneath reticle
+        (0.517, -24.0),  # f15.5: back on right side, smoothly lifting to guard
         (dur,     0.0),
     ]
     wrist_flex_keys = [
         (0.000,  3.0),
-        (0.200, -6.0),
-        (0.267,  4.0),
-        (0.333, 10.0),
-        (0.433,  4.0),
+        (0.167, -4.0),
+        (0.200, -5.0),
+        (0.267,  5.0),
+        (0.333, 12.0),
+        (0.433,  8.0),
         (dur,    3.0),
     ]
 
@@ -522,6 +566,8 @@ def author_winner_l1(
     w_pos_m = ctx[2]             # exact weapon grip translation in hand_r space (meters)
     active_tips: list[tuple[int, float, float, float]] = []
     active_hands: list[tuple[int, float, float, float]] = []
+    windup_guards: list[tuple[int, float, float, float]] = []
+    recovery_reticle_hits: list[tuple[int, float, float]] = []
     grip_pts: list[Vector] = []
     tip_pts: list[Vector] = []
     elb_interior_deg: list[float] = []
@@ -546,6 +592,8 @@ def author_winner_l1(
         hr_rot = hr_m.to_3x3().normalized()
         solved_grip_w = hr_m.translation + hr_rot @ w_pos_m
         solved_blade_up_w = (hr_rot @ w_rot).col[2].normalized()
+        solved_guard_w = solved_grip_w + solved_blade_up_w * 0.08
+        solved_mid_w = solved_grip_w + solved_blade_up_w * 0.42
         solved_tip_w = solved_grip_w + solved_blade_up_w * 0.76
 
         grip_pts.append(solved_grip_w.copy())
@@ -556,6 +604,9 @@ def author_winner_l1(
 
         hx, hy, hf = project_cam_ndc(solved_grip_w)
         max_grip_fwd = max(max_grip_fwd, hf)
+        if 3 <= f <= 6:
+            gx, gy, gf = project_cam_ndc(solved_guard_w)
+            windup_guards.append((f, round(gx, 3), round(gy, 3), round(gf, 3)))
         if f == 6:
             f6_blade_right = -solved_blade_up_w.x  # cam +right is world -X
         if 6 <= f <= 11:
@@ -563,6 +614,12 @@ def author_winner_l1(
             active_tips.append((f, round(nx, 3), round(ny, 3), round(tf, 3)))
         if 7 <= f <= 10:
             active_hands.append((f, round(hx, 3), round(hy, 3), round(hf, 3)))
+        if 12 <= f <= 16:
+            for pt in (solved_mid_w, solved_tip_w):
+                rx, ry, rf = project_cam_ndc(pt)
+                if rf > 0.05 and abs(rx) < 0.25 and abs(ry) < 0.35:
+                    recovery_reticle_hits.append((f, round(rx, 3), round(ry, 3)))
+                    break
 
     out = bake_winner(arm, ctx, "A_John_1P_LightSlash_L1", n, params, hook, post_solve_fn=post_solve)
 
@@ -575,6 +632,7 @@ def author_winner_l1(
     wri_vel = [quat_angle_deg(hand_local_quats[i - 1], hand_local_quats[i]) for i in range(1, len(hand_local_quats))]
     elb_pk_f = max(range(5, 11), key=lambda i: elb_vel[i]) + 1
     wri_pk_f = max(range(5, 11), key=lambda i: wri_vel[i]) + 1
+    on_screen_windup = [g for g in windup_guards if g[3] > 0.05 and 0.0 <= g[1] <= 1.0 and -1.0 <= g[2] <= 1.0]
     on_screen_active = [t for t in active_tips if t[3] > 0.05 and -1.0 <= t[1] <= 1.0 and -1.0 <= t[2] <= 1.0]
     on_screen_hands = [h for h in active_hands if h[3] > 0.05 and -1.0 <= h[1] <= 1.0 and -1.0 <= h[2] <= 1.0]
 
@@ -585,6 +643,10 @@ def author_winner_l1(
         errs.append(f"L1 wrist_roll exceeded +/-80 deg twist clamp: {max_abs_wrist_roll:.1f} deg")
     if min_cam_dist_m < 0.22:
         errs.append(f"L1 arm clipped near camera: min_cam_dist={min_cam_dist_m:.3f} m (< 0.22 m)")
+    if len(on_screen_windup) < 2:
+        errs.append(f"L1 windup f03..f06 crossguard vanished off right edge ({len(on_screen_windup)}/4 on screen): {windup_guards}")
+    if recovery_reticle_hits:
+        errs.append(f"L1 recovery f12..f16 blade poked through center reticle: {recovery_reticle_hits}")
     if f6_blade_right <= 0.0:
         errs.append(f"L1 windup f06 blade already pointed left: blade_up_cam_right={f6_blade_right:.3f} (<= 0)")
     if tip_to_grip_ratio < 2.5:
@@ -604,7 +666,7 @@ def author_winner_l1(
         raise RuntimeError(
             f"L1 FK gate FAILED: {errs} | ratio={tip_to_grip_ratio:.2f} elb_pk=f{elb_pk_f} "
             f"wri_pk=f{wri_pk_f} f6_right={f6_blade_right:.3f} min_cam={min_cam_dist_m:.3f} "
-            f"active_hands={active_hands} active_tips={active_tips}"
+            f"windup_guards={windup_guards} active_hands={active_hands} active_tips={active_tips}"
         )
 
     return out, {
@@ -617,6 +679,9 @@ def author_winner_l1(
         "f6_blade_right": round(f6_blade_right, 3),
         "min_cam_dist_m": round(min_cam_dist_m, 3),
         "guard_f0_world_err_m": [round(f0_world_err_m, 4), round(fend_world_err_m, 4)],
+        "windup_guard_ndc": windup_guards,
+        "windup_guard_on_screen_frames": len(on_screen_windup),
+        "recovery_reticle_hits": recovery_reticle_hits,
         "active_hand_ndc": active_hands,
         "active_hand_on_screen_frames": len(on_screen_hands),
         "active_tip_ndc": active_tips,
@@ -647,79 +712,83 @@ def author_winner_kick(
     pairs = [(0.0, 0.0), (0.18, float(a0)), (0.45, float(a1)), (dur, float(last))]
     D = B.deltas(kick_clip, pairs, dur)
 
-    # 3-beat FK Teep (Hayden 2026-12-07, belly/lower-sternum height z ~ 1.24..1.32 m):
-    #   f0..f5  (0.00 -> 0.167s): COCK UP BY THE KNEE (thigh +108 deg, calf tucked 102 deg)
-    #   f5..f8  (0.167 -> 0.267s): POINT OUT ALMOST STRAIGHT AT KNEE (calf snaps 102 -> 11 deg!)
-    #   f8..f11 (0.267 -> 0.367s): PUSH WITH HIP (pelvis drives forward ~9.5 cm; boot top/sole enters lower-center 1P)
-    #   f11..f14(0.367 -> 0.467s): WEIGHTED HOLD (solid impact hang)
-    #   f14..f23(0.467 -> 0.767s): RE-CHAMBER & PLANT to baked GuardIdle f0
+    # 3-beat FK Teep synchronized to KickProfile (0.18s windup / 0.12s active [f5.5..f9.2] / 0.45s recovery = 0.75s):
+    #   f0..f5  (0.00 -> 0.167s): COCK UP BY THE KNEE (thigh +113 deg, calf tucked 102 deg)
+    #   f5..f7  (0.167 -> 0.233s): SNAP STRAIGHT AT KNEE entering Active window (calf 102 -> 11 deg!)
+    #   f7..f9  (0.233 -> 0.300s): PEAK HIP PUSH INSIDE ACTIVE WINDOW (pelvis drives forward ~9.5 cm; foot_z ~1.31-1.33 m,
+    #                              stays inside approved [1.18, 1.34] m belly/lower-sternum gate; combined with -7.5 deg
+    #                              local 1P camera pitch dip, full boot sole + shin rise cleanly into lower-center 1P!)
+    #   f9..f12 (0.300 -> 0.400s): WEIGHTED IMPACT HOLD (solid hang on target)
+    #   f12..f23(0.400 -> 0.767s): RE-CHAMBER & PLANT to baked GuardIdle f0
     fk_blend_keys = [(0.000, 0.0), (0.067, 0.75), (0.133, 1.0), (0.600, 1.0), (0.667, 0.65), (dur, 0.0)]
     thigh_pitch_keys = [
         (0.000, 19.8),
-        (0.067, 62.0),
-        (0.167, 108.0),  # f05: knee lifted high in chamber
-        (0.267, 105.0),  # f08: pointing straight out at belly/lower-sternum height
-        (0.367, 103.0),  # f11: with -13 deg pelvis lean-back -> ankle z ~ 1.26 m, boot sole visible in 1P lower-center
-        (0.450, 102.0),  # f13.5: weighted hold end
-        (0.567,  78.0),  # f17: re-chambering knee
+        (0.067, 68.0),
+        (0.167, 111.0),  # f05: knee lifted high in chamber
+        (0.233, 110.0),  # f07: snapping straight out at upper-belly / lower-sternum height
+        (0.300, 107.5),  # f09: PEAK ACTIVE PUSH (with -15.0 deg pelvis lean-back -> ankle z ~1.31-1.33 m!)
+        (0.400, 107.5),  # f12: rock-steady weighted hold end
+        (0.533,  80.0),  # f16: re-chambering knee
         (0.667,  38.0),  # f20: lowering toward floor
         (dur,    19.8),
     ]
-    thigh_abduct_keys = [(0.000, 0.0), (0.167, 2.0), (0.267, +6.5), (0.367, +8.0), (0.450, +7.5), (0.567, 2.0), (dur, 0.0)]
-    thigh_roll_keys = [(0.000, 6.0), (0.167, 2.0), (0.367, 0.0), (0.450, 0.0), (dur, 6.0)]
+    thigh_abduct_keys = [(0.000, 0.0), (0.167, 2.0), (0.233, +6.0), (0.300, +7.5), (0.400, +7.5), (0.533, 2.0), (dur, 0.0)]
+    thigh_roll_keys = [(0.000, 6.0), (0.167, 2.0), (0.300, 0.0), (0.400, 0.0), (dur, 6.0)]
     calf_bend_keys = [
         (0.000, 35.9),
-        (0.067, 72.0),
+        (0.067, 74.0),
         (0.167, 102.0),  # f05: tight knee chamber (heel tucked beneath thigh)
-        (0.267,  11.0),  # f08: points out almost straight at the knee!
-        (0.367,  10.0),  # f11: straight push into target
-        (0.450,  11.0),  # f13.5: held nearly straight through impact delay
-        (0.567,  84.0),  # f17: snaps back into chamber on retract
+        (0.200,  56.0),  # f06: rapid snap-out entering Active window (step <= 46 deg)
+        (0.233,  12.0),  # f07: straightened almost flat at knee (<= 15 deg!)
+        (0.300,  10.0),  # f09: straight peak impact push inside Active window
+        (0.400,  10.0),  # f12: held steady through weighted impact delay
+        (0.533,  84.0),  # f16: snaps back into chamber on retract
         (0.667,  46.0),
         (dur,    35.9),
     ]
     foot_dorsi_keys = [
         (0.000, 14.8),
         (0.167, 26.0),
-        (0.267, 28.0),   # boot sole flat forward
-        (0.367, 30.0),
-        (0.450, 28.0),
-        (0.567, 18.0),
+        (0.233, 30.0),   # boot sole flat forward
+        (0.300, 32.0),   # peak dorsiflexion driving heel/ball into target
+        (0.400, 32.0),
+        (0.533, 18.0),
         (dur,   14.8),
     ]
 
-    # Pelvis shifts over planted right leg (-X), then THRUSTS FORWARD (-Y) during Beat 3 push!
-    # Kept slightly lower on chamber (-0.055) so planted right leg reach stays comfortably < 0.965.
+    # Pelvis shifts over planted right leg (-X), then THRUSTS FORWARD (-Y) during Active f06->f09!
+    # Kept low enough so planted right leg reach stays comfortably < 0.965.
     pelvis_keys = [
         (0.000, base["pelvis_offset_w"]),
-        (0.167, Vector((-0.05,  0.015, -0.055))),  # chamber balance over right foot (reach ~0.955!)
-        (0.267, Vector((-0.06, -0.020, -0.068))),  # knee straightened, poised to drive
-        (0.367, Vector((-0.06, -0.115, -0.098))),  # +9.5 cm forward pelvis push (reach ~0.945!)
-        (0.450, Vector((-0.06, -0.110, -0.096))),  # weighted hold
-        (0.567, Vector((-0.03, -0.020, -0.058))),  # retracting
+        (0.167, Vector((-0.05,  0.015, -0.055))),  # f05: chamber balance over right foot
+        (0.200, Vector((-0.055,-0.015, -0.062))),  # f06: beginning forward hip drive
+        (0.233, Vector((-0.06, -0.055, -0.074))),  # f07: leg straightened, driving hip forward
+        (0.300, Vector((-0.06, -0.115, -0.095))),  # f09: +10 cm forward pelvis push inside Active window!
+        (0.400, Vector((-0.06, -0.115, -0.095))),  # f12: rock-steady weighted hold
+        (0.533, Vector((-0.03, -0.025, -0.058))),  # f16: retracting
         (dur,   base["pelvis_offset_w"]),
     ]
-    # Moderate -13 deg lean-back keeps head looking straight forward instead of tilting toward ceiling
-    pelvis_pitch_keys = [(0.000, 0.0), (0.167, -6.0), (0.267, -9.0), (0.367, -13.0), (0.450, -12.0), (0.567, -5.0), (dur, 0.0)]
-    spine_pitch_keys = [(0.000, -3.0), (0.167, -3.0), (0.267, -3.0), (0.367, -3.0), (0.450, -3.0), (0.567, -3.0), (dur, -3.0)]
-    spine_yaw_keys = [(0.000, 3.0), (0.167, 6.0), (0.367, 10.0), (0.450, 9.0), (dur, 3.0)]
-    spine_roll_keys = [(0.000, 0.0), (0.167, -3.0), (0.367, -5.0), (0.450, -4.0), (dur, 0.0)]
+    # -15.0 deg lean-back raises boot naturally toward top of belly/sternum window while keeping 3P athletic
+    pelvis_pitch_keys = [(0.000, 0.0), (0.167, -7.0), (0.233, -12.0), (0.300, -15.0), (0.400, -15.0), (0.533, -5.0), (dur, 0.0)]
+    spine_pitch_keys = [(0.000, -3.0), (0.167, -3.0), (0.233, -3.0), (0.300, -3.0), (0.400, -3.0), (0.533, -3.0), (dur, -3.0)]
+    spine_yaw_keys = [(0.000, 3.0), (0.167, 6.0), (0.300, 12.0), (0.400, 11.0), (dur, 3.0)]
+    spine_roll_keys = [(0.000, 0.0), (0.167, -3.5), (0.300, -6.0), (0.400, -5.0), (dur, 0.0)]
 
-    # Arms flare slightly outward-down for balance, keeping lower center clear for the left boot!
+    # Arms flare wider outward-down for athletic balance, opening lower-center clearly for the left boot!
     grip_keys = [
         (0.000, base["sword_grip_w"]),
-        (0.167, A.cam_to_world(0.30, 0.30, -0.25)),
-        (0.367, A.cam_to_world(0.33, 0.28, -0.27)),
-        (0.450, A.cam_to_world(0.32, 0.29, -0.26)),
-        (0.620, A.cam_to_world(0.27, 0.32, -0.23)),
+        (0.167, A.cam_to_world(0.32, 0.28, -0.26)),
+        (0.300, A.cam_to_world(0.38, 0.24, -0.29)),
+        (0.400, A.cam_to_world(0.36, 0.26, -0.28)),
+        (0.567, A.cam_to_world(0.28, 0.31, -0.23)),
         (dur,   base["sword_grip_w"]),
     ]
     l_hand_keys = [
         (0.000, base["l_hand_w"]),
-        (0.167, A.cam_to_world(-0.34, 0.28, -0.26)),
-        (0.367, A.cam_to_world(-0.38, 0.22, -0.32)),
-        (0.450, A.cam_to_world(-0.36, 0.24, -0.30)),
-        (0.620, A.cam_to_world(-0.29, 0.32, -0.22)),
+        (0.167, A.cam_to_world(-0.36, 0.26, -0.28)),
+        (0.300, A.cam_to_world(-0.44, 0.18, -0.35)),
+        (0.400, A.cam_to_world(-0.42, 0.20, -0.33)),
+        (0.567, A.cam_to_world(-0.30, 0.31, -0.22)),
         (dur,   base["l_hand_w"]),
     ]
 
@@ -770,13 +839,15 @@ def author_winner_kick(
     foot_pos_by_f: dict[int, Vector] = {}
     pelvis_pos_by_f: dict[int, Vector] = {}
     ball_1p_push: list[tuple[int, float, float]] = []
+    ball_1p_push_dipped: list[tuple[int, float, float]] = []
+    min_torso_cam_dist_m = 999.0
     f0_world_err_m = 9.9
     fend_world_err_m = 9.9
 
     def hook(f, _t, _p):
         nonlocal max_planted_r_reach, max_thigh_from_f0_deg, max_thigh_step_deg, max_calf_step_deg
         nonlocal prev_thigh_q, prev_calf_q, q_thigh_0, chamber_knee_bend_deg, chamber_knee_z
-        nonlocal f0_world_err_m, fend_world_err_m
+        nonlocal f0_world_err_m, fend_world_err_m, min_torso_cam_dist_m
         r_hip_w = arm.matrix_world @ arm.pose.bones["thigh_r"].head
         r_foot_w = arm.matrix_world @ arm.pose.bones["foot_r"].head
         max_planted_r_reach = max(max_planted_r_reach, (r_foot_w - r_hip_w).length / r_leg_len)
@@ -786,6 +857,8 @@ def author_winner_kick(
         ca_w = arm.matrix_world @ arm.pose.bones["calf_l"].head
         fo_w = arm.matrix_world @ arm.pose.bones["foot_l"].head
         ball_w = arm.matrix_world @ arm.pose.bones["ball_l"].head if "ball_l" in arm.pose.bones else fo_w
+        sp_w = arm.matrix_world @ arm.pose.bones["spine_05"].head if "spine_05" in arm.pose.bones else pel_w
+        min_torso_cam_dist_m = min(min_torso_cam_dist_m, (sp_w - A.CAM_POS).length)
         if f == 0:
             f0_world_err_m = (fo_w - guard_f0_heads["foot_l"]).length
         if f == n:
@@ -797,11 +870,15 @@ def author_winner_kick(
         if f == 5:
             chamber_knee_bend_deg = knee_bend_deg
             chamber_knee_z = ca_w.z
-        if 9 <= f <= 13:
+        if 7 <= f <= 12:
             push_knee_bends.append(knee_bend_deg)
             bx, by, bf = project_cam_ndc(ball_w)
+            dip_deg = kick_cam_pitch_dip_deg(f / float(n))
+            dx, dy, df = project_cam_ndc(ball_w, pitch_down_deg=dip_deg)
             if bf > 0.1:
                 ball_1p_push.append((f, round(bx, 3), round(by, 3)))
+            if df > 0.1:
+                ball_1p_push_dipped.append((f, round(dx, 3), round(dy, 3)))
 
         qt = arm.pose.bones["thigh_l"].rotation_quaternion.normalized()
         qc = arm.pose.bones["calf_l"].rotation_quaternion.normalized()
@@ -817,30 +894,35 @@ def author_winner_kick(
 
     out = bake_winner(arm, ctx, "A_John_1P_Kick", n, params, hook, post_solve_fn=post_solve)
 
-    # Hayden-approved + Claude-hardened FK Teep Kick gates (2026-12-07)
+    # Hayden-approved + Claude-hardened FK Teep Kick gates (2026-12-07; peak aligned to Active window f06..f09)
     max_push_knee_bend = max(push_knee_bends) if push_knee_bends else 999.0
-    pelvis_push_fwd_m = -(pelvis_pos_by_f[11].y - pelvis_pos_by_f[8].y)  # -Y is forward!
-    foot_push_fwd_m = -(foot_pos_by_f[11].y - foot_pos_by_f[8].y)
-    hold_drift_m = max((foot_pos_by_f[f] - foot_pos_by_f[11]).length for f in (11, 12, 13))
-    foot_f11_z = foot_pos_by_f[11].z
+    pelvis_push_fwd_m = -(pelvis_pos_by_f[9].y - pelvis_pos_by_f[6].y)  # -Y is forward!
+    foot_push_fwd_m = -(foot_pos_by_f[9].y - foot_pos_by_f[6].y)
+    hold_drift_m = max((foot_pos_by_f[f] - foot_pos_by_f[9]).length for f in (9, 10, 11, 12))
+    foot_f09_z = foot_pos_by_f[9].z
     ball_on_screen = [b for b in ball_1p_push if abs(b[1]) <= 0.45 and b[2] > -1.0]
+    ball_dipped_prominent = [b for b in ball_1p_push_dipped if abs(b[1]) <= 0.45 and b[2] >= -0.60]
     errs = []
     if f0_world_err_m > 0.015 or fend_world_err_m > 0.015:
         errs.append(f"Kick baked GuardIdle f0 world mismatch: f0={f0_world_err_m:.4f} m fend={fend_world_err_m:.4f} m (> 0.015 m)")
+    if min_torso_cam_dist_m < 0.20:
+        errs.append(f"Kick torso clipped near camera: min_torso_cam_dist={min_torso_cam_dist_m:.3f} m (< 0.20 m)")
     if chamber_knee_bend_deg < 80.0:
         errs.append(f"Kick chamber f05 knee bend {chamber_knee_bend_deg:.1f} deg < 80 deg (weak chamber)")
     if max_push_knee_bend > 15.0:
         errs.append(f"Kick push/hold knee bend {max_push_knee_bend:.1f} deg > 15 deg (leg did not straighten!)")
-    if not (1.18 <= foot_f11_z <= 1.34):
-        errs.append(f"Kick belly/lower-sternum height out of window [1.18, 1.34] m: foot_f11_z={foot_f11_z:.3f} m")
+    if not (1.18 <= foot_f09_z <= 1.34):
+        errs.append(f"Kick belly/lower-sternum height out of window [1.18, 1.34] m: foot_f09_z={foot_f09_z:.3f} m")
     if len(ball_on_screen) < 3:
-        errs.append(f"Kick boot forefoot visible in 1P lower-center only {len(ball_on_screen)} frames (< 3): {ball_1p_push}")
+        errs.append(f"Kick boot forefoot visible in undipped 1P lower-center only {len(ball_on_screen)} frames (< 3): {ball_1p_push}")
+    if len(ball_dipped_prominent) < 3:
+        errs.append(f"Kick boot forefoot prominent (>= -0.60 NDC) in dipped 1P only {len(ball_dipped_prominent)} frames (< 3): {ball_1p_push_dipped}")
     if pelvis_push_fwd_m < 0.06:
-        errs.append(f"Kick pelvis push f08->f11 forward travel {pelvis_push_fwd_m:.3f} m < 0.06 m")
+        errs.append(f"Kick pelvis push f06->f09 forward travel {pelvis_push_fwd_m:.3f} m < 0.06 m")
     if foot_push_fwd_m < 0.06:
-        errs.append(f"Kick foot push f08->f11 forward travel {foot_push_fwd_m:.3f} m < 0.06 m")
+        errs.append(f"Kick foot push f06->f09 forward travel {foot_push_fwd_m:.3f} m < 0.06 m")
     if hold_drift_m > 0.03:
-        errs.append(f"Kick hold f11..f13 drift {hold_drift_m:.3f} m > 0.03 m")
+        errs.append(f"Kick hold f09..f12 drift {hold_drift_m:.3f} m > 0.03 m")
     if max_planted_r_reach >= 0.97:
         errs.append(f"Planted right leg overstretched: reach={max_planted_r_reach:.4f} >= 0.97")
     if max_thigh_step_deg > 40.0:
@@ -854,8 +936,9 @@ def author_winner_kick(
             f"Kick FK gate FAILED: {errs} | chamber_bend={chamber_knee_bend_deg:.1f} "
             f"push_bend={max_push_knee_bend:.1f} pelvis_push_m={pelvis_push_fwd_m:.3f} "
             f"foot_push_m={foot_push_fwd_m:.3f} hold_drift={hold_drift_m:.3f} "
-            f"planted_r_reach={max_planted_r_reach:.4f} foot_f11_z={foot_f11_z:.3f} "
-            f"ball_1p={ball_1p_push} thigh_step={max_thigh_step_deg:.1f} calf_step={max_calf_step_deg:.1f}"
+            f"planted_r_reach={max_planted_r_reach:.4f} foot_f09_z={foot_f09_z:.3f} "
+            f"ball_1p={ball_1p_push} ball_dipped={ball_1p_push_dipped} "
+            f"thigh_step={max_thigh_step_deg:.1f} calf_step={max_calf_step_deg:.1f}"
         )
 
     return out, {
@@ -865,8 +948,10 @@ def author_winner_kick(
         "max_push_knee_bend_deg": round(max_push_knee_bend, 1),
         "pelvis_push_fwd_m": round(pelvis_push_fwd_m, 3),
         "foot_push_fwd_m": round(foot_push_fwd_m, 3),
-        "foot_f11_pos_m": [round(foot_pos_by_f[11].x, 3), round(foot_pos_by_f[11].y, 3), round(foot_f11_z, 3)],
+        "foot_f09_pos_m": [round(foot_pos_by_f[9].x, 3), round(foot_pos_by_f[9].y, 3), round(foot_f09_z, 3)],
         "ball_1p_push_ndc": ball_1p_push,
+        "ball_1p_push_dipped_ndc": ball_1p_push_dipped,
+        "min_torso_cam_dist_m": round(min_torso_cam_dist_m, 3),
         "hold_drift_m": round(hold_drift_m, 4),
         "max_planted_r_reach": round(max_planted_r_reach, 4),
         "guard_f0_world_err_m": [round(f0_world_err_m, 4), round(fend_world_err_m, 4)],

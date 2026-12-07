@@ -3,5 +3,6 @@
 # Changing this file changes what judges the work: flag it for Reviewer + Hayden (AGENTS honesty rule 5).
 # filter: AshenPIE
 AshenPIE.A0GripAndReadability
+AshenPIE.A15CombatMotionCapture
 AshenPIE.LiveDungeonGymSmoke
 AshenPIE.VisualHarnessTier1
