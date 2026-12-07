@@ -162,16 +162,34 @@ struct ASHENCOMBAT_API FAshenAnimInstanceProxy : public FAnimInstanceProxy
 
 private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
-	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer, bool bIsLeftHand,
-		const UAnimSequence* PoseSeq, float Weight);
+	void EnsureHandPoseBoneCache(const FBoneContainer& BoneContainer) const;
+	void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer, bool bIsLeftHand,
+		const UAnimSequence* PoseSeq, float Weight) const;
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
 	static void ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer);
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
+
+	struct FCachedHandBoneEntry
+	{
+		FCompactPoseBoneIndex DstCompactIdx = FCompactPoseBoneIndex(INDEX_NONE);
+		FCompactPoseBoneIndex SrcCompactIdx = FCompactPoseBoneIndex(INDEX_NONE);
+		int32 DstMeshIdx = INDEX_NONE;
+	};
+	struct FCachedMetacarpalEntry
+	{
+		FCompactPoseBoneIndex CompactIdx = FCompactPoseBoneIndex(INDEX_NONE);
+		int32 MeshIdx = INDEX_NONE;
+	};
 
 	FAshenAnimEvalSnapshot EvalSnapshot;
 	/** Cached upper-body compact bone indices (spine_02 and descendants), rebuilt only when BoneContainer serial changes. */
 	mutable uint16 CachedUpperBodySerial = 0;
 	mutable TArray<FCompactPoseBoneIndex> CachedUpperBodyBones;
+	/** Cached left/right hand metacarpal + finger bone maps, rebuilt only when BoneContainer serial changes (zero per-frame string/parent scans). */
+	mutable bool bHandPoseCacheBuilt = false;
+	mutable uint16 CachedHandPoseSerial = 0;
+	mutable TArray<FCachedMetacarpalEntry> CachedMetacarpals[2];
+	mutable TArray<FCachedHandBoneEntry> CachedHandBones[2];
 };
 
 /**

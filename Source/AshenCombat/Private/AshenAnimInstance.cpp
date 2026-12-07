@@ -75,10 +75,102 @@ bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, 
 	return true;
 }
 
+void FAshenAnimInstanceProxy::EnsureHandPoseBoneCache(const FBoneContainer& BoneContainer) const
+{
+	const uint16 CurSerial = BoneContainer.GetSerialNumber();
+	if (bHandPoseCacheBuilt && CachedHandPoseSerial == CurSerial)
+	{
+		return;
+	}
+
+	bHandPoseCacheBuilt = true;
+	CachedHandPoseSerial = CurSerial;
+	CachedMetacarpals[0].Reset();
+	CachedMetacarpals[1].Reset();
+	CachedHandBones[0].Reset();
+	CachedHandBones[1].Reset();
+
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	const int32 NumCompact = BoneContainer.GetCompactPoseNumBones();
+	static const TCHAR* MetacarpalPrefixes[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bIsLeft = (Side == 0);
+		const TCHAR* Suffix = bIsLeft ? TEXT("_l") : TEXT("_r");
+		const int32 HandMeshIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("hand%s"), Suffix)));
+		if (HandMeshIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		for (const TCHAR* Pref : MetacarpalPrefixes)
+		{
+			for (const TCHAR* Kind : { TEXT("metacarpal"), TEXT("metacarpal_slide") })
+			{
+				const int32 MeshBoneIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s%s"), Pref, Kind, Suffix)));
+				if (MeshBoneIdx != INDEX_NONE)
+				{
+					const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
+					if (CompactIdx != INDEX_NONE)
+					{
+						CachedMetacarpals[Side].Add({ CompactIdx, MeshBoneIdx });
+					}
+				}
+			}
+		}
+
+		for (int32 C = 0; C < NumCompact; ++C)
+		{
+			const FCompactPoseBoneIndex CompactIdx(C);
+			const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
+			bool bUnderHand = false;
+			for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; P != INDEX_NONE && Guard < 12; P = RefSkel.GetParentIndex(P), ++Guard)
+			{
+				if (P == HandMeshIdx)
+				{
+					bUnderHand = true;
+					break;
+				}
+			}
+			if (!bUnderHand)
+			{
+				continue;
+			}
+
+			FCompactPoseBoneIndex SrcIdx = CompactIdx;
+			if (bIsLeft)
+			{
+				FString Name = RefSkel.GetBoneName(MeshIdx).ToString();
+				if (!Name.EndsWith(TEXT("_l")))
+				{
+					continue;
+				}
+				Name.LeftChopInline(2);
+				const int32 SrcMeshIdx = RefSkel.FindBoneIndex(FName(*(Name + TEXT("_r"))));
+				SrcIdx = (SrcMeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(SrcMeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
+				if (SrcIdx == INDEX_NONE)
+				{
+					continue;
+				}
+			}
+
+			CachedHandBones[Side].Add({ CompactIdx, SrcIdx, MeshIdx });
+		}
+	}
+}
+
 void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer,
-	bool bIsLeftHand, const UAnimSequence* PoseSeq, float Weight)
+	bool bIsLeftHand, const UAnimSequence* PoseSeq, float Weight) const
 {
 	if (!PoseSeq || Weight <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	EnsureHandPoseBoneCache(BoneContainer);
+	const int32 Side = bIsLeftHand ? 0 : 1;
+	if (CachedMetacarpals[Side].IsEmpty() && CachedHandBones[Side].IsEmpty())
 	{
 		return;
 	}
@@ -96,75 +188,25 @@ void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const 
 	}
 
 	const float ClampedW = FMath::Clamp(Weight, 0.f, 1.f);
-	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
-	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
-	const TCHAR* Suffix = bIsLeftHand ? TEXT("_l") : TEXT("_r");
-	const int32 HandMeshIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("hand%s"), Suffix)));
-	if (HandMeshIdx == INDEX_NONE)
-	{
-		return;
-	}
+	const TArray<FTransform>& RefBonePose = BoneContainer.GetReferenceSkeleton().GetRefBonePose();
 
-	// Metacarpal reset: retargeted non-MetaHuman clips (Mixamo/Manny) lack metacarpal tracks and can fold the MetaHuman
-	// metacarpals 100+ deg backward into the wrist. Lock metacarpals + slide bones to ref before the pose is layered on.
-	static const TCHAR* MetacarpalPrefixes[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
-	for (const TCHAR* Pref : MetacarpalPrefixes)
+	// Metacarpal reset: lock metacarpals + slide bones to ref before the pose is layered on.
+	for (const FCachedMetacarpalEntry& Entry : CachedMetacarpals[Side])
 	{
-		for (const TCHAR* Kind : { TEXT("metacarpal"), TEXT("metacarpal_slide") })
+		if (RefBonePose.IsValidIndex(Entry.MeshIdx))
 		{
-			const int32 MeshBoneIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s%s"), Pref, Kind, Suffix)));
-			if (MeshBoneIdx != INDEX_NONE && RefBonePose.IsValidIndex(MeshBoneIdx))
-			{
-				const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
-				if (CompactIdx != INDEX_NONE)
-				{
-					InOutPose[CompactIdx] = RefBonePose[MeshBoneIdx];
-				}
-			}
+			InOutPose[Entry.CompactIdx] = RefBonePose[Entry.MeshIdx];
 		}
 	}
 
-	// Every bone under the hand takes the pose's local rotation (left hand: the matching _r bone; MetaHuman left/right
-	// bone frames are mirrored so equal local rotations give a mirrored hand). Translations stay at ref so no finger stretches.
-	for (const FCompactPoseBoneIndex CompactIdx : InOutPose.ForEachBoneIndex())
+	// Every bone under the hand takes the pose's local rotation; translations stay at ref so no finger stretches.
+	for (const FCachedHandBoneEntry& Entry : CachedHandBones[Side])
 	{
-		const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
-		bool bUnderHand = false;
-		for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; P != INDEX_NONE && Guard < 12; P = RefSkel.GetParentIndex(P), ++Guard)
+		FTransform& Cur = InOutPose[Entry.DstCompactIdx];
+		Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), HandPose[Entry.SrcCompactIdx].GetRotation(), ClampedW).GetNormalized());
+		if (RefBonePose.IsValidIndex(Entry.DstMeshIdx))
 		{
-			if (P == HandMeshIdx)
-			{
-				bUnderHand = true;
-				break;
-			}
-		}
-		if (!bUnderHand)
-		{
-			continue;
-		}
-
-		FCompactPoseBoneIndex SrcIdx = CompactIdx;
-		if (bIsLeftHand)
-		{
-			FString Name = RefSkel.GetBoneName(MeshIdx).ToString();
-			if (!Name.EndsWith(TEXT("_l")))
-			{
-				continue;
-			}
-			Name.LeftChopInline(2);
-			const int32 SrcMeshIdx = RefSkel.FindBoneIndex(FName(*(Name + TEXT("_r"))));
-			SrcIdx = (SrcMeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(SrcMeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
-			if (SrcIdx == INDEX_NONE)
-			{
-				continue;
-			}
-		}
-
-		FTransform& Cur = InOutPose[CompactIdx];
-		Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), HandPose[SrcIdx].GetRotation(), ClampedW).GetNormalized());
-		if (RefBonePose.IsValidIndex(MeshIdx))
-		{
-			Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), RefBonePose[MeshIdx].GetTranslation(), ClampedW));
+			Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), RefBonePose[Entry.DstMeshIdx].GetTranslation(), ClampedW));
 		}
 	}
 }

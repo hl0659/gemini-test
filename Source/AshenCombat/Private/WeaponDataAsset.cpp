@@ -332,6 +332,13 @@ UWeaponDataAsset::UWeaponDataAsset()
 	KickProfile.ReachCm = 115.f;
 	KickProfile.SweepRadiusCm = 28.f;
 	KickProfile.ForwardLungeImpulse = 120.f;
+	// Kick STR-scaled impact (docs/DECISIONS.md): solid boot shove + STR check into CanBeKnockedDownBy.
+	// At STR 10: force=200 (guard-breaks/shoves blocking Swordsman=223 without ragdoll; ragdolls posture-broken swarmers).
+	// At high STR (19+): force=524+ (ragdoll-launches healthy Swordsman=496; upright HeavyBrute=946 still resists).
+	KickProfile.StaggerImpulse = 280.f;
+	KickProfile.bCanKnockdownRagdoll = true;
+	KickProfile.BaseKnockdownForce = 200.f;
+	KickProfile.KnockdownForcePerStrength = 36.f;
 }
 
 const FAshenAttackProfile& UWeaponDataAsset::GetAttackProfile(EAshenAttackVector Vector) const

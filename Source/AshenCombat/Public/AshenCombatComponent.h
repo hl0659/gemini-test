@@ -174,6 +174,12 @@ public:
 	bool IsBlocking() const { return CurrentPhase == EAshenCombatPhase::Blocking; }
 	bool IsStaggered() const { return CurrentPhase == EAshenCombatPhase::Staggered; }
 	bool IsKicking() const { return CurrentAttack == EAshenAttackVector::Kick && (CurrentPhase == EAshenCombatPhase::Windup || CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery); }
+	/** True when RequestAttackVector(Vector) can start immediately or queue cleanly without being dropped. */
+	bool CanAcceptAttackVector(EAshenAttackVector Vector) const;
+	/** True when owner has at least the minimum stamina required to begin an attack (shared with BeginAttack). */
+	bool HasMinimumAttackStamina() const;
+	/** Computes STR-scaled knockdown force for KickProfile (docs/DECISIONS.md). */
+	float ComputeKickKnockdownForce() const;
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
 	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }

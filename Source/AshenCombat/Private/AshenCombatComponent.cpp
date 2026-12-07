@@ -720,9 +720,45 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 	OnCombatPhaseChanged.Broadcast(EAshenCombatPhase::Windup, CurrentAttack);
 }
 
-void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
+bool UAshenCombatComponent::CanAcceptAttackVector(EAshenAttackVector Vector) const
 {
 	if (bIsDead || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
+	{
+		return false;
+	}
+	if (Vector == EAshenAttackVector::Kick && IsKicking())
+	{
+		return false;
+	}
+	return CurrentPhase == EAshenCombatPhase::Idle
+		|| CurrentPhase == EAshenCombatPhase::Blocking
+		|| CurrentPhase == EAshenCombatPhase::Active
+		|| CurrentPhase == EAshenCombatPhase::Recovery;
+}
+
+bool UAshenCombatComponent::HasMinimumAttackStamina() const
+{
+	return !Attributes || Attributes->GetStamina() >= 4.f;
+}
+
+float UAshenCombatComponent::ComputeKickKnockdownForce() const
+{
+	if (!EquippedWeapon)
+	{
+		return 0.f;
+	}
+	const FAshenAttackProfile& KickProf = EquippedWeapon->GetAttackProfile(EAshenAttackVector::Kick);
+	if (!KickProf.bCanKnockdownRagdoll)
+	{
+		return 0.f;
+	}
+	const float AttackerStr = Attributes ? Attributes->GetStrength() : 10.f;
+	return KickProf.BaseKnockdownForce + FMath::Max(0.f, AttackerStr - 10.f) * KickProf.KnockdownForcePerStrength;
+}
+
+void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
+{
+	if (!CanAcceptAttackVector(Vector))
 	{
 		return;
 	}
@@ -748,7 +784,7 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 
 	if (Attributes)
 	{
-		if (Attributes->GetStamina() < 4.f)
+		if (!HasMinimumAttackStamina())
 		{
 			RecordCombatEvent(TEXT("LOW STAMINA"));
 			return;
@@ -1423,7 +1459,8 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;
 	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;
 	const float ArmorPierceRatio = ActiveNode ? ActiveNode->ArmorPierceRatio : 0.70f;
-	const float StaggerImpulse = ActiveNode ? ActiveNode->StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
+	const float LegacyFallbackImpulse = (LegacyProfile.StaggerImpulse > 0.f) ? LegacyProfile.StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
+	const float StaggerImpulse = ActiveNode ? ActiveNode->StaggerImpulse : LegacyFallbackImpulse;
 	const bool bBreaksGuard = ActiveNode ? ActiveNode->bBreaksGuard : (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::Push);
 
 	if (HitActorsThisSwing.Num() >= MaxCleave)
@@ -1590,6 +1627,14 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 			Info.HitstopSeconds = HitstopSeconds;
 			Info.bIsHeavy = bIsHeavyAttack;
 			Info.bBreaksGuard = bBreaksGuard;
+			// STR-scaled Kick impact (strictly Kick, never Push even though Push shares KickProfile)
+			if (CurrentAttack == EAshenAttackVector::Kick && LegacyProfile.bCanKnockdownRagdoll)
+			{
+				const float AttackerStr = Attributes ? Attributes->GetStrength() : 10.f;
+				Info.bCanKnockdownRagdoll = true;
+				Info.KnockdownForce = ComputeKickKnockdownForce();
+				Info.StaggerImpulse += FMath::Max(0.f, AttackerStr - 10.f) * 14.f;
+			}
 			Info.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
 			Info.SwingDirection = SwingVelocityDir;
 			Info.HitBoneName = Hit.BoneName;

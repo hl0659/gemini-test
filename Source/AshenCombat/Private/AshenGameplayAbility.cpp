@@ -314,6 +314,42 @@ UAshenGA_Kick::UAshenGA_Kick()
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 }
 
+bool UAshenGA_Kick::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+	if (!ActorInfo || !ActorInfo->AvatarActor.IsValid())
+	{
+		return false;
+	}
+	const UAshenCombatComponent* Combat = ActorInfo->AvatarActor->FindComponentByClass<UAshenCombatComponent>();
+	return Combat && Combat->CanAcceptAttackVector(EAshenAttackVector::Kick);
+}
+
+bool UAshenGA_Kick::CheckCost(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags))
+	{
+		return false;
+	}
+	if (!ActorInfo || !ActorInfo->AvatarActor.IsValid())
+	{
+		return false;
+	}
+	const UAshenCombatComponent* Combat = ActorInfo->AvatarActor->FindComponentByClass<UAshenCombatComponent>();
+	return Combat && Combat->HasMinimumAttackStamina();
+}
+
 void UAshenGA_Kick::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
@@ -327,13 +363,18 @@ void UAshenGA_Kick::ActivateAbility(
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	if (!Combat->CanAcceptAttackVector(EAshenAttackVector::Kick) || !Combat->HasMinimumAttackStamina())
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	// The kick is a melee attack on the combat component (KickProfile timing, stamina, guard-break),
+	// The kick is a melee attack on the combat component (KickProfile timing, stamina, guard-break, STR knockdown),
 	// so blocks, parries and hit detection treat it exactly like any other swing.
 	Combat->RequestAttackVector(EAshenAttackVector::Kick);
 	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);

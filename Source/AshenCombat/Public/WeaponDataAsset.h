@@ -63,6 +63,22 @@ struct ASHENCOMBAT_API FAshenAttackProfile
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ForwardLungeImpulse = 160.f;
+
+	/** Optional knockback shove impulse (0 = legacy default 145 light / 260 heavy). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float StaggerImpulse = 0.f;
+
+	/** True when this legacy profile (e.g. Kick) can trigger STR-scaled knockdown ragdoll (docs/DECISIONS.md). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	bool bCanKnockdownRagdoll = false;
+
+	/** Base knockdown force at Strength 10 (compared against target EffectiveThreshold in CanBeKnockedDownBy). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	float BaseKnockdownForce = 0.f;
+
+	/** Additional knockdown force per point of attacker Strength above 10. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	float KnockdownForcePerStrength = 0.f;
 };
 
 /**
