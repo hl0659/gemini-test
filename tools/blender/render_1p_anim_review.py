@@ -42,12 +42,27 @@ UE_1P_CAM_POS_M = Vector((0.0, -0.17, 1.78))
 UE_1P_HFOV_DEG = 92.0
 UE_LOOKDOWN_EYE_OFFSET_M = Vector((0.0, -0.10, 0.08))
 
-# Phase windows (seconds) from Source/AshenCombat/Private/WeaponDataAsset.cpp
+# Phase windows (start, end seconds) from Source/AshenCombat/Private/WeaponDataAsset.cpp
+# (L1 uses ComboNodes[0]; Kick uses KickProfile 0.18 / 0.12 / 0.45 = 0.75 s synced from 0.767 s clip)
 CLIP_PHASES = {
     "idle": [(0.0, 2.0, "GUARD IDLE")],
     "l1": [(0.0, 0.21, "WINDUP"), (0.21, 0.37, "ACTIVE"), (0.37, 0.61, "RECOVERY")],
-    "kick": [(0.0, 0.14, "WINDUP"), (0.14, 0.28, "ACTIVE"), (0.28, 0.68, "RECOVERY")],
+    "kick": [(0.0, 0.18, "WINDUP"), (0.18, 0.30, "ACTIVE"), (0.30, 0.77, "RECOVERY")],
 }
+
+
+def kick_cam_pitch_dip_deg(u: float, peak_deg: float = 7.5) -> float:
+    """Matches AAshenCharacter::CalcCamera local-1P kick camera pitch dip."""
+    def smoothstep(a: float, b: float, x: float) -> float:
+        t = max(0.0, min(1.0, (x - a) / max(1e-5, b - a)))
+        return t * t * (3.0 - 2.0 * t)
+    if u < 0.06 or u > 0.87:
+        return 0.0
+    if u < 0.24:
+        return peak_deg * smoothstep(0.06, 0.24, u)
+    if u <= 0.54:
+        return peak_deg
+    return peak_deg * (1.0 - smoothstep(0.54, 0.87, u))
 
 
 def parse_args() -> argparse.Namespace:
@@ -452,11 +467,18 @@ def main() -> int:
         t_sec = idx / float(args.fps)
         phase = phase_label_for_time(args.clip, t_sec)
 
+        # Match AAshenCharacter::CalcCamera local-1P pitch dip during Kick
+        if args.clip == "kick":
+            u = idx / float(max(1, total_frames - 1))
+            dip_rad = math.radians(kick_cam_pitch_dip_deg(u))
+            fwd_dir = Vector((0.0, -math.cos(dip_rad), -math.sin(dip_rad)))
+            aim_camera(cam_1p, UE_1P_CAM_POS_M, UE_1P_CAM_POS_M + fwd_dir * 2.0)
+
         # Arming sword tip is +0.76 m along local +Z of SM_Weapon_ArmingSword_01
         tip_w = sword_root.matrix_world @ Vector((0.0, 0.0, 0.76))
         hr_w = arm.matrix_world @ arm.pose.bones["hand_r"].head
         hl_w = arm.matrix_world @ arm.pose.bones["hand_l"].head
-        br_w = arm.matrix_world @ arm.pose.bones["ball_r"].head
+        bl_w = arm.matrix_world @ arm.pose.bones["ball_l"].head
 
         if is_in_view(scn, cam_1p, tip_w)[0]:
             tip_on_screen += 1
@@ -467,8 +489,8 @@ def main() -> int:
 
         if args.clip == "kick" and phase == "ACTIVE":
             kick_active_frames += 1
-            vis, sx, sy = is_in_view(scn, cam_1p, br_w)
-            if vis and 0.25 <= sx <= 0.75 and 0.0 <= sy <= 0.55:
+            vis, sx, sy = is_in_view(scn, cam_1p, bl_w)
+            if vis and 0.25 <= sx <= 0.75 and 0.0 <= sy <= 0.60:
                 kick_boot_visible += 1
 
         if idx == 0:

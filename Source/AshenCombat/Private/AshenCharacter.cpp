@@ -370,7 +370,7 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		}
 		else if (AttackVector == EAshenAttackVector::Kick)
 		{
-			CameraPunchPitch = +2.2f;
+			CameraPunchPitch = -KickCameraPitchDipDeg;
 			CameraPunchRoll = -1.0f;
 		}
 	}
@@ -1284,6 +1284,61 @@ bool AAshenCharacter::IsLocalFirstPersonViewer() const
 	}
 	const AActor* ViewTarget = PC->GetViewTarget();
 	return (ViewTarget == nullptr || ViewTarget == this);
+}
+
+float AAshenCharacter::ComputeKickCameraPitchDipDeg() const
+{
+	if (!IsLocalFirstPersonViewer() || KickCameraPitchDipDeg <= 0.f)
+	{
+		return 0.f;
+	}
+	const USkeletalMeshComponent* BodyMesh = GetMesh();
+	const UAshenAnimInstance* AnimInst = BodyMesh ? Cast<UAshenAnimInstance>(BodyMesh->GetAnimInstance()) : nullptr;
+	const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
+	if (!AnimInst || !Weapon)
+	{
+		return 0.f;
+	}
+	const UAnimSequence* ActiveSeq = AnimInst->GetActiveActionSequence();
+	const UAnimSequence* KickSeq = Weapon->Anim1P_Kick.Get();
+	if (!ActiveSeq || !KickSeq || ActiveSeq != KickSeq)
+	{
+		return 0.f;
+	}
+	const float Weight = FMath::Clamp(AnimInst->GetActiveActionWeight(), 0.f, 1.f);
+	if (Weight <= KINDA_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+	const float PlayLen = FMath::Max(0.05f, ActiveSeq->GetPlayLength());
+	const float U = FMath::Clamp(AnimInst->GetActiveActionTime() / PlayLen, 0.f, 1.f);
+	if (U < 0.06f || U > 0.87f)
+	{
+		return 0.f;
+	}
+	float DipAlpha = 1.f;
+	if (U < 0.24f)
+	{
+		DipAlpha = FMath::SmoothStep(0.06f, 0.24f, U);
+	}
+	else if (U > 0.54f)
+	{
+		DipAlpha = 1.f - FMath::SmoothStep(0.54f, 0.87f, U);
+	}
+	return KickCameraPitchDipDeg * DipAlpha * Weight;
+}
+
+void AAshenCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+	if (FirstPersonCamera && FirstPersonCamera->IsActive())
+	{
+		const float DipDeg = ComputeKickCameraPitchDipDeg();
+		if (DipDeg > KINDA_SMALL_NUMBER)
+		{
+			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch - DipDeg, -89.f, 89.f);
+		}
+	}
 }
 
 void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate)

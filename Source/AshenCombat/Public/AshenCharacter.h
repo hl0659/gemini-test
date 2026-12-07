@@ -90,6 +90,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
 
 protected:
 	void BuildDefaultInputBindings();
@@ -99,6 +100,8 @@ protected:
 	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
 	/** True when this character is viewed through its own local 1P camera (false for remote co-op players or external cameras). */
 	bool IsLocalFirstPersonViewer() const;
+	/** Local-viewer-only 1P camera pitch dip (deg, positive = look down) synced to Anim1P_Kick progress. */
+	float ComputeKickCameraPitchDipDeg() const;
 	void UpdateCameraAndFootsteps(float DeltaTime);
 	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
@@ -331,6 +334,9 @@ protected:
 	// Camera recoil / torque kick
 	float CameraPunchPitch = 0.f;
 	float CameraPunchRoll = 0.f;
+	/** Local-only 1P camera pitch dip (degrees downward) during A_John_1P_Kick so the boot rises into lower-center view. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Combat")
+	float KickCameraPitchDipDeg = 7.5f;
 	float BlockBlendAlpha = 0.f;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
