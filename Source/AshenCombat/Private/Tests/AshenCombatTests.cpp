@@ -982,6 +982,20 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enemy holds a Block before the kick"), EnemyCombat->IsBlocking());
 
 	UAshenCombatComponent* KnightCombat = Knight->GetCombatComponent();
+	// Cold-review regression guard: pressing Q during Windup or low stamina must NOT commit cooldown!
+	{
+		KnightCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+		TestEqual(TEXT("Knight entered Windup before Windup-Kick guard check"), KnightCombat->GetPhase(), EAshenCombatPhase::Windup);
+		TestFalse(TEXT("Kick rejected during Windup"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+		TestEqual(TEXT("Rejected Windup Kick did not burn GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1), 0.f);
+		KnightCombat->ResetCombatState();
+
+		Attrs->SetStamina(2.f);
+		TestFalse(TEXT("Kick rejected below minimum stamina floor"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+		TestEqual(TEXT("Rejected low-stamina Kick did not burn GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1), 0.f);
+		Attrs->SetStamina(Attrs->GetMaxStamina());
+	}
+
 	const float PreKickSta = Attrs->GetStamina();
 	TestTrue(TEXT("Press Q activates Kick"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
 	TestEqual(TEXT("Kick starts the combat component's Kick attack"), KnightCombat ? KnightCombat->GetCurrentAttack() : EAshenAttackVector::None, EAshenAttackVector::Kick);
@@ -1448,6 +1462,54 @@ bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Ragdolled Swarmer entered smooth get-up Recovery phase"), bEnteredRecovery);
 	TestEqual(TEXT("Swarmer cleanly recovered back to Standing"), Swarmer->GetKnockdownState(), EAshenKnockdownState::Standing);
 	TestFalse(TEXT("Recovered Swarmer is still alive"), Swarmer->IsDefeated());
+
+	// 6. Live STR-scaled Kick sweep (docs/DECISIONS.md): low STR guard-breaks/shoves healthy Swordsman without ragdoll;
+	//    high STR (19) ragdoll-throws healthy Swordsman; Push never triggers knockdown.
+	{
+		UAshenCombatComponent* KnightCombat = Knight->GetCombatComponent();
+		UAshenAttributeSet* KnightAttrs = Knight->GetAttributeSet();
+		TestNotNull(TEXT("Knight combat & attrs valid for live Kick STR test"), KnightCombat);
+		if (KnightCombat && KnightAttrs)
+		{
+			Knight->GetCharacterMovement()->GravityScale = 0.f;
+			Swordsman->GetCharacterMovement()->GravityScale = 0.f;
+
+			auto ResetKickDuel = [&]()
+			{
+				Swordsman->RespawnForNewDuel();
+				Swordsman->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, true);
+				Swordsman->GetCharacterMovement()->StopMovementImmediately();
+				Swordsman->SetActorLocation(FVector(95.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Knight->GetCharacterMovement()->StopMovementImmediately();
+				Knight->SetActorLocationAndRotation(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+				KnightCombat->ResetCombatState();
+				KnightAttrs->SetStamina(KnightAttrs->GetMaxStamina());
+			};
+
+			// Low STR (10): force = 200 < Swordsman guard-broken threshold (223) -> guard-break/shove, NO ragdoll
+			ResetKickDuel();
+			KnightAttrs->SetStrength(10.f);
+			Swordsman->GetCombatComponent()->StartBlock();
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Kick);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestFalse(TEXT("Low-STR (10) live Kick does NOT ragdoll healthy Swordsman"), Swordsman->IsRagdolling());
+			TestTrue(TEXT("Low-STR (10) live Kick guard-breaks blocking Swordsman"), Swordsman->GetCombatComponent()->IsStaggered());
+
+			// Push at high STR (19) must NEVER ragdoll even though Push shares KickProfile
+			ResetKickDuel();
+			KnightAttrs->SetStrength(19.f);
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Push);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestFalse(TEXT("High-STR (19) Push never triggers Kick knockdown ragdoll"), Swordsman->IsRagdolling());
+
+			// High STR (19): force = 524 >= Swordsman effective threshold (496) -> ragdoll throw!
+			ResetKickDuel();
+			KnightAttrs->SetStrength(19.f);
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Kick);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestTrue(TEXT("High-STR (19) live Kick ragdoll-launches healthy Swordsman"), Swordsman->IsRagdolling());
+		}
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

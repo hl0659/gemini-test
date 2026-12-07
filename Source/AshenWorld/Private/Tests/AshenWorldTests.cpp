@@ -1051,6 +1051,15 @@ namespace AshenPIETestInternal
 		bool bInitialized = false;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		int32 SwingsTriggered = 0;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 		TWeakObjectPtr<AAshenDestructibleProp> TargetCrate;
@@ -1401,6 +1410,15 @@ namespace AshenPIETestInternal
 		bool bSetupDone = false;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		FString ShotDir;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 		TWeakObjectPtr<ACameraActor> AuditCam;
@@ -1616,6 +1634,15 @@ namespace AshenPIETestInternal
 		bool bSetupDone = false;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		FString ShotDir;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 		TWeakObjectPtr<ACameraActor> AuditCam;
@@ -1783,6 +1810,15 @@ namespace AshenPIETestInternal
 		bool bSetupDone = false;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		FString ShotDir;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 	};
@@ -2514,6 +2550,15 @@ namespace AshenPIETestInternal
 		TArray<FString> LookDownBonesOnScreen;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		FString ShotDir;
 		TArray<FString> ExpectedShots;
 		TArray<FString> ClipJsonLines;
@@ -2614,13 +2659,21 @@ namespace AshenPIETestInternal
 				InspectCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
 
 				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("A15PIE"));
+				Mp4FrameDir = FPaths::Combine(ShotDir, TEXT("mp4_frames"));
 				IFileManager::Get().MakeDirectory(*ShotDir, true);
-				TArray<FString> OldFiles;
-				IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(ShotDir, TEXT("*.*")), true, false);
-				for (const FString& Old : OldFiles)
+				IFileManager::Get().MakeDirectory(*Mp4FrameDir, true);
+				auto WipeDir = [](const FString& Dir)
 				{
-					IFileManager::Get().Delete(*FPaths::Combine(ShotDir, Old), false, true);
-				}
+					TArray<FString> OldFiles;
+					IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(Dir, TEXT("*.*")), true, false);
+					for (const FString& Old : OldFiles)
+					{
+						IFileManager::Get().Delete(*FPaths::Combine(Dir, Old), false, true);
+					}
+				};
+				WipeDir(ShotDir);
+				WipeDir(Mp4FrameDir);
+				FGripShapeContract::LoadFromSocketContract(GripContract);
 
 				bSetupDone = true;
 			}
@@ -2668,26 +2721,98 @@ namespace AshenPIETestInternal
 					return true;
 				}
 
-				// Real gameplay triggers + real 1P lighting for 1P shots; pulled-back well-lit external 3/4 for full-leg Kick audit
+				// Scrubbed pose stills (1P game lighting + external 3/4 + studio-lit external Kick close-up)
 				Shots = {
-					{ TEXT("01_1P_GuardIdle.png"),         SeqIdle, 0.000f, false },
-					{ TEXT("02_1P_L1_f06_Windup.png"),     SeqL1,   0.200f, false },
-					{ TEXT("03_1P_L1_f07_Enter.png"),      SeqL1,   0.233f, false },
-					{ TEXT("04_1P_L1_f08_ChopUpper.png"),  SeqL1,   0.267f, false },
-					{ TEXT("05_1P_L1_f09_ChopCenter.png"), SeqL1,   0.300f, false },
-					{ TEXT("06_1P_L1_f10_ChopLowLeft.png"),SeqL1,   0.333f, false },
-					{ TEXT("07_1P_L1_f13_Follow.png"),     SeqL1,   0.433f, false },
-					{ TEXT("08_1P_Kick_f05_Chamber.png"),  SeqKick, 0.180f, false },
-					{ TEXT("09_1P_Kick_f09_Push.png"),     SeqKick, 0.300f, false },
-					{ TEXT("10_1P_Kick_f13_Hold.png"),     SeqKick, 0.433f, false },
-					{ TEXT("11_Ext3Q_Kick_f05_Chamber.png"),SeqKick,0.180f, true  },
-					{ TEXT("12_Ext3Q_Kick_f09_Push.png"),  SeqKick, 0.300f, true  },
-					{ TEXT("13_Ext3Q_Kick_f13_Hold.png"),  SeqKick, 0.433f, true  },
+					{ TEXT("01_1P_GuardIdle.png"),         SeqIdle, 0.000f, false, false },
+					{ TEXT("02_1P_L1_f06_Windup.png"),     SeqL1,   0.200f, false, false },
+					{ TEXT("03_1P_L1_f07_Enter.png"),      SeqL1,   0.233f, false, false },
+					{ TEXT("04_1P_L1_f08_ChopUpper.png"),  SeqL1,   0.267f, false, false },
+					{ TEXT("05_1P_L1_f09_ChopCenter.png"), SeqL1,   0.300f, false, false },
+					{ TEXT("06_1P_L1_f10_ChopLowLeft.png"),SeqL1,   0.333f, false, false },
+					{ TEXT("07_1P_L1_f13_Follow.png"),     SeqL1,   0.433f, false, false },
+					{ TEXT("08_1P_Kick_f05_Chamber.png"),  SeqKick, 0.180f, false, false },
+					{ TEXT("09_1P_Kick_f09_Push.png"),     SeqKick, 0.300f, false, false },
+					{ TEXT("10_1P_Kick_f13_Hold.png"),     SeqKick, 0.433f, false, false },
+					{ TEXT("11_Ext3Q_Kick_f05_Chamber.png"),SeqKick,0.180f, true,  false },
+					{ TEXT("12_Ext3Q_Kick_f09_Push.png"),  SeqKick, 0.300f, true,  false },
+					{ TEXT("13_Ext3Q_Kick_f13_Hold.png"),  SeqKick, 0.433f, true,  false },
+					{ TEXT("14_Ext_Kick_StudioLit.png"),   SeqKick, 0.300f, true,  true  },
 				};
+
+				// Measure raw hand-to-grip cylinder distances (mm) every 1/30 s across all 3 FirstPerson/ clips in 1P view
+				// (measurement only; no invented threshold).
+				static const TCHAR* RightFingerBones[] = {
+					TEXT("thumb_02_r"), TEXT("thumb_03_r"),
+					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
+					TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+					TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
+					TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")
+				};
+				struct FClipSpec { const TCHAR* Name; UAnimSequence* Seq; };
+				const FClipSpec ClipsToMeasure[] = {
+					{ TEXT("A_John_1P_GuardIdle"),     SeqIdle },
+					{ TEXT("A_John_1P_LightSlash_L1"), SeqL1   },
+					{ TEXT("A_John_1P_Kick"),          SeqKick },
+				};
+				TArray<FString> GripJsonEntries;
+				BodyM->bPauseAnims = false;
+				PC->SetViewTarget(PlayerChar.Get());
+				for (const FClipSpec& C : ClipsToMeasure)
+				{
+					const float Dur = FMath::Max(0.033f, C.Seq->GetPlayLength());
+					const int32 NumSteps = FMath::Max(1, FMath::FloorToInt(Dur * 30.f) + 1);
+					float MinGripMm = FLT_MAX;
+					float MaxGripMm = -FLT_MAX;
+					float MinGuardMm = FLT_MAX;
+					FString WorstBone = TEXT("none");
+					float WorstTimeSec = 0.f;
+					for (int32 Step = 0; Step < NumSteps; ++Step)
+					{
+						const float T = FMath::Min(Dur, Step / 30.f);
+						if (C.Seq == SeqIdle)
+						{
+							AnimInst->ReturnToLocomotion(0.0f);
+							PlayerChar->Tick(0.016f);
+						}
+						else
+						{
+							AnimInst->PlayCombatAction(C.Seq, 0.0f, 0.0f, false, 1.0f, false);
+							PlayerChar->Tick(0.016f);
+							AnimInst->UpdateAnimation(FMath::Max(0.001f, T), false);
+						}
+						BodyM->RefreshBoneTransforms(nullptr);
+						const FTransform SockInv = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World).Inverse();
+						for (const TCHAR* BName : RightFingerBones)
+						{
+							if (BodyM->GetBoneIndex(BName) == INDEX_NONE) { continue; }
+							const FVector LocalCm = SockInv.TransformPosition(BodyM->GetBoneLocation(BName, EBoneSpaces::WorldSpace));
+							const float GripMm = SignedDistPointToCylinderMm(LocalCm, GripContract.GripStartCm, GripContract.GripEndCm, GripContract.GripRadiusCm, GripContract.FingerRadiusCm);
+							const float GuardMm = SignedDistPointToBoxMm(LocalCm, GripContract.GuardMinCm, GripContract.GuardMaxCm, GripContract.FingerRadiusCm);
+							if (GripMm < MinGripMm)
+							{
+								MinGripMm = GripMm;
+								WorstBone = BName;
+								WorstTimeSec = T;
+							}
+							MaxGripMm = FMath::Max(MaxGripMm, GripMm);
+							MinGuardMm = FMath::Min(MinGuardMm, GuardMm);
+						}
+					}
+					UE_LOG(LogTemp, Display, TEXT("[A15_HAND_GRIP_MM] clip=%s samples=%d min_grip_mm=%.1f max_grip_mm=%.1f min_guard_mm=%.1f worst_bone=%s at_t=%.3fs"),
+						C.Name, NumSteps, MinGripMm, MaxGripMm, MinGuardMm, *WorstBone, WorstTimeSec);
+					GripJsonEntries.Add(FString::Printf(
+						TEXT("    {\"clip\": \"%s\", \"samples\": %d, \"min_grip_mm\": %.1f, \"max_grip_mm\": %.1f, \"min_guard_mm\": %.1f, \"worst_bone\": \"%s\", \"worst_time_s\": %.3f}"),
+						C.Name, NumSteps, MinGripMm, MaxGripMm, MinGuardMm, *WorstBone, WorstTimeSec));
+				}
+				const FString GripReportPath = FPaths::Combine(ShotDir, TEXT("a15_hand_grip_mm.json"));
+				const FString GripJson = FString::Printf(TEXT("{\n  \"note\": \"Raw measurement only (no invented threshold)\",\n  \"clips\": [\n%s\n  ]\n}\n"),
+					*FString::Join(GripJsonEntries, TEXT(",\n")));
+				FFileHelper::SaveStringToFile(GripJson, *GripReportPath);
 			}
 
 			// Step through each shot: pose on tick Base, snap on tick Base+2 (5 ticks per shot)
-			if (TickCount >= 28 && Shots.Num() > 0)
+			const int32 StillEndTick = 28 + Shots.Num() * 5;
+			if (TickCount >= 28 && TickCount < StillEndTick && Shots.Num() > 0)
 			{
 				const int32 Rel = TickCount - 28;
 				const int32 Idx = Rel / 5;
@@ -2703,12 +2828,34 @@ namespace AshenPIETestInternal
 							const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
 							const FVector Fwd = PlayerChar->GetActorForwardVector();
 							const FVector Right = PlayerChar->GetActorRightVector();
-							// Full head-to-toe left-3/4 view aimed at John's kicking left hip, knee, shin, and boot!
-							const FVector CamPos = Base + Fwd * 285.f - Right * 195.f + FVector(0.f, 0.f, 118.f);
-							const FVector LookAt = Base + Fwd * 35.f + FVector(0.f, 0.f, 96.f);
-							InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
-							if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(48.f); }
-							if (FillLight.IsValid()) { FillLight->SetIntensity(9500.f); }
+							if (S.bStudioCloseUp)
+							{
+								// Tight studio-lit left-side close-up of the kicking leg, knee extension, and boot apex!
+								const FVector CamPos = Base + Fwd * 165.f - Right * 160.f + FVector(0.f, 0.f, 108.f);
+								const FVector LookAt = Base + Fwd * 45.f + FVector(0.f, 0.f, 102.f);
+								InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+								if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(42.f); }
+								if (FillLight.IsValid()) { FillLight->SetIntensity(28000.f); }
+								if (!StudioRimLight.IsValid())
+								{
+									UPointLightComponent* Rim = NewObject<UPointLightComponent>(InspectCam.Get());
+									Rim->SetIntensity(22000.f);
+									Rim->SetAttenuationRadius(600.f);
+									Rim->SetLightColor(FLinearColor(0.92f, 0.96f, 1.0f));
+									Rim->SetCastShadows(false);
+									Rim->RegisterComponent();
+									Rim->SetWorldLocation(Base + Fwd * 180.f + Right * 120.f + FVector(0.f, 0.f, 175.f));
+									StudioRimLight = Rim;
+								}
+							}
+							else
+							{
+								const FVector CamPos = Base + Fwd * 285.f - Right * 195.f + FVector(0.f, 0.f, 118.f);
+								const FVector LookAt = Base + Fwd * 35.f + FVector(0.f, 0.f, 96.f);
+								InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+								if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(48.f); }
+								if (FillLight.IsValid()) { FillLight->SetIntensity(9500.f); }
+							}
 							PC->SetViewTarget(InspectCam.Get());
 						}
 						else
@@ -2718,7 +2865,6 @@ namespace AshenPIETestInternal
 						}
 
 						BodyM->bPauseAnims = false;
-						// Let AAshenCharacter::Tick drive FirstPersonViewLayer & WeaponClearance naturally (no manual bypass!)
 						if (S.Seq == SeqIdle)
 						{
 							AnimInst->ReturnToLocomotion(0.0f);
@@ -2740,23 +2886,79 @@ namespace AshenPIETestInternal
 						FScreenshotRequest::RequestScreenshot(FullPath, false, false);
 					}
 				}
-				else if (Idx == Shots.Num() && Sub == 4)
+			}
+			// Continuous real-gameplay-input 1P motion sequence (5.0 s real PIE time sampled at 20 fps -> 100 frames)
+			else if (TickCount >= StillEndTick && !bMp4CaptureDone && Shots.Num() > 0)
+			{
+				const double Now = PIEWorld->GetTimeSeconds();
+				if (Mp4StartTime < 0.0)
 				{
+					Mp4StartTime = Now;
+					if (FillLight.IsValid()) { FillLight->SetIntensity(0.f); }
+					if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
+					PC->SetViewTarget(PlayerChar.Get());
 					BodyM->bPauseAnims = false;
-					if (FillLight.IsValid()) { FillLight->DestroyComponent(); FillLight = nullptr; }
-					int32 Missing = 0;
-					for (const FString& Path : ExpectedShots)
+					if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
 					{
-						if (!IFileManager::Get().FileExists(*Path))
-						{
-							++Missing;
-							Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing screenshot %s"), *Path));
-						}
+						Combat->ResetCombatState();
 					}
-					UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d real PIE shots to %s"),
-						ExpectedShots.Num() - Missing, ExpectedShots.Num(), *ShotDir);
-					return true;
+					AnimInst->ReturnToLocomotion(0.05f);
 				}
+
+				const double Elapsed = Now - Mp4StartTime;
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					if (!bMp4L1Pressed && Elapsed >= 0.60) { bMp4L1Pressed = true; Combat->RequestAttackPressed(); }
+					if (!bMp4L1Released && Elapsed >= 0.68) { bMp4L1Released = true; Combat->RequestAttackReleased(); }
+					if (!bMp4KickTriggered && Elapsed >= 2.00) { bMp4KickTriggered = true; Combat->RequestAttackVector(EAshenAttackVector::Kick); }
+					if (!bMp4L1SecondPressed && Elapsed >= 3.50) { bMp4L1SecondPressed = true; Combat->RequestAttackPressed(); }
+					if (!bMp4L1SecondReleased && Elapsed >= 3.58) { bMp4L1SecondReleased = true; Combat->RequestAttackReleased(); }
+				}
+
+				const int32 TargetFrame = FMath::FloorToInt(static_cast<float>(Elapsed * 20.0));
+				if (TargetFrame >= Mp4CapturedCount && Mp4CapturedCount < 100)
+				{
+					const FString FramePath = FPaths::Combine(Mp4FrameDir, FString::Printf(TEXT("frame_%04d.png"), Mp4CapturedCount));
+					ExpectedMp4Frames.Add(FramePath);
+					FScreenshotRequest::RequestScreenshot(FramePath, false, false);
+					++Mp4CapturedCount;
+				}
+				if (Mp4CapturedCount >= 100)
+				{
+					bMp4CaptureDone = true;
+					Mp4FinishTick = TickCount;
+				}
+			}
+			else if (bMp4CaptureDone && TickCount >= Mp4FinishTick + 12 && Shots.Num() > 0)
+			{
+				BodyM->bPauseAnims = false;
+				if (FillLight.IsValid()) { FillLight->DestroyComponent(); FillLight = nullptr; }
+				if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
+				int32 Missing = 0;
+				for (const FString& Path : ExpectedShots)
+				{
+					if (!IFileManager::Get().FileExists(*Path))
+					{
+						++Missing;
+						Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing screenshot %s"), *Path));
+					}
+				}
+				int32 MissingMp4 = 0;
+				for (const FString& Path : ExpectedMp4Frames)
+				{
+					if (!IFileManager::Get().FileExists(*Path))
+					{
+						++MissingMp4;
+					}
+				}
+				if (MissingMp4 > 0)
+				{
+					Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing %d/%d MP4 frames"), MissingMp4, ExpectedMp4Frames.Num()));
+				}
+				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d stills + %d/%d MP4 frames to %s"),
+					ExpectedShots.Num() - Missing, ExpectedShots.Num(),
+					ExpectedMp4Frames.Num() - MissingMp4, ExpectedMp4Frames.Num(), *ShotDir);
+				return true;
 			}
 
 			return false;
@@ -2769,18 +2971,32 @@ namespace AshenPIETestInternal
 			UAnimSequence* Seq;
 			float TimeSec;
 			bool bExternal3Q;
+			bool bStudioCloseUp;
 		};
 
 		FAutomationTestBase* Test = nullptr;
+		FGripShapeContract GripContract;
 		bool bSetupDone = false;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
 		FString ShotDir;
+		FString Mp4FrameDir;
 		TArray<FShotSpec> Shots;
 		TArray<FString> ExpectedShots;
+		TArray<FString> ExpectedMp4Frames;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 		TWeakObjectPtr<ACameraActor> InspectCam;
 		TWeakObjectPtr<UPointLightComponent> FillLight;
+		TWeakObjectPtr<UPointLightComponent> StudioRimLight;
 		UAnimSequence* SeqIdle = nullptr;
 		UAnimSequence* SeqL1 = nullptr;
 		UAnimSequence* SeqKick = nullptr;
