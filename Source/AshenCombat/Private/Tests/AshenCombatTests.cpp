@@ -120,7 +120,7 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("KnightCombat valid"), KnightCombat);
 	TestNotNull(TEXT("EnemyCombat valid"), EnemyCombat);
 
-	// 1. Shield Block & Kick Guard-Break
+	// 1. Weapon Block & Kick Guard-Break
 	EnemyCombat->StartBlock();
 	WorldWrapper.TickTestWorld(0.05f); // Enemy BaseParryWindowSeconds = 0.0f so it holds regular guard
 	TestTrue(TEXT("Enemy is blocking"), EnemyCombat->IsBlocking());
@@ -135,15 +135,15 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 
 	const float PreBlockPosture = Enemy->GetAttributeSet()->GetPosture();
 	const EAshenHitOutcome BlockOutcome = EnemyCombat->ReceiveMeleeHit(SlashHit);
-	TestEqual(TEXT("Slash against shield is Blocked"), BlockOutcome, EAshenHitOutcome::Blocked);
-	TestTrue(TEXT("Shield block reduces posture"), Enemy->GetAttributeSet()->GetPosture() < PreBlockPosture);
+	TestEqual(TEXT("Slash against a raised guard is Blocked"), BlockOutcome, EAshenHitOutcome::Blocked);
+	TestTrue(TEXT("Block reduces posture"), Enemy->GetAttributeSet()->GetPosture() < PreBlockPosture);
 
 	FAshenMeleeHitInfo KickHit = SlashHit;
 	KickHit.AttackVector = EAshenAttackVector::Kick;
 	KickHit.BaseDamage = 8.f;
 	KickHit.PostureDamage = 60.f;
 	const EAshenHitOutcome KickOutcome = EnemyCombat->ReceiveMeleeHit(KickHit);
-	TestEqual(TEXT("Kick breaks shield block"), KickOutcome, EAshenHitOutcome::GuardBroken);
+	TestEqual(TEXT("Kick breaks the block"), KickOutcome, EAshenHitOutcome::GuardBroken);
 	TestTrue(TEXT("Enemy is staggered after Kick guard-break"), EnemyCombat->IsStaggered());
 
 	// 2. Timed Parry on Knight -> Shatters Enemy Posture -> 2.25x Riposte
@@ -606,7 +606,7 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 				break;
 			}
 		}
-		TestTrue(TEXT("AI reacts to player windup with Shield Block"), BlockDelaySeconds > 0.f);
+		TestTrue(TEXT("AI reacts to player windup with a Block"), BlockDelaySeconds > 0.f);
 		TestTrue(FString::Printf(TEXT("Reactive block delay %.2f s is human-like (0.18-0.40 s)"), BlockDelaySeconds),
 			BlockDelaySeconds >= 0.18f && BlockDelaySeconds <= 0.40f);
 		TestEqual(TEXT("AI state transitions to GuardBlock"), AI->GetDuelState(), EAshenDuelAIState::GuardBlock);
@@ -754,7 +754,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 		return false;
 	}
 
-	// 1. Verify Vermintide 2 Sword & Shield Combo Graph static edges (including intentional -1 reset on H3->Heavy)
+	// 1. Verify Vermintide 2 one-handed Sword combo graph static edges (including intentional -1 reset on H3->Heavy)
 	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
 	const int32 L2Idx = Weapon->FindNodeIndexById(TEXT("L2"));
 	const int32 L3Idx = Weapon->FindNodeIndexById(TEXT("L3"));
@@ -764,7 +764,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	const int32 PushIdx = Weapon->FindNodeIndexById(TEXT("Push"));
 	const int32 PushAtkIdx = Weapon->FindNodeIndexById(TEXT("PushAttack"));
 
-	TestTrue(TEXT("All 8 V2 Sword & Shield combo nodes exist"),
+	TestTrue(TEXT("All 8 V2 Sword combo nodes exist"),
 		L1Idx != INDEX_NONE && L2Idx != INDEX_NONE && L3Idx != INDEX_NONE &&
 		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE && H3Idx != INDEX_NONE &&
 		PushIdx != INDEX_NONE && PushAtkIdx != INDEX_NONE);
@@ -776,6 +776,26 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("H3 -> Heavy (-1 intentional reset) == H1"), Weapon->ResolveNextNodeIndex(H3Idx, true), H1Idx);
 	TestEqual(TEXT("PushAttack -> Light == L3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
 	TestEqual(TEXT("PushAttack -> Heavy == H3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H3Idx);
+
+	// 1b. Shield removed 2026-12-06: no node uses the Push vector except Push itself, and H1 is a heavy sweep.
+	if (const FAshenComboNode* H1Node = Weapon->GetComboNode(H1Idx))
+	{
+		TestEqual(TEXT("H1 is the heavy sweep (SlashLeft), not a bash"), H1Node->SwingVector, EAshenAttackVector::SlashLeft);
+		TestTrue(TEXT("H1 cleaves several targets"), H1Node->MaxCleaveTargets >= 3);
+		TestFalse(TEXT("H1 does not break guard (the Kick and Push do)"), H1Node->bBreaksGuard);
+	}
+	else
+	{
+		AddError(TEXT("H1 node missing"));
+	}
+	for (int32 i = 0; i < Weapon->ComboNodes.Num(); ++i)
+	{
+		if (i != PushIdx)
+		{
+			TestNotEqual(FString::Printf(TEXT("Node %s does not use the Push vector"), *Weapon->ComboNodes[i].NodeId.ToString()),
+				Weapon->ComboNodes[i].SwingVector, EAshenAttackVector::Push);
+		}
+	}
 
 	auto AdvanceUntilPhase = [&](EAshenCombatPhase TargetPhase, int32 MaxTicks = 80) -> bool
 	{
@@ -804,7 +824,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("H2 chains into L3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
 	TestEqual(TEXT("Branched cleanly to L3"), Combat->GetCurrentComboNodeId(), FName(TEXT("L3")));
 
-	// 3. Runtime LMB Hold Promotion from Neutral (L1 -> promotes to H1 Shield Bash when held past threshold!)
+	// 3. Runtime LMB Hold Promotion from Neutral (L1 -> promotes to H1 Heavy Sweep when held past threshold!)
 	Combat->ResetCombatState();
 	Combat->RequestAttackPressed();
 	TestEqual(TEXT("Immediate zero-latency Windup starts on L1"), Combat->GetCurrentComboNodeId(), FName(TEXT("L1")));
@@ -812,7 +832,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	{
 		WorldWrapper.TickTestWorld(0.02f); // 0.24s hold > 0.17s HeavyHoldThresholdSeconds
 	}
-	TestEqual(TEXT("Holding LMB seamlessly promotes Windup to H1 Shield Bash"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
+	TestEqual(TEXT("Holding LMB seamlessly promotes Windup to H1 Heavy Sweep"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
 	TestTrue(TEXT("Promoted node is marked Heavy"), Combat->IsHeavyAttack());
 	Combat->RequestAttackReleased();
 
@@ -821,7 +841,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("Block-cancel enters Blocking"), Combat->IsBlocking());
 	TestTrue(TEXT("Block-cancel opens Timed Parry window"), Combat->IsInParryWindow());
 
-	// 5. RMB + Hold LMB -> Shield Push auto-chains into PushAttack -> chains into H2!
+	// 5. RMB + Hold LMB -> Push from the guard auto-chains into PushAttack -> chains into H3!
 	Combat->RequestAttackPressed();
 	TestEqual(TEXT("RMB + LMB enters Push node"), Combat->GetCurrentComboNodeId(), FName(TEXT("Push")));
 	bool bEnteredPushAttack = false;
@@ -841,29 +861,38 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("PushAttack chains into H3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
 	TestEqual(TEXT("PushAttack -> Heavy resolves to H3"), Combat->GetCurrentComboNodeId(), FName(TEXT("H3")));
 
-	// 6. PushAttack Shield-Ignore verification (bypasses normal held Enemy Shield Block!)
+	// 6. Against a held guard (no shields any more): the PushAttack stab is a normal blockable hit, the Push bashes the guard open.
 	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
-	Enemy->RespawnForNewDuel();
-	EnemyCombat->StartBlock();
-	WorldWrapper.TickTestWorld(0.05f);
-	TestTrue(TEXT("Enemy holds normal Shield Block"), EnemyCombat->IsBlocking());
-
-	const FAshenComboNode* PushAtkNode = Weapon->GetComboNode(PushAtkIdx);
-	TestNotNull(TEXT("PushAttack node valid"), PushAtkNode);
-	if (PushAtkNode)
+	auto MakeNodeHit = [&](const FAshenComboNode& Node)
 	{
-		FAshenMeleeHitInfo PierceHit;
-		PierceHit.Attacker = Knight;
-		PierceHit.AttackerCombat = Combat;
-		PierceHit.AttackVector = PushAtkNode->SwingVector;
-		PierceHit.ComboNodeId = PushAtkNode->NodeId;
-		PierceHit.BaseDamage = PushAtkNode->BaseDamage;
-		PierceHit.PostureDamage = PushAtkNode->PostureDamage;
-		PierceHit.bIgnoresShield = PushAtkNode->bIgnoresShield;
-		PierceHit.SwingDirection = FVector::ForwardVector;
+		FAshenMeleeHitInfo Hit;
+		Hit.Attacker = Knight;
+		Hit.AttackerCombat = Combat;
+		Hit.AttackVector = Node.SwingVector;
+		Hit.ComboNodeId = Node.NodeId;
+		Hit.BaseDamage = Node.BaseDamage;
+		Hit.PostureDamage = Node.PostureDamage;
+		Hit.bBreaksGuard = Node.bBreaksGuard;
+		Hit.SwingDirection = FVector::ForwardVector;
+		return Hit;
+	};
+	const FAshenComboNode* PushAtkNode = Weapon->GetComboNode(PushAtkIdx);
+	const FAshenComboNode* PushNode = Weapon->GetComboNode(PushIdx);
+	TestNotNull(TEXT("PushAttack node valid"), PushAtkNode);
+	TestNotNull(TEXT("Push node valid"), PushNode);
+	if (PushAtkNode && PushNode)
+	{
+		Enemy->RespawnForNewDuel();
+		EnemyCombat->StartBlock();
+		WorldWrapper.TickTestWorld(0.05f);
+		TestTrue(TEXT("Enemy holds a Block"), EnemyCombat->IsBlocking());
+		TestEqual(TEXT("PushAttack stab is blocked by a held guard"), EnemyCombat->ReceiveMeleeHit(MakeNodeHit(*PushAtkNode)), EAshenHitOutcome::Blocked);
 
-		const EAshenHitOutcome PierceOutcome = EnemyCombat->ReceiveMeleeHit(PierceHit);
-		TestEqual(TEXT("PushAttack ignores enemy held shield block (CleanHit)"), PierceOutcome, EAshenHitOutcome::CleanHit);
+		Enemy->RespawnForNewDuel();
+		EnemyCombat->StartBlock();
+		WorldWrapper.TickTestWorld(0.05f);
+		TestTrue(TEXT("Enemy holds a Block again"), EnemyCombat->IsBlocking());
+		TestEqual(TEXT("Push bashes a held guard open"), EnemyCombat->ReceiveMeleeHit(MakeNodeHit(*PushNode)), EAshenHitOutcome::GuardBroken);
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
@@ -929,7 +958,7 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TestEqual(TEXT("Q default is Knight_ShieldCharge"), QSkill->SkillId, FName(TEXT("Knight_ShieldCharge")));
+	TestEqual(TEXT("Q default is Warrior_Kick"), QSkill->SkillId, FName(TEXT("Warrior_Kick")));
 	TestEqual(TEXT("E default is Knight_OverheadStrike"), ESkill->SkillId, FName(TEXT("Knight_OverheadStrike")));
 	TestEqual(TEXT("R default is Elementalist_Fireball"), RSkill->SkillId, FName(TEXT("Elementalist_Fireball")));
 	TestEqual(TEXT("F default is Combo_FrostAura"), FSkill->SkillId, FName(TEXT("Combo_FrostAura")));
@@ -938,32 +967,35 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Swap Overhead into Q slot cleanly"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, ESkill));
 	TestEqual(TEXT("Q now holds Overhead"), Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill1)->SkillId, FName(TEXT("Knight_OverheadStrike")));
 	TestFalse(TEXT("Reject Subclass Fireball in MainSkill1 slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, RSkill));
-	TestTrue(TEXT("Restore ShieldCharge to Q slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, QSkill));
+	TestTrue(TEXT("Restore Kick to Q slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, QSkill));
 
-	// 2. [Q] Shield Charge Hold-to-Charge Momentum Scaling + GAS Cooldown + Guard Break
-	const float PreChargeSta = Attrs->GetStamina();
-	TestTrue(TEXT("Press Q starts Shield Charge hold"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
-	for (int32 i = 0; i < 10; ++i) { WorldWrapper.TickTestWorld(0.02f); } // 0.20s hold
-	const float ShortChargeAlpha = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).ChargeAlpha;
-	TestTrue(TEXT("Shield Charge is actively charging while held"), Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).bIsCharging);
-
-	for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); } // 0.90s total hold
-	const float LongChargeAlpha = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill1).ChargeAlpha;
-	TestTrue(TEXT("Longer Q hold scales ChargeAlpha upward"), LongChargeAlpha > ShortChargeAlpha + 0.40f);
-
-	// Put enemy in Shield Block right in front of Knight, then release Q to Ram!
+	// 2. [Q] Kick (base warrior skill): instant, runs the combat component's Kick attack, GAS cooldown, breaks a held guard
+	Skills->ResetAllSkillsAndCooldowns();
+	Knight->GetCharacterMovement()->StopMovementImmediately();
+	Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Enemy->RespawnForNewDuel();
+	Enemy->GetCharacterMovement()->StopMovementImmediately();
+	Enemy->SetActorLocation(FVector(100.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Attrs->SetStamina(Attrs->GetMaxStamina());
 	EnemyCombat->StartBlock();
 	WorldWrapper.TickTestWorld(0.05f);
-	const float PreRamEnemyHP = Enemy->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Enemy holds a Block before the kick"), EnemyCombat->IsBlocking());
 
-	Skills->HandleSkillReleased(EAshenSkillSlot::MainSkill1);
-	TestTrue(TEXT("Shield Charge deducted Stamina on launch"), Attrs->GetStamina() < PreChargeSta);
-	TestTrue(TEXT("Shield Charge entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1) > 1.0f);
-	TestFalse(TEXT("Shield Charge cannot recast while on GAS cooldown"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+	UAshenCombatComponent* KnightCombat = Knight->GetCombatComponent();
+	const float PreKickSta = Attrs->GetStamina();
+	TestTrue(TEXT("Press Q activates Kick"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+	TestEqual(TEXT("Kick starts the combat component's Kick attack"), KnightCombat ? KnightCombat->GetCurrentAttack() : EAshenAttackVector::None, EAshenAttackVector::Kick);
+	TestTrue(TEXT("Kick deducted Stamina"), Attrs->GetStamina() < PreKickSta);
+	TestTrue(TEXT("Kick entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1) > 1.0f);
+	TestFalse(TEXT("Kick cannot recast while on GAS cooldown"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
 
-	for (int32 i = 0; i < 30; ++i) { WorldWrapper.TickTestWorld(0.02f); }
-	TestTrue(TEXT("Shield Charge Ram damaged or shattered blocking enemy"), Enemy->GetAttributeSet()->GetHealth() < PreRamEnemyHP || EnemyCombat->IsStaggered());
-	TestFalse(TEXT("Shield Charge still cannot recast after ram completes while cooldown active"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+	bool bEnemyStaggered = false;
+	for (int32 i = 0; i < 40 && !bEnemyStaggered; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		bEnemyStaggered = EnemyCombat->IsStaggered();
+	}
+	TestTrue(TEXT("Kick bashed the blocking enemy's guard open (staggered)"), bEnemyStaggered);
 
 	// 3. [E] Devastating Overhead Cleave (Windup -> Heavy Guard-Breaking Cleave)
 	Skills->ResetAllSkillsAndCooldowns();
@@ -1099,11 +1131,11 @@ bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
 		Swarmer->GetKnockdownResistanceThreshold() < Swordsman->GetKnockdownResistanceThreshold()
 		&& Swordsman->GetKnockdownResistanceThreshold() < Brute->GetKnockdownResistanceThreshold());
 
-	// 2. Moderate Shield Charge bowls over PackSwarmer but is resisted by HeavyBrute!
+	// 2. Moderate knockdown blow bowls over PackSwarmer but is resisted by HeavyBrute!
 	FAshenMeleeHitInfo MedChargeHit;
 	MedChargeHit.Attacker = Knight;
 	MedChargeHit.AttackerCombat = Knight->GetCombatComponent();
-	MedChargeHit.AttackVector = EAshenAttackVector::ShieldBash;
+	MedChargeHit.AttackVector = EAshenAttackVector::Push;
 	MedChargeHit.BaseDamage = 18.f;
 	MedChargeHit.PostureDamage = 35.f;
 	MedChargeHit.bIsHeavy = true;
@@ -1115,10 +1147,10 @@ bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
 	Swarmer->GetCombatComponent()->ReceiveMeleeHit(MedChargeHit);
 	Brute->GetCombatComponent()->ReceiveMeleeHit(MedChargeHit);
 
-	TestTrue(TEXT("Moderate Shield Charge knocks PackSwarmer into live ragdoll"), Swarmer->IsRagdolling());
-	TestFalse(TEXT("HeavyBrute resists moderate Shield Charge ragdoll"), Brute->IsKnockedDown());
+	TestTrue(TEXT("Moderate knockdown blow knocks PackSwarmer into live ragdoll"), Swarmer->IsRagdolling());
+	TestFalse(TEXT("HeavyBrute resists moderate knockdown blow ragdoll"), Brute->IsKnockedDown());
 
-	// 3. Full-Charge Shield Charge knocks down RivalSwordsman, while upright Brute still resists!
+	// 3. Full-force knockdown blow knocks down RivalSwordsman, while upright Brute still resists!
 	FAshenMeleeHitInfo FullChargeHit = MedChargeHit;
 	FullChargeHit.BaseDamage = 25.f;
 	FullChargeHit.PostureDamage = 60.f;
@@ -1126,8 +1158,8 @@ bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
 
 	Swordsman->GetCombatComponent()->ReceiveMeleeHit(FullChargeHit);
 	Brute->GetCombatComponent()->ReceiveMeleeHit(FullChargeHit);
-	TestTrue(TEXT("Full-charge Shield Charge knocks down RivalSwordsman"), Swordsman->IsRagdolling());
-	TestFalse(TEXT("Upright HeavyBrute resists full-charge Shield Charge before posture break"), Brute->IsKnockedDown());
+	TestTrue(TEXT("Full-force knockdown blow knocks down RivalSwordsman"), Swordsman->IsRagdolling());
+	TestFalse(TEXT("Upright HeavyBrute resists full-force knockdown blow before posture break"), Brute->IsKnockedDown());
 
 	// 4. Once HeavyBrute is Posture-Broken, effective threshold drops and Full-Charge CAN bowl it over!
 	Brute->GetCombatComponent()->TriggerStagger(2.5f, true, TEXT("POSTURE BROKEN"));
@@ -1331,32 +1363,42 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Weapon scale is 1.0"), Knight->GetWeaponMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
 		TestEqual(TEXT("Player weapon mesh is the arming sword"), GetNameSafe(Knight->GetWeaponMeshComp()->GetStaticMesh()), FString(TEXT("SM_Weapon_ArmingSword_01")));
 	}
-	TestTrue(TEXT("Player has no shield mesh"), !Knight->GetShieldMeshComp() || Knight->GetShieldMeshComp()->GetStaticMesh() == nullptr);
+	{
+		// Shield removed 2026-12-06: nothing on the player may sit on a shield socket.
+		TArray<UStaticMeshComponent*> StaticComps;
+		Knight->GetComponents<UStaticMeshComponent>(StaticComps);
+		for (const UStaticMeshComponent* Comp : StaticComps)
+		{
+			const FName Sock = Comp ? Comp->GetAttachSocketName() : NAME_None;
+			TestFalse(FString::Printf(TEXT("Player static mesh %s is not on a shield socket (%s)"), *GetNameSafe(Comp), *Sock.ToString()),
+				Sock == FName(TEXT("shield_hand_l_socket")) || Sock == FName(TEXT("shield_l_socket")));
+		}
+	}
 
-	// 2. Pillar 2 60 FPS Animations + ShieldBash override on H1 & Push
+	// 2. Pillar 2 60 FPS Animations: H1 uses the SlashLeft sweep clip, Push uses AnimPush
 	const UWeaponDataAsset* Weapon = Knight->GetCombatComponent() ? Knight->GetCombatComponent()->GetEquippedWeapon() : nullptr;
 	TestNotNull(TEXT("EquippedWeapon valid"), Weapon);
 	if (Weapon)
 	{
 		TestNotNull(TEXT("AnimInspect loads"), Weapon->AnimInspect.LoadSynchronous());
 		TestNotNull(TEXT("AnimIdleFidget loads"), Weapon->AnimIdleFidget.LoadSynchronous());
-		UAnimSequence* BashAnim = Weapon->AnimShieldBash.LoadSynchronous();
-		TestNotNull(TEXT("AnimShieldBash loads"), BashAnim);
+		UAnimSequence* PushAnim = Weapon->AnimPush.LoadSynchronous();
+		TestNotNull(TEXT("AnimPush loads"), PushAnim);
 		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->DefaultHeavyNodeIndex);
 		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->PushNodeIndex);
 		TestNotNull(TEXT("H1 node valid"), H1);
 		TestNotNull(TEXT("Push node valid"), Push);
 		if (H1 && Push)
 		{
-			TestEqual(TEXT("H1 resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*H1), BashAnim);
-			TestEqual(TEXT("Push resolves to John SK_Ashen_MetaHuman ShieldBash clip"), Weapon->ResolveAnimForNode(*Push), BashAnim);
+			TestEqual(TEXT("H1 resolves to the John SlashLeft sweep clip"), Weapon->ResolveAnimForNode(*H1), Weapon->AnimSlashLeft.LoadSynchronous());
+			TestEqual(TEXT("Push resolves to the John AnimPush clip"), Weapon->ResolveAnimForNode(*Push), PushAnim);
 		}
 		if (USkeletalMesh* BodySkm = Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr)
 		{
 			USkeleton* BodySkel = BodySkm->GetSkeleton();
 			const TSoftObjectPtr<UAnimSequence>* WeaponClips[] = {
 				&Weapon->AnimIdle, &Weapon->AnimSlashLeft, &Weapon->AnimSlashRight, &Weapon->AnimThrust,
-				&Weapon->AnimOverhead, &Weapon->AnimBlock, &Weapon->AnimParrySnap, &Weapon->AnimShieldBash,
+				&Weapon->AnimOverhead, &Weapon->AnimBlock, &Weapon->AnimParrySnap, &Weapon->AnimPush,
 				&Weapon->AnimInspect, &Weapon->AnimIdleFidget
 			};
 			for (const TSoftObjectPtr<UAnimSequence>* ClipPtr : WeaponClips)
@@ -1370,7 +1412,7 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 				}
 			}
 
-			// A0 Review #1/#2/#3: Verify combat clip blade-tip & shield-hand sweep direction signs match PerformActiveBladeSweep
+			// A0 Review #1/#2/#3: Verify combat clip blade-tip sweep direction signs match PerformActiveBladeSweep
 			// Use an isolated USkeletalMeshComponent (no async Mutable swap race in -NullRHI) so sampling is 100% deterministic.
 			if (USkeletalMeshComponent* EvalMesh = NewObject<USkeletalMeshComponent>(Knight))
 			{
@@ -1422,12 +1464,6 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 						FVector BladeD, LeftD;
 						SampleActiveDelta(Overhead, BladeD, LeftD);
 						TestTrue(FString::Printf(TEXT("AnimOverhead (%s) sweeps High->Low (dUp=%.1fcm < -25cm)"), *Overhead->GetName(), BladeD.Z), BladeD.Z < -25.f);
-					}
-					if (BashAnim)
-					{
-						FVector BladeD, LeftD;
-						SampleActiveDelta(BashAnim, BladeD, LeftD);
-						TestTrue(FString::Printf(TEXT("AnimShieldBash (%s) drives shield hand_l forward (dFwd=%.1fcm > +25cm)"), *BashAnim->GetName(), LeftD.X), LeftD.X > 25.f);
 					}
 				}
 				EvalMesh->DestroyComponent();
@@ -1807,14 +1843,14 @@ bool FAshenJohnStep2LocomotionAndHandPosesTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("1P sharp yaw rotation triggers Turn-In-Place footwork"), John->IsTurningInPlace());
 	TestTrue(TEXT("BodyRootYawOffset resists instant turntable spin"), FMath::Abs(John->GetBodyRootYawOffset()) > 20.f);
 
-	// Verify Rival Knight has Sword & Shield visible + 30-finger SwordGrip/ShieldGrip + retargeted SK_Ashen_MetaHuman clips
+	// Verify Rival Knight has its sword visible + free off-hand (shield removed 2026-12-06) + retargeted SK_Ashen_MetaHuman clips
 	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
 	TestTrue(TEXT("Rival Knight weapon visible in Step 2"), Rival->GetWeaponMeshComp() && Rival->GetWeaponMeshComp()->IsVisible());
 	UAshenAnimInstance* RivalAnim = Cast<UAshenAnimInstance>(Rival->GetMesh() ? Rival->GetMesh()->GetAnimInstance() : nullptr);
 	TestNotNull(TEXT("Rival has UAshenAnimInstance"), RivalAnim);
 	if (RivalAnim)
 	{
-		TestEqual(TEXT("Rival left hand uses ShieldGrip"), RivalAnim->GetLeftHandPose(), EAshenHandPose::ShieldGrip);
+		TestEqual(TEXT("Rival left hand uses OffhandReady"), RivalAnim->GetLeftHandPose(), EAshenHandPose::OffhandReady);
 		TestEqual(TEXT("Rival right hand uses SwordGrip"), RivalAnim->GetRightHandPose(), EAshenHandPose::SwordGrip);
 	}
 

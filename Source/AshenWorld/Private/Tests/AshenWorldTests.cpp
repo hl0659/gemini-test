@@ -295,7 +295,7 @@ bool FAshenDungeonCampSoulAndThresholdTest::RunTest(const FString& Parameters)
 	{
 		FAshenMeleeHitInfo FatalEnemyBlow;
 		FatalEnemyBlow.BaseDamage = 999.f;
-		FatalEnemyBlow.bIgnoresShield = true;
+		FatalEnemyBlow.bUnblockable = true;
 		FatalEnemyBlow.SwingDirection = FVector(-1.f, 0.f, 0.f);
 		const EAshenHitOutcome Outcome = Knight->GetCombatComponent()->ReceiveMeleeHit(FatalEnemyBlow);
 		TestEqual(TEXT("Fatal enemy blow triggers LethalHit on Knight"), Outcome, EAshenHitOutcome::LethalHit);
@@ -335,7 +335,7 @@ bool FAshenDungeonCampSoulAndThresholdTest::RunTest(const FString& Parameters)
 				LethalBlow.Attacker = Knight;
 				LethalBlow.AttackerCombat = Knight->GetCombatComponent();
 				LethalBlow.BaseDamage = 999.f;
-				LethalBlow.bIgnoresShield = true;
+				LethalBlow.bUnblockable = true;
 				E->GetCombatComponent()->ReceiveMeleeHit(LethalBlow);
 				SlainForRecovery++;
 				if (SlainForRecovery >= 2)
@@ -383,7 +383,7 @@ bool FAshenDungeonCampSoulAndThresholdTest::RunTest(const FString& Parameters)
 				BossFinisher.Attacker = Knight;
 				BossFinisher.AttackerCombat = Knight->GetCombatComponent();
 				BossFinisher.BaseDamage = 9999.f;
-				BossFinisher.bIgnoresShield = true;
+				BossFinisher.bUnblockable = true;
 				E->GetCombatComponent()->ReceiveMeleeHit(BossFinisher);
 			}
 		}
@@ -457,7 +457,7 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	Finisher.Attacker = Knight;
 	Finisher.AttackerCombat = Knight->GetCombatComponent();
 	Finisher.BaseDamage = 9999.f;
-	Finisher.bIgnoresShield = true;
+	Finisher.bUnblockable = true;
 	NativeHound->GetCombatComponent()->ReceiveMeleeHit(Finisher);
 	TestEqual(TEXT("Slaying native Ash Hound spawns 0 Class Soul-Shards"), Builder->GetActiveClassSoulShards().Num(), 0);
 
@@ -1100,7 +1100,7 @@ namespace AshenPIETestInternal
 	 * Dedicated bright 6500K White-Light Live-PIE Character Audit on /Game/Maps/L_LookDevStudio.
 	 * Spawns ONLY John (AAshenCharacter) under omnidirectional 6500K white light with MotionBlur=0
 	 * and locked neutral exposure, capturing 12 razor-sharp live-PIE views (front, side, back,
-	 * collar/waist/gloves, boots, scabbard, shield front & rear strap, live cloth motion, ROG swap,
+	 * collar/waist/gloves, boots, scabbard, sword guard, live cloth motion, ROG swap,
 	 * and 1P idle + mid-swing) directly into Saved/QA/WhiteLight/.
 	 */
 	class FAshenWhiteLightAuditCommand : public IAutomationLatentCommand
@@ -1219,11 +1219,11 @@ namespace AshenPIETestInternal
 					}
 				};
 				SpawnWhiteLight(FVector( 240.f,  110.f, 230.f), 26.f, true);   // Front-right key
-				SpawnWhiteLight(FVector( 220.f, -150.f, 185.f), 19.f, false);  // Front-left fill (lights scabbard & shield!)
-				SpawnWhiteLight(FVector(-210.f, -130.f, 200.f), 20.f, false);  // Rear-left fill (lights shield rear & cloak!)
+				SpawnWhiteLight(FVector( 220.f, -150.f, 185.f), 19.f, false);  // Front-left fill (lights scabbard & off-hand)
+				SpawnWhiteLight(FVector(-210.f, -130.f, 200.f), 20.f, false);  // Rear-left fill (lights cloak)
 				SpawnWhiteLight(FVector(-210.f,  130.f, 200.f), 18.f, false);  // Rear-right rim/fill
 				SpawnWhiteLight(FVector(  60.f,    0.f, 340.f), 16.f, false);  // Overhead studio softbox
-				SpawnWhiteLight(FVector( 140.f,    0.f,  55.f), 10.f, false);  // Low bounce for boots & inner shield
+				SpawnWhiteLight(FVector( 140.f,    0.f,  55.f), 10.f, false);  // Low bounce for boots
 
 				// Unbound neutral PostProcessVolume: balanced manual exposure + ZERO motion blur for razor-sharp audit frames!
 				FActorSpawnParameters PSP;
@@ -1306,7 +1306,7 @@ namespace AshenPIETestInternal
 			else if (TickCount == 50) { AimCam(FVector(85.f, -150.f, 96.f), FVector(8.f, -18.f, 92.f), 36.f); }
 			else if (TickCount == 53) { Snap(TEXT("06_Closeup_Scabbard_LeftHip.png")); }
 
-			// Draw sword & shield in 3P (armed combat guard!) to inspect upright shield front & TRUE inside rear grip!
+			// Draw the sword in 3P (armed combat guard) to inspect the guard silhouette.
 			else if (TickCount == 56)
 			{
 				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
@@ -1315,30 +1315,8 @@ namespace AshenPIETestInternal
 				}
 				AimCam(FVector(285.f, -135.f, 118.f), FVector(12.f, -12.f, 104.f), 42.f);
 			}
-			else if (TickCount == 62) { Snap(TEXT("07_Closeup_Shield_Front_3P.png")); }
-
-			// TRUE inside rear view of the shield: aim directly from the shield's own rear normal (+Y) onto the forearm straps!
-			else if (TickCount == 65)
-			{
-				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
-				{
-					if (USkeletalMeshComponent* CloakC = Equip->GetCloakMeshComp()) { CloakC->SetVisibility(false); }
-				}
-				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
-				{
-					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
-					const FVector ShCenter = ShXf.GetLocation();
-					// Rear oak & leather enarme straps face +Y in SM_Shield_KnightHeater_01 local space!
-					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
-					const FVector UpDir   = ShXf.GetUnitAxis(EAxis::X); // +X is vertical across forearm now!
-					const FVector ArmDir  = -ShXf.GetUnitAxis(EAxis::Z); // -Z points elbow -> hand!
-					const FVector CamPos  = ShCenter + RearDir * 32.f + UpDir * 48.f + ArmDir * 52.f;
-					AuditCam->SetActorLocationAndRotation(CamPos, (ShCenter - CamPos).Rotation());
-					if (AuditCam->GetCameraComponent()) { AuditCam->GetCameraComponent()->SetFieldOfView(42.f); }
-					PC->SetViewTarget(AuditCam.Get());
-				}
-			}
-			else if (TickCount == 68) { Snap(TEXT("08_Closeup_Shield_RearGrip_3P.png")); }
+			else if (TickCount == 62) { Snap(TEXT("07_Closeup_SwordGuard_3P.png")); }
+			// (Shot 08, the shield rear-grip close-up, was removed with the shield on 2026-12-06.)
 
 			// Run & sharp turn in bright white light to visually inspect live Chaos Cloth cloak motion!
 			else if (TickCount >= 71 && TickCount <= 88)
@@ -1808,215 +1786,6 @@ namespace AshenPIETestInternal
 		FString ShotDir;
 		TWeakObjectPtr<AAshenCharacter> PlayerChar;
 	};
-	class FAshenWhiteLightShieldGlovesAuditCommand : public IAutomationLatentCommand
-	{
-	public:
-		explicit FAshenWhiteLightShieldGlovesAuditCommand(FAutomationTestBase* InTest) : Test(InTest) {}
-
-		virtual bool Update() override
-		{
-			UWorld* PIEWorld = nullptr;
-			if (GEngine)
-			{
-				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
-				{
-					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
-					{
-						PIEWorld = Ctx.World();
-						break;
-					}
-				}
-			}
-			if (!PIEWorld)
-			{
-				if (++WaitTicks > 180)
-				{
-					Test->AddError(TEXT("WhiteLightShieldGlovesAudit: PIE world never became active"));
-					return true;
-				}
-				return false;
-			}
-
-			if (!bSetupDone)
-			{
-				APlayerController* PC = PIEWorld->GetFirstPlayerController();
-				if (!PC) { return false; }
-
-				TArray<AActor*> ToDestroy;
-				for (TActorIterator<AActor> It(PIEWorld); It; ++It)
-				{
-					AActor* A = *It;
-					if (!A || A == PC) { continue; }
-					const FString ClsName = A->GetClass()->GetName();
-					if (A->IsA<AAshenEnemyCharacter>() || ClsName.Contains(TEXT("SkeletalMeshActor")) || ClsName.Contains(TEXT("LookDev")) || ClsName.Contains(TEXT("Duel")) || ClsName.Contains(TEXT("PointLight")) || ClsName.Contains(TEXT("PostProcess")))
-					{
-						ToDestroy.Add(A);
-					}
-					else if (A->IsA<AStaticMeshActor>())
-					{
-						FVector Origin, Extent;
-						A->GetActorBounds(false, Origin, Extent);
-						if (!(Extent.X > 250.f && Extent.Y > 250.f && Extent.Z < 80.f))
-						{
-							A->SetActorHiddenInGame(true);
-							A->SetActorEnableCollision(false);
-						}
-					}
-				}
-				for (AActor* A : ToDestroy) { if (A) { A->Destroy(); } }
-				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
-
-				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It) { PlayerChar = *It; break; }
-				if (!PlayerChar.IsValid())
-				{
-					FActorSpawnParameters SP;
-					SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-					PlayerChar = PIEWorld->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, SP);
-					if (PlayerChar.IsValid()) { PC->Possess(PlayerChar.Get()); }
-				}
-				if (!PlayerChar.IsValid()) { return false; }
-				PlayerChar->SetActorLocationAndRotation(FVector(0.f, 0.f, 102.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
-
-				auto SpawnWhiteLight = [&](const FVector& Loc, float Intensity)
-				{
-					FActorSpawnParameters PSP;
-					PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-					if (APointLight* PL = PIEWorld->SpawnActor<APointLight>(APointLight::StaticClass(), Loc, FRotator::ZeroRotator, PSP))
-					{
-						if (UPointLightComponent* PLC = PL->PointLightComponent)
-						{
-							PLC->SetMobility(EComponentMobility::Movable);
-							PLC->SetIntensityUnits(ELightUnits::Candelas);
-							PLC->SetIntensity(Intensity);
-							PLC->SetAttenuationRadius(1800.f);
-							PLC->SetSourceRadius(65.f);
-							PLC->SetLightColor(FLinearColor::White);
-							PLC->SetCastShadows(false);
-						}
-					}
-				};
-				SpawnWhiteLight(FVector( 220.f,  120.f, 200.f), 26.f);
-				SpawnWhiteLight(FVector( 220.f, -150.f, 190.f), 22.f);
-				SpawnWhiteLight(FVector(-210.f, -130.f, 200.f), 22.f);
-				SpawnWhiteLight(FVector(-210.f,  130.f, 200.f), 20.f);
-				SpawnWhiteLight(FVector(  60.f,    0.f, 340.f), 16.f);
-
-				FActorSpawnParameters PSP;
-				PSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				if (APostProcessVolume* PPV = PIEWorld->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, PSP))
-				{
-					PPV->bUnbound = true;
-					PPV->Priority = 100.f;
-					PPV->Settings.bOverride_AutoExposureMethod = true;
-					PPV->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-					PPV->Settings.bOverride_AutoExposureBias = true;
-					PPV->Settings.AutoExposureBias = 9.5f;
-					PPV->Settings.bOverride_MotionBlurAmount = true;
-					PPV->Settings.MotionBlurAmount = 0.0f;
-					PPV->Settings.bOverride_BloomIntensity = true;
-					PPV->Settings.BloomIntensity = 0.05f;
-					PPV->Settings.bOverride_VignetteIntensity = true;
-					PPV->Settings.VignetteIntensity = 0.0f;
-				}
-
-				AuditCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector(280.f, 0.f, 110.f), FRotator(0.f, 180.f, 0.f), PSP);
-				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
-				{
-					Equip->SetWeaponSheathed(false); // Armed combat guard
-				}
-				PC->SetViewTarget(AuditCam.Get());
-				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("ShieldGlovesAudit"));
-				IFileManager::Get().MakeDirectory(*ShotDir, true);
-				bSetupDone = true;
-			}
-
-			APlayerController* PC = PIEWorld->GetFirstPlayerController();
-			if (!PlayerChar.IsValid() || !PC || !AuditCam.IsValid())
-			{
-				Test->AddError(TEXT("WhiteLightShieldGlovesAudit: Missing PlayerChar, PlayerController, or AuditCam"));
-				return true;
-			}
-			auto Snap = [&](const TCHAR* Name)
-			{
-				FScreenshotRequest::RequestScreenshot(FPaths::Combine(ShotDir, Name), false, false);
-			};
-			auto AimWorld = [&](const FVector& CamPos, const FVector& LookTarget, float Fov = 38.f)
-			{
-				AuditCam->SetActorLocationAndRotation(CamPos, (LookTarget - CamPos).Rotation());
-				if (AuditCam->GetCameraComponent()) { AuditCam->GetCameraComponent()->SetFieldOfView(Fov); }
-				PC->SetViewTarget(AuditCam.Get());
-			};
-
-			// 1. Front 3/4 view of armed shield + sword stance
-			if (TickCount == 24)
-			{
-				const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
-				AimWorld(Base + FVector(255.f, -125.f, 122.f), Base + FVector(10.f, -8.f, 108.f), 40.f);
-			}
-			else if (TickCount == 27) { Snap(TEXT("01_Closeup_ShieldFront_3P.png")); }
-
-			// 2. TRUE inside rear view of upright shield forearm strap + vertical leather handle + gloved left fist!
-			else if (TickCount == 30)
-			{
-				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
-				{
-					const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
-					const FVector ShCenter = ShXf.GetLocation();
-					const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);  // Inward toward wearer's chest/palm
-					const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);  // Arched top UP
-					const FVector ArmDir  = ShXf.GetUnitAxis(EAxis::X);  // Elbow -> hand
-					AimWorld(ShCenter + RearDir * 44.f + UpDir * 24.f + ArmDir * 26.f, ShCenter + RearDir * 6.f, 40.f);
-				}
-			}
-			else if (TickCount == 33) { Snap(TEXT("02_Closeup_ShieldRearGrip_3P.png")); }
-
-			// 3. Direct closeup on gloved RIGHT hand holding the longsword hilt!
-			else if (TickCount == 36)
-			{
-				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
-				{
-					const FTransform HandXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
-					const FVector HPos = HandXf.GetLocation();
-					AimWorld(HPos + FVector(38.f, 24.f, 14.f), HPos + FVector(0.f, 0.f, 2.f), 32.f);
-				}
-			}
-			else if (TickCount == 39) { Snap(TEXT("03_Closeup_SwordGrip_RightGlove_3P.png")); }
-
-			// 4. Close-up on relaxed hanging gloved left hand (sheathed idle) to verify ZERO finger/thumb-web seam!
-			else if (TickCount == 42)
-			{
-				if (UAshenEquipmentComponent* Equip = PlayerChar->GetEquipmentComponent())
-				{
-					Equip->SetWeaponSheathed(true);
-				}
-			}
-			else if (TickCount == 50)
-			{
-				if (USkeletalMeshComponent* BodyM = PlayerChar->GetMesh())
-				{
-					const FVector LHand = BodyM->GetSocketLocation(TEXT("hand_l"));
-					AimWorld(LHand + FVector(28.f, -42.f, 8.f), LHand + FVector(0.f, 0.f, -4.f), 32.f);
-				}
-			}
-			else if (TickCount == 53) { Snap(TEXT("04_Closeup_LeftGlove_Clean_3P.png")); }
-			else if (TickCount >= 57)
-			{
-				UE_LOG(LogTemp, Display, TEXT("[WHITE_LIGHT_SHIELD_GLOVES_AUDIT] Complete: shots=%s"), *ShotDir);
-				return true;
-			}
-			++TickCount;
-			return false;
-		}
-
-	private:
-		FAutomationTestBase* Test = nullptr;
-		bool bSetupDone = false;
-		int32 WaitTicks = 0;
-		int32 TickCount = 0;
-		FString ShotDir;
-		TWeakObjectPtr<AAshenCharacter> PlayerChar;
-		TWeakObjectPtr<ACameraActor> AuditCam;
-	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -2064,22 +1833,6 @@ bool FAshenWhiteLight1PGripAuditTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLight1PGripAuditCommand(this));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAshenWhiteLightShieldGlovesAuditTest,
-	"AshenPIE.WhiteLightShieldGlovesAudit",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-
-bool FAshenWhiteLightShieldGlovesAuditTest::RunTest(const FString& Parameters)
-{
-	if (!AutomationOpenMap(TEXT("/Game/Maps/L_LookDevStudio")))
-	{
-		AddError(TEXT("Failed to open /Game/Maps/L_LookDevStudio for shield & gloves audit"));
-		return false;
-	}
-	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenWhiteLightShieldGlovesAuditCommand(this));
 	return true;
 }
 
@@ -2300,8 +2053,17 @@ namespace AshenPIETestInternal
 				Test->TestTrue(TEXT("A0: finger capsule radius matches socket_contract.json"),
 					FMath::IsNearlyEqual(AnimInst->FingerCapsuleRadiusCm, Contract.FingerRadiusCm, 0.01f));
 				Test->TestTrue(TEXT("A0: right-hand sword grip contact resolved (weapon_r_socket on hand_r)"), AnimInst->GetGripContact(false).bValid);
-				// Milestone A player has no shield (docs/SCOPE_DECISIONS.md): the left hand is a free off-hand, no grip contact.
-				Test->TestTrue(TEXT("A0: player carries no off-hand shield"), !Weapon->bHasOffhandShield);
+				// No shield exists any more (removed 2026-12-06): nothing on the player may sit on a shield socket.
+				{
+					TArray<UStaticMeshComponent*> StaticComps;
+					PlayerChar->GetComponents<UStaticMeshComponent>(StaticComps);
+					for (const UStaticMeshComponent* Comp : StaticComps)
+					{
+						const FName Sock = Comp ? Comp->GetAttachSocketName() : NAME_None;
+						Test->TestFalse(FString::Printf(TEXT("A0: player static mesh %s is not on a shield socket"), *GetNameSafe(Comp)),
+							Sock == FName(TEXT("shield_hand_l_socket")) || Sock == FName(TEXT("shield_l_socket")));
+					}
+				}
 
 				static const TCHAR* RightFingers[] = {
 					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
@@ -2313,7 +2075,7 @@ namespace AshenPIETestInternal
 				const TSoftObjectPtr<UAnimSequence>* ClipSlots[] = {
 					&Weapon->AnimIdle, &Weapon->AnimSlashRight, &Weapon->AnimSlashLeft,
 					&Weapon->AnimThrust, &Weapon->AnimOverhead, &Weapon->AnimBlock,
-					&Weapon->AnimParrySnap, &Weapon->AnimShieldBash
+					&Weapon->AnimParrySnap, &Weapon->AnimPush
 				};
 
 				auto MeasureTwist = [&]()
