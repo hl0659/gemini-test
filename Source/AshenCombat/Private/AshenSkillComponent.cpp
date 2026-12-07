@@ -475,13 +475,7 @@ FAshenSkillPresentationState UAshenSkillComponent::GetPresentationState() const
 			continue;
 		}
 
-		if (const UAshenGA_ShieldCharge* Charge = Cast<UAshenGA_ShieldCharge>(Ability))
-		{
-			Pres.bShieldCharging = Charge->IsChargingSkill();
-			Pres.ShieldChargeAlpha = Charge->GetChargeAlpha();
-			Pres.bShieldRamming = Charge->IsRamming();
-		}
-		else if (const UAshenGA_OverheadStrike* Overhead = Cast<UAshenGA_OverheadStrike>(Ability))
+		if (const UAshenGA_OverheadStrike* Overhead = Cast<UAshenGA_OverheadStrike>(Ability))
 		{
 			Pres.bOverheadWindingUp = Overhead->IsInWindupPhase();
 			Pres.OverheadAlpha = Overhead->GetOverheadPhaseNormalized();

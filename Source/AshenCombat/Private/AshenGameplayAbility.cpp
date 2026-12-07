@@ -5,6 +5,7 @@
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
+#include "AshenCombatModule.h"
 #include "AshenFireballProjectile.h"
 #include "AshenGameplayTags.h"
 #include "AshenSkillComponent.h"
@@ -305,276 +306,37 @@ void UAshenGameplayAbility::PlaySkillSFX(const TSoftObjectPtr<USoundBase>& Sound
 }
 
 // ============================================================================
-// [Q] UAshenGA_ShieldCharge — Hold-to-Charge Shield Ram
+// [Q] UAshenGA_Kick — Base warrior posture-breaking boot (docs/SCOPE_DECISIONS.md)
 // ============================================================================
 
-UAshenGA_ShieldCharge::UAshenGA_ShieldCharge()
+UAshenGA_Kick::UAshenGA_Kick()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 }
 
-void UAshenGA_ShieldCharge::ActivateAbility(
+void UAshenGA_Kick::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	if (!CheckCost(Handle, ActorInfo) || !CheckCooldown(Handle, ActorInfo))
+	UAshenCombatComponent* Combat = GetAshenCombatComponent();
+	if (!Combat || !Combat->GetEquippedWeapon())
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenGA_Kick: avatar has no combat component or equipped weapon."));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	InterruptMeleeForSkill();
-
-	bIsChargingHold = true;
-	bIsRamming = false;
-	ChargeElapsed = 0.f;
-	ChargeAlpha = 0.f;
-	CommittedChargeAlpha = 0.f;
-	RamElapsed = 0.f;
-	HitActorsThisRam.Reset();
-
-	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
-	{
-		ASC->AddLooseGameplayTag(AshenGameplayTags::Skill_State_Charging);
-	}
-	if (UAshenSkillComponent* SkillComp = GetAshenSkillComponent())
-	{
-		SkillComp->RegisterActiveAbility(this);
-		SkillComp->RecordSkillEvent(TEXT("SHIELD CHARGE — HOLD TO BUILD MOMENTUM"));
-	}
-	if (const UAshenSkillDataAsset* Data = GetSkillData())
-	{
-		PlaySkillSFX(Data->SFX_Cast, 0.45f, 0.72f, 0.80f);
-	}
-}
-
-void UAshenGA_ShieldCharge::InputReleased(
-	const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo)
-{
-	if (bIsChargingHold && !bIsRamming)
-	{
-		CommitAndLaunchRam();
-	}
-}
-
-void UAshenGA_ShieldCharge::CommitAndLaunchRam()
-{
-	if (!bIsChargingHold || bIsRamming)
-	{
-		return;
-	}
-
-	if (!CommitAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo))
-	{
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-		return;
-	}
-
-	bIsChargingHold = false;
-	bIsRamming = true;
-	RamElapsed = 0.f;
-	CommittedChargeAlpha = ChargeAlpha;
-
-	// Scale duration & velocity smoothly with hold time!
-	// Tap (~0.0): snappy 0.22s burst @ 920 cm/s (~2m) | Full Charge (1.0): thunderous 0.50s ram @ 1620 cm/s (~8m)!
-	RamDuration = FMath::Lerp(0.22f, 0.50f, CommittedChargeAlpha);
-	RamSpeed = FMath::Lerp(920.f, 1620.f, CommittedChargeAlpha);
-
-	if (AAshenCharacter* Char = GetAshenCharacter())
-	{
-		FVector AimFwd = Char->GetControlRotation().Vector();
-		AimFwd.Z = 0.f;
-		RamDirection = AimFwd.IsNearlyZero() ? Char->GetActorForwardVector().GetSafeNormal2D() : AimFwd.GetSafeNormal();
-		if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
-		{
-			MoveComp->Velocity = RamDirection * RamSpeed;
-		}
-	}
-
-	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
-	{
-		ASC->RemoveLooseGameplayTag(AshenGameplayTags::Skill_State_Charging);
-		ASC->AddLooseGameplayTag(AshenGameplayTags::Skill_State_ShieldRamming);
-	}
-
-	if (UAshenSkillComponent* SkillComp = GetAshenSkillComponent())
-	{
-		SkillComp->NotifyCameraImpulse(-2.2f - 2.4f * CommittedChargeAlpha, 3.0f, 5.5f + 5.5f * CommittedChargeAlpha);
-		SkillComp->RecordSkillEvent(FString::Printf(TEXT("SHIELD RAM! (%.0f%% CHARGE)"), CommittedChargeAlpha * 100.f));
-	}
-
-	if (const UAshenSkillDataAsset* Data = GetSkillData())
-	{
-		PlaySkillSFX(Data->SFX_Cast, 0.92f, 0.80f + 0.18f * CommittedChargeAlpha, 0.90f + 0.18f * CommittedChargeAlpha);
-	}
-}
-
-void UAshenGA_ShieldCharge::TickSkill(float DeltaTime)
-{
-	const UAshenSkillDataAsset* Data = GetSkillData();
-	const float MaxCharge = Data ? FMath::Max(0.15f, Data->MaxChargeSeconds) : 1.15f;
-
-	if (bIsChargingHold)
-	{
-		ChargeElapsed += DeltaTime;
-		ChargeAlpha = FMath::Clamp(ChargeElapsed / MaxCharge, 0.f, 1.f);
-
-		// Auto-launch if held well past peak tension so player never locks up
-		if (ChargeElapsed >= MaxCharge + 0.45f)
-		{
-			CommitAndLaunchRam();
-		}
-		return;
-	}
-
-	if (bIsRamming)
-	{
-		RamElapsed += DeltaTime;
-
-		if (AAshenCharacter* Char = GetAshenCharacter())
-		{
-			// Allow subtle responsive steering into targets during the charge
-			FVector SteerFwd = Char->GetControlRotation().Vector();
-			SteerFwd.Z = 0.f;
-			if (!SteerFwd.IsNearlyZero())
-			{
-				RamDirection = FMath::VInterpNormalRotationTo(RamDirection, SteerFwd.GetSafeNormal(), DeltaTime, 70.f);
-			}
-
-			if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
-			{
-				const float RamProgress = FMath::Clamp(RamElapsed / FMath::Max(0.05f, RamDuration), 0.f, 1.f);
-				const float SpeedCurve = FMath::Lerp(1.0f, 0.72f, RamProgress * RamProgress);
-				const float CurrentZ = MoveComp->Velocity.Z;
-				MoveComp->Velocity = RamDirection * (RamSpeed * SpeedCurve) + FVector(0.f, 0.f, CurrentZ);
-			}
-		}
-
-		PerformRamCollisionSweep();
-
-		if (RamElapsed >= RamDuration)
-		{
-			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-		}
-	}
-}
-
-void UAshenGA_ShieldCharge::PerformRamCollisionSweep()
-{
-	AAshenCharacter* Char = GetAshenCharacter();
-	UWorld* World = Char ? Char->GetWorld() : nullptr;
-	if (!Char || !World)
-	{
-		return;
-	}
-
-	const UAshenSkillDataAsset* Data = GetSkillData();
-	const UAshenAttributeSet* Attrs = GetAshenAttributes();
-	UAshenCombatComponent* OwnerCombat = GetAshenCombatComponent();
-
-	const float SweepRadius = Data ? Data->RangeOrRadius : 92.f;
-	const FVector Start = Char->GetActorLocation() + FVector(0.f, 0.f, 10.f);
-	const FVector End = Start + RamDirection * 115.f;
-
-	TArray<FHitResult> Hits;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AshenShieldCharge), false, Char);
-	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(SweepRadius), QueryParams);
-
-	const float StrMult = Attrs ? (1.0f + FMath::Max(0.f, Attrs->GetStrength() - 10.f) * 0.04f) : 1.0f;
-	const float ChargeDmgMult = FMath::Lerp(1.0f, 2.4f, CommittedChargeAlpha);
-	const float BaseDmg = (Data ? Data->BaseDamage : 24.f) * ChargeDmgMult * StrMult;
-	const float PostureDmg = (Data ? Data->BasePostureDamage : 48.f) * ChargeDmgMult * StrMult;
-	const float Knockback = (Data ? Data->ImpulseStrength : 340.f) * FMath::Lerp(1.0f, 2.35f, CommittedChargeAlpha);
-
-	for (const FHitResult& Hit : Hits)
-	{
-		AActor* HitActor = Hit.GetActor();
-		if (!HitActor || HitActor == Char || HitActorsThisRam.Contains(HitActor))
-		{
-			continue;
-		}
-
-		UAshenCombatComponent* TargetCombat = HitActor->FindComponentByClass<UAshenCombatComponent>();
-		if (!TargetCombat || TargetCombat->IsDead())
-		{
-			continue;
-		}
-
-		HitActorsThisRam.Add(HitActor);
-
-		const float KnockdownForce = FMath::Lerp(260.f, 760.f, CommittedChargeAlpha) * StrMult;
-
-		FAshenMeleeHitInfo RamInfo;
-		RamInfo.Attacker = Char;
-		RamInfo.AttackerCombat = OwnerCombat;
-		RamInfo.AttackVector = EAshenAttackVector::ShieldBash;
-		RamInfo.ComboNodeId = TEXT("Skill_ShieldCharge");
-		RamInfo.BaseDamage = BaseDmg;
-		RamInfo.PostureDamage = PostureDmg;
-		RamInfo.ArmorPierceRatio = 0.80f;
-		RamInfo.StaggerImpulse = Knockback;
-		RamInfo.KnockdownForce = KnockdownForce;
-		RamInfo.HitstopSeconds = 0.065f;
-		RamInfo.bIsHeavy = true;
-		RamInfo.bBreaksGuard = true; // Shatters enemy shields cleanly!
-		RamInfo.bIgnoresShield = (CommittedChargeAlpha >= 0.65f);
-		RamInfo.bCanKnockdownRagdoll = true;
-		RamInfo.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
-		RamInfo.SwingDirection = RamDirection;
-
-		const EAshenHitOutcome Outcome = TargetCombat->ReceiveMeleeHit(RamInfo);
-		if (OwnerCombat)
-		{
-			OwnerCombat->ApplyHitstop(0.060f);
-		}
-		if (UAshenSkillComponent* SkillComp = GetAshenSkillComponent())
-		{
-			SkillComp->NotifyCameraImpulse(-4.8f - 2.5f * CommittedChargeAlpha, 3.8f, -2.5f);
-			SkillComp->RecordSkillEvent(Outcome == EAshenHitOutcome::GuardBroken
-				? FString::Printf(TEXT("SHIELD RAM SHATTER! (%.0f DMG)"), BaseDmg)
-				: FString::Printf(TEXT("SHIELD RAM IMPACT! (%.0f DMG)"), BaseDmg));
-		}
-		if (Data)
-		{
-			PlaySkillSFX(Data->SFX_Impact, 1.0f, 0.86f, 0.96f);
-		}
-	}
-}
-
-void UAshenGA_ShieldCharge::EndAbility(
-	const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilityActivationInfo ActivationInfo,
-	bool bReplicateEndAbility,
-	bool bWasCancelled)
-{
-	if (bIsRamming)
-	{
-		if (AAshenCharacter* Char = GetAshenCharacter())
-		{
-			if (UCharacterMovementComponent* MoveComp = Char->GetCharacterMovement())
-			{
-				MoveComp->Velocity.X *= 0.35f;
-				MoveComp->Velocity.Y *= 0.35f;
-			}
-		}
-	}
-
-	bIsChargingHold = false;
-	bIsRamming = false;
-	ChargeAlpha = 0.f;
-
-	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
-	{
-		ASC->RemoveLooseGameplayTag(AshenGameplayTags::Skill_State_Charging);
-		ASC->RemoveLooseGameplayTag(AshenGameplayTags::Skill_State_ShieldRamming);
-	}
-
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	// The kick is a melee attack on the combat component (KickProfile timing, stamina, guard-break),
+	// so blocks, parries and hit detection treat it exactly like any other swing.
+	Combat->RequestAttackVector(EAshenAttackVector::Kick);
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 }
 
 // ============================================================================
@@ -738,7 +500,7 @@ void UAshenGA_OverheadStrike::ExecuteOverheadCleave()
 		CleaveInfo.HitstopSeconds = 0.115f;
 		CleaveInfo.bIsHeavy = true;
 		CleaveInfo.bBreaksGuard = true;
-		CleaveInfo.bIgnoresShield = false;
+		CleaveInfo.bUnblockable = false;
 		CleaveInfo.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
 		CleaveInfo.SwingDirection = Fwd;
 
@@ -1064,7 +826,7 @@ void UAshenGA_FrostAura::TriggerFrostPulse()
 		FrostInfo.HitstopSeconds = 0.f; // Smooth pulsing aura should never stutter-freeze player combat flow
 		FrostInfo.bIsHeavy = false;
 		FrostInfo.bBreaksGuard = false;
-		FrostInfo.bIgnoresShield = true;
+		FrostInfo.bUnblockable = true;
 		FrostInfo.bIsMagical = true;
 		FrostInfo.HitLocation = Candidate->GetActorLocation();
 		FrostInfo.SwingDirection = (Candidate->GetActorLocation() - Center).GetSafeNormal2D();

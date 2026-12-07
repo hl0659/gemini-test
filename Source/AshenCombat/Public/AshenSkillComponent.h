@@ -82,10 +82,6 @@ struct FAshenSkillPresentationState
 {
 	GENERATED_BODY()
 
-	bool bShieldCharging = false;
-	float ShieldChargeAlpha = 0.f;
-	bool bShieldRamming = false;
-
 	bool bOverheadWindingUp = false;
 	float OverheadAlpha = 0.f;
 

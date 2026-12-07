@@ -20,31 +20,24 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 	AvailableSubclassSkills.Reset();
 	AvailableComboSkills.Reset();
 
-	// 1. [Q] Knight Main Skill 1 (Draft): SHIELD CHARGE / RAM (Hold-to-Charge scales momentum & distance!)
-	UAshenSkillDataAsset* ShieldCharge = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Knight_ShieldCharge"));
-	ShieldCharge->SkillId = TEXT("Knight_ShieldCharge");
-	ShieldCharge->DisplayName = FText::FromString(TEXT("Shield Charge"));
-	ShieldCharge->ShortHUDLabel = TEXT("SHIELD CHARGE");
-	ShieldCharge->Description = FText::FromString(TEXT("Hold to brace behind your shield; release to ram forward. Distance, speed, damage, and knockback scale with hold time."));
-	ShieldCharge->OwningClassId = TEXT("Knight");
-	ShieldCharge->PreferredSlot = EAshenSkillSlot::MainSkill1;
-	ShieldCharge->bAllowInEitherMainSlot = true;
-	ShieldCharge->AbilityClass = UAshenGA_ShieldCharge::StaticClass();
-	ShieldCharge->SkillTag = AshenGameplayTags::Skill_Knight_ShieldCharge;
-	ShieldCharge->CooldownTag = AshenGameplayTags::Cooldown_Skill_Main1;
-	ShieldCharge->TriggerMode = EAshenSkillTriggerMode::HoldToCharge;
-	ShieldCharge->MinChargeSeconds = 0.12f;
-	ShieldCharge->MaxChargeSeconds = 1.15f;
-	ShieldCharge->CooldownSeconds = 8.0f;
-	ShieldCharge->ResourceType = EAshenSkillResourceType::Stamina;
-	ShieldCharge->ResourceCost = 22.f;
-	ShieldCharge->BaseDamage = 14.f;        // Level 1 baseline: momentum & knockdown tool
-	ShieldCharge->BasePostureDamage = 42.f;
-	ShieldCharge->RangeOrRadius = 92.f;
-	ShieldCharge->ImpulseStrength = 340.f;
-	ShieldCharge->AccentColor = FLinearColor(0.92f, 0.72f, 0.28f, 1.0f);
-	ShieldCharge->SFX_Cast = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
-	ShieldCharge->SFX_Impact = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Shield_Bash.SFX_Shield_Bash")));
+	// 1. [Q] Base warrior skill: KICK (docs/SCOPE_DECISIONS.md). Damage, posture, timing and stamina live on the
+	//    weapon's KickProfile (the combat component runs the kick), so this asset only sets slot and cooldown.
+	UAshenSkillDataAsset* Kick = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Warrior_Kick"));
+	Kick->SkillId = TEXT("Warrior_Kick");
+	Kick->DisplayName = FText::FromString(TEXT("Kick"));
+	Kick->ShortHUDLabel = TEXT("KICK");
+	Kick->Description = FText::FromString(TEXT("A boot to the chest that breaks posture and bashes a raised guard open. Works with any weapon in hand."));
+	Kick->OwningClassId = TEXT("Warrior");
+	Kick->PreferredSlot = EAshenSkillSlot::MainSkill1;
+	Kick->bAllowInEitherMainSlot = true;
+	Kick->AbilityClass = UAshenGA_Kick::StaticClass();
+	Kick->SkillTag = AshenGameplayTags::Skill_Warrior_Kick;
+	Kick->CooldownTag = AshenGameplayTags::Cooldown_Skill_Main1;
+	Kick->TriggerMode = EAshenSkillTriggerMode::Instant;
+	Kick->CooldownSeconds = 1.5f;
+	Kick->ResourceType = EAshenSkillResourceType::None; // stamina is charged once, by KickProfile.StaminaCost
+	Kick->ResourceCost = 0.f;
+	Kick->AccentColor = FLinearColor(0.92f, 0.72f, 0.28f, 1.0f);
 
 	// 2. [E] Knight Main Skill 2 (Draft): DEVASTATING OVERHEAD STRIKE (High-Risk, Massive Execution Slam)
 	UAshenSkillDataAsset* OverheadStrike = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Knight_OverheadStrike"));
@@ -137,12 +130,12 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 	FrostAura->SFX_Impact = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
 
 	// Populate selectable pools & default active 4-slot loadout
-	AvailableMainSkills.Add(ShieldCharge);
+	AvailableMainSkills.Add(Kick);
 	AvailableMainSkills.Add(OverheadStrike);
 	AvailableSubclassSkills.Add(Fireball);
 	AvailableComboSkills.Add(FrostAura);
 
-	EquippedMainSkill1 = ShieldCharge;
+	EquippedMainSkill1 = Kick;
 	EquippedMainSkill2 = OverheadStrike;
 	EquippedSubclassSkill = Fireball;
 	EquippedComboSkill = FrostAura;

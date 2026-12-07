@@ -18,10 +18,9 @@ namespace AshenGameplayTags
 
 	UE_DEFINE_GAMEPLAY_TAG(Skill_State_Casting,           "Skill.State.Casting");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_State_Charging,          "Skill.State.Charging");
-	UE_DEFINE_GAMEPLAY_TAG(Skill_State_ShieldRamming,     "Skill.State.ShieldRamming");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Buff_FrostAura,          "Skill.Buff.FrostAura");
 
-	UE_DEFINE_GAMEPLAY_TAG(Skill_Knight_ShieldCharge,     "Skill.Knight.ShieldCharge");
+	UE_DEFINE_GAMEPLAY_TAG(Skill_Warrior_Kick,            "Skill.Warrior.Kick");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Knight_OverheadStrike,   "Skill.Knight.OverheadStrike");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Elementalist_Fireball,   "Skill.Elementalist.Fireball");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Combo_FrostAura,         "Skill.Combo.FrostAura");
@@ -36,7 +35,7 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Thrust,     "Combat.Attack.Thrust");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Overhead,   "Combat.Attack.Overhead");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Kick,       "Combat.Attack.Kick");
-	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_ShieldBash, "Combat.Attack.ShieldBash");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Push,       "Combat.Attack.Push");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_PushAttack, "Combat.Attack.PushAttack");
 
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Darkvision,   "Sense.Sight.Darkvision");

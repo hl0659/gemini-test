@@ -67,48 +67,18 @@ protected:
 };
 
 /**
- * [Q] Knight Main Skill 1 (Draft): SHIELD CHARGE / RAM (Hold-to-Charge).
- * Hold Q to brace behind the heater shield and build momentum; release to charge forward,
- * scaling travel distance, speed, damage, posture shatter, and knockback with charge time!
+ * [Q] Base warrior skill: KICK. A posture-breaking boot to the chest that works with any one-handed weapon.
+ * Instant: it starts the combat component's Kick attack (KickProfile), which owns timing, stamina and hit logic.
  */
 UCLASS()
-class ASHENCOMBAT_API UAshenGA_ShieldCharge : public UAshenGameplayAbility
+class ASHENCOMBAT_API UAshenGA_Kick : public UAshenGameplayAbility
 {
 	GENERATED_BODY()
 
 public:
-	UAshenGA_ShieldCharge();
+	UAshenGA_Kick();
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void InputReleased(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) override;
-	virtual void TickSkill(float DeltaTime) override;
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
-
-	virtual bool IsChargingSkill() const override { return bIsChargingHold; }
-	virtual float GetChargeAlpha() const override { return ChargeAlpha; }
-	virtual bool IsInActiveDuration() const override { return bIsRamming; }
-	virtual float GetActiveDurationRemaining() const override { return FMath::Max(0.f, RamDuration - RamElapsed); }
-	virtual float GetActiveDurationTotal() const override { return RamDuration; }
-
-	bool IsRamming() const { return bIsRamming; }
-	float GetCommittedChargeAlpha() const { return CommittedChargeAlpha; }
-
-protected:
-	void CommitAndLaunchRam();
-	void PerformRamCollisionSweep();
-
-	bool bIsChargingHold = false;
-	bool bIsRamming = false;
-	float ChargeElapsed = 0.f;
-	float ChargeAlpha = 0.f;
-	float CommittedChargeAlpha = 0.f;
-	float RamElapsed = 0.f;
-	float RamDuration = 0.25f;
-	float RamSpeed = 1000.f;
-	FVector RamDirection = FVector::ForwardVector;
-
-	UPROPERTY()
-	TArray<TWeakObjectPtr<AActor>> HitActorsThisRam;
 };
 
 /**

@@ -39,13 +39,7 @@ void AAshenHUD::DrawHUD()
 	float Gap = 7.f;
 	float TickLen = 6.f;
 
-	if (SkillPres.bShieldCharging)
-	{
-		ReticleColor = FLinearColor(1.0f, 0.78f, 0.24f, 0.96f);
-		Gap = FMath::Lerp(14.f, 3.5f, SkillPres.ShieldChargeAlpha);
-		TickLen = FMath::Lerp(7.f, 12.f, SkillPres.ShieldChargeAlpha);
-	}
-	else if (SkillPres.bFireballGathering)
+	if (SkillPres.bFireballGathering)
 	{
 		ReticleColor = FLinearColor(1.0f, 0.44f, 0.10f, 0.98f);
 		Gap = FMath::Lerp(13.f, 3.f, SkillPres.FireballGatherAlpha);
@@ -91,14 +85,12 @@ void AAshenHUD::DrawHUD()
 	DrawLine(CX, CY - Gap - TickLen, CX, CY - Gap, ReticleColor, 1.5f);
 	DrawLine(CX, CY + Gap, CX, CY + Gap + TickLen, ReticleColor, 1.5f);
 
-	// Sub-reticle momentum meter when holding [Q] Shield Charge or gathering [R] Fireball
-	if (SkillPres.bShieldCharging || SkillPres.bFireballGathering)
+	// Sub-reticle momentum meter while gathering [R] Fireball
+	if (SkillPres.bFireballGathering)
 	{
 		const float MeterW = 110.f;
-		const float MeterAlpha = SkillPres.bShieldCharging ? SkillPres.ShieldChargeAlpha : SkillPres.FireballGatherAlpha;
-		const FLinearColor MeterCol = SkillPres.bShieldCharging
-			? FLinearColor(0.98f, 0.76f, 0.24f, 0.95f)
-			: FLinearColor(1.0f, 0.44f, 0.12f, 0.95f);
+		const float MeterAlpha = SkillPres.FireballGatherAlpha;
+		const FLinearColor MeterCol(1.0f, 0.44f, 0.12f, 0.95f);
 		DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.80f), CX - MeterW * 0.5f - 2.f, CY + 20.f, MeterW + 4.f, 8.f);
 		DrawRect(MeterCol, CX - MeterW * 0.5f, CY + 22.f, MeterW * FMath::Clamp(MeterAlpha, 0.f, 1.f), 4.f);
 	}
@@ -180,20 +172,20 @@ void AAshenHUD::DrawHUD()
 	}
 	const bool bIsGauntletMode = (GM && GM->GetTotalWaves() > 0);
 
-	// 4. Compact Top-Left Vermintide Sword & Shield + 4-Slot Skill Legend
+	// 4. Compact Top-Left one-handed sword + 4-Slot Skill Legend
 	const FLinearColor LegendBg(0.03f, 0.03f, 0.035f, 0.55f);
 	const FLinearColor LegendTxt(0.84f, 0.82f, 0.76f, 0.90f);
 	DrawRect(LegendBg, 24.f, 22.f, 455.f, bIsGauntletMode ? 224.f : 196.f);
 	DrawText(TEXT("ASHEN SPIRE — VERTICAL SLICE (STAGE 2)"), FLinearColor(0.95f, 0.78f, 0.45f, 0.96f), 36.f, 30.f, GEngine->GetSmallFont(), 1.05f);
 	DrawText(TEXT("LMB Tap: Light Combo (L1 -> L2 -> L3)  |  LMB Hold: Heavy (H1 -> H2 -> H3)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("Mixups: L1 -> H2 -> L3  |  L2 -> H3  |  RMB: Block-Cancel / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("RMB + LMB Tap: Shield Push  |  RMB + Hold LMB: Push-Attack (Shield Pierce)"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("RMB + LMB Tap: Push  |  RMB + Hold LMB: Push-Attack (Stab)"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(
 		bIsGauntletMode
 			? TEXT("Shift: Sprint  |  L-Alt: Dodge  |  C: Push  |  H: Inspect  |  G: Reset")
 			: TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  C: Quick Push  |  H: Inspect"),
 		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("[Q] Hold: Shield Charge Ram   |   [E]: Devastating Overhead Cleave"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Devastating Overhead Cleave"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
 	if (bIsGauntletMode)
 	{
@@ -363,7 +355,7 @@ void AAshenHUD::DrawSkillSlotCard(float X, float Y, float W, float H, const FAsh
 		DrawText(FString::Printf(TEXT("%.0f %s"), SlotState.ResourceCost, *ResTag), ResCol, X + 6.f, Y + 46.f, GEngine->GetSmallFont(), 0.84f);
 	}
 
-	// Live Hold-to-Charge Bar ([Q] Shield Charge)
+	// Live Hold-to-Charge Bar (any HoldToCharge skill)
 	if (SlotState.bIsCharging)
 	{
 		DrawRect(FLinearColor(0.98f, 0.78f, 0.22f, 0.32f), X, Y + 18.f, W * FMath::Clamp(SlotState.ChargeAlpha, 0.f, 1.f), H - 18.f);
