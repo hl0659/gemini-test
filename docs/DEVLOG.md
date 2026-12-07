@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-07 — Gemini — B1 Spike C cyclic dungeon mission-graph generator   (branch: b1/dungeon-mission-graph)
+
+Status: Checked (6/6 planted validator failures caught + 500/500 seeds valid + 3 rendered graphs visually inspected + repo checks; 2D/3D Forma room-template embedding comes in Spike D)
+
+Changed:
+- `tools/dungeon/mission_graph.py`: seeded Dormans/Unexplored-style cyclic dungeon mission-graph generator producing 1–2 genuine cycles (`lock_key`, `lever_gate`, `shortcut_back`) + bounded side branches, fail-closed state-space BFS validators (100% reachability, key/lever strictly reachable before its own lock/gate with that edge individually removed, no one-way soft-lock traps, topological cycle rank >= 1, no parallel edges, dead-end ratio <= 0.35), 500-seed metrics summary JSON, and deterministic Pillow PNG renderer with color-blind-safe shapes and fail-closed zero-label-overlap check.
+- `tools/dungeon/test_mission_graph.py`: unit test suite proving 6 planted bad graphs fail closed (orphan node, key behind lock, acyclic tree, excessive dead-ends, one-way soft-lock trap, parallel edge), determinism, 500/500 batch validity across all 3 cycle templates, and 5/5 zero-overlap renders.
+
+Checked (command → result):
+- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 6/6 planted defects caught, 500/500 seeds valid, cycle_kinds={'lock_key': 324, 'lever_gate': 338, 'shortcut_back': 156}, 5/5 renders zero label overlaps`
+- `python tools/dungeon/mission_graph.py --seeds 500 --render-seeds 1 5 19` → `[MISSION_GRAPH] passed=500/500 failed=0 render_overlaps=0 ... nodes_mean=12.92 cycles_mean=1.636 dead_end_mean=0.082`; visually inspected `Saved/QA/DungeonGraphs/mission_graphs_sheet.png` (caught & fixed non-ASCII em-dash glyph + switched defaults to diverse seeds 1, 5, 19).
+- `python tools/check_repo.py` → `[CHECK_REPO] OK`
+
+Not checked:
+- 2D/3D spatial room-template embedding (Edgar-style layout) and in-UE Level Instance spawning (Spike D/E); single-use consumable keys (current model treats keys/levers as persistent unlocks).
+
+Known problems / still broken:
+- `lever_gate` cycle currently leaves the upper open loop reaching `merge` directly (lever opens a faster direct return/shortcut passage rather than hard-blocking `merge`, whereas `lock_key` hard-gates forward progress).
+
+Needs from Hayden:
+- Confirm whether `lever_gate` should open a faster shortcut passage (current) or hard-gate forward progression like `lock_key`, and whether keys are persistent per-lock IDs or consumable counts.
+
+Next step:
+- Claude visual + cold review on `b1/dungeon-mission-graph`; hold branch unmerged for morning sign-off.
+
+---
+
 ## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..a74d5d0)
 
 Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks + Claude cold review cleared; Hayden approved merge & rules 2026-12-06; visual weight waits for A1.5 clips)
@@ -68,35 +95,3 @@ Needs from Hayden:
 
 Next step:
 - Landed on `main` (`790961a`).
-
----
-
-## 2026-12-06 — Claude — A0 grip, poses and look-down in UE   (branch: claude/scope-cut-milestone-a, commits: c8424d2..26c72a1)
-
-Status: Checked (mechanical + PIE checks + Gemini cold review cleared); visual result needs Hayden-approved in live PIE
-
-Changed:
-- `tools/ue5_import_hand_poses.py`, `ue5_import_arming_sword.py`, `socket_contract.json`: poses, sword, socket from Blender grip.
-- `AshenAnimInstance.*`: hands copy the pose anims (new `OffhandReady`); curl table + contact solve deleted.
-- `AshenCharacter.*`: player = arming sword, free off-hand, no shield; 1P camera blends to the eye point at 30–60° down.
-- Tests (commit `5d97419`, Hayden-approved 2026-12-06; `07c20f4` socket contract Hayden-approved 2026-12-06): shield asserts off the player; A0 adds `06_1P_LookDown60` + neck-off-screen check.
-
-Checked (command → result):
-- `ue5_import_hand_poses.py` → worst bone-angle error 0.24° (wrong-pose control: 29 bones flagged)
-- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, ... 0 automation warnings/errors)`
-- `AshenPIE.A0GripAndReadability` → `Result={Success}`, shots 8/8, self_test 1cm=9.7mm / 9cm=-19.5mm, lookdown bones on screen: none
-- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=68.9, Moved=157.6cm, Mutable=True)`
-- `python tools/check_repo.py` → `OK - 608 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Left-hand mirroring and fist/relaxed poses seen in-game (no still covers them); feel of the look-down blend in motion; no MP4.
-
-Known problems / still broken:
-- 1P mid-swing shot shows no sword or hands; thumb_03_r −8.8 mm into grip (clipping accepted); enemies keep shields (removed in `claude/remove-shield`).
-- Noticed, not touched: scabbard holds the longsword; game target fails on editor-only test calls (`AshenCombatTests.cpp` 1369/1471).
-
-Needs from Hayden:
-- Live PIE look at grip, off-hand, look-down (batched after Battle Surge).
-
-Next step:
-- Merged into `claude/remove-shield` → `main` (`790961a`).
