@@ -174,6 +174,7 @@ void AAshenCharacter::BeginPlay()
 		SkillComponent->OnSkillCameraImpulse.AddUObject(this, &AAshenCharacter::HandleSkillCameraImpulse);
 	}
 
+	ConfigurePlayerWeapon();
 	SetupCanonicalFullBodyMesh();
 	RefreshWeaponVisuals();
 	UpdateFirstPersonBodyState(0.f, true);
@@ -281,6 +282,28 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 	}
 }
 
+void AAshenCharacter::ConfigurePlayerWeapon()
+{
+	// Milestone A player loadout: arming sword, free off-hand, no shield (docs/SCOPE_DECISIONS.md).
+	// Enemies keep the UWeaponDataAsset defaults (longsword + heater shield).
+	UWeaponDataAsset* Weapon = CombatComponent ? const_cast<UWeaponDataAsset*>(CombatComponent->GetEquippedWeapon()) : nullptr;
+	if (!Weapon)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::ConfigurePlayerWeapon: no equipped weapon on the combat component."));
+		return;
+	}
+	if (Weapon->GetOuter() != CombatComponent)
+	{
+		// A designer-assigned weapon asset: never mutate a shared asset at runtime.
+		UE_LOG(LogAshenCombat, Warning, TEXT("AAshenCharacter::ConfigurePlayerWeapon: keeping assigned weapon %s."), *GetNameSafe(Weapon));
+		return;
+	}
+	Weapon->WeaponDisplayName = FText::FromString(TEXT("Arming Sword"));
+	Weapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_ArmingSword_01.SM_Weapon_ArmingSword_01")));
+	Weapon->OffhandShieldMesh.Reset();
+	Weapon->bHasOffhandShield = false;
+}
+
 void AAshenCharacter::RefreshWeaponVisuals()
 {
 	const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
@@ -298,6 +321,12 @@ void AAshenCharacter::RefreshWeaponVisuals()
 	if (!SwordMesh)
 	{
 		SwordMesh = Weapon->WeaponMesh.LoadSynchronous();
+	}
+	if (WeaponMeshComp && !SwordMesh)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: weapon mesh '%s' failed to load."), *Weapon->WeaponMesh.ToString());
+		WeaponMeshComp->SetStaticMesh(nullptr);
+		WeaponMeshComp->SetVisibility(false);
 	}
 	if (WeaponMeshComp && SwordMesh)
 	{
@@ -1191,52 +1220,12 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 			BodyAnim->SetLocomotionState(FullBodyIdleAnim, FullBodyWalkAnim, 0.f, 1.0f);
 		}
 		BodyAnim->SetHandPoses(
-			bBareBodyTestMode ? EAshenHandPose::RelaxedOpen : EAshenHandPose::ShieldGrip,
+			bBareBodyTestMode ? EAshenHandPose::RelaxedOpen : EAshenHandPose::OffhandReady,
 			bBareBodyTestMode ? EAshenHandPose::RelaxedOpen : EAshenHandPose::SwordGrip,
 			1.0f);
 	}
 
-	// Attach unified weapon/shield meshes to John AshenSpire's canonical sockets (fail loudly if socket missing)
-	if (WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
-	{
-		if (UStaticMesh* SwordSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
-		{
-			if (!BodyMesh->DoesSocketExist(TEXT("weapon_r_socket")))
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'weapon_r_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
-				WeaponMeshComp->SetStaticMesh(nullptr);
-				WeaponMeshComp->SetVisibility(false);
-			}
-			else
-			{
-				WeaponMeshComp->SetStaticMesh(SwordSM);
-				WeaponMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
-				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-			}
-		}
-	}
-	if (ShieldMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")))
-	{
-		if (UStaticMesh* ShieldSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
-		{
-			if (!BodyMesh->DoesSocketExist(TEXT("shield_hand_l_socket")))
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter: Missing required socket 'shield_hand_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(CanonicalMesh));
-				ShieldMeshComp->SetStaticMesh(nullptr);
-				ShieldMeshComp->SetVisibility(false);
-			}
-			else
-			{
-				ShieldMeshComp->SetStaticMesh(ShieldSM);
-				ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_hand_l_socket"));
-				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
-			}
-		}
-	}
+	// Weapon/shield attachment happens in RefreshWeaponVisuals (from the equipped UWeaponDataAsset), called after this.
 
 	// Initialize shared UE 5.9 Mutable + Physical Forma Hip Scabbard Equipment
 	if (EquipmentComponent)
@@ -1476,8 +1465,10 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					BodyAnim->SetLocomotionState(FullBodyIdleAnim, FullBodyWalkAnim, SpeedNorm, WalkRate);
 				}
 
+				const UWeaponDataAsset* Weapon0 = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
 				const bool bInActiveCombat = CombatComponent && (CombatComponent->GetPhase() != EAshenCombatPhase::Idle || CombatComponent->IsBlocking());
-				const EAshenHandPose LeftPose  = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen) : EAshenHandPose::ShieldGrip;
+				const EAshenHandPose LeftPose  = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen)
+					: ((Weapon0 && Weapon0->bHasOffhandShield) ? EAshenHandPose::ShieldGrip : EAshenHandPose::OffhandReady);
 				const EAshenHandPose RightPose = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen) : EAshenHandPose::SwordGrip;
 				BodyAnim->SetHandPoses(LeftPose, RightPose, 1.0f);
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
@@ -1568,7 +1559,9 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 						}
 					}
 
-					if (const USkeletalMeshSocket* ShieldSock = BodyMesh->GetSocketByName(TEXT("shield_hand_l_socket")))
+					// Free off-hand (no shield): no shield-facing rotation; the hand keeps its animated rotation.
+					const USkeletalMeshSocket* ShieldSock = Weapon->bHasOffhandShield ? BodyMesh->GetSocketByName(TEXT("shield_hand_l_socket")) : nullptr;
+					if (ShieldSock)
 					{
 						const FVector ShieldUpCam    = bUseBlockPose ? Guard.LeftShieldBlockUpCam    : Guard.LeftShieldUpCam;
 						const FVector ShieldFrontCam = bUseBlockPose ? Guard.LeftShieldBlockFrontCam : Guard.LeftShieldFrontCam;

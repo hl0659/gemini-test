@@ -94,6 +94,7 @@ public:
 
 protected:
 	void BuildDefaultInputBindings();
+	void ConfigurePlayerWeapon();
 	void RefreshWeaponVisuals();
 	void SetupCanonicalFullBodyMesh();
 	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
