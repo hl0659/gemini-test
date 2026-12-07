@@ -4,38 +4,35 @@
 
 ---
 
-## 2026-12-06 — Gemini — A1.5 1P 3-clip vertical slice bake-off & UE 5.9 integration   (branch: a15/1p-anim-bakeoff, commits: dcde764..HEAD)
+## 2026-12-07 — Gemini — A1.5 1P 3-clip vertical slice (body-driven FK L1 & Kick)   (branch: a15/1p-anim-bakeoff, commits: dcde764..HEAD)
 
-Status: Checked (Blender renders + UE 5.9 round-trip import + 23/23 logic tests + PIE smoke + A0GripAndReadability + Claude cold review fixes; visual sign-off needs Hayden-approved in live PIE)
+Status: Checked (Blender FK bake + renders + UE 5.9 round-trip import + PIE smoke + A15CombatMotionCapture + Claude cold review fixes; GuardIdle "good enough for now"; L1 & Kick visual sign-off needs Hayden-approved in live PIE)
 
 Changed:
-- `tools/blender/author_1p_avenue_a.py`, `author_1p_winner.py`, `render_1p_anim_review.py`, `author_1p_avenue_b.py`: dual-agent 1P bake-off → Hybrid Winner v3 incorporating Hayden's PIE feedback (2026-12-07): (1) GuardIdle right sword hand pulled back ~8 cm (`4.7°` straight wrist, `thumb/index/middle` in frame, `pinky_02_r` `<= -1.032` NDC across all 61 frames), left off-hand pulled back ~5 cm with thumb-up ridge (`10.8°` bend); (2) L1 re-authored from a blade-tip downward-diagonal chop arc (post-IK solved bone gate: `max_grip_fwd=0.386 m`, solved blade tip on-screen `f07–f09` moving monotonically left & down); (3) Left-leg Teep Kick (`0.767 s` clip synced via play-rate to `0.18 / 0.12 / 0.45 = 0.75 s` knee-lift → horizontal push → weighted hold → retract); fixed IK straight-leg bend-plane singularity (`plane_n = bend_dir.cross(d_hat)`), added `l_foot_pitch_deg` + `pelvis_pitch_deg` + quaternion hemisphere continuity (`q.dot(prev_q) >= 0`).
-- `tools/ue5_import_1p_anims.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/*`, `docs/ASSET_SOURCES.md`: fail-closed UE 5.9 import onto `SK_Ashen_MetaHuman` with `retarget_source_asset = MHC_JohnAshenSpire_Body`, full-3D finger check vs `A_John_Grip_ArmingSword`, and UE-side anti-knee-spin step gate on `thigh_l`.
-- `WeaponDataAsset.*`, `AshenAnimInstance.*`, `AshenCharacter.*`, `AshenWorldTests.cpp`: local-viewer-only (`IsLocalFirstPersonViewer()`, requiring local `APlayerController`) 1P playback for `GuardIdle` (cached), `L1` (`0.03s` blend-in), and `Kick` (`KickProfile` updated to Hayden-approved `0.18 / 0.12 / 0.45 = 0.75 s` + Active camera punch); yields 1P IK & `WeaponClearance` during authored 1P clips; cached `spine_02+` upper-body walk layering; added `AshenPIE.A15CombatMotionCapture` (13 real-game-light 1P + full-body lit external 3/4 PIE frames in `Saved/QA/A15PIE/`).
+- `tools/blender/author_1p_winner.py`, `docs/DECISIONS.md`: kept Hayden's GuardIdle framing untouched (`max_r_wrist_bend=4.7°`, `max_pinky_ndc_y=-1.032`); rewrote `L1` from blade-tip IK to **body-driven FK right arm** (`spine → clavicle_r → upperarm_r → single-hinge lowerarm_r → hand_r` inside `±80°` twist clamp, `hand_r` on screen `f07–f09`, sword rides `hand_r`); rewrote `Kick` kicking leg to **pure FK** (`thigh_l → calf_l → foot_l`, zero IK pole: `102.1°` knee chamber → `10.6°` straight leg at belly/lower-sternum `z=1.219 m` → `+10.0 cm` pelvis forward push + hold, planted right leg on IK at `0.9588 < 0.97`, level head); replaced legacy IK gates with Hayden-approved + Claude-hardened fail-closed gates (proved new gates fail on `aac84be`: old kick bend `77.5° > 15°`, old L1 wrist peaked `f7` before elbow `f9`).
+- `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_{GuardIdle,LightSlash_L1,Kick}.uasset`: re-imported onto `SK_Ashen_MetaHuman` (`retarget_source_asset = MHC_JohnAshenSpire_Body`).
+- Prior commits on branch (`dcde764..aac84be`): `render_1p_anim_review.py`, `ue5_import_1p_anims.py`, local-viewer-only 1P playback in `WeaponDataAsset.*` / `AshenAnimInstance.*` / `AshenCharacter.*`, `AshenPIE.A15CombatMotionCapture` in `AshenWorldTests.cpp`.
 
 Checked (command → result):
-- `tools/blender/author_1p_winner.py` → exit 0 (`GuardIdle` `max_r_bend=4.7°`, `max_pinky_ndc_y=-1.032`; `L1` solved `max_grip_fwd=0.386 m`, tip on screen `f07–f09`; `Kick` `reach=0.951`, `thigh_l_max=121.7°`, `thigh_l_step=24.4°`, `hold_drift=0.0168 m`).
-- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `GuardIdle` (`2.0s`, `hand_r` `2.2°`), `LightSlash_L1` (`0.6s`, `upperarm_r` `118.93°`), `Kick` (`0.7667s`, `thigh_l` `121.42°`, `max_step_deg: 23.31°`), `worst_finger_3d_rot_err_deg: 0.0` on all 3, `errors: []`.
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 614 game-path refs, 33 catalog refs, 73 python files, 23 listed tests, 93 doc links, 0 problems`
-- `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=67.4, Moved=160.3cm, Mutable=True)`
-- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`Idle_Mid`: `blade_lean_inward=0 (dx=0.111)`, `OffHand=(0.20,0.91,on=1)`; `LookDown60`: 0 neck/head bones on screen).
-- `Automation RunTests AshenPIE.A15CombatMotionCapture` → `Result={Success}` (`13/13` PIE shots saved to `Saved/QA/A15PIE/`; visual inspection of stills only — not a visual pass: GuardIdle shows ~3 right fingers + thumb/crossguard and pulled-back left off-hand; L1 shows diagonal blade crossing upper/mid frame in `f06–f08` then exiting bottom-left `f09–f10` in dark silhouette under dungeon torchlight; external 3/4 Kick shows full-body left-knee chamber, chest-height horizontal push, and hold with no visible knee twist; 1P Kick shows boot top rising at bottom-center on push/hold).
+- `tools/blender/author_1p_winner.py` → exit 0 (`GuardIdle` `max_r_bend=4.7°`, `max_pinky_ndc_y=-1.032`; `L1` `tip_to_grip_ratio=2.68`, `elb_pk=f7 < wrist_3d_pk=f9`, `max_abs_wrist_roll=79.0°`, `active_hand_on_screen=3 (f07–f09)`, `active_tip_on_screen=4 (f08–f11)`, `guard_f0_world_err=[0.0,0.0]`; `Kick` `chamber=102.1°`, `push_bend=10.6°`, `pelvis_push=0.100 m`, `foot_f11_z=1.219 m`, `ball_1p_push=5/5 on screen`, `planted_r_reach=0.9588`).
+- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `GuardIdle` (`2.0s`), `LightSlash_L1` (`0.6s`, `upperarm_r` `67.45°`), `Kick` (`0.7667s`, `thigh_l` `88.73°`, `max_step_deg=23.58°`), `worst_finger_3d_rot_err_deg: 0.0` on all 3, `errors: []`.
+- `python tools/test_check_repo.py` & `python tools/check_repo.py` → `OK - 614 game-path refs, 33 catalog refs, 73 python files, 23 listed tests, 93 doc links, 0 problems`.
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS (FPS=59.2, Moved=159.0cm, Mutable=True, max_forearm_twist_deg=59.52)`.
+- `Automation RunTests AshenPIE.A15CombatMotionCapture` → `Result={Success}` (`13/13` shots in `Saved/QA/A15PIE/`; stills show gloved hand + diagonal steel blade sweeping R→L across center in `f07–f09`, straight-leg left teep with level head and boot tip/sole entering bottom-center 1P).
+- `tools/run_checks.ps1 -SkipBuild` → passed `23/23` earlier on same C++ binary (`AshenPIE.A0GripAndReadability` also `Success`); final reruns after asset-only edit hit pre-existing unseeded AI RNG flake `AshenCombat.AI.CombosFeintsAndReactiveBlock` (`AshenCombatTests.cpp:662`, `22/23` other tests passed).
 
 Not checked:
-- Hand-to-grip cylinder distance on the 3 `FirstPerson/` clips (`A0GripAndReadability` audits only the 8 3P `A_John_Combat_*` slots); automated external-view idle swap assertion (deferred to separate flagged test commit per Rule 5); 1P gambeson clipping with `WeaponClearanceBulk = 0`; live continuous 5–8 s PIE MP4 (deterministic posed PIE stills + Blender 30 fps MP4s only; `A15CombatMotionCapture` steps via `PlayCombatAction` rather than live LMB/Q input); walking upper-body blend in PIE; listen-server co-op replication; L2/L3/H1-H3/Block/Push (still on pre-A1.5 clips).
+- Live continuous 5–8 s PIE MP4 (`A15CombatMotionCapture` steps via `PlayCombatAction`, not live LMB/Q input); `A0GripAndReadability` rerun after final Claude-fix reimport (no C++ or 3P clip changes); hand-to-grip cylinder distance on the 3 `FirstPerson/` clips; studio-lit external UE close-up of Kick (verified in bright Blender 3/4 sheet + dark UE external 3/4 sheet); listen-server co-op replication; L2/L3/H1-H3/Block/Push.
 
 Known problems / still broken:
-- Kick still has no 3P clip for remote/external observers (unchanged from pre-branch).
-- In `06_1P_LookDown60_GameLight.png`, sleeves fill left/right edges, collar laces sit centered at bottom, and feet are below bottom edge (0 neck/head bones on screen).
-- Noticed, not touched: `tools/peer_claude.ps1 -Mode build` stalls in non-interactive `-p` runs (`-Mode consult` and `-Mode review` work reliably); `claude auth status` reports `planTier: "pro"` on `haydenjlogan@gmail.com` even though Hayden expected Max through Dec 8.
+- Pre-existing RNG flake in `AshenCombat.AI.CombosFeintsAndReactiveBlock` (`AshenCombatTests.cpp:662`, noticed not touched).
+- Kick still has no 3P clip for remote/external observers; external UE Kick PIE shots remain dim in dungeon lighting.
 
 Needs from Hayden:
-- Live PIE sign-off on `a15/1p-anim-bakeoff` (`GuardIdle` 3-finger framing + pulled-back off-hand, `L1` downward-diagonal chop, `[Q]` Left-Leg Teep knee-lift → push → weighted hold) + go/no-go to scale this pipeline to L2/L3/H1-H3/Block/Push.
+- Live PIE visual sign-off on `a15/1p-anim-bakeoff` for FK `L1` (LMB) and FK Left-Leg Teep `Kick` (`[Q]`).
 
 Next step:
-- Hayden live PIE pass on `a15/1p-anim-bakeoff`.
+- Hayden live PIE pass on `a15/1p-anim-bakeoff`; once signed off, scale FK pipeline to L2/L3/H1-H3/Block/Push.
 
 ---
 
