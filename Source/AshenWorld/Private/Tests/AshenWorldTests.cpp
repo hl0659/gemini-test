@@ -2529,4 +2529,248 @@ bool FAshenA0GripAndReadabilityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace AshenPIETestInternal
+{
+	/**
+	 * Real DX12 Live-PIE multi-frame motion capture for Milestone A1.5 (GuardIdle, L1 downward chop,
+	 * Left-Leg Teep Kick in 1P + External 3/4 knee-spin inspection) on John's real Mutable gear.
+	 * Writes 13 shots to Saved/QA/A15PIE/ and fails closed if any clip or screenshot is missing.
+	 */
+	class FAshenA15CombatMotionCaptureCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenA15CombatMotionCaptureCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("A15CombatMotionCapture: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (!PC) { return false; }
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				{
+					PlayerChar = *It;
+					break;
+				}
+				if (!PlayerChar.IsValid()) { return false; }
+
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
+				{
+					if (AAshenEnemyCharacter* E = *It)
+					{
+						E->SetActorHiddenInGame(true);
+						E->SetActorEnableCollision(false);
+					}
+				}
+
+				FActorSpawnParameters SP;
+				SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				InspectCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("A15PIE"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				TArray<FString> OldFiles;
+				IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(ShotDir, TEXT("*.*")), true, false);
+				for (const FString& Old : OldFiles)
+				{
+					IFileManager::Get().Delete(*FPaths::Combine(ShotDir, Old), false, true);
+				}
+
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			USkeletalMeshComponent* BodyM = PlayerChar.IsValid() ? PlayerChar->GetMesh() : nullptr;
+			UAshenAnimInstance* AnimInst = BodyM ? Cast<UAshenAnimInstance>(BodyM->GetAnimInstance()) : nullptr;
+			const UWeaponDataAsset* Weapon = (PlayerChar.IsValid() && PlayerChar->GetCombatComponent())
+				? PlayerChar->GetCombatComponent()->GetEquippedWeapon()
+				: nullptr;
+			if (!PC || !BodyM || !AnimInst || !Weapon)
+			{
+				Test->AddError(TEXT("A15CombatMotionCapture: Missing PC, BodyMesh, AnimInstance, or Weapon"));
+				return true;
+			}
+
+			++TickCount;
+			if (TickCount == 24)
+			{
+				PC->ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
+				PC->SetViewTarget(PlayerChar.Get());
+				FRotator CurRot = PC->GetControlRotation();
+				CurRot.Pitch = 0.f;
+				PC->SetControlRotation(CurRot);
+
+				// Gentle fill light so gloved hands, blade, and boot read clearly without blowing out whites
+				UPointLightComponent* Fill = NewObject<UPointLightComponent>(PlayerChar.Get());
+				Fill->SetIntensity(2800.f);
+				Fill->SetAttenuationRadius(320.f);
+				Fill->SetLightColor(FLinearColor(1.0f, 0.93f, 0.84f));
+				Fill->SetCastShadows(false);
+				Fill->RegisterComponent();
+				Fill->AttachToComponent(PlayerChar->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+				Fill->SetRelativeLocation(FVector(55.f, 15.f, 65.f));
+				FillLight = Fill;
+
+				SeqIdle = Weapon->Anim1P_GuardIdle.LoadSynchronous();
+				SeqL1   = Weapon->Anim1P_LightSlash_L1.LoadSynchronous();
+				SeqKick = Weapon->Anim1P_Kick.LoadSynchronous();
+				if (!SeqIdle || !SeqL1 || !SeqKick)
+				{
+					Test->AddError(TEXT("A15CombatMotionCapture: Failed to load one or more Anim1P_* sequences"));
+					return true;
+				}
+
+				// Build ordered shot schedule: (FileName, Seq, TimeSec, bExternal3Q)
+				Shots = {
+					{ TEXT("01_1P_GuardIdle.png"),         SeqIdle, 0.000f, false },
+					{ TEXT("02_1P_L1_f06_Windup.png"),     SeqL1,   0.200f, false },
+					{ TEXT("03_1P_L1_f07_Enter.png"),      SeqL1,   0.233f, false },
+					{ TEXT("04_1P_L1_f08_ChopUpper.png"),  SeqL1,   0.267f, false },
+					{ TEXT("05_1P_L1_f09_ChopCenter.png"), SeqL1,   0.300f, false },
+					{ TEXT("06_1P_L1_f10_ChopLowLeft.png"),SeqL1,   0.333f, false },
+					{ TEXT("07_1P_L1_f13_Follow.png"),     SeqL1,   0.433f, false },
+					{ TEXT("08_1P_Kick_f05_Chamber.png"),  SeqKick, 0.180f, false },
+					{ TEXT("09_1P_Kick_f09_Push.png"),     SeqKick, 0.300f, false },
+					{ TEXT("10_1P_Kick_f13_Hold.png"),     SeqKick, 0.433f, false },
+					{ TEXT("11_Ext3Q_Kick_f05_Chamber.png"),SeqKick,0.180f, true  },
+					{ TEXT("12_Ext3Q_Kick_f09_Push.png"),  SeqKick, 0.300f, true  },
+					{ TEXT("13_Ext3Q_Kick_f13_Hold.png"),  SeqKick, 0.433f, true  },
+				};
+			}
+
+			// Step through each shot: pose on tick Base, snap on tick Base+2 (5 ticks per shot)
+			if (TickCount >= 28 && Shots.Num() > 0)
+			{
+				const int32 Rel = TickCount - 28;
+				const int32 Idx = Rel / 5;
+				const int32 Sub = Rel % 5;
+
+				if (Idx < Shots.Num())
+				{
+					const FShotSpec& S = Shots[Idx];
+					if (Sub == 0)
+					{
+						if (S.bExternal3Q && InspectCam.IsValid())
+						{
+							const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
+							const FVector Fwd = PlayerChar->GetActorForwardVector();
+							const FVector Right = PlayerChar->GetActorRightVector();
+							// Left-3/4 external view aimed cleanly at John's kicking left leg & knee!
+							const FVector CamPos = Base + Fwd * 230.f - Right * 155.f + FVector(0.f, 0.f, 118.f);
+							const FVector LookAt = Base + Fwd * 25.f + FVector(0.f, 0.f, 98.f);
+							InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+							if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(42.f); }
+							PC->SetViewTarget(InspectCam.Get());
+						}
+						else
+						{
+							PC->SetViewTarget(PlayerChar.Get());
+						}
+
+						BodyM->bPauseAnims = false;
+						FAshen1PViewLayerState OffLayer;
+						OffLayer.bActive = false;
+						AnimInst->SetFirstPersonViewLayer(OffLayer, true);
+						AnimInst->SetWeaponClearanceConfig(0.f, true);
+						AnimInst->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false);
+						AnimInst->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false);
+						BodyM->RefreshBoneTransforms(nullptr);
+						BodyM->bPauseAnims = true;
+					}
+					else if (Sub == 2)
+					{
+						const FString FullPath = FPaths::Combine(ShotDir, S.FileName);
+						ExpectedShots.Add(FullPath);
+						FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+					}
+				}
+				else if (Idx == Shots.Num() && Sub == 4)
+				{
+					BodyM->bPauseAnims = false;
+					if (FillLight.IsValid()) { FillLight->DestroyComponent(); FillLight = nullptr; }
+					int32 Missing = 0;
+					for (const FString& Path : ExpectedShots)
+					{
+						if (!IFileManager::Get().FileExists(*Path))
+						{
+							++Missing;
+							Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing screenshot %s"), *Path));
+						}
+					}
+					UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d real PIE shots to %s"),
+						ExpectedShots.Num() - Missing, ExpectedShots.Num(), *ShotDir);
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+	private:
+		struct FShotSpec
+		{
+			const TCHAR* FileName;
+			UAnimSequence* Seq;
+			float TimeSec;
+			bool bExternal3Q;
+		};
+
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		TArray<FShotSpec> Shots;
+		TArray<FString> ExpectedShots;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> InspectCam;
+		TWeakObjectPtr<UPointLightComponent> FillLight;
+		UAnimSequence* SeqIdle = nullptr;
+		UAnimSequence* SeqL1 = nullptr;
+		UAnimSequence* SeqKick = nullptr;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenA15CombatMotionCaptureTest,
+	"AshenPIE.A15CombatMotionCapture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenA15CombatMotionCaptureTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_DungeonGym")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_DungeonGym for A1.5 combat motion PIE capture"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenA15CombatMotionCaptureCommand(this));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
