@@ -11,7 +11,7 @@ Built in **Unreal Engine 5.9** (C++ / GAS / PCG / World Partition / Nanite / Lum
 - **First-Person Tactical Combat:** Weighty 4-vector melee & directional spellcasting (Left/Right Slash, Thrust, Overhead, Timed Parry/Ward-Parry, Feint, Kick, Dodge-Step) with directional hit reactions, posture breaks, and lethal ragdoll/dismemberment.
 - **Sensory Mastery (10-Stat Model):** Dedicated `Sight`, `Hearing`, and `Perception` attributes unlock diegetic battlefield awareness—spyglass zoom, toggleable darkvision, subtle rim highlights, acoustic echo cues, and counter-windows (RNG dodge rolls: maybe / TBD).
 - **Expedition Loop & Regional Floors:** Each floor is an isolated World Partition region combining editor-PCG overworlds, hand-authored POIs/towns, and runtime-stitched procedural labyrinths.
-- **Knight-First Gauntlet Development:** Prove core look-dev, combat feel, and enemy families with **Knight** first; every subsequent class (*Duelist, Thief, Elementalist, Mystic*, plus fused archetypes) graduates through a dedicated **Combat Gauntlet** test map.
+- **Vertical-Slice Combat First (Milestone A):** Prove first-person melee feel first with the base warrior kit (one-handed arming sword, kick, battle surge) against varied enemies before layering in specializations, shields, spells, and wider floor systems (`docs/DECISIONS.md`).
 
 ---
 

@@ -6,7 +6,7 @@
 
 ## 2026-12-06 — Claude — Doc consolidation per Hayden's answers   (branch: docs/consolidate, commits: f7fd8f5..baf9d8c)
 
-Status: Checked (repo checks) · docs content Unverified until Gemini cold review
+Status: Checked (repo checks + Gemini cold review cleared)
 
 Changed:
 - `docs/DECISIONS.md` (new): absorbs SCOPE_DECISIONS, ROADMAP "Decisions" block, systems-design decision log + open questions; old files/blocks deleted.
