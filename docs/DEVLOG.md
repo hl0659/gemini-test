@@ -4,7 +4,39 @@
 
 ---
 
-## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p, commits: cb8a274..HEAD)
+## 2026-12-07 — Gemini — Split-Rig 1P camera arms, runtime IK removal & phase-locked clip sweep   (branch: a16/split-rig, commits: 37b0590..HEAD)
+
+Status: Checked (build + 26/26 logic + 5/5 real DX12 PIE render + 5s PIE MP4 + SwingPath export + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `Source/AshenCombat/{Public,Private}/AshenAnimInstance.{h,cpp}`: deleted runtime 1P arm Two-Bone IK and spine-pitch hacks (`FAshen1PViewLayerState`, `ApplyFirstPersonViewLayer`, `SetFirstPersonViewLayer`, `TwoBoneIK.h`); added `SetPrimaryActionTimeLocked()` / `UnlockPrimaryActionTime()` so 1P combo playback locks to `CombatComponent`'s authoritative `(Phase, PhaseAlpha)` clock under variable FPS, Chill, Battle Surge, and heavy-apex hold.
+- `Source/AshenCombat/{Public,Private}/AshenCharacter.{h,cpp}`: wired Split-Rig (`Arms1PRigPivot` + owner-only `FirstPersonArmsMesh` + `FirstPersonWeaponMeshComp` + `FireballGatherMesh` with UE 5.9 `EFirstPersonPrimitiveType::FirstPerson`, `FirstPersonFieldOfView=84°`, `FirstPersonScale=0.45`), routed 1P weapon clips to `FirstPersonArmsMesh` and 3P/Kick clips to `GetMesh()`, hid 3P `head` + `upperarm_l/r` and set `FullBodyHeadMeshComp->SetOwnerNoSee(true)` (keeping `bCastHiddenShadow=true`) in local 1P (unhiding for co-op/external views), and added `FirstPersonArmsMesh->AddTickPrerequisiteActor(this)`.
+- `Source/AshenCombat/Private/AshenEquipmentComponent.cpp`: addressed `a16/mutable-arms1p` deferred S5 (`MakeUniqueObjectName` on `MutableArms1PComp` + re-attach/re-sync fallback slots when `LeaderMesh` changes).
+- `tools/ue5_export_1p_swing_path.py`, `Source/AshenCombat/Private/WeaponDataAsset.cpp`: added reusable UE Python exporter sampling `weapon_r_socket` into camera-space `FAshen1PSwingPath` keys and exported `A_John_1P_LightSlash_L1` into `L1.SwingPath` (linear ease `1.0f`).
+- Flagged Rule-5 test commit: updated `AshenCombatTests.cpp` (`JohnAshenSpireDualMeshAndPerspective` Split-Rig + `FullBodyHeadMeshComp->bOwnerNoSee` + S5 re-registration in `Step3MutableEquipmentScabbardAndClearance`) and `AshenWorldTests.cpp` (Split-Rig `Arms1P` measurements, retired runtime-IK `Mp4L1PathMaxErrCm` check while keeping `<= 6.0°` live `weapon_r_socket` vs T2 sweep ray gate, S5 PIE check, `MutableArms1PVerification` `ViewTarget` restore, and `VisualHarnessTier1` combat/anim reset).
+- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/DEVLOG.md`: recorded Split-Rig completion, retired `hand_r <= 5.0 cm` IK gate, and Hayden's $25 Fab budget.
+
+Checked (command → result):
+- `UnrealEditor-Cmd ... -Run=PythonScript -NullRHI -Script=.../tools/ue5_export_1p_swing_path.py` → exit 0 (`0 error(s)`, 9 monotonic `L1.SwingPath` keys exported from `A_John_1P_LightSlash_L1`).
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS` (0 warnings/errors), Render `5/5 PASS` (`FPS=90.2, Moved=118.7cm, Mutable=True`; `A15_PIE_CAPTURE`: `15/15` shots + `100/100` MP4 frames, `l1_live_sweep_align_max_deg=1.65 <= 6.0`; `VISUAL_HARNESS_TIER1`: `4/4` shots, `arm_vs_cam_pitch_deg=12.77/12.76/12.77` at `0°/-60°/-80°`, `clearance=19.40/20.35/23.24 cm`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK` (`31 listed tests`, `0 problems`, `9/9` planted violations caught).
+- Visual inspection of `Saved/QA/VisualHarness/01..04*.png` & `Saved/QA/A15PIE/{01,04,05,06,09}*.png` + encoded `Saved/QA/A15PIE/a16_split_rig_pie.mp4`: bare MetaHuman collarbone cape gone on -60°/-80° look-down, wall-adjacent blade clear of stone via `FirstPersonScale=0.45`, external 3/4 view intact.
+
+Not checked:
+- Live interactive PIE playtest & feel (sway/bob/sprint tuck, pitch-up/down swings, LMB-hold Heavy apex hold, TSR ghosting/motion blur under `FirstPersonScale=0.45`, `NM_Client` co-op replication); `L2/L3/H1-H3` `SwingPath` exports (waiting on chosen Fab/GEM-X 1P sword clips). Noticed, not touched: slight hollow inner-collar sliver at very bottom edge of `-80°` extreme look-down (`03_1P_LookDown80_Drawn.png`).
+
+Known problems / still broken:
+- Underlying `A_John_1P_LightSlash_L1` & `A_John_1P_Kick` clips are still our pre-Fab Blender placeholders; `L2/L3/H1-H3` still use 3P clips on `Arms1P` until Fab/GEM-X 1P clips are retargeted; owner 1P arms do not cast a 1P-posed shadow (deferred out of Milestone A).
+
+Needs from Hayden:
+- Live PIE visual sign-off on `a16/split-rig` + Rule-5 sign-off on the flagged test commit + final Fab pack picks from the $25 budget.
+
+Next step:
+- Retarget Hayden's chosen Fab (or GEM-X) 1P sword clips onto `Arms1P` and export each node's `SwingPath` via `tools/ue5_export_1p_swing_path.py`.
+
+---
+
+## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p, commits: cb8a274..37b0590)
 
 Status: Checked (Blender clip-hull audit + UE 5.9 Mutable two-component rebuild + build + 26/26 logic + 5/5 real DX12 PIE render + repo checks passed; Claude cold review addressed; no gameplay/camera visual changes yet — awaiting `a16/split-rig` wiring)
 
@@ -13,7 +45,7 @@ Changed:
 - `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`: added watertight 28-tri stepped-prism `SM_ClipHull_1PBodyMask` (`x_upper=±31.2 cm`, `x_lower=±31.5 cm`, `y=±34 cm`, `z=[-15,215] cm`) with fail-closed BVHTree audit (`>= 99.5%` gate; raises on missing `upperarm_l/r`, missing `Gambeson`/`Gloves` FBX, or unmatched `--only`), and `--mutable-only` rebuild mode.
 - `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Content/Art/Gear/Mutable/{CO_Ashen_Hero_Base,ClipHulls/SM_ClipHull_1PBodyMask}.uasset`: added second UE 5.9 Mutable component `"Arms1P"` merging `BaseBody + Chest + Hands + Shoulders` with isolated `_A1P` + `Arms1P_Mask` tags, root always-active `SM_ClipHull_1PBodyMask` modifier, and `_A1P` copies of gear-vs-skin/sleeve clip modifiers.
 - `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`: added `RegisterFirstPersonArmsMesh()` + `TeardownArms1PBindings()` + optional 3rd param on `InitializeForBodyMesh()` binding a second `UCustomizableSkeletalComponent("Arms1P")` to the shared `MutableInstance`, isolated `EnsurePostProcessAnimBP` body-drop flag + single `OnEquipmentChanged` broadcast per tick, and deduplicated `-NullRHI` fallback slots inheriting `OnlyOwnerSee`/`FirstPersonPrimitiveType`.
-- Flagged Rule-5 test commits (`79a9490` + review follow-up): added NullRHI `Arms1P` fallback + unregister assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
+- Flagged Rule-5 test commits (`79a9490`, `37b0590`): added NullRHI `Arms1P` fallback + unregister assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
 
 Checked (command → result):
 - `blender --background --python-exit-code 1 --python tools/blender/build_mutable_clip_hulls.py -- --only SM_ClipHull_1PBodyMask` → `tris=28 non_manifold_edges=0`; `BaseBody` `11721/11721 (100.0%)` clipped / `12118/12118 (100.0%)` kept; `Gambeson` `4531/4531 (100.0%)` / `936/936 (100.0%)`; `Gloves` torso `N/A (0/0)`, `10636/10636 (100.0%)` kept; `--only NoSuchHull` fails closed (`RuntimeError`).
@@ -61,34 +93,3 @@ Needs from Hayden:
 
 Next step:
 - Hayden live PIE pass on `a15/1p-motion-pass`, then scale `FAshen1PSwingPath` or proceed to Step #2 (`a0/lookdown-collar`, `a3/gore-hitbone`).
-
----
-
-## 2026-12-07 — Gemini — Sculta/Hullyeah spike & OpenCode goblin wrapper   (branch: infra/wrong-systems-goblin-tooling, commits: 81bad28..HEAD)
-
-Status: Checked (all CLI/repo/Sculta/Hullyeah checks passed; temporary UE showcase `/Game/Maps/L_WrongSystemsSpike` & `/Game/Test/WrongSystemsSpike/` cleaned up after Hayden's look)
-
-Changed:
-- `tools/goblin_opencode.ps1`: added headless OpenCode free-tier "work goblin" wrapper (`-Mode scout|draft`, UTF-8 stdin-piped to avoid non-TTY EOF hang, dynamic `%APPDATA%\npm` PATH lookup, default `opencode/deepseek-v4.1-flash-free`, fail-closed exit codes).
-- `tools/pipeline/make_ucx.py`: added pure-Rust/WASM `hullyeah-3d` as default `--backend hullyeah` (`225 ms` vs `58.7 s` CoACD on `SM_Crypt_DoorArch_01.glb`, preserves part names & `MI_Ashen_*` materials, verified `convex_elems=16` in UE 5.9 Interchange); kept `--backend coacd` fallback.
-- `tools/forma/build_kit_wallbay_400.forma`: nudged keystone box `at=(21, 0, 367)` / width `26` to fix non-manifold seam caught by `sculta 0.4.6` (`carved_stone_trim`, line 99).
-- `docs/research/GENERATION_TOOLING_RESEARCH.md` & `docs/CODEBASE_MAP.md`: logged `Rootcause` watch-list (Milestone C/D), `Sculta 0.4.6`, `Hullyeah 0.4.0` UCX adoption (keeping Cycles `ashen-lookdev-bake` for hero/monster sculpts), and `tools/goblin_opencode.ps1`.
-
-Checked (command → result):
-- `sculta eval --strict --scene` sweep over `tools/forma/*.forma` → `SCULTA_SWEEP: PASS=23 FAIL=0`
-- `python tools/pipeline/make_ucx.py --input ArtSource/Exports/CryptKit/SM_Crypt_DoorArch_01.glb --out <scratch>/test_make_ucx_hullyeah.glb` → `status: PASS`, `backend: hullyeah`, `ucx_hull_count: 16` (`MAKE_UCX_EXIT=0`)
-- `.\tools\goblin_opencode.ps1 -Mode scout -Model opencode/big-pickle -Prompt "Reply with just the word PONG"` → `PONG` (`exit 0`); missing prompt → `ERROR: Provide either -Prompt or -PromptFile.` (`exit 1`)
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 605 game-path refs, 33 catalog refs, 72 python files, 28 listed tests, 97 doc links, 0 problems`
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
-
-Not checked:
-- Re-importing updated `build_kit_wallbay_400.forma` into UE 5.9 (`SM_Kit_WallBay_400`); `--backend coacd` regression run after lazy-import refactor; full `run_checks.ps1` (no C++/UE gameplay files modified).
-
-Known problems / still broken:
-- `build_crypt_portcullis.forma` takes ~36.8 s in `sculta 0.4.6` WASM (`WT=ok`); Hullyeah `voxel_remesh(res=96)` melts fine organic detail (do not use for monsters).
-
-Needs from Hayden:
-- Merge `infra/wrong-systems-goblin-tooling` when ready (or start next chat on Milestone A `A1.5` / live PIE sign-off).
-
-Next step:
-- Return to Milestone A (`A1.5` 1P animation pass + `a0/lookdown-collar` / `a3/gore-hitbone` PIE sign-off).
