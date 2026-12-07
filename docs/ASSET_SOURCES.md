@@ -15,5 +15,8 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 | `ArtSource/Gear/SKM_Gear_StarterBelt_John.fbx` | generated | `onboard_gear.py` `native_belt` | UE import | derived | — |
 | `ArtSource/Characters/MasterRig/Ashen_MasterMale_Mannequin.blend` | generated rig | `tools/blender/build_master_mannequin.py` from `ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx` (re-exportable from UE `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body`) | `socket_contract.json` master mannequin | Epic MetaHuman EULA (UE-only) | — |
 | `ArtSource/Forma/SM_Weapon_ArmingSword_01.glb` | generated | `forma-3d eval --strict --scene` of `tools/forma/build_arming_sword.forma` (forma-3d 0.4.4) | Blender grip posing (`tools/blender/ashen_grip_wrap.py`); UE import pending | own | — |
+| `ArtSource/Characters/JohnAshenSpire/BlenderExport/John_Preview.blend` | posing scene | `MHC_JohnAshenSpire_Body.fbx` + arming sword imported into Blender | hand posing (`tools/blender/ashen_grip_*.py`) | Epic MetaHuman EULA (UE-only) | — |
+| `ArtSource/Exports/Anims/A_John_Grip_ArmingSword.fbx` | generated | `tools/blender/export_grip_pose_fbx.py` pose `step6_four_fingers_pressed` | UE hand pose layer (sword grip) | derived | Hayden 2026-12-06 (pose, in Blender) |
+| `ArtSource/Exports/Anims/A_John_Hand_OffhandReady.fbx` | generated | `tools/blender/export_grip_pose_fbx.py` pose `offhand_ready_v2_relaxed10` | UE hand pose layer (free off-hand) | derived | Hayden 2026-12-06 (pose, in Blender) |
 
 All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.

@@ -148,5 +148,155 @@
    ]
   },
   "note": "weapon matrix_world = (armature.matrix_world @ pose_bone.matrix) @ this; thumb_start = Hayden's hand-set thumb pose the squeeze starts from"
+ },
+ "FistCore": {
+  "bone": "hand_r",
+  "matrix_in_bone_space": [
+   [
+    -93.944091796875,
+    0.6439452171325684,
+    -34.26555633544922,
+    -8.783965110778809
+   ],
+   [
+    -1.5805655717849731,
+    -99.95752716064453,
+    2.455472469329834,
+    -3.556568145751953
+   ],
+   [
+    -34.23530960083008,
+    2.848569869995117,
+    93.91409301757812,
+    1.2999858856201172
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "thumb_start_quat_wxyz": {
+   "thumb_01_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_02_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_03_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "note": "weapon matrix_world = (armature.matrix_world @ pose_bone.matrix) @ this; thumb_start = Hayden's hand-set thumb pose the squeeze starts from"
+ },
+ "FistCore__hayden_offhand_ready_v1": {
+  "bone": "hand_r",
+  "matrix_in_bone_space": [
+   [
+    -93.90065002441406,
+    18.48027992248535,
+    -29.00313377380371,
+    -7.5907182693481445
+   ],
+   [
+    -26.27791976928711,
+    -92.95962524414062,
+    25.845958709716797,
+    -2.7977943420410156
+   ],
+   [
+    -22.18488311767578,
+    31.891124725341797,
+    92.14561462402344,
+    2.2854080200195312
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "thumb_start_quat_wxyz": {
+   "thumb_01_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_02_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_03_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "note": "weapon matrix_world = (armature.matrix_world @ pose_bone.matrix) @ this; thumb_start = Hayden's hand-set thumb pose the squeeze starts from"
+ },
+ "FistCore__hayden_offhand_ready_v2_4cm": {
+  "bone": "hand_r",
+  "matrix_in_bone_space": [
+   [
+    -93.944091796875,
+    0.6439452171325684,
+    -34.26555633544922,
+    -8.783965110778809
+   ],
+   [
+    -1.5805655717849731,
+    -99.95752716064453,
+    2.455472469329834,
+    -3.556568145751953
+   ],
+   [
+    -34.23530960083008,
+    2.848569869995117,
+    93.91409301757812,
+    1.2999858856201172
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "thumb_start_quat_wxyz": {
+   "thumb_01_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_02_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "thumb_03_r": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "note": "weapon matrix_world = (armature.matrix_world @ pose_bone.matrix) @ this; thumb_start = Hayden's hand-set thumb pose the squeeze starts from"
  }
 }
