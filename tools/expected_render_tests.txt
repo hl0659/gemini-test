@@ -1,0 +1,6 @@
+# Exact names of the real-DX12 PIE render tests tools/run_checks.ps1 -Render must see pass (one per line).
+# tools/check_repo.py fails if this list and the tests defined in Source/ for the filter below differ.
+# Changing this file changes what judges the work: flag it for Reviewer + Hayden (AGENTS honesty rule 5).
+# filter: AshenPIE
+AshenPIE.A0GripAndReadability
+AshenPIE.LiveDungeonGymSmoke
