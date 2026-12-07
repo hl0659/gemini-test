@@ -15,6 +15,9 @@ Rules:
                  repo paths in git or listed in docs/ASSET_SOURCES.md).
   python-syntax  Every tracked .py parses without SyntaxError or SyntaxWarning.
   test-list      tools/expected_tests.txt matches the automation tests defined in Source/ for its filter.
+  doc-link       Every docs/....md path quoted in a tracked doc or code file is a tracked file. Not flagged:
+                 git-history refs (<rev>:docs/X.md), placeholders (docs/<name>.md, docs/*.md), other projects'
+                 nested docs/ folders (Foo/docs/X.md), and files in ALLOW_DOC_LINK_HISTORY.
 """
 from __future__ import annotations
 
@@ -36,6 +39,10 @@ SOCKET_WRITER_PY = "tools/ue5_apply_socket_contract.py"
 SOCKET_WRITER_CPP = "Source/AshenEditor/Private/AshenPillar2AssetBuilder.cpp"
 # The checker and its self-test quote violations on purpose; they are not scanned.
 SELF_FILES = {"tools/check_repo.py", "tools/test_check_repo.py"}
+# History records may name docs that were deleted since; doc-link does not scan them.
+ALLOW_DOC_LINK_HISTORY = {
+    "docs/DEVLOG.md": "session log: entries describe past repo states, incl. docs deleted since (AGENTS.md devlog format)",
+}
 
 CODE_EXT = {".cpp", ".h", ".py", ".ps1", ".json", ".cs", ".ini", ".bat", ".cmd"}
 GAME_PATH_RE = re.compile(r"/Game/[A-Za-z0-9_/.\-]+")
@@ -44,6 +51,10 @@ DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]+[A-Za-z_.$]")
 PY_SOCKET_WRITE_RE = re.compile(r"upsert_skeletal_mesh_socket|\badd_socket\b|SkeletalMeshSocket\s*\(")
 CPP_SOCKET_WRITE_RE = re.compile(r"NewObject<\s*USkeletalMeshSocket\s*>|\bUpsertSkeletalMeshSocket\s*\(")
 TEST_DEF_RE = re.compile(r'IMPLEMENT_\w*AUTOMATION_TEST\w*\s*\(\s*\w+\s*,\s*"([^"]+)"')
+DOC_EXT = CODE_EXT | {".md", ".txt", ".yml", ".yaml"}
+# "docs/" not glued to a word, a path ("Foo/docs/") or a git revision ("abc123:docs/"); placeholder characters such as
+# < > * { are outside the path class, so "docs/<name>.md" and "docs/*.md" never match.
+DOC_LINK_RE = re.compile(r"(?<![\w/.:\-])docs/[\w./\-]+\.md\b")
 
 failures: list[str] = []
 
@@ -197,6 +208,20 @@ def check_test_list(files: list[Path]) -> int:
     return len(in_filter)
 
 
+def check_doc_links(files: list[Path], tracked: set[str]) -> int:
+    n = 0
+    for p in files:
+        r = rel(p)
+        if p.suffix not in DOC_EXT or r in ALLOW_DOC_LINK_HISTORY:
+            continue
+        for lineno, line in enumerate(read(p).splitlines(), 1):
+            for m in DOC_LINK_RE.finditer(line):
+                n += 1
+                if m.group(0) not in tracked:
+                    fail("doc-link", f"{r}:{lineno}", f"{m.group(0)} is not a tracked file (moved or deleted?)")
+    return n
+
+
 def main() -> int:
     files = [p for p in tracked_files() if p.is_file()]
     tracked = {rel(p) for p in files}
@@ -205,6 +230,7 @@ def main() -> int:
         "catalog refs": check_catalog_refs(tracked),
         "python files": check_python_syntax(files),
         "listed tests": check_test_list(files),
+        "doc links": check_doc_links(files, tracked),
     }
     check_machine_paths(files)
     check_socket_writers(files)
