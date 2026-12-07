@@ -4,33 +4,30 @@
 
 ---
 
-## 2026-12-07 — Gemini — A2 RPG Party AI design & Combat Director foundation   (branch: a2/combat-director, commits: 0c189e4..HEAD)
+## 2026-12-07 — Gemini — B1 Spike C cyclic dungeon mission-graph generator   (branch: b1/dungeon-mission-graph, commits: 8024067..HEAD)
 
-Status: Checked (Gemini + Claude design pass + fail-closed cap probe + build + 25/25 logic tests + repo checks + Claude cold review Blockers fixed; not wired into `AAshenAIController` yet)
+Status: Checked (10/10 planted validator failures caught + 500/500 seeds valid + 3 rendered graphs visually inspected by Gemini & Claude + Claude cold-review Blocker fixed + repo checks; 2D/3D Forma room-template embedding comes in Spike D)
 
 Changed:
-- `docs/research/RPG_PARTY_AI_DESIGN.md`: joint Gemini + Claude RPG-party AI design (Frontliner/Skirmisher/Ranged/Support roles in 90° 1P cone, off-screen audio/windup tax, smooth-slew ring anchor, expiring Peel/Opening squad events under `K`, `SquadBudget` Rivals vs `PerTargetPool` Goblin Packs, 6 Hayden design questions incl. `FAshenDuelWaveConfig` ownership handoff).
-- `AshenGameplayTags.*`: added single-source `AI.Role.{Frontliner,Skirmisher,Ranged,Support}` tags.
-- `AshenEnemyArchetype.*`: Phase 3 target `UPrimaryDataAsset` for AI role tag, preferred slot, spacing, `>=0.15 s` reaction delay bounds, courage, `FAshenPoisePolicy`, and tag-referenced attacks, with `Validate()` + `IsDataValid()`. *Not wired yet; replaces overlapping legacy AI fields on `FAshenDuelWaveConfig` when Phase 3 wiring lands.*
-- `AshenCombatDirectorSubsystem.*`: server-only `UTickableWorldSubsystem` (errors & denies on `NM_Client`), generic `TObjectKey<AActor>` target rings (`Front`/`Flank`/`Ranged`/`Wait` + Wait overflow + Frontliner peel intercept re-evaluation), `K/H/S` placeholder caps (`active <= K`, `heavy <= H`, `special <= S`), `>=0.35 s` attack-start gap, `<=3.0 s` auto-expiring token/slot leases, strict lexicographic priority/waiter fairness (fixes mutual-yield livelock + stale queue reset), and error rejection of unregistered `SquadId`.
-- `AshenDirectorTests.cpp` + `tools/expected_tests.txt` (flagged Rule-5 commit): added `AshenCombat.Director.ArchetypeValidation` and `AshenCombat.Director.TwelveEnemySoak120s` (12 enemies, 2 co-op targets, `SquadBudget=1` rivals split across both targets, 2 token leakers, 1 slot-expiry test, 1 mid-run destroy, OpeningWindow vs old-waiter non-livelock regression check, fixed seed 1337, 2400 ticks).
+- `tools/dungeon/mission_graph.py`: seeded Dormans/Unexplored-style cyclic dungeon mission-graph generator producing 1–2 genuine cycles (`lock_key`, `lever_gate`, `shortcut_back`) + bounded side branches, fail-closed state-space BFS validators (100% reachability, key/lever strictly reachable before its own lock/gate AND non-redundant progression gating, no one-way soft-lock traps, topological cycle rank >= 1, real closed-loop `CycleRecord` edge check, no parallel/dangling edges, dead-end ratio <= 0.35), 500-seed metrics summary JSON, and deterministic Pillow PNG renderer with color-blind-safe shapes, mid-curve unobstructed shortcut arrowheads, distinct red Lock / gold Gate labels, and fail-closed zero-label-overlap check.
+- `tools/dungeon/test_mission_graph.py`: unit test suite proving 10 planted bad graphs fail closed (orphan node, key behind lock, acyclic tree, excessive dead-ends, one-way soft-lock trap, parallel edge, redundant lock/gate bypass, missing key provider, dangling edge without crash, fake cycle record), determinism, 500/500 batch validity across all 3 cycle templates, and 5/5 zero-overlap renders.
 
 Checked (command → result):
-- Fail-closed probe (cap bypassed locally) → `TwelveEnemySoak120s Result={Fail}` (`Tick 15: Concurrent attackers exceeded K=2 (A=3 B=2)`)
-- `.\tools\run_checks.ps1` → `[BUILD] PASS`, `[TESTS] PASS (25/25 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
+- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 10/10 planted defects caught, 500/500 seeds valid, cycle_kinds={'lock_key': 324, 'lever_gate': 338, 'shortcut_back': 156}, 5/5 renders zero label overlaps`
+- `python tools/dungeon/mission_graph.py --seeds 500 --render-seeds 1 5 19` → `[MISSION_GRAPH] passed=500/500 failed=0 render_overlaps=0 ... nodes_mean=12.92 cycles_mean=1.636 dead_end_mean=0.082`; visually inspected `Saved/QA/DungeonGraphs/mission_graphs_sheet.png` (both Gemini & Claude inspected; fixed non-ASCII em-dash, hidden arrowheads, identical LOCK labels, and non-gating `lever_gate`).
 - `python tools/check_repo.py` → `[CHECK_REPO] OK`
 
 Not checked:
-- Real `NM_Client` network authority denial path (no multi-process client/server test harness yet); live PIE combat feel (director is intentionally not wired into legacy `AAshenAIController` yet); real AI polling intervals > `WaiterActiveWindowSec` (0.25 s).
+- 2D/3D spatial room-template embedding (Edgar-style layout) and in-UE Level Instance spawning (Spike D/E); single-use consumable keys; `test_mission_graph.py` is not yet wired into `run_checks.ps1` / CI.
 
 Known problems / still broken:
-- `K=2, H=1, S=1`, `MinAttackStartGapSec=0.35`, `MaxTokenLeaseSec=3.0`, and `OpeningWindow=1.2` are placeholders awaiting Hayden's sign-off; `UAshenEnemyArchetype` poise/reaction/cooldown fields temporarily overlap legacy `FAshenDuelWaveConfig` until Phase 3 wiring deletes the legacy fields.
+- Pillow (`PIL`) is an optional local dependency used only for PNG rendering (pure-Python generator + validators need stdlib only).
 
 Needs from Hayden:
-- Approve flagged test commits (`AshenDirectorTests.cpp` + `tools/expected_tests.txt`); decide the 6 RPG-party AI calls in `docs/research/RPG_PARTY_AI_DESIGN.md` §5 (Rival `SquadBudget` vs uncapped, off-screen windup ownership, Opening Window priority vs bypass, ring anchor follow, co-op per-player vs shared budget, `UAshenEnemyArchetype` ownership over `FAshenDuelWaveConfig` + barks/morale + `K/H/S` values).
+- Confirm whether `lever_gate` should hard-gate forward progression (current, matching `lock_key`) or stay an optional return shortcut, and whether keys are persistent per-lock IDs or single-use consumable counts.
 
 Next step:
-- Hold `a2/combat-director` unmerged for Hayden's morning sign-off.
+- Hold `b1/dungeon-mission-graph` unmerged for Hayden's morning sign-off.
 
 ---
 
