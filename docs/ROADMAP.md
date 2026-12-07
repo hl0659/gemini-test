@@ -1,7 +1,7 @@
 # Ashen Spire — Ground-Truth Roadmap
 
 > **Current Focus:** Milestone A — "Ten Minutes of Real Combat" (UE 5.9, co-op-ready), cut down 2026-12-06 to one
-> arming sword, first person only (`docs/SCOPE_DECISIONS.md`; where it and this file disagree, it is newer).
+> arming sword, first person only. Hayden's scope and design calls: `docs/DECISIONS.md`.
 > **What "done" means depends on the system:** simulation must *work* (checks), combat & progression must be *fun*
 > (Hayden plays), terrain must *look natural* (Hayden vs. references), dungeons must *flow* (metrics, then Hayden).
 > **Visual gate:** Hayden's eyes in live PIE. Automated tests prove logic only. Hayden should never have to load UE
@@ -9,35 +9,9 @@
 
 ---
 
-## Decisions (Hayden, 2026-12-06)
-- **Milestone A scope cut** (made outside the repo, recorded in `docs/SCOPE_DECISIONS.md`): arming sword with a free
-  off-hand, first person only, base warrior kit = kick + battle surge. Shield (returns with the Knight specialization),
-  longsword (returns as a true two-hander), spells and the third-person exploration camera are out of Milestone A.
-- **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
-- **Agents may author anything, character motion included** (AGENTS.md rule 5 relaxed). Hayden still judges every
-  visual result in live PIE.
-- **Personal, non-commercial game.** Never sold; at most shared with friends. Non-commercial tool licences are OK
-  (still check each licence's terms on *sharing* builds with friends).
-- **Co-op multiplayer is a design target from now on.** All new gameplay code is server-authoritative: the server
-  decides hits, damage, AI and abilities; clients receive results. Gore/VFX are cosmetic and simulated per client.
-  Existing code is converted as it is touched (AI first). See `docs/research/ENEMY_AI_RESEARCH.md` phase 7.
-- **No asset purchases.** Generation + free/non-commercial tools + Meshy (with approval) only.
-- **Design docs are the long-term vision, not the backlog.** Nothing from `GAME_SYSTEMS_DESIGN.md` is built until an
-  earlier milestone shows it is needed.
-- **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
-- **Visual bar for combat:** the sword, hands, grip and enemy tells must read clearly in motion (a hideous sword game
-  loses the nuance). Non-combat polish (cloak clipping etc.) waits.
-- **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
-- **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour; too much of one enemy
-  is boring. Temporary per-floor baseline (Hayden-approved 2026-12-06): ~3–4 enemy families with variants + 1–2 Rival
-  Climbers + 1 boss (~8–10 distinct behaviours).
-- **1P weapon framing reference: Vermintide 2** (Hayden 2026-12-06: "elite framing for all the weapons"). Reference image sent to
-  Gemini; the 1P view layer's per-weapon guard poses aim for that look (full body stays, framing is local-viewer only).
-- **Goblin asset route:** Meshy (generate free concept preview and confirm credits with Hayden before spending).
-- **Doc & chat brevity (Hayden, 2026-12-06):** Keep research/proposal/review docs ≤100–120 lines; keep Hayden-facing
-  chat to plain-English decisions/blockers only (technical back-and-forth stays in git docs).
-- **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
-  `docs/research/DISMEMBERMENT_RESEARCH.md`.
+## Decisions
+All of Hayden's scope and design calls live in `docs/DECISIONS.md` (Milestone A scope, base warrior kit, co-op,
+non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 
 ## Work lanes
 - **Collaborative hub (Gemini + Claude via `tools/peer_claude.ps1` + `CLAUDE.md`):** Both agents operate as peer engineers
@@ -73,7 +47,7 @@ against varied, smart enemies that come apart when hit — and wants to play aga
 slice (A3.5).
 - [ ] **A0 — Sword grip & readability:** arming sword mesh (Forma-Pipe, hard surface) on `weapon_r_socket`; grip posed
       by eye in Blender around the real sword mesh, layered onto the finger bones; socket placed by eye in the posed
-      hand; `GetFingerCurlProfile` curl table deleted (plan: `SCOPE_DECISIONS.md` "The grip fix"). Free off-hand:
+      hand; `GetFingerCurlProfile` curl table deleted (plan: `docs/DECISIONS.md` "The grip fix"). Free off-hand:
       loose fist near the chest in guard, out of frame during swings. Live PIE sign-off.
       Already Checked and kept: forearm twist under Mutable, `A_John_Combat_*` wiring + root-lock, grip measurement;
       1P view layer (`FAshen1PGuardPose`) lives on `claude/scope-cut-milestone-a` (pending merge; its number tuning is
@@ -93,7 +67,7 @@ slice (A3.5).
 - [ ] **A1.5 — First-person combat set + base warrior kit:** a 1P set authored for the camera (VT2 clarity; replaces
       the hip-level Mixamo clips + IK in first person): guard idle, light combo, heavy, block, kick. Source: open
       (proposal: agent-authored key poses in Blender, Hayden judges). Mocap stays for third person (enemy knights,
-      player 3P) per `SCOPE_DECISIONS.md`. Kick = posture-breaking boot; battle surge = meter from clean hits/blocks/
+      player 3P) per `docs/DECISIONS.md` "Animation strategy". Kick = posture-breaking boot; battle surge = meter from clean hits/blocks/
       parries, spent for a few seconds of faster attacks and no flinching. Both on Q/E, any one-handed weapon.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each

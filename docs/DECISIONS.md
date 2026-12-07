@@ -1,0 +1,198 @@
+# Ashen Spire — Decisions
+
+The one record of Hayden's design and scope calls. Agents maintain this file; Hayden makes the calls in chat. When a
+call changes, edit it here in place (git history keeps the old wording). Long-term vision that is not yet a scheduled
+build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.md`; active gameplay direction in
+`docs/DESIGN_BIBLE.md`; the active task in `docs/ROADMAP.md`.
+
+## Project-wide (Hayden, 2026-12-06)
+- **Personal, non-commercial game.** Never sold; at most shared with friends. Non-commercial tool licences are OK
+  (still check each licence's terms on *sharing* builds with friends).
+- **No asset purchases.** Generation + free/non-commercial tools + Meshy (with approval) only.
+- **Co-op is a design target.** All new gameplay code is server-authoritative: the server decides hits, damage, AI and
+  abilities; clients receive results. Gore/VFX are cosmetic and simulated per client. Existing code is converted as it
+  is touched (AI first; `docs/research/ENEMY_AI_RESEARCH.md` phase 7). Up to 3 players in the host's world, on
+  expeditions and dungeons; no shared persistent world; no "player 0" assumptions. Implemented and tested after the
+  vertical slice.
+- **Design docs are the long-term vision, not the backlog.** Nothing from `docs/vision/GAME_SYSTEMS_DESIGN.md` is built
+  until an earlier milestone shows it is needed.
+- **Agents may author anything, character motion included** (`AGENTS.md` rule 5). Hayden judges every visual result in
+  live PIE.
+- **Docs and chat:** rules live in `AGENTS.md` rule 10 (doc length, chat brevity, agents maintain docs, design choices
+  raised to Hayden in chat).
+- **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
+- **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
+  `docs/research/DISMEMBERMENT_RESEARCH.md`.
+
+## Milestone A scope (Hayden, 2026-12-06)
+One one-handed sword, first person only, so the early gates test melee feel and nothing else.
+
+| Item | Call | Why |
+| --- | --- | --- |
+| Test weapon | Arming sword (one-handed) | A 118 cm longsword held one-handed only makes sense with something in the off-hand; the arming sword is the historical one-handed knightly sword. |
+| Shield | Deferred; core to the Knight specialization, returns with the Knight | Doubles the grip work; caused most 1P framing/clipping problems (view blocking, strap vs. gauntlet cuff, fingers through the boss). |
+| Longsword | Deferred, returns later as a true two-hander | Two grips plus off-hand IK held through every swing. |
+| Spells | Out of Milestone A | Spells come from multiclassing, a later feature. |
+| Free off-hand | Loose fist near the chest in guard, out of frame during swings | It can't hang at the side in first person. |
+| Third-person camera | Not in Milestone A | Combat is always first person; an exploration-only 3P camera comes later. |
+
+- **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
+  **Kick** — posture-breaking boot to the chest, works with anything in hand, one leg animation.
+  **Battle surge** — clean hits, blocks and parries build a meter; spending it gives a few seconds of faster attacks
+  and no flinching.
+- **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
+- **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
+  clipping etc.) waits.
+- **1P weapon framing reference: Vermintide 2** ("elite framing for all the weapons"). The 1P view layer's per-weapon
+  guard poses aim for that look (full body stays; framing is local-viewer only).
+- **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour. Temporary per-floor
+  baseline: ~3–4 enemy families with variants + 1–2 Rival Climbers + 1 boss (~8–10 distinct behaviours). Rival
+  Climber AI has no fairness cap.
+- **Goblin asset route:** Meshy (free concept preview first; confirm credits with Hayden before spending).
+- **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
+
+## Animation strategy
+Three animation sets, the way Vermintide 2 does it. Only the first-person set has to be excellent.
+
+| Set | Seen by | Quality bar | Source | When |
+| --- | --- | --- | --- | --- |
+| First-person combat | The player | VT2-level clarity; drives hit detection | Authored for the camera on an arms rig in camera space | Milestone A |
+| Enemy knights | The player, up close, reading tells | Weighty, readable windups | Mocap (self-recorded, wooden sword or broomstick for weight) | After 1P combat feels good |
+| Player third-person | Co-op teammates, exploration camera | Readable | Reuses the enemy knight mocap | When co-op or the exploration camera needs it |
+
+- One shared full-body set can't reach VT2-level 1P clarity: swings staged for the eyes look cramped from outside, and
+  natural swings drop below the camera (what happened with the hip-level Mixamo clips).
+- Readable tells come mostly from timing (windup length, a hold before release, silhouette), tunable in-engine.
+- Mocap candidates: Epic's MetaHuman Animator Markerless Motion Capture plugin (free, commercial use OK, solves onto the
+  MetaHuman skeleton, experimental) and toyxyz RGB MoCap (local on a 16 GB card with ExMR; SMPL-X licence is
+  non-commercial). Run the same clip through both and compare.
+
+## The grip fix (A0 plan)
+The sword grip is posed by eye around the real sword mesh, replacing the angle table in code.
+- **What's wrong** (limp hand, fingers through the handle): finger curls come from a hard-coded table
+  (`GetFingerCurlProfile`) applied as one-axis bends (index 112°, pinky 130° total; a real hand on a 3.2 cm grip bends
+  ~180–220°); metacarpals are locked flat so the palm can't cup (`min_grip_mm = -16.9 mm` on `pinky_02_r`); pose and
+  `weapon_r_socket` were tuned separately in numbers, so every fix to one broke the other.
+- **Plan:** (1) export the MetaHuman body with the player's gauntlets from UE as FBX; (2) in Blender, set the handle
+  diagonally across the palm (index base to heel of hand), close the fingers with GripKit, cup the palm by bending the
+  ring and pinky metacarpals slightly, judged against a photo of a real grip on a broom handle; (3) export one frame as
+  an animation onto `SK_Ashen_MetaHuman`; (4) layer that pose onto the finger bones instead of the curl table;
+  (5) with the sword as preview mesh in the skeleton editor, place `weapon_r_socket` by eye; (6) delete the curl table.
+- **Fallback:** if the FBX round trip mangles the bones, pose the fingers in UE with the MetaHuman Control Rig in
+  Sequencer and bake to an animation. Idle flexing/regrips come later (keyed per clip or a relaxed↔squeeze blend).
+
+## Classes, weapons and specializations
+- **Three base classes** (warrior, mage, rogue) with specializations. Multiclassing is what sets the player apart; it is
+  a later feature, not part of the early gates. Only the player multiclasses (holds two classes).
+- **Classes gate weapons, VT2-style.** The animation budget is set by the number of weapon move sets, not classes.
+- **Fixed weapon kits:** a main hand + off-hand pairing is one item with its own move set (e.g. sword and shield). No
+  Skyrim-style free mixing.
+- **Warrior:** melee weapons, no daggers. **Rogue:** stealth, bow and arrows, mobility. **Mage:** open-handed essence
+  channeling, no specializations (see Magic).
+- **No base-class slump.** Each base class has engaging core mechanics from hour one; specializations add to the kit.
+- **Rogue comes second.** Its slippery feel is mostly movement code and camera (dodge timing, momentum, slides).
+  Stealth starts from a Skyrim-style detection system minus instant forgetting: guards hold alert state after e.g. a
+  death in front of them, later linked to the information system. Bows come after the sword grip process is proven
+  (every bow anim is a hand-contact problem); bow feel is draw weight via camera and sound, slight shake on long holds,
+  and arrow flight.
+- **A specialization** (e.g. Knight or Duelist for the warrior) **is an addition to the soul.** Three routes: kill a
+  carrier, be granted a copy by a master, or find it in rare dungeons. The shield is core to the Knight, not the base
+  warrior. Training on dummies is allowed.
+- **Not permanent:** classes and specializations swap for free at any safe area (camp, home); a thousand-hour game on
+  one world needs that freedom.
+- **Masters:** a master isn't necessarily stronger, just someone who carries a piece. The first pieces came out of the
+  Spire's dungeons and spread through grants and killings. All warrior and rogue masters live in the main city on
+  Floor 1 and appear as the simulation runs (see census below); the player hears of them through the information
+  system. Masters teach anyone who meets their requirements (reputation, class level, dungeons cleared or similar); a
+  grant is a copy, not succession.
+- **Census and retirement:** (1) the simulation tallies classes/specializations among NPC climbers and steers new
+  climbers toward scarce ones, so every specialization eventually has carriers; (2) for each specialization, if not
+  every player character in the world has it, the next NPC carrier who would die retires to Floor 1 instead and becomes
+  its master; (3) pieces belong to characters — whoever kills a master (host or guest) takes the piece and the check
+  reopens; (4) no cover story needed (an injury line in the master's dialogue is optional).
+
+## Magic
+Mages cast open-handed, channeling one of six essences. Shapes decide gesture and spell; fusion is built into slots.
+- **Slots:** Q and E = main class, R = second class, F fuses the two. Knight + Knight picks 4 knight skills. Mage + Mage
+  channels essences on Q/E/R; F fuses the last two channeled. Same essence twice = overchannel (amplified shape).
+  Martial + mage: R channels one essence and F is the class's fusion verb in that essence (Knight + Mage = an aura).
+- **Inputs while channeling:** LMB tap/hold cast the player's crafted spells for that essence; RMB is a fixed ward;
+  RMB + LMB a fixed, expensive nova. Switching essences costs time (old light fades, new one ignites — a visible tell).
+
+| Essence | Role | Status | Acquired through |
+| --- | --- | --- | --- |
+| Fire | Damage over time, area denial | Burn | Teachers and guilds |
+| Frost | Control | Slow, freeze, shatter | Teachers and guilds |
+| Lightning | Burst, chains | Stun | Teachers and guilds |
+| Force (Force + Space merged) | Push, pull, blink, levitate, self or others | Stagger, posture damage | Rare: deep exploration, discovery, elite trade |
+| Life | Healing, regeneration, mage light; sun-like look | Blessed | The church, or self-taught (mages' guild doesn't teach it) |
+| Death | Drain, curses, necromancy | Wither (cuts healing and posture recovery) | Rare: deep exploration, discovery, elite trade |
+
+- **Fusions:** 15 cross-essence pairs + 6 overchannels, from rules combining essence properties with the current shape,
+  not 21 hand-authored spells. Elemental floors give their monsters resistance to their essence.
+- **Necromancy:** raise only what you've killed (reuses that enemy's model, anims, AI); cap scales with Death rank;
+  gated behind high Death rank or extreme rarity; minions don't count toward the party cap of 3; not a crime.
+- **The church hoards Life magic.** Most healers are church healers on loan (major church income); a rented healer takes
+  one of a party's 3 slots. High-tier guilds need independent healers or bend the knee — real political leverage.
+- **Animation cost:** one base hand pose per essence (light VFX, BioShock-style) + one gesture per shape, on the same
+  hand-pose layer as the sword grip. Out-of-combat effects are out of scope, except Force movement.
+
+## World and systems decisions
+- **Church (2026-12-06):** the Spire Church never knew the First Ascendant multiclassed. Nothing was scrubbed or hidden.
+- **Home/camp builder (2026-12-06):** a nice-to-have future feature, not needed any time soon; revisit when settlements
+  are worked. Until then, buying houses (plus inn rooms and camp bedrolls) is the housing system.
+- **2026-12-05 systems session** (details in `docs/vision/GAME_SYSTEMS_DESIGN.md`):
+
+| Area | Decision |
+| --- | --- |
+| Rivals | Called the Rival system. Persistent named climbers, neutral until in-game actions make them otherwise. Strong guilds hold more named slots. |
+| Church | Sincere, not a villain faction. Class absorption is seen as stealing from the Spark cycle. |
+| Respawn | A game convention; the world does not react to it. |
+| Factions | Every faction gains and loses influence per settlement. |
+| Guilds | Neutral to each other by default. Tier set by frontier floor. Housing from slum barracks to multi-floor halls. Members can be summoned to the front. |
+| Succession | Most guilds reject open murder for the seat; only murderous guilds accept it. Covert killings are possible. |
+| Player guilds | Same simulation as NPC guilds, plus promote, demote and dungeon assignments. |
+| Reputation | Faction numbers plus personal memories for named NPCs; spillover to allies and rivals. |
+| Crime | Fully villainous play allowed; criminals lose normal services and use black markets. Planned murder and cleanup must be possible. Assault, theft and murder are core. No smuggling. |
+| World advance | The world advances without the player; clearing the tower alone takes decades or centuries. Rates tuned by simulation. |
+| Spire Doors | The player's artifact seals the door behind them, so curated content is always theirs to clear. |
+| Pacing | ~200 hours Floor 1→100 with perfect knowledge. 3–5 Awakening cohorts per typical playthrough. Starting village to Spire City is 12 in-game hours. |
+| Economy | Simulated in the background, spawning visible caravans and commerce. Building quality, bandits and goods are connected. |
+| Prices | Buyers have individual demand; bulk selling works only across many buyers. Merchant couriers carry price news. |
+| Wealth | The player may become very wealthy; currency is limited or backed so wealth has real effects. |
+| Building magic | Expensive one-use items let towns improve over weeks or months. |
+| Named merchants | A few key service NPCs per town, all in the merchant guild. |
+| Crafting | No full crafting; commissions with named craftspeople; bandages and cooking only; no potion crafting. |
+| Map | Given by a parent at 18; grows from recording to sensing to heatmap to full map with power. Map and dungeons start hidden. |
+| Dungeons | Every dungeon has a heart: destroy it for a permanent resource site, or leave it alive as a repopulating core source. Living dungeons overflow in limited numbers, growing to a cap. |
+| Shared dungeons | Open-world entry; anyone can be inside a dungeon at the same time as the player. |
+| Dungeon rewards | Gear, materials, cores and claims. Best rewards after the boss or in hidden rooms. |
+| Sensory stats and map | Sight, Hearing and Perception reveal hidden dungeon rooms. The map artifact scales with overall level. |
+| Quests and content | Side content from simulation contracts. Authored: Alter Ego arc, Spire Door mysteries, storylets for strong named guild leaders and childhood friends. No per-guild storylines. LLM at development time only. |
+| Childhood friends | Two or three awaken in the player's cohort as climbers; a couple stay ordinary villagers. |
+| Alter Ego commentary | Talks often, reacting to events; bond level sets how much and how he talks. |
+| Housing | Living on Floor 1 is an option, not a requirement. Players buy houses; home/camp builder is future (see above). |
+| Wilderness ecology | Living monster populations outside dungeons: seasonal migration, growth when unhunted, named beasts with bounties. |
+| Town life and weather | Townsfolk keep schedules. Weather is a simulated system. |
+| Weather danger | Atmosphere and modifiers only, no survival mechanics. Floor-specific hazards (e.g. roving blizzards) allowed. |
+| Spire Door mysteries | Reusable mystery types with floor theming. Every 10th floor is hand-authored, among the strongest, and introduces a new major floor or biome type. |
+| Biome bands | Floors come in bands of ten; procedural floors build on the biome their authored 10th floor introduces. |
+| Class-training guilds | Arena, mages' and thieves' guilds let early players develop their class without climbing. |
+| Home and family | The village stays mostly the same, changing slowly. Enemies can deliberately reach the family. |
+| Climber AI | Light temperament- and reputation-based behaviours. Every class needs AI able to fight the player, hunt and clear dungeons. |
+| Party size and floor bosses | Parties capped at 3 for players and NPCs. Floor bosses vary in size, are massively difficult, need an overpowered player to solo, and are the main cause of guild wipes. The simulation knows the odds; the guild leader decides whether to attempt. |
+| Boss size | Capped around Skyrim-dragon size; truly huge bosses are long rather than tall (e.g. giant centipedes). |
+| Goods model | Category × tier; 10 tiers, one per biome band. Staples are untiered. |
+| Materials per tier | One new material per category per tier (e.g. a volcanic band's ashen wood, volcanic steel, rubies). |
+| Production | Food is tiered (staples vs. ingredients). Raw materials need extraction camps; guilds can run their own camp-to-gear chains if they have the personnel. |
+
+## Open questions for Hayden (vision; not blocking Milestone A)
+- [ ] Overflow tuning: pressure rate, per-floor limit on active overflows, overflow cap.
+- [ ] Encounter template list and how many concurrent NPC parties a dungeon allows.
+- [ ] Confirm the two-tier currency: Floor 1 coin plus monster cores.
+- [ ] Confirm the calendar: a 180-day Cycle (4 seasons of 45 days) at about 1–1.25 real hours per in-game day.
+- [ ] Punishment tiers: confirm penal conscription, jail and exile.
+- [ ] Can the Rogue Climber player register with the city later, and what does registering change?
+- [ ] Guild dues: loot cut or something else?
+- [ ] Who controls Spire transit between floors, and is it tolled?
+- [ ] How deep cooking goes and what food does.
