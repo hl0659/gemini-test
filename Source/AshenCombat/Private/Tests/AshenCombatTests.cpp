@@ -2271,6 +2271,11 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		PlayerEquip->ToggleFullStarterSet(); // restore
 		TestTrue(TEXT("NullRHI Arms1P fallback Chest restored"), A1PChest && A1PChest->IsVisible());
 		TestTrue(TEXT("NullRHI Arms1P fallback Gloves restored"), A1PGloves && A1PGloves->IsVisible());
+		PlayerEquip->RegisterFirstPersonArmsMesh(nullptr);
+		TestNull(TEXT("Unregistering Arms1P clears Arms1P mesh ref"), PlayerEquip->GetArms1PMeshComp());
+		TestTrue(TEXT("Unregistering Arms1P hides fallback Chest"), !A1PChest || !A1PChest->IsVisible());
+		TestTrue(TEXT("Unregistering Arms1P hides fallback Gloves"), !A1PGloves || !A1PGloves->IsVisible());
+		TestArms1P->DestroyComponent();
 	}
 
 	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance

@@ -3707,6 +3707,7 @@ namespace AshenPIETestInternal
 				int32 LowLegLeaks = 0;
 				int32 HighHeadLeaks = 0;
 				float MinX = 9999.f, MaxX = -9999.f;
+				float MinAbsX = 9999.f;
 				float MinZ = 9999.f, MaxZ = -9999.f;
 				int32 MatCount = 0;
 			};
@@ -3735,11 +3736,15 @@ namespace AshenPIETestInternal
 					const FVector3f P = PosBuf.VertexPosition(i);
 					Out.MinX = FMath::Min(Out.MinX, P.X);
 					Out.MaxX = FMath::Max(Out.MaxX, P.X);
+					Out.MinAbsX = FMath::Min(Out.MinAbsX, FMath::Abs(P.X));
 					Out.MinZ = FMath::Min(Out.MinZ, P.Z);
 					Out.MaxZ = FMath::Max(Out.MaxZ, P.Z);
+					// Mutable ClipWithMesh only culls triangles when ALL 3 verts lie inside SM_ClipHull_1PBodyMask (|X| <= 31.2 cm).
+					// Coarse Gambeson seam triangles (~5.7 cm edge) legitimately straddle down to |X| = 25.5 cm (still lateral of
+					// the 23.7 cm shoulder joint); anything inside |X| < 25.0 cm is a true torso/chest/collar leak.
 					if (P.Z < 75.f) { ++Out.LowLegLeaks; }
 					if (P.Z > 165.f) { ++Out.HighHeadLeaks; }
-					if (FMath::Abs(P.X) < 25.f && P.Z < 165.f) { ++Out.TorsoCoreLeaks; }
+					if (FMath::Abs(P.X) < 25.0f && P.Z < 165.f) { ++Out.TorsoCoreLeaks; }
 				}
 				return true;
 			};
@@ -3774,7 +3779,7 @@ namespace AshenPIETestInternal
 						ArmsAud.VertCount > 5000 && ArmsAud.VertCount < BodyAud.VertCount);
 					Test->TestEqual(TEXT("MutableArms1P (Armored): zero leg/lower-body vertex leaks (Z < 75 cm)"), ArmsAud.LowLegLeaks, 0);
 					Test->TestEqual(TEXT("MutableArms1P (Armored): zero head/collar vertex leaks (Z > 165 cm)"), ArmsAud.HighHeadLeaks, 0);
-					Test->TestEqual(TEXT("MutableArms1P (Armored): zero torso-core vertex leaks (|X| < 25 cm)"), ArmsAud.TorsoCoreLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Armored): zero torso-core vertex leaks (|X| < 25.0 cm; hull cut 31.2 cm minus ~5.7 cm coarse sleeve seam)"), ArmsAud.TorsoCoreLeaks, 0);
 					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Armored): both hands/gauntlets intact (x=[%.1f,%.1f] cm)"),
 						ArmsAud.MinX, ArmsAud.MaxX), ArmsAud.MinX < -55.f && ArmsAud.MaxX > 55.f);
 					Test->TestTrue(TEXT("MutableArms1P: PostProcessAnimBP active on Arms1P"), bArmsPP);
@@ -3782,10 +3787,10 @@ namespace AshenPIETestInternal
 					ArmoredArmsVerts = ArmsAud.VertCount;
 					ArmoredShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_armored.png"));
 					FScreenshotRequest::RequestScreenshot(ArmoredShotPath, false, false);
-					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] ARMORED body=%s(%d verts, %d mats) arms1p=%s(%d verts, %d mats, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d, pp_abp=%d)"),
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] ARMORED body=%s(%d verts, %d mats) arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d, pp_abp=%d)"),
 						*GetNameSafe(CurBody), BodyAud.VertCount, BodyAud.MatCount,
 						*GetNameSafe(CurArms), ArmsAud.VertCount, ArmsAud.MatCount,
-						ArmsAud.MinX, ArmsAud.MaxX, ArmsAud.MinZ, ArmsAud.MaxZ,
+						ArmsAud.MinAbsX, ArmsAud.MinX, ArmsAud.MaxX, ArmsAud.MinZ, ArmsAud.MaxZ,
 						ArmsAud.TorsoCoreLeaks, ArmsAud.LowLegLeaks, ArmsAud.HighHeadLeaks, bArmsPP ? 1 : 0);
 
 					Phase = 1;
@@ -3826,7 +3831,8 @@ namespace AshenPIETestInternal
 						BareAud.VertCount > 5000 && BareAud.VertCount != ArmoredArmsVerts);
 					Test->TestEqual(TEXT("MutableArms1P (Bare): zero leg vertex leaks (Z < 75 cm)"), BareAud.LowLegLeaks, 0);
 					Test->TestEqual(TEXT("MutableArms1P (Bare): zero head vertex leaks (Z > 165 cm)"), BareAud.HighHeadLeaks, 0);
-					Test->TestEqual(TEXT("MutableArms1P (Bare): zero torso-core vertex leaks (|X| < 25 cm)"), BareAud.TorsoCoreLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Bare): zero torso-core vertex leaks (|X| < 25.0 cm)"), BareAud.TorsoCoreLeaks, 0);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): fine-mesh inner seam stays close to 31.2 cm hull cut (min_abs_x=%.1f >= 27.5 cm)"), BareAud.MinAbsX), BareAud.MinAbsX >= 27.5f);
 					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): both bare hands intact (x=[%.1f,%.1f] cm)"),
 						BareAud.MinX, BareAud.MaxX), BareAud.MinX < -55.f && BareAud.MaxX > 55.f);
 
@@ -3839,9 +3845,9 @@ namespace AshenPIETestInternal
 					}
 					BareShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_bare.png"));
 					FScreenshotRequest::RequestScreenshot(BareShotPath, false, false);
-					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] BARE arms1p=%s(%d verts, %d mats, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d)"),
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] BARE arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d)"),
 						*GetNameSafe(CurArms), BareAud.VertCount, BareAud.MatCount,
-						BareAud.MinX, BareAud.MaxX, BareAud.MinZ, BareAud.MaxZ,
+						BareAud.MinAbsX, BareAud.MinX, BareAud.MaxX, BareAud.MinZ, BareAud.MaxZ,
 						BareAud.TorsoCoreLeaks, BareAud.LowLegLeaks, BareAud.HighHeadLeaks);
 
 					Phase = 3;
@@ -3860,6 +3866,7 @@ namespace AshenPIETestInternal
 			{
 				Equip->ToggleFullStarterSet();
 				Equip->RegisterFirstPersonArmsMesh(nullptr);
+				Test->TestNull(TEXT("MutableArms1P: RegisterFirstPersonArmsMesh(nullptr) destroys MutableArms1PComp"), Equip->GetMutableArms1PComp());
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_armored.png written"), IFileManager::Get().FileExists(*ArmoredShotPath));
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_bare.png written"), IFileManager::Get().FileExists(*BareShotPath));
 				if (TestArmsComp.IsValid()) { TestArmsComp->DestroyComponent(); }
