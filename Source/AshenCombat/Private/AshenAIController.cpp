@@ -16,6 +16,7 @@
 AAshenAIController::AAshenAIController()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	AIRng.Initialize(AISeed);
 	StateTreeAIComponent = CreateDefaultSubobject<UStateTreeAIComponent>(TEXT("StateTreeAIComponent"));
 	if (StateTreeAIComponent)
 	{
@@ -62,9 +63,27 @@ void AAshenAIController::ApplyWaveConfig(const FAshenDuelWaveConfig& Config)
 	MaxAttackRangeCm = Config.MaxAttackRangeCm;
 }
 
+void AAshenAIController::SetAISeed(int32 InSeed)
+{
+	AISeed = InSeed;
+	RespawnCount = 0;
+	ReinitializeAIRng();
+}
+
+void AAshenAIController::ReinitializeAIRng()
+{
+	const uint32 Combined = HashCombineFast(GetTypeHash(AISeed), GetTypeHash(RespawnCount));
+	AIRng.Initialize(static_cast<int32>(Combined));
+}
+
 void AAshenAIController::OnDuelRespawned()
 {
 	RemainingComboHits = 0;
+	AttackPatternIndex = 0;
+	StrafeSign = 1.f;
+	CircleCloseBiasCm = -8.f;
+	ReinitializeAIRng();
+	RespawnCount++;
 	bFeintPlannedThisSwing = false;
 	bFeintedLastSwing = false;
 	PendingFeintFollowupTimer = 0.f;
@@ -208,7 +227,7 @@ void AAshenAIController::BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAs
 	const float ComboChance = FMath::Clamp((bHasWaveConfig ? ActiveWaveConfig.ComboChainChance : 0.f) + (bBossEnragedPhase ? 0.18f : 0.f), 0.f, 1.f);
 	for (int32 Link = 1; Link < MaxLen; ++Link)
 	{
-		if (ComboChance > 0.f && (ComboChance >= 1.f || FMath::FRand() < ComboChance))
+		if (ComboChance > 0.f && (ComboChance >= 1.f || AIRng.FRand() < ComboChance))
 		{
 			RemainingComboHits++;
 		}
@@ -219,7 +238,7 @@ void AAshenAIController::BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAs
 	}
 
 	const float FeintProb = bHasWaveConfig ? ActiveWaveConfig.FeintChance : 0.f;
-	bFeintPlannedThisSwing = !bFeintedLastSwing && FeintProb > 0.f && (FeintProb >= 1.f || FMath::FRand() < FeintProb);
+	bFeintPlannedThisSwing = !bFeintedLastSwing && FeintProb > 0.f && (FeintProb >= 1.f || AIRng.FRand() < FeintProb);
 	PendingFeintFollowupTimer = 0.f;
 	bPendingBlockCounter = false;
 
@@ -260,6 +279,10 @@ void AAshenAIController::EnterState(EAshenDuelAIState NewState, float Duration)
 {
 	DuelState = NewState;
 	StateTimer = Duration;
+	if (NewState == EAshenDuelAIState::CircleAndSpace)
+	{
+		CircleCloseBiasCm = (bHasWaveConfig && AIRng.FRand() < ActiveWaveConfig.AggressiveCloseChance) ? -22.f : -8.f;
+	}
 }
 
 void AAshenAIController::FaceTargetSmoothly(AActor* Target, float DeltaTime)
@@ -453,11 +476,11 @@ void AAshenAIController::Tick(float DeltaTime)
 				const float BaseChance = bHasWaveConfig ? ActiveWaveConfig.ReactiveBlockChance : 0.42f;
 				const float PressureChance = bHasWaveConfig ? ActiveWaveConfig.PressureBlockChancePerFlinch * RecentFlinches : 0.f;
 				const float BlockChance = (BaseChance > 0.f) ? FMath::Clamp(BaseChance + PressureChance, 0.f, 1.f) : 0.f;
-				if (BlockChance > 0.f && (BlockChance >= 1.f || FMath::FRand() < BlockChance))
+				if (BlockChance > 0.f && (BlockChance >= 1.f || AIRng.FRand() < BlockChance))
 				{
 					const float DelayMin = bHasWaveConfig ? ActiveWaveConfig.ReactionDelayMin : 0.20f;
 					const float DelayMax = bHasWaveConfig ? FMath::Max(DelayMin, ActiveWaveConfig.ReactionDelayMax) : 0.34f;
-					PendingReactiveBlockTimer = FMath::Max(KINDA_SMALL_NUMBER, FMath::RandRange(DelayMin, DelayMax));
+					PendingReactiveBlockTimer = FMath::Max(KINDA_SMALL_NUMBER, AIRng.FRandRange(DelayMin, DelayMax));
 				}
 			}
 		}
@@ -484,7 +507,7 @@ void AAshenAIController::Tick(float DeltaTime)
 				EnemyCombat->StartBlock();
 				const float MinDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMin : 0.70f;
 				const float MaxDur = bHasWaveConfig ? ActiveWaveConfig.BlockDurationMax : 1.10f;
-				EnterState(EAshenDuelAIState::GuardBlock, FMath::RandRange(MinDur, MaxDur));
+				EnterState(EAshenDuelAIState::GuardBlock, AIRng.FRandRange(MinDur, MaxDur));
 				return;
 			}
 		}
@@ -525,7 +548,7 @@ void AAshenAIController::Tick(float DeltaTime)
 		bUsingNavMeshPathing = false;
 		if (Enemy->TriggerRivalEmberCast(PlayerKnight))
 		{
-			RangedCastCooldown = FMath::RandRange(3.2f, 4.6f);
+			RangedCastCooldown = AIRng.FRandRange(3.2f, 4.6f);
 			EnterState(EAshenDuelAIState::RangedCast, 1.35f);
 			return true;
 		}
@@ -574,8 +597,8 @@ void AAshenAIController::Tick(float DeltaTime)
 		{
 			StopMovement();
 			bUsingNavMeshPathing = false;
-			StrafeSign = FMath::RandBool() ? 1.f : -1.f;
-			EnterState(EAshenDuelAIState::CircleAndSpace, FMath::RandRange(0.06f, 0.18f));
+			StrafeSign = (AIRng.FRand() < 0.5f) ? 1.f : -1.f;
+			EnterState(EAshenDuelAIState::CircleAndSpace, AIRng.FRandRange(0.06f, 0.18f));
 		}
 		else
 		{
@@ -658,7 +681,7 @@ void AAshenAIController::Tick(float DeltaTime)
 		const FVector RightDir = FVector::CrossProduct(FVector::UpVector, ToEnemy).GetSafeNormal2D();
 		const FVector FlankSep = ComputeAllyFlankSeparation(Enemy, PlayerKnight);
 		const float FlankScale = (Enemy->GetEnemyRole() == EAshenEnemyRole::PackSwarmer) ? 140.f : 95.f;
-		const float CloseBias = (bHasWaveConfig && FMath::FRand() < ActiveWaveConfig.AggressiveCloseChance) ? -22.f : -8.f;
+		const float CloseBias = CircleCloseBiasCm;
 		const FVector DesiredPos = PlayerKnight->GetActorLocation()
 			+ ToEnemy * FMath::Max(105.f, IdealDuelRangeCm + CloseBias)
 			+ RightDir * (StrafeSign * 115.f)
@@ -749,16 +772,16 @@ void AAshenAIController::Tick(float DeltaTime)
 			RemainingComboHits = 0;
 			bFeintPlannedThisSwing = false;
 			bFeintedLastSwing = false;
-			AttackCooldown = FMath::RandRange(CooldownMin, CooldownMax);
-			if (PostBlockChance > 0.f && (PostBlockChance >= 1.f || FMath::FRand() < PostBlockChance))
+			AttackCooldown = AIRng.FRandRange(CooldownMin, CooldownMax);
+			if (PostBlockChance > 0.f && (PostBlockChance >= 1.f || AIRng.FRand() < PostBlockChance))
 			{
 				EnemyCombat->StartBlock();
-				EnterState(EAshenDuelAIState::GuardBlock, FMath::RandRange(BlockMin, BlockMax));
+				EnterState(EAshenDuelAIState::GuardBlock, AIRng.FRandRange(BlockMin, BlockMax));
 			}
 			else
 			{
 				StrafeSign = -StrafeSign;
-				EnterState(EAshenDuelAIState::CircleAndSpace, FMath::RandRange(CooldownMin * 0.45f, CooldownMax * 0.65f));
+				EnterState(EAshenDuelAIState::CircleAndSpace, AIRng.FRandRange(CooldownMin * 0.45f, CooldownMax * 0.65f));
 			}
 		}
 		break;
@@ -778,8 +801,8 @@ void AAshenAIController::Tick(float DeltaTime)
 			else
 			{
 				bPendingBlockCounter = false;
-				StrafeSign = FMath::RandBool() ? 1.f : -1.f;
-				EnterState(EAshenDuelAIState::CircleAndSpace, FMath::RandRange(0.18f, 0.42f));
+				StrafeSign = (AIRng.FRand() < 0.5f) ? 1.f : -1.f;
+				EnterState(EAshenDuelAIState::CircleAndSpace, AIRng.FRandRange(0.18f, 0.42f));
 			}
 		}
 		break;

@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenDungeonBuilder.h"
+#include "AshenAIController.h"
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "AshenEnemyCharacter.h"
@@ -211,6 +212,11 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 				{
 					Enemy->SetAssignedRoomIndex(Node.RoomIndex);
 					Enemy->ApplyEnemyRole(EnemySpec.Role, EnemySpec.DifficultyTier, true);
+					if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
+					{
+						const uint32 EnemySeedHash = HashCombineFast(GetTypeHash(Seed), HashCombineFast(GetTypeHash(Node.RoomIndex), GetTypeHash(SpawnedInRoom)));
+						EnemyAI->SetAISeed(static_cast<int32>(EnemySeedHash));
+					}
 					Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);
 					SpawnedEnemies.Add(Enemy);
 					SpawnedInRoom++;

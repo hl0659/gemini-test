@@ -1921,7 +1921,11 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	SetActorTransform(InitialSpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
-	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+		MoveComp->SetMovementMode(MOVE_Walking);
+	}
 
 	if (bHasWaveConfig)
 	{
