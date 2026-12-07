@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-07 — Gemini — Tier 1 Unattended Visual Harness (presets, raw metrics, pure-numpy SSIM)   (branch: infra/visual-harness-tier1)
+
+Status: Checked (5/5 self-tests + end-to-end DX12 real PIE capture + live missing-shot fail-closed probe + 23/23 logic tests + repo checks; visual sign-off & golden-ref promotion require Hayden)
+
+Changed:
+- `Config/QA/visual_harness_presets.json`: data-driven shot manifest (`01_1P_Level_Drawn`, `02_1P_LookDown60_Drawn`, `03_1P_LookDown80_Drawn`, `04_Ext_Quarter_Studio`) for `/Game/Maps/L_DungeonGym`.
+- `Source/AshenWorld/Private/Tests/AshenWorldTests.cpp` (flagged Rule-5 commit): added `AshenPIE.VisualHarnessTier1` real-PIE latent test that wipes `Saved/QA/VisualHarness`, loads `visual_harness_presets.json`, waits for Mutable warm-up, captures each preset via `FScreenshotRequest`, measures live skinned signed camera-in-body clearance (negative if inside >=14/26 rays) and `upperarm_r -> hand_r` world + camera-relative pitch delta (no invented arm threshold), and fails closed on missing bones/NaN/missing PNGs.
+- `tools/visual_harness.py` & `tools/test_visual_harness.py`: pure-numpy separable 11×11 Gaussian (`sigma=1.5`) perceptual SSIM diff engine (zero external packages beyond existing numpy + Pillow; read-only ref dir; fails closed on missing PNGs, NaN measurements, or dimension mismatch), contact sheet stitcher (`visual_harness_contact_sheet.png`), and one-page morning report generator (`visual_harness_report.md`).
+
+Checked (command → result):
+- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 5/5 checks passed (ssim_same=1.0000, ssim_noisy=0.2831, missing-shot & NaN & dim-mismatch all failed closed)`
+- `python tools/visual_harness.py --run-ue` → `[VISUAL_HARNESS] Checked - 4 presets graded, flags=0` (`Mutable=True`; `LookDown80` raw `arm-cam=+53.9 deg`, `clearance=21.20 cm`; visually inspected `Saved/QA/VisualHarness/visual_harness_contact_sheet.png`)
+- Live missing-shot probe (deleted `03_1P_LookDown80_Drawn.png` in temp copy) → `MISSING_SHOT_RC=1` (`[VISUAL_HARNESS] FAIL (1 error(s)): Missing or empty preset shot`)
+- Real 1280×720 SSIM self-check (`--ref-dir Saved/QA/VisualHarness`) → `1.0000` on all 4 shots (`SELF_SSIM_RC=0`)
+- `.\tools\run_checks.ps1` → `[TESTS] PASS (23/23)` & `python tools/check_repo.py` → `[CHECK_REPO] OK`
+
+Not checked:
+- Hayden-approved golden reference baseline comparison (no references promoted yet); fixed-exposure/pause lock against Lumen/TSR torch flicker across two separate PIE runs; widening `expected_tests.txt` to include `AshenPIE.*` (held for Hayden sign-off / Task 2 `expected_render_tests.txt`).
+
+Known problems / still broken:
+- `AshenPIE.VisualHarnessTier1` is outside `tools/expected_tests.txt` (`AshenCombat+AshenWorld` filter) until Task 2 (`infra/logic-render-split`) lands and Hayden approves adding it to `tools/expected_render_tests.txt`.
+
+Needs from Hayden:
+- Approve flagged test commit (`AshenWorldTests.cpp`), choose golden-diff SSIM tolerance (placeholder `0.95`), and confirm adding `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` after Task 2 merges.
+
+Next step:
+- Claude cold + visual review on `infra/visual-harness-tier1`; hold branch unmerged for morning sign-off.
+
+---
+
 ## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..a74d5d0)
 
 Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks + Claude cold review cleared; Hayden approved merge & rules 2026-12-06; visual weight waits for A1.5 clips)
@@ -68,35 +98,3 @@ Needs from Hayden:
 
 Next step:
 - Landed on `main` (`790961a`).
-
----
-
-## 2026-12-06 — Claude — A0 grip, poses and look-down in UE   (branch: claude/scope-cut-milestone-a, commits: c8424d2..26c72a1)
-
-Status: Checked (mechanical + PIE checks + Gemini cold review cleared); visual result needs Hayden-approved in live PIE
-
-Changed:
-- `tools/ue5_import_hand_poses.py`, `ue5_import_arming_sword.py`, `socket_contract.json`: poses, sword, socket from Blender grip.
-- `AshenAnimInstance.*`: hands copy the pose anims (new `OffhandReady`); curl table + contact solve deleted.
-- `AshenCharacter.*`: player = arming sword, free off-hand, no shield; 1P camera blends to the eye point at 30–60° down.
-- Tests (commit `5d97419`, Hayden-approved 2026-12-06; `07c20f4` socket contract Hayden-approved 2026-12-06): shield asserts off the player; A0 adds `06_1P_LookDown60` + neck-off-screen check.
-
-Checked (command → result):
-- `ue5_import_hand_poses.py` → worst bone-angle error 0.24° (wrong-pose control: 29 bones flagged)
-- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, ... 0 automation warnings/errors)`
-- `AshenPIE.A0GripAndReadability` → `Result={Success}`, shots 8/8, self_test 1cm=9.7mm / 9cm=-19.5mm, lookdown bones on screen: none
-- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=68.9, Moved=157.6cm, Mutable=True)`
-- `python tools/check_repo.py` → `OK - 608 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Left-hand mirroring and fist/relaxed poses seen in-game (no still covers them); feel of the look-down blend in motion; no MP4.
-
-Known problems / still broken:
-- 1P mid-swing shot shows no sword or hands; thumb_03_r −8.8 mm into grip (clipping accepted); enemies keep shields (removed in `claude/remove-shield`).
-- Noticed, not touched: scabbard holds the longsword; game target fails on editor-only test calls (`AshenCombatTests.cpp` 1369/1471).
-
-Needs from Hayden:
-- Live PIE look at grip, off-hand, look-down (batched after Battle Surge).
-
-Next step:
-- Merged into `claude/remove-shield` → `main` (`790961a`).
