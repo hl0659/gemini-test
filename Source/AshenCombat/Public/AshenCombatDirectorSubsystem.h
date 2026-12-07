@@ -1,0 +1,293 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "AshenEnemyArchetype.h"
+#include "AshenCombatDirectorSubsystem.generated.h"
+
+/** How a squad governs attack tokens inside UAshenCombatDirectorSubsystem. */
+UENUM(BlueprintType)
+enum class EAshenTokenPolicy : uint8
+{
+	/** Strict per-target cap (goblin packs: K/H/S per player). */
+	PerTargetPool UMETA(DisplayName = "Per-Target Pool"),
+	/** Squad-owned role budget that sequences elite attacks cleanly, still bounded by per-target caps. */
+	SquadBudget   UMETA(DisplayName = "Squad Budget")
+};
+
+/** Exact reason a token request was denied (for telemetry and fail-closed tests). */
+UENUM(BlueprintType)
+enum class EAshenTokenDenial : uint8
+{
+	None              UMETA(DisplayName = "None"),
+	PoolEmpty         UMETA(DisplayName = "Pool Empty"),
+	StartGap          UMETA(DisplayName = "Start Gap"),
+	OffScreenNoTell   UMETA(DisplayName = "Off-Screen Without Tell"),
+	NotAuthority      UMETA(DisplayName = "Not Authority"),
+	Unregistered      UMETA(DisplayName = "Unregistered"),
+	AlreadyHolding    UMETA(DisplayName = "Already Holding"),
+	YieldedToPriority UMETA(DisplayName = "Yielded To Priority")
+};
+
+/** Lightweight expiring server-only squad synergy event (never bypasses K). */
+UENUM(BlueprintType)
+enum class EAshenSquadEventKind : uint8
+{
+	RushedBackliner UMETA(DisplayName = "Rushed Backliner (Peel)"),
+	TargetOpened    UMETA(DisplayName = "Target Opened (Follow-up)")
+};
+
+/**
+ * Director tuning parameters.
+ * NOTE: K, H, S, gap, lease, and view-cone defaults are PLACEHOLDERS awaiting Hayden's PIE sign-off.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenDirectorTuning
+{
+	GENERATED_BODY()
+
+	/** PLACEHOLDER FOR HAYDEN (K): Max total simultaneous attackers per target (Light + Heavy + Special). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tokens|Placeholders", meta = (ClampMin = "1"))
+	int32 MaxConcurrentAttackers_K = 2;
+
+	/** PLACEHOLDER FOR HAYDEN (H): Max simultaneous Heavy attackers per target (always clamped <= K). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tokens|Placeholders", meta = (ClampMin = "0"))
+	int32 MaxConcurrentHeavy_H = 1;
+
+	/** PLACEHOLDER FOR HAYDEN (S): Max simultaneous Special attackers per target (always clamped <= K). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tokens|Placeholders", meta = (ClampMin = "0"))
+	int32 MaxConcurrentSpecial_S = 1;
+
+	/** Minimum time (seconds) between two attack starts on the same target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tokens|Placeholders", meta = (ClampMin = "0.0"))
+	float MinAttackStartGapSec = 0.35f;
+
+	/** Maximum token hold duration (Windup -> Active) before forced expiry (clamped <= 3.0 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tokens|Placeholders", meta = (ClampMin = "0.2", ClampMax = "3.0"))
+	float MaxTokenLeaseSec = 3.0f;
+
+	/** Maximum slot reservation age without renewal before forced reclaim (clamped <= 3.0 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Placeholders", meta = (ClampMin = "0.2", ClampMax = "3.0"))
+	float SlotLeaseTimeoutSec = 3.0f;
+
+	/** Half-angle of first-person target view cone (degrees); outside requires an off-screen tell. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Readability|Placeholders", meta = (ClampMin = "15.0", ClampMax = "90.0"))
+	float ViewHalfAngleDeg = 45.f;
+
+	/** Extra windup required when starting an attack outside the target's view cone (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Readability|Placeholders", meta = (ClampMin = "0.0"))
+	float OffScreenExtraWindupSec = 0.15f;
+
+	/** Ring anchor yaw slew limit (deg/s) so head turns do not spin the whole pack. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Placeholders", meta = (ClampMin = "10.0"))
+	float AnchorFollowMaxDegPerSec = 90.f;
+
+	/** Ring anchor yaw deadband (degrees) before the ring begins following target rotation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Placeholders", meta = (ClampMin = "0.0"))
+	float AnchorDeadbandDeg = 20.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	int32 FrontSlotCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	int32 FlankSlotCount = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	int32 RangedSlotCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	int32 WaitSlotCount = 8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	float FrontRadiusCm = 175.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	float FlankRadiusCm = 210.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	float RangedRadiusCm = 900.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots")
+	float WaitRadiusCm = 380.f;
+
+	/** Active-waiter recency window (seconds) for oldest-waiter priority (prevents idle deadlock). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairness")
+	float WaiterActiveWindowSec = 0.25f;
+
+	/** Minimum wait-time lead (seconds) for an older active waiter to preempt a newer requester. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairness")
+	float FairnessLeadSec = 0.50f;
+};
+
+/** Squad configuration (Goblin Pack vs Rival Climber Squad). */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenSquadConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad")
+	EAshenTokenPolicy Policy = EAshenTokenPolicy::PerTargetPool;
+
+	/** Squad-wide concurrent attacker cap (used when Policy == SquadBudget). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "1"))
+	int32 MaxConcurrentAttackers = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 MaxConcurrentHeavy = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 MaxConcurrentSpecial = 1;
+};
+
+/** Snapshot telemetry emitted by UAshenCombatDirectorSubsystem for soak tests and debugging. */
+struct ASHENCOMBAT_API FAshenDirectorStats
+{
+	int32 TotalGrants = 0;
+	int32 TotalDenials = 0;
+	int32 DenialsByReason[8] = { 0 };
+	int32 ExpiredTokenLeases = 0;
+	int32 ExpiredSlotLeases = 0;
+	int32 PeakTotalAcrossAllTargets = 0;
+	double MinObservedStartGapSec = TNumericLimits<double>::Max();
+	TMap<TObjectKey<AActor>, int32> PeakConcurrentByTarget;
+	TMap<TObjectKey<AActor>, int32> PeakHeavyByTarget;
+	TMap<TObjectKey<AActor>, int32> PeakSpecialByTarget;
+};
+
+/**
+ * Server-only, co-op-ready Combat Director subsystem (Phase 3 foundation; NOT wired into legacy AAshenAIController yet).
+ * Coordinates per-target spatial rings (Front/Flank/Ranged/Wait), Light/Heavy/Special token pools capped under K,
+ * minimum attack-start spacing, off-screen readability tax, oldest-waiter fairness, and automatic lease expiry.
+ */
+UCLASS()
+class ASHENCOMBAT_API UAshenCombatDirectorSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	void SetTuning(const FAshenDirectorTuning& InTuning);
+	const FAshenDirectorTuning& GetTuning() const { return Tuning; }
+
+	/** Registers or updates a squad policy (Goblin Pack vs Rival Squad). */
+	bool RegisterSquad(FName SquadId, const FAshenSquadConfig& Config);
+
+	/** Registers an AI agent with its archetype and optional squad id. */
+	bool RegisterAgent(AActor* Agent, const UAshenEnemyArchetype* Archetype, FName SquadId = NAME_None);
+	void UnregisterAgent(AActor* Agent);
+
+	/** Publishes a short-lived squad synergy event (Peel / OpeningWindow). Never bypasses K. */
+	bool PublishSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor* SubjectActor, AActor* TargetActor, float DurationSec = 1.2f);
+
+	/** Claims or renews a role-appropriate slot on Target's ring (Wait-ring overflow guarantees a slot). */
+	int32 RequestSlot(AActor* Agent, AActor* Target);
+	bool GetSlotWorldLocation(AActor* Target, int32 SlotIndex, FVector& OutWorldLocation, EAshenSlotKind* OutKind = nullptr) const;
+	void ReleaseSlot(AActor* Agent, AActor* Target);
+
+	/**
+	 * Requests an attack token (held from Windup -> Active) against Target.
+	 * Returns non-zero handle on grant, or 0 on denial with OutDenial populated.
+	 */
+	uint32 RequestToken(AActor* Agent, AActor* Target, EAshenTokenKind Kind, bool bHasOffScreenTell, EAshenTokenDenial& OutDenial);
+	bool ReleaseToken(uint32 LeaseHandle);
+
+	/** Query helpers for tests and future StateTree evaluators. */
+	int32 GetActiveTokenCountForTarget(AActor* Target) const;
+	int32 GetActiveTokenCountForTargetByKind(AActor* Target, EAshenTokenKind Kind) const;
+	int32 GetActiveTokenCountForSquad(FName SquadId) const;
+	int32 GetTotalActiveTokenCount() const { return ActiveLeases.Num(); }
+	double GetOldestActiveLeaseAgeSec() const;
+	int32 GetSlotOccupantCount(AActor* Target) const;
+	bool HasDuplicateSlotOccupants(AActor* Target) const;
+	const FAshenDirectorStats& GetStats() const { return Stats; }
+	void ResetStats();
+
+private:
+	struct FRingSlot
+	{
+		EAshenSlotKind Kind = EAshenSlotKind::Wait;
+		float LocalYawDeg = 0.f;
+		float RadiusCm = 380.f;
+		TWeakObjectPtr<AActor> Occupant;
+		double LastRenewTime = 0.0;
+	};
+
+	struct FTargetRing
+	{
+		TWeakObjectPtr<AActor> Target;
+		float AnchorYawDeg = 0.f;
+		bool bAnchorInitialized = false;
+		TArray<FRingSlot> Slots;
+		int32 InUse[3] = { 0, 0, 0 };
+		double LastAttackStartTime = -1000.0;
+	};
+
+	struct FAgentRecord
+	{
+		TWeakObjectPtr<AActor> Agent;
+		TWeakObjectPtr<const UAshenEnemyArchetype> Archetype;
+		FName SquadId = NAME_None;
+		double WaitingSinceTime = -1.0;
+		double LastRequestTime = -1.0;
+		TObjectKey<AActor> WaitingTargetKey;
+		EAshenTokenKind WaitingKind = EAshenTokenKind::Light;
+	};
+
+	struct FSquadEvent
+	{
+		EAshenSquadEventKind Kind = EAshenSquadEventKind::TargetOpened;
+		TWeakObjectPtr<AActor> SubjectActor;
+		TWeakObjectPtr<AActor> TargetActor;
+		double ExpireTime = 0.0;
+	};
+
+	struct FSquadState
+	{
+		FAshenSquadConfig Config;
+		int32 InUse[3] = { 0, 0, 0 };
+		TArray<FSquadEvent> Events;
+	};
+
+	struct FTokenLease
+	{
+		uint32 Handle = 0;
+		TWeakObjectPtr<AActor> Agent;
+		TWeakObjectPtr<AActor> Target;
+		TObjectKey<AActor> TargetKey;
+		FName SquadId = NAME_None;
+		EAshenTokenKind Kind = EAshenTokenKind::Light;
+		double GrantTime = 0.0;
+		double ExpireTime = 0.0;
+	};
+
+	bool EnsureServerAuthority(const TCHAR* CallerName) const;
+	double GetDirectorTimeSec() const;
+	FTargetRing& FindOrCreateRing(AActor* Target);
+	void BuildDefaultSlotsForRing(FTargetRing& Ring) const;
+	int32 AppendOverflowWaitSlot(FTargetRing& Ring) const;
+	void CleanupExpiredAndDead(double Now);
+	void ReleaseLeaseInternal(int32 LeaseIndex, bool bExpired);
+	bool HasPriorityEventForAgent(const FAgentRecord& Record, AActor* Target, double Now) const;
+	AActor* FindRushedBacklinerForSquad(FName SquadId, AActor* Target, double Now) const;
+	bool CanAcceptKindForTarget(const FTargetRing& Ring, EAshenTokenKind Kind) const;
+	bool CanAcceptKindForSquad(const FSquadState& Squad, EAshenTokenKind Kind) const;
+	void RecordDenial(EAshenTokenDenial Reason, EAshenTokenDenial& OutDenial);
+
+	UPROPERTY()
+	FAshenDirectorTuning Tuning;
+
+	bool bDisabledOnClient = false;
+	uint32 NextLeaseHandle = 1;
+
+	TMap<TObjectKey<AActor>, FTargetRing> TargetRings;
+	TMap<TObjectKey<AActor>, FAgentRecord> RegisteredAgents;
+	TMap<FName, FSquadState> Squads;
+	TArray<FTokenLease> ActiveLeases;
+	FAshenDirectorStats Stats;
+};
