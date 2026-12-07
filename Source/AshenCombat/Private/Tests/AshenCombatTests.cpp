@@ -1321,17 +1321,17 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// 1. Unified 1P Full-Body: John's single body mesh holds weapon & shield on canonical sockets at 1:1 scale
+	// 1. Unified 1P Full-Body: John's single body mesh holds the arming sword on weapon_r_socket at 1:1 scale;
+	//    Milestone A player has a free off-hand, so no shield mesh (docs/SCOPE_DECISIONS.md).
 	TestNotNull(TEXT("Player body mesh loaded"), Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr);
 	TestNotNull(TEXT("Unified WeaponMeshComp valid"), Knight->GetWeaponMeshComp());
-	TestNotNull(TEXT("Unified ShieldMeshComp valid"), Knight->GetShieldMeshComp());
-	if (Knight->GetWeaponMeshComp() && Knight->GetShieldMeshComp())
+	if (Knight->GetWeaponMeshComp())
 	{
 		TestEqual(TEXT("Weapon attached to canonical weapon_r_socket"), Knight->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
-		TestEqual(TEXT("Shield attached to canonical shield_hand_l_socket"), Knight->GetShieldMeshComp()->GetAttachSocketName(), FName(TEXT("shield_hand_l_socket")));
 		TestTrue(TEXT("Weapon scale is 1.0"), Knight->GetWeaponMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
-		TestTrue(TEXT("Shield scale is 1.0 (no 0.86 hack)"), Knight->GetShieldMeshComp()->GetRelativeScale3D().Equals(FVector(1.0f), 0.01f));
+		TestEqual(TEXT("Player weapon mesh is the arming sword"), GetNameSafe(Knight->GetWeaponMeshComp()->GetStaticMesh()), FString(TEXT("SM_Weapon_ArmingSword_01")));
 	}
+	TestTrue(TEXT("Player has no shield mesh"), !Knight->GetShieldMeshComp() || Knight->GetShieldMeshComp()->GetStaticMesh() == nullptr);
 
 	// 2. Pillar 2 60 FPS Animations + ShieldBash override on H1 & Push
 	const UWeaponDataAsset* Weapon = Knight->GetCombatComponent() ? Knight->GetCombatComponent()->GetEquippedWeapon() : nullptr;
@@ -1783,8 +1783,8 @@ bool FAshenJohnStep2LocomotionAndHandPosesTest::RunTest(const FString& Parameter
 		JohnAnim->UpdateDirectionalLocomotion(640.f, 0.f, 220.f, 430.f, 660.f);
 		TestTrue(TEXT("Sprint forward selects Sprint_Loop_F"), JohnAnim->GetCurrentMoveAnim() && JohnAnim->GetCurrentMoveAnim()->GetName().Contains(TEXT("Sprint_Loop_F")));
 
-		// Verify 30-finger Hand Pose layer state transitions (armed default -> ShieldGrip/SwordGrip; sheathed -> RelaxedOpen)
-		TestEqual(TEXT("Player armed defaults to ShieldGrip left hand"), JohnAnim->GetLeftHandPose(), EAshenHandPose::ShieldGrip);
+		// Hand pose layer state (armed default -> OffhandReady/SwordGrip, no shield in Milestone A; sheathed -> RelaxedOpen)
+		TestEqual(TEXT("Player armed defaults to free off-hand (OffhandReady) left hand"), JohnAnim->GetLeftHandPose(), EAshenHandPose::OffhandReady);
 		TestEqual(TEXT("Player armed defaults to SwordGrip right hand"), JohnAnim->GetRightHandPose(), EAshenHandPose::SwordGrip);
 
 		JohnAnim->SetHandPoses(EAshenHandPose::RelaxedOpen, EAshenHandPose::RelaxedOpen, 1.0f);

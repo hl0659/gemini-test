@@ -2186,10 +2186,11 @@ namespace AshenPIETestInternal
 	 * Real DX12 PIE A0 Character Readability, Mutable Twist-Bone, and Phase 1 Grip SDF Measurement.
 	 * Runs on /Game/Maps/L_DungeonGym (real game lighting & exposure, real AAshenCharacter, Mutable on):
 	 *   1) Verifies ABP_Body_PostProcess & forearm twist rotation under Mutable.
-	 *   2) Measures Phase 1 finger-capsule signed distances (mm) to sword grip/crossguard & shield handle
+	 *   2) Measures Phase 1 finger-capsule signed distances (mm) to the sword grip/crossguard
 	 *      across all armed A_John_Combat_* clips.
 	 *   3) Runs the permanent socket-offset fail self-test (proving the detector catches a shifted socket).
-	 *   4) Captures 6 real game-lighting PIE shots (3x 1P gameplay camera + 3x external inspection cameras).
+	 *   4) Captures 7 real game-lighting PIE shots (5x 1P gameplay camera incl. look-down 60 deg + 2x external cameras)
+	 *      and checks the look-down camera stays outside the body (no neck/head bone on screen).
 	 */
 	class FAshenA0GripAndReadabilityCommand : public IAutomationLatentCommand
 	{
@@ -2291,19 +2292,16 @@ namespace AshenPIETestInternal
 				Test->TestTrue(TEXT("A0: Mutable runtime active"), bMutableActive);
 				Test->TestTrue(TEXT("A0: ABP_Body_PostProcess active under Mutable"), bPostProcessActive);
 
-				// Grip contact solve: runtime grip shapes must equal socket_contract.json, and both grips must resolve
-				// on John (otherwise fingers silently fall back to fixed curls).
+				// Runtime sword grip shape must equal socket_contract.json, and the sword grip must resolve on John.
 				auto VecEq = [](const FVector& A, const FVector& B) { return A.Equals(B, 0.01); };
 				Test->TestTrue(TEXT("A0: UAshenAnimInstance sword grip shape matches socket_contract.json"),
 					VecEq(AnimInst->SwordGripStartCm, Contract.GripStartCm) && VecEq(AnimInst->SwordGripEndCm, Contract.GripEndCm)
 					&& FMath::IsNearlyEqual(AnimInst->SwordGripRadiusCm, Contract.GripRadiusCm, 0.01f));
-				Test->TestTrue(TEXT("A0: UAshenAnimInstance shield grip shape matches socket_contract.json"),
-					VecEq(AnimInst->ShieldGripStartCm, Contract.ShieldStartCm) && VecEq(AnimInst->ShieldGripEndCm, Contract.ShieldEndCm)
-					&& FMath::IsNearlyEqual(AnimInst->ShieldGripRadiusCm, Contract.ShieldRadiusCm, 0.01f));
 				Test->TestTrue(TEXT("A0: finger capsule radius matches socket_contract.json"),
 					FMath::IsNearlyEqual(AnimInst->FingerCapsuleRadiusCm, Contract.FingerRadiusCm, 0.01f));
 				Test->TestTrue(TEXT("A0: right-hand sword grip contact resolved (weapon_r_socket on hand_r)"), AnimInst->GetGripContact(false).bValid);
-				Test->TestTrue(TEXT("A0: left-hand shield grip contact resolved (shield_hand_l_socket on hand_l)"), AnimInst->GetGripContact(true).bValid);
+				// Milestone A player has no shield (docs/SCOPE_DECISIONS.md): the left hand is a free off-hand, no grip contact.
+				Test->TestTrue(TEXT("A0: player carries no off-hand shield"), !Weapon->bHasOffhandShield);
 
 				static const TCHAR* RightFingers[] = {
 					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
@@ -2311,13 +2309,6 @@ namespace AshenPIETestInternal
 					TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
 					TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r"),
 					TEXT("thumb_01_r"), TEXT("thumb_02_r"), TEXT("thumb_03_r")
-				};
-				static const TCHAR* LeftFingers[] = {
-					TEXT("index_01_l"), TEXT("index_02_l"), TEXT("index_03_l"),
-					TEXT("middle_01_l"), TEXT("middle_02_l"), TEXT("middle_03_l"),
-					TEXT("ring_01_l"), TEXT("ring_02_l"), TEXT("ring_03_l"),
-					TEXT("pinky_01_l"), TEXT("pinky_02_l"), TEXT("pinky_03_l"),
-					TEXT("thumb_01_l"), TEXT("thumb_02_l"), TEXT("thumb_03_l")
 				};
 				const TSoftObjectPtr<UAnimSequence>* ClipSlots[] = {
 					&Weapon->AnimIdle, &Weapon->AnimSlashRight, &Weapon->AnimSlashLeft,
@@ -2343,16 +2334,13 @@ namespace AshenPIETestInternal
 					CheckSide(TEXT("lowerarm_r"), TEXT("lowerarm_twist_02_r"));
 				};
 
-				auto EvaluatePoseGrip = [&](const FTransform& WeapXf, const FTransform& ShldXf,
+				auto EvaluatePoseGrip = [&](const FTransform& WeapXf,
 					float& OutMinGuardMm, FString& OutWorstGuardFinger,
-					float& OutMinGripMm, float& OutMaxGripMm, FString& OutWorstGripFinger,
-					float& OutMinShieldMm, float& OutMaxShieldMm, FString& OutWorstShieldFinger)
+					float& OutMinGripMm, float& OutMaxGripMm, FString& OutWorstGripFinger)
 				{
 					OutMinGuardMm = FLT_MAX;
 					OutMinGripMm = FLT_MAX;
 					OutMaxGripMm = -FLT_MAX;
-					OutMinShieldMm = FLT_MAX;
-					OutMaxShieldMm = -FLT_MAX;
 
 					for (const TCHAR* FNameStr : RightFingers)
 					{
@@ -2369,20 +2357,6 @@ namespace AshenPIETestInternal
 							if (GripMm < OutMinGripMm) { OutMinGripMm = GripMm; OutWorstGripFinger = FNameStr; }
 							// max_grip = how far a wrapping finger floats off the grip ("not squeezing"); thumb excluded
 							if (!S.StartsWith(TEXT("thumb")) && GripMm > OutMaxGripMm) { OutMaxGripMm = GripMm; }
-						}
-					}
-					for (const TCHAR* FNameStr : LeftFingers)
-					{
-						const FName BoneN(FNameStr);
-						if (BodyM->GetBoneIndex(BoneN) == INDEX_NONE) { continue; }
-						const FVector WorldP = BodyM->GetBoneLocation(BoneN, EBoneSpaces::WorldSpace);
-						const FVector LocalP = ShldXf.InverseTransformPosition(WorldP);
-						const FString S(FNameStr);
-						if (S.Contains(TEXT("_02_")) || S.Contains(TEXT("_03_")))
-						{
-							const float ShldMm = SignedDistPointToCylinderMm(LocalP, Contract.ShieldStartCm, Contract.ShieldEndCm, Contract.ShieldRadiusCm, Contract.FingerRadiusCm);
-							if (ShldMm < OutMinShieldMm) { OutMinShieldMm = ShldMm; OutWorstShieldFinger = FNameStr; }
-							if (!S.StartsWith(TEXT("thumb")) && ShldMm > OutMaxShieldMm) { OutMaxShieldMm = ShldMm; }
 						}
 					}
 				};
@@ -2405,8 +2379,7 @@ namespace AshenPIETestInternal
 						continue;
 					}
 					float ClipMinGuard = FLT_MAX, ClipMinGrip = FLT_MAX, ClipMaxGrip = -FLT_MAX;
-					float ClipMinShld = FLT_MAX, ClipMaxShld = -FLT_MAX;
-					FString WorstGuardF, WorstGripF, WorstShldF;
+					FString WorstGuardF, WorstGripF;
 
 					for (float Frac : SampleFracs)
 					{
@@ -2417,52 +2390,38 @@ namespace AshenPIETestInternal
 						MeasureTwist();
 
 						const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
-						const FTransform ShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
-						float gMm, rMin, rMax, sMin, sMax;
-						FString gF, rF, sF;
-						EvaluatePoseGrip(WeapXf, ShldXf, gMm, gF, rMin, rMax, rF, sMin, sMax, sF);
+						float gMm, rMin, rMax;
+						FString gF, rF;
+						EvaluatePoseGrip(WeapXf, gMm, gF, rMin, rMax, rF);
 
 						if (gMm < ClipMinGuard) { ClipMinGuard = gMm; WorstGuardF = gF; }
 						if (rMin < ClipMinGrip) { ClipMinGrip = rMin; WorstGripF = rF; }
 						ClipMaxGrip = FMath::Max(ClipMaxGrip, rMax);
-						if (sMin < ClipMinShld) { ClipMinShld = sMin; WorstShldF = sF; }
-						ClipMaxShld = FMath::Max(ClipMaxShld, sMax);
 					}
 
 					if (!bSelfTestRan)
 					{
 						bSelfTestRan = true;
 						const FTransform BaseWeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
-						const FTransform BaseShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 						const FTransform Shift1CmXf = FTransform(FVector(0.f, 0.f, -1.0f)) * BaseWeapXf;
 						const FTransform Shift9CmXf = FTransform(FVector(0.f, 0.f, -9.0f)) * BaseWeapXf;
-						float baseGuard = 0.f, s1Guard = 0.f, s9Guard = 0.f, d1, d2, baseShld = 0.f, d4;
-						FString baseF, s1F, s9F, df1, baseShldF;
-						EvaluatePoseGrip(BaseWeapXf, BaseShldXf, baseGuard, baseF, d1, d2, df1, baseShld, d4, baseShldF);
-						EvaluatePoseGrip(Shift1CmXf, BaseShldXf, s1Guard, s1F, d1, d2, df1, d4, d4, df1);
-						EvaluatePoseGrip(Shift9CmXf, BaseShldXf, s9Guard, s9F, d1, d2, df1, d4, d4, df1);
-
-						// A0 Review #4: Assert a 1 cm offset on shield_hand_l_socket (baseline +1.0 mm) crosses the < 0.0 mm threshold on the expected finger!
-						const FVector WorstFingerW = BodyM->GetBoneLocation(FName(*baseShldF), EBoneSpaces::WorldSpace);
-						const FVector ShiftTowardFingerW = (WorstFingerW - BaseShldXf.GetLocation()).GetSafeNormal() * 1.0f;
-						FTransform Shift1CmShldXf = BaseShldXf;
-						Shift1CmShldXf.AddToTranslation(ShiftTowardFingerW);
-						float s1Shld = 0.f, d5, d6, d7, d8;
-						FString df2, df3, s1ShldF;
-						EvaluatePoseGrip(BaseWeapXf, Shift1CmShldXf, d5, df2, d6, d7, df3, s1Shld, d8, s1ShldF);
+						float baseGuard = 0.f, s1Guard = 0.f, s9Guard = 0.f, d1, d2;
+						FString baseF, s1F, s9F, df1;
+						EvaluatePoseGrip(BaseWeapXf, baseGuard, baseF, d1, d2, df1);
+						EvaluatePoseGrip(Shift1CmXf, s1Guard, s1F, d1, d2, df1);
+						EvaluatePoseGrip(Shift9CmXf, s9Guard, s9F, d1, d2, df1);
 
 						SelfTestDelta1CmMm = baseGuard - s1Guard;
 						SelfTestShift5CmGuardMm = s9Guard;
-						SelfTestFiredFinger = s1ShldF;
-						const bool bShield1CmCrossed = (baseShld >= 0.0f) && (s1Shld < 0.0f);
-						bSelfTestPassed = (SelfTestDelta1CmMm > 5.0f) && (SelfTestShift5CmGuardMm < 0.0f) && bShield1CmCrossed;
-						Test->TestTrue(FString::Printf(TEXT("A0 Self-Test: 1cm weapon shift delta=%.1fmm (>5mm), 9cm guard=%.1fmm (<0), 1cm shield shift crosses 0mm (%.1fmm -> %.1fmm on %s)"),
-							SelfTestDelta1CmMm, SelfTestShift5CmGuardMm, baseShld, s1Shld, *s1ShldF), bSelfTestPassed);
+						SelfTestFiredFinger = s9F;
+						bSelfTestPassed = (SelfTestDelta1CmMm > 5.0f) && (SelfTestShift5CmGuardMm < 0.0f);
+						Test->TestTrue(FString::Printf(TEXT("A0 Self-Test: 1cm weapon shift delta=%.1fmm (>5mm), 9cm guard=%.1fmm (<0) on %s"),
+							SelfTestDelta1CmMm, SelfTestShift5CmGuardMm, *s9F), bSelfTestPassed);
 					}
 
 					FString ClipLine = FString::Printf(
-						TEXT("    {\"clip\":\"%s\",\"min_guard_mm\":%.1f,\"worst_guard_finger\":\"%s\",\"min_grip_mm\":%.1f,\"max_grip_mm\":%.1f,\"worst_grip_finger\":\"%s\",\"min_shield_mm\":%.1f,\"max_shield_mm\":%.1f,\"worst_shield_finger\":\"%s\"}"),
-						*Seq->GetName(), ClipMinGuard, *WorstGuardF, ClipMinGrip, ClipMaxGrip, *WorstGripF, ClipMinShld, ClipMaxShld, *WorstShldF);
+						TEXT("    {\"clip\":\"%s\",\"min_guard_mm\":%.1f,\"worst_guard_finger\":\"%s\",\"min_grip_mm\":%.1f,\"max_grip_mm\":%.1f,\"worst_grip_finger\":\"%s\"}"),
+						*Seq->GetName(), ClipMinGuard, *WorstGuardF, ClipMinGrip, ClipMaxGrip, *WorstGripF);
 					ClipJsonLines.Add(ClipLine);
 					UE_LOG(LogTemp, Display, TEXT("[A0_GRIP] %s"), *ClipLine);
 				}
@@ -2523,16 +2482,15 @@ namespace AshenPIETestInternal
 				PC->GetViewportSize(VX, VY);
 				if (VX <= 0 || VY <= 0) { return; }
 				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
-				const FTransform ShldXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
 				const FVector HiltW     = WeapXf.GetLocation();
 				const FVector BladeMidW = WeapXf.TransformPosition(FVector(0.f, 0.f, 45.f));
 				const FVector BladeTipW = WeapXf.TransformPosition(FVector(0.f, 0.f, 90.f));
-				const FVector ShieldCtrW = ShldXf.TransformPosition(FVector(0.f, 0.f, 10.f));
-				FVector2D SHilt, SBladeMid, SBladeTip, SShield;
+				const FVector OffHandW  = BodyM->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace);
+				FVector2D SHilt, SBladeMid, SBladeTip, SOffHand;
 				const bool bH  = PC->ProjectWorldLocationToScreen(HiltW, SHilt, true);
 				const bool bBM = PC->ProjectWorldLocationToScreen(BladeMidW, SBladeMid, true);
 				const bool bBT = PC->ProjectWorldLocationToScreen(BladeTipW, SBladeTip, true);
-				const bool bSH = PC->ProjectWorldLocationToScreen(ShieldCtrW, SShield, true);
+				const bool bOH = PC->ProjectWorldLocationToScreen(OffHandW, SOffHand, true);
 				auto InBounds = [&](bool bOk, const FVector2D& P) { return bOk && P.X >= 0.f && P.X <= VX && P.Y >= 0.f && P.Y <= VY; };
 
 				// Claude presentation metrics (CLAUDE_NOTE_1P_GRIP_PRESENTATION.md):
@@ -2555,11 +2513,11 @@ namespace AshenPIETestInternal
 				const FVector ClosestOnAxis = FMath::ClosestPointOnSegment(PalmCtrW, GripA, GripB);
 				const float GripDepthCm = FVector::Dist(PalmCtrW, ClosestOnAxis);
 
-				UE_LOG(LogTemp, Display, TEXT("[A0_1P_FRAME] %s: BladeMid=(%.2f,%.2f,on=%d) BladeTip=(%.2f,%.2f,on=%d) Shield=(%.2f,%.2f,on=%d) | palm_facing_cam=%.2f (target<-0.3) blade_lean_inward=%d (dx=%.3f) grip_depth_cm=%.2f"),
+				UE_LOG(LogTemp, Display, TEXT("[A0_1P_FRAME] %s: BladeMid=(%.2f,%.2f,on=%d) BladeTip=(%.2f,%.2f,on=%d) OffHand=(%.2f,%.2f,on=%d) | palm_facing_cam=%.2f (target<-0.3) blade_lean_inward=%d (dx=%.3f) grip_depth_cm=%.2f"),
 					Label,
 					SBladeMid.X / VX, SBladeMid.Y / VY, InBounds(bBM, SBladeMid) ? 1 : 0,
 					SBladeTip.X / VX, SBladeTip.Y / VY, InBounds(bBT, SBladeTip) ? 1 : 0,
-					SShield.X / VX, SShield.Y / VY, InBounds(bSH, SShield) ? 1 : 0,
+					SOffHand.X / VX, SOffHand.Y / VY, InBounds(bOH, SOffHand) ? 1 : 0,
 					PalmFacingCam, bBladeLeanInward ? 1 : 0, BladeScreenDx, GripDepthCm);
 			};
 			auto AimExternal = [&](const FVector& CamPos, const FVector& LookAt, float Fov = 38.f)
@@ -2622,7 +2580,7 @@ namespace AshenPIETestInternal
 			}
 			else if (TickCount == 51) { Log1PFraming(TEXT("SlashMid")); Snap(TEXT("02_1P_SlashMid_GameLight.png")); }
 
-			// Shot 3: 1P Gameplay Camera — Real Raised Shield Block (RMB hold -> BlockIdle)
+			// Shot 3: 1P Gameplay Camera — Real Sword Block (RMB hold -> BlockIdle)
 			else if (TickCount == 62)
 			{
 				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
@@ -2671,20 +2629,49 @@ namespace AshenPIETestInternal
 			}
 			else if (TickCount == 81) { Snap(TEXT("05_Ext_RightHandSwordGrip_Lit.png")); }
 
-			// Shot 6: External Lit Close-Up — Left Gloved Hand on Shield Handle (shield_hand_l_socket)
+			// Shot 6: 1P Gameplay Camera — Look Down 60 deg, weapon drawn. The camera must stay outside the body:
+			// the neck/collar bones may not project onto the screen (before the A0 fix the view looked into the collar).
 			else if (TickCount == 84)
 			{
-				const FTransform ShXf = BodyM->GetSocketTransform(TEXT("shield_hand_l_socket"), RTS_World);
-				const FVector P = ShXf.GetLocation();
-				const FVector RearDir = ShXf.GetUnitAxis(EAxis::Y);
-				const FVector UpDir   = ShXf.GetUnitAxis(EAxis::Z);
-				const FVector ArmDir  = ShXf.GetUnitAxis(EAxis::X);
-				AimExternal(P + RearDir * 38.f + UpDir * 16.f + ArmDir * 20.f, P + RearDir * 3.f, 36.f);
+				BodyM->bPauseAnims = false;
+				if (InspectFillLight.IsValid()) { InspectFillLight->DestroyComponent(); InspectFillLight = nullptr; }
+				PC->SetViewTarget(PlayerChar.Get());
+				FRotator CurRot = PC->GetControlRotation();
+				CurRot.Pitch = -60.f;
+				PC->SetControlRotation(CurRot);
 			}
-			else if (TickCount == 87) { Snap(TEXT("06_Ext_LeftHandShieldGrip_Lit.png")); BodyM->bPauseAnims = false; }
+			else if (TickCount == 96)
+			{
+				FVector CamLoc;
+				FRotator CamRot;
+				PC->GetPlayerViewPoint(CamLoc, CamRot);
+				int32 VX = 0, VY = 0;
+				PC->GetViewportSize(VX, VY);
+				LookDownPitchDeg = FRotator::NormalizeAxis(CamRot.Pitch);
+				static const TCHAR* CollarBones[] = { TEXT("neck_01"), TEXT("neck_02"), TEXT("head") };
+				for (const TCHAR* BoneStr : CollarBones)
+				{
+					if (BodyM->GetBoneIndex(BoneStr) == INDEX_NONE)
+					{
+						Test->AddError(FString::Printf(TEXT("A0 LookDown: missing bone %s"), BoneStr));
+						continue;
+					}
+					FVector2D Scr;
+					const bool bFront = PC->ProjectWorldLocationToScreen(BodyM->GetBoneLocation(BoneStr, EBoneSpaces::WorldSpace), Scr, true);
+					if (bFront && Scr.X >= 0.f && Scr.X <= VX && Scr.Y >= 0.f && Scr.Y <= VY)
+					{
+						LookDownBonesOnScreen.Add(BoneStr);
+					}
+				}
+				Test->TestTrue(FString::Printf(TEXT("A0 LookDown: view pitch %.1f deg is <= -55"), LookDownPitchDeg), LookDownPitchDeg <= -55.f);
+				Test->TestTrue(FString::Printf(TEXT("A0 LookDown: no neck/head bone on screen at 60 deg down (on screen: [%s])"),
+					*FString::Join(LookDownBonesOnScreen, TEXT(","))), LookDownBonesOnScreen.Num() == 0);
+				Log1PFraming(TEXT("LookDown60"));
+				Snap(TEXT("06_1P_LookDown60_GameLight.png"));
+			}
 
 			// Finalize report & verify all shots exist on disk (fail-closed!)
-			else if (TickCount >= 92)
+			else if (TickCount >= 102)
 			{
 				int32 MissingShots = 0;
 				for (const FString& ShotPath : ExpectedShots)
@@ -2708,6 +2695,8 @@ namespace AshenPIETestInternal
 					TEXT("  \"self_test_1cm_delta_mm\": %.1f,\n")
 					TEXT("  \"self_test_5cm_guard_mm\": %.1f,\n")
 					TEXT("  \"self_test_fired_finger\": \"%s\",\n")
+					TEXT("  \"lookdown_pitch_deg\": %.1f,\n")
+					TEXT("  \"lookdown_bones_on_screen\": \"%s\",\n")
 					TEXT("  \"shots_expected\": %d,\n")
 					TEXT("  \"shots_missing\": %d,\n")
 					TEXT("  \"clips\": [\n%s\n  ]\n")
@@ -2720,6 +2709,8 @@ namespace AshenPIETestInternal
 					SelfTestDelta1CmMm,
 					SelfTestShift5CmGuardMm,
 					*SelfTestFiredFinger,
+					LookDownPitchDeg,
+					*FString::Join(LookDownBonesOnScreen, TEXT(",")),
 					ExpectedShots.Num(),
 					MissingShots,
 					*FString::Join(ClipJsonLines, TEXT(",\n")));
@@ -2747,6 +2738,8 @@ namespace AshenPIETestInternal
 		float SelfTestDelta1CmMm = 0.f;
 		float SelfTestShift5CmGuardMm = 0.f;
 		FString SelfTestFiredFinger;
+		float LookDownPitchDeg = 0.f;
+		TArray<FString> LookDownBonesOnScreen;
 		int32 WaitTicks = 0;
 		int32 TickCount = 0;
 		FString ShotDir;
