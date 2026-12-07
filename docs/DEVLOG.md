@@ -30,7 +30,7 @@ Known problems / still broken:
 - Kept per Hayden: shield mesh, `build_knight_shield.py`, `shield_*` sockets, `ShieldGrip` pose, `MS_Ashen_ShieldBash`.
 
 Needs from Hayden:
-- Sign-off on flagged test commit bdf3d86; live PIE try of H1 sweep, Push (RMB+LMB) and Kick (Q).
+- Live PIE try of H1 sweep, Push (RMB+LMB) and Kick (Q). (Flagged test commit bdf3d86: Hayden-approved 2026-12-06.)
 
 Next step:
 - A1.5: author the 1P kick and push clips.
