@@ -43,8 +43,8 @@ One one-handed sword, first person only, so the early gates test melee feel and 
   high, shin tucked) → straighten almost fully at the knee (≤15° bend) & pelvis forward push inside the `0.18–0.30 s`
   Active window (`0.12 s` active + `0.45 s` recovery, total `0.75 s`, weighted hold + retract); locks out sword swings
   until complete. **1P visibility (Hayden, 2026-12-07):** hybrid — keep leg near top of belly/sternum (`~1.30–1.34 m`)
-  + local-only `~6–8°` 1P camera pitch dip via `CameraPunchPitch` so the boot rises cleanly into lower-center view
-  without kicking over goblins. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the earlier
+  + local-only `~6–8°` 1P camera pitch dip (`7.5°` in `AAshenCharacter::CalcCamera` via `ComputeKickCameraPitchDipDeg`)
+  so the boot rises cleanly into lower-center view without kicking over goblins. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the earlier
   Shield Charge) — low STR guard-breaks weak-enough opponents; high STR delivers ragdoll knockback/launch.
   **Battle surge (E)** — clean damaging melee hits (capped at once per swing, not Push), blocks and parries build a
   server-authoritative meter (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword

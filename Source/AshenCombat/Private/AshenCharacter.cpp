@@ -370,7 +370,8 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		}
 		else if (AttackVector == EAshenAttackVector::Kick)
 		{
-			CameraPunchPitch = -KickCameraPitchDipDeg;
+			// Local-only Kick pitch dip is applied deterministically in CalcCamera (ComputeKickCameraPitchDipDeg),
+			// not via CameraPunchPitch, so wiring CameraPunchPitch later cannot double-apply the dip.
 			CameraPunchRoll = -1.0f;
 		}
 	}
@@ -1333,10 +1334,30 @@ void AAshenCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	Super::CalcCamera(DeltaTime, OutResult);
 	if (FirstPersonCamera && FirstPersonCamera->IsActive())
 	{
-		const float DipDeg = ComputeKickCameraPitchDipDeg();
-		if (DipDeg > KINDA_SMALL_NUMBER)
+		const float TargetDip = ComputeKickCameraPitchDipDeg();
+		if (TargetDip > KINDA_SMALL_NUMBER)
 		{
-			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch - DipDeg, -89.f, 89.f);
+			// Track the authored smoothstep curve directly while Anim1P_Kick is driving.
+			SmoothedKickCameraPitchDipDeg = TargetDip;
+		}
+		else if (!IsLocalFirstPersonViewer())
+		{
+			SmoothedKickCameraPitchDipDeg = 0.f;
+		}
+		else if (SmoothedKickCameraPitchDipDeg > KINDA_SMALL_NUMBER)
+		{
+			// If Kick is interrupted mid-dip (e.g. hit reaction), ease smoothly back to 0 instead of snapping in 1 frame.
+			const float ClampedDt = FMath::Clamp(DeltaTime, 0.001f, 0.05f);
+			SmoothedKickCameraPitchDipDeg = FMath::FInterpTo(SmoothedKickCameraPitchDipDeg, 0.f, ClampedDt, 14.f);
+			if (SmoothedKickCameraPitchDipDeg < 0.05f)
+			{
+				SmoothedKickCameraPitchDipDeg = 0.f;
+			}
+		}
+
+		if (SmoothedKickCameraPitchDipDeg > KINDA_SMALL_NUMBER)
+		{
+			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch - SmoothedKickCameraPitchDipDeg, -89.f, 89.f);
 		}
 	}
 }

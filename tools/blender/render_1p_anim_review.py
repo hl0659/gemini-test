@@ -490,7 +490,7 @@ def main() -> int:
         if args.clip == "kick" and phase == "ACTIVE":
             kick_active_frames += 1
             vis, sx, sy = is_in_view(scn, cam_1p, bl_w)
-            if vis and 0.25 <= sx <= 0.75 and 0.0 <= sy <= 0.60:
+            if vis and 0.25 <= sx <= 0.75 and 0.0 <= sy <= 0.55:
                 kick_boot_visible += 1
 
         if idx == 0:
