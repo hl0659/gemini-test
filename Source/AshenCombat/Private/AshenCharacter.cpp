@@ -427,7 +427,8 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		{
 			const float AnimDuration = FMath::Max(0.05f, AnimToPlay->GetPlayLength());
 			const float SyncedRate = AnimDuration / TotalDuration;
-			PlayCompatibleBodyAnim(AnimToPlay, 0.07f, 0.13f, false, SyncedRate);
+			const bool bIsAuthored1P = bLocal1P && Weapon->IsFirstPersonAuthoredAnim(AnimToPlay);
+			PlayCompatibleBodyAnim(AnimToPlay, bIsAuthored1P ? 0.03f : 0.07f, bIsAuthored1P ? 0.10f : 0.13f, false, SyncedRate);
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)

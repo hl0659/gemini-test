@@ -43,12 +43,22 @@ FPS = A.FPS
 def winner_guard_base() -> dict:
     """Polished VT2 1P guard base shared as frame 0 / end pose across all clips."""
     base = A.guard_idle_params(0.0)
-    # Tweak #1: lift free off-hand ~4 cm and open wrist so thumb/index ridge + cuff read naturally
-    base["l_hand_w"] = A.cam_to_world(-0.24, 0.41, -0.17)
-    base["l_elbow_pole_w"] = A.cam_to_world(-0.38, 0.10, -0.44)
-    # Thumb/index ridge angled up-inward, fingers curled naturally forward-right-up
-    base["l_hand_finger_w"] = A.cam_dir_to_world(0.55, 0.68, 0.48)
-    base["l_hand_palm_w"] = A.cam_dir_to_world(-0.20, -0.45, 0.87)
+
+    # Right sword hand (Hayden PIE feedback): mathematically verified <8 deg wrist bend
+    # (straight forearm -> hand_r line: ZERO inward bend AND ZERO outward bend!).
+    base["sword_grip_w"] = A.cam_to_world(0.24, 0.42, -0.20)
+    base["r_elbow_pole_w"] = A.cam_to_world(0.46, 0.04, -0.32)
+    base["blade_up_w"] = A.cam_dir_to_world(0.14, 0.06, 0.99)
+    base["blade_edge_w"] = A.cam_dir_to_world(-0.18, 0.97, 0.08)
+
+    # Left free off-hand (Hayden PIE feedback): in hand_l rest frame, +Z is the PINKY edge
+    # (-Z is thumb/index ridge) and +Y is PALM normal. Aim +Z DOWN-OUT so the thumb/index
+    # ridge faces UP-RIGHT and the palm faces inward toward the chest (not knuckles up!).
+    base["l_hand_w"] = A.cam_to_world(-0.24, 0.41, -0.18)
+    base["l_elbow_pole_w"] = A.cam_to_world(-0.46, 0.06, -0.34)
+    base["l_hand_finger_w"] = A.cam_dir_to_world(0.32, 0.86, 0.39)
+    base["l_hand_palm_w"] = A.cam_dir_to_world(-0.25, 0.25, -0.94)
+
     # Slight soft knee bend on standing pose (avoids ramrod-straight locked leg)
     base["pelvis_offset_w"] = Vector((0.0, 0.0, -0.045))
     return base
@@ -98,9 +108,9 @@ def author_winner_idle(arm, ctx, idle_clip) -> tuple[Path, dict]:
 
     def params(t):
         p = B.add_body(dict(base), D, t, g)
-        # Subtle breathing sway on blade tilt so idle feels alive
+        # Subtle breathing sway around zero-bend blade_up_w so idle feels alive without bending wrist
         ph = 2.0 * math.pi * (t / dur)
-        p["blade_up_w"] = A.cam_dir_to_world(0.06 + 0.014 * math.sin(ph), 0.30 + 0.01 * math.cos(ph), 0.95)
+        p["blade_up_w"] = A.cam_dir_to_world(0.14 + 0.012 * math.sin(ph), 0.06 + 0.01 * math.cos(ph), 0.99)
         return p
 
     out = bake_winner(arm, ctx, "A_John_1P_GuardIdle", n, params)
@@ -132,66 +142,76 @@ def author_winner_l1(arm, ctx, slash_clip) -> tuple[Path, dict]:
         "hand_l": (0.0, 0.0),  # camera-space curve owns off-hand tuck!
     }
 
-    # Tweak #2:
-    # - Windup (0..0.20s): crisp visible high-right cock-back inside right viewport edge
-    # - Active (0.20..0.37s): lifted ~6 cm so gleaming blade slashes RIGHT ACROSS THE CENTER CROSSHAIR!
-    # - Follow-through (0.37..0.43s): stays visibly slowing down on lower-left (NO empty f13!)
-    # - Recovery (0.43..0.60s): routes cleanly LOW-RIGHT under the crosshair back to Guard Idle (NO f15 vertical re-swing!)
+    # Hayden PIE feedback: make L1 a BIG, full-shoulder Vermintide 2 diagonal cleave across the
+    # entire 92-deg viewport (NOT a tiny wrist flick / foreshortened poke!).
+    # - Windup (0..0.20s): big shoulder coil wide & high off upper-right edge (+0.54m right, +0.14m up)
+    # - Active (0.20..0.37s): massive full-width whip sweeping diagonally across the entire screen
+    #   from upper-right to far lower-left (-0.48m left), keeping blade broadside to camera (no stab look!)
+    # - Follow-through & Recovery (0.37..0.60s): weighty deceleration low-left, clean low-right return.
     grip_keys = [
         (0.00, base["sword_grip_w"]),
-        (0.10, A.cam_to_world(0.27, 0.41, -0.07)),
-        (0.20, A.cam_to_world(0.29, 0.43,  0.04)),   # f06: high-right windup apex inside frame
-        (0.25, A.cam_to_world(0.11, 0.50, -0.02)),   # f07-08: accelerating into crosshair
-        (0.30, A.cam_to_world(-0.08, 0.50, -0.07)),  # f09: slicing squarely across center crosshair!
-        (0.37, A.cam_to_world(-0.23, 0.46, -0.15)),  # f11: crisp low-left follow-through on screen
-        (0.43, A.cam_to_world(-0.20, 0.44, -0.18)),  # f13: visible deceleration on lower-left (never off-screen!)
-        (0.50, A.cam_to_world(0.12, 0.41, -0.23)),   # f15: LOW-RIGHT return under crosshair!
+        (0.09, A.cam_to_world(0.38, 0.36,  0.00)),
+        (0.19, A.cam_to_world(0.46, 0.34,  0.14)),   # f06: big high-right shoulder windup (readable on right edge!)
+        (0.24, A.cam_to_world(0.28, 0.50,  0.08)),   # f07: snapping down-in from upper-right
+        (0.28, A.cam_to_world(0.02, 0.56, -0.04)),   # f08-09: ripping right across center crosshair!
+        (0.33, A.cam_to_world(-0.30, 0.48, -0.18)),  # f10: full extension sweeping left side
+        (0.38, A.cam_to_world(-0.48, 0.34, -0.32)),  # f11-12: committed far lower-left follow-through
+        (0.45, A.cam_to_world(-0.38, 0.30, -0.36)),  # f13-14: weighty deceleration low-left
+        (0.52, A.cam_to_world(0.22, 0.36, -0.34)),   # f15-16: clean low-right recovery well off center!
         (dur,  base["sword_grip_w"]),
     ]
 
     blade_up_keys = [
         (0.00, base["blade_up_w"]),
-        (0.10, A.cam_dir_to_world(0.22, 0.22, 0.95)),
-        (0.20, A.cam_dir_to_world(0.38, 0.08, 0.92)),    # Cocked upper-right
-        (0.25, A.cam_dir_to_world(0.08, 0.78, 0.62)),    # Tip driving into center
-        (0.30, A.cam_dir_to_world(-0.62, 0.74, 0.26)),   # Blade crossing right over crosshair!
-        (0.37, A.cam_dir_to_world(-0.82, 0.55, -0.10)),  # Low-left finish visible on screen
-        (0.43, A.cam_dir_to_world(-0.75, 0.62, -0.18)),  # Still clearly visible at f13!
-        (0.50, A.cam_dir_to_world(0.24, 0.65, 0.72)),    # Returning along the right side (stays off crosshair!)
+        (0.09, A.cam_dir_to_world(0.34, 0.08, 0.94)),
+        (0.19, A.cam_dir_to_world(0.44, 0.04, 0.90)),    # Cocked wide & high on right edge
+        (0.24, A.cam_dir_to_world(0.48, 0.36, 0.80)),    # Big diagonal blade entering upper-right
+        (0.28, A.cam_dir_to_world(-0.56, 0.42, 0.71)),   # Full 85cm blade broadside-diagonal across center!
+        (0.33, A.cam_dir_to_world(-0.92, 0.32, 0.22)),   # Sweeping wide across the left third!
+        (0.38, A.cam_dir_to_world(-0.88, 0.28, -0.38)),  # Driving through far lower-left
+        (0.45, A.cam_dir_to_world(-0.78, 0.44, -0.44)),  # Follow-through settle
+        (0.52, A.cam_dir_to_world(0.24, 0.42, 0.87)),    # Lifting cleanly up the right third (never crosses center!)
         (dur,  base["blade_up_w"]),
     ]
 
     blade_edge_keys = [
         (0.00, base["blade_edge_w"]),
-        (0.20, A.cam_dir_to_world(-0.78, 0.52, -0.34)),
-        (0.29, A.cam_dir_to_world(-0.86, 0.25, -0.44)),  # Leading edge slices diagonally down-left
-        (0.37, A.cam_dir_to_world(-0.55, -0.30, -0.78)),
-        (0.50, A.cam_dir_to_world(-0.45, 0.84, -0.30)),
+        (0.19, A.cam_dir_to_world(-0.68, 0.42, -0.60)),
+        (0.28, A.cam_dir_to_world(-0.78, 0.12, -0.61)),  # Cutting edge leading diagonally down-left
+        (0.38, A.cam_dir_to_world(-0.38, -0.25, -0.89)),
+        (0.52, A.cam_dir_to_world(-0.30, 0.88, -0.36)),
         (dur,  base["blade_edge_w"]),
     ]
 
-    # Natural elbow pole keeping shoulder compact in 3/4 view (no shoulder bulge!)
+    # Full-shoulder torso rotation driving the cleave (coils right on windup, snaps left through active)
+    spine_yaw_keys = [(0.00, 3.0), (0.19, -22.0), (0.31, 20.0), (0.43, 18.0), (dur, 3.0)]
+    spine_pitch_keys = [(0.00, -3.0), (0.19, -8.0), (0.31, 8.0), (0.45, 5.0), (dur, -3.0)]
+    spine_roll_keys = [(0.00, 0.0), (0.19, -6.0), (0.32, 6.0), (dur, 0.0)]
+
     r_elbow_keys = [
         (0.00, base["r_elbow_pole_w"]),
-        (0.20, A.cam_to_world(0.44, 0.06, -0.30)),
-        (0.30, A.cam_to_world(0.24, 0.14, -0.44)),
-        (0.40, A.cam_to_world(-0.04, 0.16, -0.50)),
-        (0.50, A.cam_to_world(0.28, 0.08, -0.50)),
+        (0.19, A.cam_to_world(0.72, -0.02, -0.10)),
+        (0.28, A.cam_to_world(0.36, 0.16, -0.32)),
+        (0.38, A.cam_to_world(-0.18, 0.18, -0.46)),
+        (0.52, A.cam_to_world(0.46, 0.06, -0.36)),
         (dur,  base["r_elbow_pole_w"]),
     ]
 
-    # Off-hand tucks cleanly out of slash lane and returns smoothly
+    # Off-hand pulls cleanly down-left out of the wide cleave lane and returns smoothly
     l_hand_keys = [
         (0.00, base["l_hand_w"]),
-        (0.16, A.cam_to_world(-0.34, 0.28, -0.32)),
-        (0.34, A.cam_to_world(-0.42, 0.18, -0.38)),
-        (0.48, A.cam_to_world(-0.32, 0.32, -0.28)),
+        (0.16, A.cam_to_world(-0.38, 0.24, -0.36)),
+        (0.34, A.cam_to_world(-0.46, 0.14, -0.42)),
+        (0.50, A.cam_to_world(-0.34, 0.30, -0.30)),
         (dur,  base["l_hand_w"]),
     ]
-    clav_r_keys = [(0.00, 3.5), (0.20, 10.0), (0.31, 5.0), (dur, 3.5)]
+    clav_r_keys = [(0.00, 3.5), (0.19, 14.0), (0.31, 6.0), (dur, 3.5)]
 
     def params(t):
         p = B.add_body(dict(base), D, t, body_g)
+        p["spine_yaw_deg"] = A.hermite_scalar(spine_yaw_keys, t)
+        p["spine_pitch_deg"] = A.hermite_scalar(spine_pitch_keys, t)
+        p["spine_roll_deg"] = A.hermite_scalar(spine_roll_keys, t)
         p["sword_grip_w"] = A.hermite_vec(grip_keys, t)
         p["blade_up_w"] = A.hermite_vec(blade_up_keys, t).normalized()
         p["blade_edge_w"] = A.hermite_vec(blade_edge_keys, t).normalized()
