@@ -4,34 +4,34 @@
 
 ---
 
-## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p)
+## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p, commits: cb8a274..HEAD)
 
-Status: Checked (Blender clip-hull audit + UE 5.9 Mutable two-component rebuild + build + 26/26 logic + 5/5 real DX12 PIE render + repo checks passed; no gameplay/camera visual changes yet — awaiting `a16/split-rig` wiring)
+Status: Checked (Blender clip-hull audit + UE 5.9 Mutable two-component rebuild + build + 26/26 logic + 5/5 real DX12 PIE render + repo checks passed; Claude cold review addressed; no gameplay/camera visual changes yet — awaiting `a16/split-rig` wiring)
 
 Changed:
-- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/ASSET_SOURCES.md`: recorded Hayden's 2026-12-07 commitment to Split-Rig (`Arms1P` + arm/head-hidden 3P look-down body + 3P Kick), GEM-X 1P-staged video motion source (no paid packs), and `SM_ClipHull_1PBodyMask.fbx` source.
-- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`: added watertight 28-tri stepped-prism `SM_ClipHull_1PBodyMask` (`x_upper=±31.2 cm`, `x_lower=±31.5 cm`, `y=±34 cm`, `z=[-15,215] cm`) with BVHTree torso/forearm audit (`100%` clipped/kept across `BaseBody`, `Gambeson`, `Gloves`), `--only` flag, and `--mutable-only` rebuild mode.
-- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Content/Art/Gear/Mutable/{CO_Ashen_Hero_Base,ClipHulls/SM_ClipHull_1PBodyMask}.uasset`: added second UE 5.9 Mutable component `"Arms1P"` merging `BaseBody + Chest + Hands + Shoulders` with isolated `_A1P` + `Arms1P_Mask` tags, root always-active `SM_ClipHull_1PBodyMask` modifier, and `_A1P` copies of gear-vs-skin/sleeve clip modifiers (`0.040 s` compile).
-- `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`: added `RegisterFirstPersonArmsMesh()` + optional 3rd param on `InitializeForBodyMesh()` binding a second `UCustomizableSkeletalComponent("Arms1P")` to the shared `MutableInstance`, `EnsurePostProcessAnimBP` swap tracking on `Arms1P`, and `-NullRHI` fallback slots inheriting `OnlyOwnerSee`/`FirstPersonPrimitiveType`.
-- Flagged Rule-5 test commit: added NullRHI `Arms1P` fallback assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
+- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/ASSET_SOURCES.md`: recorded Hayden's 2026-12-07 commitment to Split-Rig (`Arms1P` + arm/head-hidden 3P look-down body + 3P Kick), GEM-X 1P-staged video motion source (no paid packs), kept active `hand_r <= 5.0 cm` gate note until `a16/split-rig` deletes runtime IK, and logged `SM_ClipHull_1PBodyMask.fbx`.
+- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`: added watertight 28-tri stepped-prism `SM_ClipHull_1PBodyMask` (`x_upper=±31.2 cm`, `x_lower=±31.5 cm`, `y=±34 cm`, `z=[-15,215] cm`) with fail-closed BVHTree audit (`>= 99.5%` gate; raises on missing `upperarm_l/r`, missing `Gambeson`/`Gloves` FBX, or unmatched `--only`), and `--mutable-only` rebuild mode.
+- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Content/Art/Gear/Mutable/{CO_Ashen_Hero_Base,ClipHulls/SM_ClipHull_1PBodyMask}.uasset`: added second UE 5.9 Mutable component `"Arms1P"` merging `BaseBody + Chest + Hands + Shoulders` with isolated `_A1P` + `Arms1P_Mask` tags, root always-active `SM_ClipHull_1PBodyMask` modifier, and `_A1P` copies of gear-vs-skin/sleeve clip modifiers.
+- `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`: added `RegisterFirstPersonArmsMesh()` + `TeardownArms1PBindings()` + optional 3rd param on `InitializeForBodyMesh()` binding a second `UCustomizableSkeletalComponent("Arms1P")` to the shared `MutableInstance`, isolated `EnsurePostProcessAnimBP` body-drop flag + single `OnEquipmentChanged` broadcast per tick, and deduplicated `-NullRHI` fallback slots inheriting `OnlyOwnerSee`/`FirstPersonPrimitiveType`.
+- Flagged Rule-5 test commits (`79a9490` + review follow-up): added NullRHI `Arms1P` fallback + unregister assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
 
 Checked (command → result):
-- `blender --background --python-exit-code 1 --python tools/blender/build_mutable_clip_hulls.py -- --only SM_ClipHull_1PBodyMask` → `tris=28 non_manifold_edges=0`; `BaseBody` `11721/11721 (100.0%)` clipped / `12118/12118 (100.0%)` kept; `Gambeson` `4531/4531 (100.0%)` / `936/936 (100.0%)`; `Gloves` `10636/10636 (100.0%)` kept.
+- `blender --background --python-exit-code 1 --python tools/blender/build_mutable_clip_hulls.py -- --only SM_ClipHull_1PBodyMask` → `tris=28 non_manifold_edges=0`; `BaseBody` `11721/11721 (100.0%)` clipped / `12118/12118 (100.0%)` kept; `Gambeson` `4531/4531 (100.0%)` / `936/936 (100.0%)`; `Gloves` torso `N/A (0/0)`, `10636/10636 (100.0%)` kept; `--only NoSuchHull` fails closed (`RuntimeError`).
 - `UnrealEditor-Cmd ... -ExecutePythonScript=.../tools/ue5_sync_gear_catalog.py --mutable-only` → `MUTABLE_BUILD_RESULT: state=2 compiled=1 saved=1`, `GEAR_CATALOG_SYNC_SUMMARY={"dt_ok": true, "mut_ok": true, "co_compiled": true}`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS`, Render `5/5 PASS` (`FPS=76.1, Moved=151.6cm, Mutable=True`; `MUTABLE_ARMS1P_AUDIT`: `Body_4` 40062 verts / 8 mats, `Arms1P_4` armored 19081 verts / 3 mats `leaks=0/0/0 pp_abp=1`, `Arms1P_5` bare 14650 verts / 1 mat `leaks=0/0/0`).
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS`, Render `5/5 PASS` (`MUTABLE_ARMS1P_AUDIT`: `Body_4` 40062 verts / 8 mats; `Arms1P_4` armored 19081 verts / 3 mats `min_abs_x=25.5` `leaks=0/0/0 pp_abp=1`; `Arms1P_5` bare 14650 verts / 1 mat `min_abs_x=28.2` `leaks=0/0/0`).
 - `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK` (`31 listed tests`, `0 problems`, `9/9` planted violations caught).
 
 Not checked:
-- Live gameplay 1P camera attachment, `FirstPersonPrimitiveType` TSR/motion-blur behavior, and hiding `upperarm_l/r` on `GetMesh()` (deferred by design to next branch `a16/split-rig`); `Shoulders` group on `Arms1P` (no shoulder armor row in `GearCatalog.json` yet); bright PBR close-up lighting on `Saved/QA/MutableArms1P/arms1p_{armored,bare}.png` (studio lights at `Z=1800` rendered silhouette-dark against `L_DungeonGym` exposure; mesh vertex audit verified geometry).
+- Live gameplay 1P camera attachment, `FirstPersonPrimitiveType` TSR/motion-blur behavior, and hiding `upperarm_l/r` on `GetMesh()` (deferred by design to `a16/split-rig`); `Shoulders` group on `Arms1P` (no shoulder armor row in `GearCatalog.json` yet); runtime cost of generating `Arms1P` on AI/remote instances; bright PBR close-up lighting on `Saved/QA/MutableArms1P/arms1p_{armored,bare}.png` (silhouette-dark under `L_DungeonGym` exposure; vertex buffer audit checked geometry).
 
 Known problems / still broken:
 - `a16/mutable-arms1p` does not attach `Arms1P` to `AAshenCharacter` yet (zero gameplay change until `a16/split-rig`); `Arms1P` studio audit PNGs are under-exposed silhouettes.
 
 Needs from Hayden:
-- Rule-5 sign-off on the flagged test commit (`AshenPIE.MutableArms1PVerification` + `Step3MutableEquipmentScabbardAndClearance` fallback checks); when home from work, 2-minute phone+broomstick `L1` + `Kick` test video in `ArtSource/Motion/hayden_gemx/`.
+- Rule-5 sign-off on flagged test commits + approve new gate thresholds (`|X|<25.0 cm` armored / `min_abs_x>=27.5 cm` bare / `Z<75` / `Z>165` / `|X|>55` / Blender `99.5%`) + Q1 shoulder-gap call (whether ~7.5 cm upper-deltoid cut needs to move medially when 3P `upperarm_l/r` is hidden on `a16/split-rig`); when home, 2-minute broomstick `L1`+`Kick` video in `ArtSource/Motion/hayden_gemx/`.
 
 Next step:
-- Claude cold review on `a16/mutable-arms1p`, then start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
+- Start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
 
 ---
 

@@ -48,8 +48,10 @@ def build_1p_body_mask_hull(name, arm_obj, arm_inv):
     encloses Head + Neck + Collar + Torso + Skirt + Pelvis + Legs + Feet (including bulky chest armor)
     while leaving A-pose upper-arm sleeves below deltoid, forearms, wrists, and hands 100% outside.
     """
-    ua_l_m = bone_world_pos(arm_obj, "upperarm_l") or Vector((0.20, 0.0, 1.46))
-    ua_r_m = bone_world_pos(arm_obj, "upperarm_r") or Vector((-0.20, 0.0, 1.46))
+    ua_l_m = bone_world_pos(arm_obj, "upperarm_l")
+    ua_r_m = bone_world_pos(arm_obj, "upperarm_r")
+    if ua_l_m is None or ua_r_m is None:
+        raise RuntimeError("SM_ClipHull_1PBodyMask: missing required upperarm_l/upperarm_r bone on John armature")
     ua_l_cm = arm_inv @ ua_l_m
     ua_r_cm = arm_inv @ ua_r_m
     shoulder_x_cm = 0.5 * (abs(ua_l_cm.x) + abs(ua_r_cm.x))
@@ -331,6 +333,10 @@ def main():
         export_hull_fbx(hull, os.path.join(OUT_DIR, "SM_ClipHull_1PBodyMask.fbx"))
         built_objs["SM_ClipHull_1PBodyMask"] = hull
 
+    if only_arg and only_arg not in built_objs:
+        valid = [s[0] for s in specs] + ["SM_ClipHull_1PBodyMask"]
+        raise RuntimeError(f"--only '{only_arg}' matched no clip hull spec (valid: {valid})")
+
     # Strict geometric verification for SM_ClipHull_1PBodyMask against BaseBody + Gambeson + Gloves
     if "SM_ClipHull_1PBodyMask" in built_objs:
         hull_obj = built_objs["SM_ClipHull_1PBodyMask"]
@@ -372,11 +378,10 @@ def main():
                     torso_total += 1
                     if inside:
                         torso_clipped += 1
-            t_pct = (100.0 * torso_clipped / torso_total) if torso_total else 100.0
-            f_pct = (100.0 * forearm_hand_kept / forearm_hand_total) if forearm_hand_total else 100.0
+            t_str = f"{torso_clipped}/{torso_total} ({100.0 * torso_clipped / torso_total:.1f}%)" if torso_total else "N/A (0/0)"
+            f_str = f"{forearm_hand_kept}/{forearm_hand_total} ({100.0 * forearm_hand_kept / forearm_hand_total:.1f}%)" if forearm_hand_total else "N/A (0/0)"
             print(
-                f"AUDIT_1P_BODY_MASK {label}: torso_clipped={torso_clipped}/{torso_total} ({t_pct:.1f}%) "
-                f"forearm_hand_kept={forearm_hand_kept}/{forearm_hand_total} ({f_pct:.1f}%)",
+                f"AUDIT_1P_BODY_MASK {label}: torso_clipped={t_str} forearm_hand_kept={f_str}",
                 flush=True,
             )
             if torso_total > 0 and torso_clipped < torso_total:
@@ -398,16 +403,16 @@ def main():
                         f"x=[{min(xs):.1f},{max(xs):.1f}] y=[{min(ys):.1f},{max(ys):.1f}] z=[{min(zs):.1f},{max(zs):.1f}]cm",
                         flush=True,
                     )
-            if torso_total > 0 and t_pct < 99.5:
-                raise RuntimeError(f"SM_ClipHull_1PBodyMask failed torso clip audit on {label}: {t_pct:.1f}% < 99.5%")
-            if forearm_hand_total > 0 and f_pct < 99.5:
-                raise RuntimeError(f"SM_ClipHull_1PBodyMask clipped forearm/hand verts on {label}: {f_pct:.1f}% < 99.5%")
+            if torso_total > 0 and (100.0 * torso_clipped / torso_total) < 99.5:
+                raise RuntimeError(f"SM_ClipHull_1PBodyMask failed torso clip audit on {label}: {t_str} < 99.5%")
+            if forearm_hand_total > 0 and (100.0 * forearm_hand_kept / forearm_hand_total) < 99.5:
+                raise RuntimeError(f"SM_ClipHull_1PBodyMask clipped forearm/hand verts on {label}: {f_str} < 99.5%")
 
         audit_mesh("BaseBody", mesh_obj, arm_inv @ mesh_obj.matrix_world)
 
         for lbl, fbx_p in (("Gambeson", GAMBESON_FBX), ("Gloves", GLOVES_FBX)):
             if not os.path.exists(fbx_p):
-                continue
+                raise FileNotFoundError(f"SM_ClipHull_1PBodyMask audit requires {lbl} FBX at {fbx_p} (fail-closed)")
             before = set(bpy.data.objects)
             bpy.ops.import_scene.fbx(filepath=fbx_p)
             added = [o for o in bpy.data.objects if o not in before]

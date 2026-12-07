@@ -124,9 +124,13 @@ protected:
 	void RefreshMutableInstance();
 	void RefreshFallbackModularSlots();
 	void RefreshCloakAndScabbard();
-	void EnsurePostProcessAnimBP(USkeletalMeshComponent* BodyMesh);
+	void EnsurePostProcessAnimBP(USkeletalMeshComponent* TargetMesh, bool bRecordDroppedOnBody = true);
 	void SetupArms1PMutableBinding();
+	void TeardownArms1PBindings();
 	void RefreshArms1PFallbackSlots();
+	USkeletalMesh* ResolveGearRowMesh(const FName RowName);
+	FName ResolveDefaultGearRowForGroup(const FString& GroupName, const FName FallbackRow);
+	void ApplyFallbackModularSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* LeaderMesh, const FName RowName, bool bEnable);
 	void UpdateScabbardPendulum(float DeltaTime);
 	USkeletalMeshComponent* EnsureFallbackSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* TargetLeaderMesh = nullptr);
 
