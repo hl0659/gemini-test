@@ -4,30 +4,32 @@
 
 ---
 
-## 2026-12-07 — Gemini — B1 Spike C cyclic dungeon mission-graph generator   (branch: b1/dungeon-mission-graph, commits: 8024067..HEAD)
+## 2026-12-07 — Gemini — Tier 1 Unattended Visual Harness (presets, raw metrics, pure-numpy SSIM)   (branch: infra/visual-harness-tier1, commits: 7225e1a..HEAD)
 
-Status: Checked (10/10 planted validator failures caught + 500/500 seeds valid + 3 rendered graphs visually inspected by Gemini & Claude + Claude cold-review Blocker fixed + repo checks; 2D/3D Forma room-template embedding comes in Spike D)
+Status: Checked (9/9 self-tests + end-to-end DX12 real PIE capture + log `Result={Success}` verification + live missing-shot fail-closed probe + 23/23 logic tests + repo checks + Claude cold-review Blockers fixed; visual sign-off & golden-ref promotion require Hayden)
 
 Changed:
-- `tools/dungeon/mission_graph.py`: seeded Dormans/Unexplored-style cyclic dungeon mission-graph generator producing 1–2 genuine cycles (`lock_key`, `lever_gate`, `shortcut_back`) + bounded side branches, fail-closed state-space BFS validators (100% reachability, key/lever strictly reachable before its own lock/gate AND non-redundant progression gating, no one-way soft-lock traps, topological cycle rank >= 1, real closed-loop `CycleRecord` edge check, no parallel/dangling edges, dead-end ratio <= 0.35), 500-seed metrics summary JSON, and deterministic Pillow PNG renderer with color-blind-safe shapes, mid-curve unobstructed shortcut arrowheads, distinct red Lock / gold Gate labels, and fail-closed zero-label-overlap check.
-- `tools/dungeon/test_mission_graph.py`: unit test suite proving 10 planted bad graphs fail closed (orphan node, key behind lock, acyclic tree, excessive dead-ends, one-way soft-lock trap, parallel edge, redundant lock/gate bypass, missing key provider, dangling edge without crash, fake cycle record), determinism, 500/500 batch validity across all 3 cycle templates, and 5/5 zero-overlap renders.
+- `Config/QA/visual_harness_presets.json`: data-driven shot manifest (`01_1P_Level_Drawn`, `02_1P_LookDown60_Drawn`, `03_1P_LookDown80_Drawn`, `04_Ext_Quarter_Studio`) for `/Game/Maps/L_DungeonGym`.
+- `Source/AshenWorld/Private/Tests/AshenWorldTests.cpp` (flagged Rule-5 commit): added `AshenPIE.VisualHarnessTier1` real-PIE latent test (with controller/player timeout, non-null `InspectCam` guard, fail-closed `ComputeSignedCameraMeshClearance` return, 14/26 majority-ray inside-mesh signed clearance, and `upperarm_r -> hand_r` world + camera-local `atan2(Z,X)` angle with no invented arm threshold).
+- `tools/visual_harness.py` & `tools/test_visual_harness.py`: wipes `output_dir` BEFORE UE launch AND verifies `Result={Success}` (0 `Result={Fail}`) in `visual_harness_tier1.log`; enforces `mutable_active == True`, `shots_missing == 0`, valid distinct `--ref-dir`, finite non-bool metrics, pure-numpy separable 11×11 Gaussian (`sigma=1.5`) perceptual SSIM, aspect-preserving before|after contact sheet, and one-page Markdown report.
 
 Checked (command → result):
-- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 10/10 planted defects caught, 500/500 seeds valid, cycle_kinds={'lock_key': 324, 'lever_gate': 338, 'shortcut_back': 156}, 5/5 renders zero label overlaps`
-- `python tools/dungeon/mission_graph.py --seeds 500 --render-seeds 1 5 19` → `[MISSION_GRAPH] passed=500/500 failed=0 render_overlaps=0 ... nodes_mean=12.92 cycles_mean=1.636 dead_end_mean=0.082`; visually inspected `Saved/QA/DungeonGraphs/mission_graphs_sheet.png` (both Gemini & Claude inspected; fixed non-ASCII em-dash, hidden arrowheads, identical LOCK labels, and non-gating `lever_gate`).
-- `python tools/check_repo.py` → `[CHECK_REPO] OK`
+- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 9/9 checks passed (ssim_same=1.0000, ssim_noisy=0.2831, all fail-closed traps caught)`
+- `python tools/visual_harness.py --run-ue` → `[VISUAL_HARNESS] Checked - 4 presets graded, flags=0` (`Mutable=True`, inner client viewport `1274x682`; `LookDown80` raw `arm_vs_cam=+53.9 deg`, `clearance=21.20 cm`; visually inspected by Gemini & Claude)
+- Live missing-shot probe (deleted `03_1P_LookDown80_Drawn.png` in temp copy) → `MISSING_SHOT_RC=1` (`[VISUAL_HARNESS] FAIL (1 error(s)): Missing or empty preset shot`)
+- `.\tools\run_checks.ps1` → `[TESTS] PASS (23/23)` & `python tools/check_repo.py` → `[CHECK_REPO] OK`
 
 Not checked:
-- 2D/3D spatial room-template embedding (Edgar-style layout) and in-UE Level Instance spawning (Spike D/E); single-use consumable keys; `test_mission_graph.py` is not yet wired into `run_checks.ps1` / CI.
+- Hayden-approved golden reference baseline comparison (no references promoted yet); fixed-exposure/pause lock against Lumen/TSR torch flicker across two separate PIE runs; widening `expected_tests.txt` to include `AshenPIE.*`; `test_visual_harness.py` is not yet wired into `run_checks.ps1`.
 
 Known problems / still broken:
-- Pillow (`PIL`) is an optional local dependency used only for PNG rendering (pure-Python generator + validators need stdlib only).
+- Inner PIE window client area captures at `1274x682` (varies by DPI/window chrome vs requested `1280x720`); `04_Ext_Quarter_Studio` fill light is dim and sword/guard pose needs Hayden's PIE look; `AshenPIE.VisualHarnessTier1` sits outside `expected_tests.txt` until Task 2 lands.
 
 Needs from Hayden:
-- Confirm whether `lever_gate` should hard-gate forward progression (current, matching `lock_key`) or stay an optional return shortcut, and whether keys are persistent per-lock IDs or single-use consumable counts.
+- Approve flagged test commits (`AshenWorldTests.cpp`), choose golden-diff SSIM tolerance (placeholder `0.95`), and confirm adding `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` after Task 2 merges.
 
 Next step:
-- Hold `b1/dungeon-mission-graph` unmerged for Hayden's morning sign-off.
+- Hold `infra/visual-harness-tier1` unmerged for Hayden's morning sign-off.
 
 ---
 
