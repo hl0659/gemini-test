@@ -4,31 +4,31 @@
 
 ---
 
-## 2026-12-07 — Gemini — Fix AI combo flake with deterministic FRandomStream   (branch: fix/ai-combo-flake, commits: c31eca0..HEAD)
+## 2026-12-07 — Gemini — Infra #2 Logic/Render test split   (branch: infra/logic-render-split, commits: 0579ce5..HEAD)
 
-Status: Checked (build + 23/23 logic tests + 20/20 consecutive `CombosFeintsAndReactiveBlock` + Claude cold review addressed; PIE footwork look needs Hayden check)
+Status: Checked (build + `-Logic` 23/23 + `-Render` 2/2 DX12 PIE + fail-closed self-tests + `check_repo.py` + Claude cold review addressed; commits `0579ce5`, `6f72ffb`, and review follow-up flagged for Hayden Rule-5 sign-off)
 
 Changed:
-- `AshenAIController.h/.cpp`: replaced all 15 unseeded global `FMath::FRand`/`RandRange`/`RandBool` calls with server-owned `FRandomStream AIRng` (`AISeed`, `SetAISeed`, `RespawnCount` integer-mix reseed on `BeginPlay`/`OnDuelRespawned`), reset `AttackPatternIndex`/`StrafeSign`/`CircleCloseBiasCm` on respawn, and rolled `CircleCloseBiasCm` once per `CircleAndSpace` entry instead of every tick.
-- `AshenEnemyCharacter.cpp`: called `StopMovementImmediately()` in `RespawnForNewDuel()` so prior-duel velocity cannot carry across respawns.
-- `AshenDungeonBuilder.cpp`: seeded each spawned room enemy's `AAshenAIController` deterministically from `(Seed, RoomIndex, SpawnIdx)` and logged an error if the AI controller cast fails.
+- `tools/CheckVerify.ps1`, `tools/run_checks.ps1`, `tools/test_run_checks.ps1`: extracted shared manifest/log grader; added `-Logic` (default, `-NullRHI`), `-Render` (DX12 PIE + timeout + `pie_telemetry.json` thresholds + 2 named pre-existing `L_DungeonGym` startup warnings allowlisted), `-All`, and 6-case fail-closed self-test.
+- Flagged Rule-5 commit (`TEST EXPECTATIONS`): added `tools/expected_render_tests.txt` (`# filter: AshenPIE`), renamed 3 white-light studio audits (`AshenPIE.WhiteLight*` → `AshenAudit.WhiteLight*`) in `AshenWorldTests.cpp`, extended `tools/check_repo.py` / `tools/test_check_repo.py` to enforce both manifests with zero overlap, widened `.github/workflows/repo-checks.yml` tripwire.
 
 Checked (command → result):
-- `tools/run_checks.ps1` → `[BUILD] PASS`, `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- 20 consecutive runs of `AshenCombat.AI.CombosFeintsAndReactiveBlock` → `CONSECUTIVE_20_FINAL: pass=20/20 fail=0/20`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 602 game-path refs, 33 catalog refs, 68 python files, 23 listed tests, 93 doc links, 0 problems`
+- `.\tools\test_run_checks.ps1` → `[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid`
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (23/23 logic tests succeeded...)`, `[TESTS][RENDER] PIE telemetry OK (FPS=93.5, Moved=117.0cm, Mutable=True)`, `[TESTS][RENDER] PASS (2/2 render tests succeeded...)`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - ... 25 listed tests ... 0 problems`
 
 Not checked:
-- Multi-seed sweep across 20 distinct `AISeed` values (the 20/20 run proves repeatability on default seed 1337 + clean respawn reset); live PIE look of per-entry `CircleCloseBiasCm`; runtime dungeon spawn seeding in PIE; `AshenEnemyCharacter.cpp:1701` dismember `FMath::RandBool()` (noticed, not touched).
+- Running `AshenAudit.WhiteLight*` after rename; GitHub Actions runner execution of `.github/workflows/repo-checks.yml`; consolidating/deleting `tools/run_pie_verify.ps1` (left intact pending Hayden call).
 
 Known problems / still broken:
-- Non-dungeon enemies (duel arena / level-placed) still share default `AISeed = 1337` unless an encounter spawner passes a per-enemy seed.
+- `L_DungeonGym` emits 2 pre-existing UE PIE startup warnings (`LogCrowdFollowing` missing NavMesh; `LogPlayerController` `bEnableMotionControls` mismatch), explicitly allowlisted in `tools/CheckVerify.ps1` for `-Render` only.
 
 Needs from Hayden:
-- Confirm duel-arena enemy seed source (e.g. wave/match seed + spawn index) and live PIE look of per-entry close-bias circling.
+- Sign-off on flagged Rule-5 commit (`expected_render_tests.txt`, `AshenAudit.WhiteLight*` rename, 2 allowlisted PIE startup warnings); confirm whether to retire `tools/run_pie_verify.ps1` in favor of `run_checks.ps1 -Render`.
 
 Next step:
-- Merge `fix/ai-combo-flake` after Hayden review.
+- Merge `infra/logic-render-split` after Hayden sign-off.
 
 ---
 

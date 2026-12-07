@@ -11,6 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "AshenEnv.ps1")
+. (Join-Path $PSScriptRoot "CheckVerify.ps1")
 $RepoRoot = $AshenRepoRoot
 $UECmd = Get-AshenEditorCmd
 $Proj  = Join-Path $RepoRoot "AshenSpire.uproject"
@@ -33,26 +34,14 @@ if (-not $succeeded) {
     exit 1
 }
 
-if (-not (Test-Path $Json)) {
-    Write-Host "[PIE_VERIFY] FAIL — Telemetry JSON missing: $Json" -ForegroundColor Red
-    exit 1
-}
-
-$t = Get-Content $Json -Raw | ConvertFrom-Json
-$failures = @()
-if ($t.pass -ne $true) { $failures += "telemetry pass != true" }
-if ($t.mutable_active -ne $true) { $failures += "mutable_active != true" }
-if ([double]$t.avg_fps -lt $MinAvgFps) { $failures += "avg_fps ($($t.avg_fps)) < $MinAvgFps" }
-if ([double]$t.player_moved_cm -le 25.0) { $failures += "player_moved_cm ($($t.player_moved_cm)) <= 25" }
-if (([int]$t.crates_damaged + [int]$t.crates_shattered) -lt 1) { $failures += "no crates damaged/shattered" }
-if ([int]$t.lit_torches -lt 2) { $failures += "lit_torches ($($t.lit_torches)) < 2" }
-
-if ($failures.Count -gt 0) {
+$tele = Test-AshenPieTelemetry -JsonPath $Json -MinAvgFps $MinAvgFps
+if (-not $tele.Passed) {
     Write-Host "[PIE_VERIFY] FAIL — Telemetry threshold failure(s):" -ForegroundColor Red
-    $failures | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
-    Get-Content $Json
+    $tele.Failures | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+    if (Test-Path $Json) { Get-Content $Json }
     exit 1
 }
+$t = $tele.Telemetry
 
 Write-Host "[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=$($t.avg_fps), Moved=$($t.player_moved_cm)cm, Mutable=$($t.mutable_active))" -ForegroundColor Green
 Get-Content $Json

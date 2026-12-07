@@ -1790,7 +1790,7 @@ namespace AshenPIETestInternal
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLightCharacterAuditTest,
-	"AshenPIE.WhiteLightCharacterAudit",
+	"AshenAudit.WhiteLightCharacterAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLightCharacterAuditTest::RunTest(const FString& Parameters)
@@ -1806,7 +1806,7 @@ bool FAshenWhiteLightCharacterAuditTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLightCloakAuditTest,
-	"AshenPIE.WhiteLightCloakAudit",
+	"AshenAudit.WhiteLightCloakAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLightCloakAuditTest::RunTest(const FString& Parameters)
@@ -1822,7 +1822,7 @@ bool FAshenWhiteLightCloakAuditTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLight1PGripAuditTest,
-	"AshenPIE.WhiteLight1PGripAudit",
+	"AshenAudit.WhiteLight1PGripAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLight1PGripAuditTest::RunTest(const FString& Parameters)

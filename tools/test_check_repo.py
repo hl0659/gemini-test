@@ -18,11 +18,13 @@ CLEAN = {
     "Content/Art/SM_Rock.uasset": "",
     "Source/Game/Private/Thing.cpp": 'static const TCHAR* P = TEXT("/Game/Art/SM_Rock.SM_Rock");\n'
                                       'static const TCHAR* Q = TEXT("/Game/Art/SM_{Name}");\n',
-    "Source/Game/Private/Tests/T.cpp": 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT, "AshenCombat.A.B", F)\n',
+    "Source/Game/Private/Tests/T.cpp": 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT, "AshenCombat.A.B", F)\n'
+                                        'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTR, "AshenPIE.Smoke", F)\n',
     "Source/AshenEditor/Private/AshenPillar2AssetBuilder.cpp": "auto* S = NewObject<USkeletalMeshSocket>(Sk);\n",
     "tools/ue5_apply_socket_contract.py": "unreal.X.upsert_skeletal_mesh_socket(a)\n",
     "tools/ok.py": "import os\nROOT = os.path.dirname(__file__)\n",
     "tools/expected_tests.txt": "# filter: AshenCombat+AshenWorld\nAshenCombat.A.B\n",
+    "tools/expected_render_tests.txt": "# filter: AshenPIE\nAshenPIE.Smoke\n",
     "Config/Equipment/GearCatalog.json": '{"items": [{"m": "/Game/Art/SM_Rock.SM_Rock", "f": "ArtSource/A/x.fbx"}]}',
     "tools/pipeline/socket_contract.json": '{"body": "/Game/Art/SM_Rock"}',
     "docs/ASSET_SOURCES.md": "| `ArtSource/A/x.fbx` | source |\n",
@@ -41,6 +43,8 @@ VIOLATIONS = {
     "catalog-ref": ("Config/Equipment/GearCatalog.json", '{"items": [{"f": "ArtSource/A/unlisted.fbx"}]}'),
     "python-syntax": ("tools/bad.py", 'P = "C\\d"\n'),  # invalid escape -> SyntaxWarning
     "test-list": ("Source/Game/Private/Tests/T2.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT2, "AshenWorld.New", F)\n'),
+    "test-list-render": ("Source/Game/Private/Tests/T3.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT3, "AshenPIE.New", F)\n'),
+    "test-list-prefix-overlap": ("tools/expected_render_tests.txt", "# filter: AshenCombat\nAshenCombat.A.B\n"),
     "doc-link": ("docs/bad.md", "Scope lives in `docs/GONE.md`.\n"),
 }
 
@@ -66,11 +70,14 @@ def main() -> int:
     if code != 0:
         problems.append(f"clean fake repo should pass, got exit {code}:\n{out}")
     for rule, (path, text) in VIOLATIONS.items():
+        expected_rule = "test-list" if rule.startswith("test-list") else rule
         code, out = run_in_fake_repo({path: text})
         fired = {line.split("]")[0].strip(" [") for line in out.splitlines() if line.strip().startswith("[")}
         fired.discard("CHECK_REPO")
-        if code == 0 or fired != {rule}:
+        if code == 0 or fired != {expected_rule}:
             problems.append(f"planted '{rule}': exit {code}, rules fired {sorted(fired)}:\n{out}")
+        if rule == "test-list-prefix-overlap" and ("overlapping filter prefix" not in out or "listed in multiple manifests" not in out):
+            problems.append(f"planted '{rule}' did not trigger overlap checks:\n{out}")
     if problems:
         print("[CHECK_REPO_SELFTEST] FAIL")
         for p in problems:
