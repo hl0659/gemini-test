@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-12-06 — Gemini + Claude — A1.5 1P 3-clip vertical slice bake-off & UE 5.9 integration   (branch: a15/1p-anim-bakeoff, commits: dcde764..00aff4c)
+
+Status: Checked (Blender renders + joint Gemini/Claude visual critique + UE 5.9 round-trip import + 23/23 logic tests + PIE smoke + A0GripAndReadability cleared; visual sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `tools/blender/render_1p_anim_review.py`, `author_1p_avenue_a.py`, `author_1p_avenue_b.py`, `author_1p_winner.py`: headless Blender 5.2 1P/3Q/lookdown60 render harness (world-matrix FBX transfer fix) + dual-agent bake-off (Avenue A analytical IK vs Avenue B1 mocap hybrid) → jointly critiqued Hybrid Winner (`A_John_1P_GuardIdle`, `A_John_1P_LightSlash_L1`, `A_John_1P_Kick`).
+- `tools/ue5_import_1p_anims.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/*`, `docs/ASSET_SOURCES.md`: fail-closed UE 5.9 import onto `SK_Ashen_MetaHuman` with `retarget_source_asset = MHC_JohnAshenSpire_Body` (fixes +30 cm MetaHuman `AnimationRelative`/`AnimationScaled` double-height shift caught on first PIE screenshot inspection).
+- `WeaponDataAsset.*`, `AshenAnimInstance.*`, `AshenCharacter.*`: local-viewer-only (`IsLocalFirstPersonViewer()`) 1P playback for `GuardIdle`, `L1`, and `Kick` (yielding `FAshen1PGuardPose` IK and `WeaponClearance` while authored 1P clips drive arms; `bKeepIdleUpperBodyOnMove` keeps 1P guard on `spine_02+` over 8-dir walking legs); remote co-op observers and external cameras stay on 3P clips.
+
+Checked (command → result):
+- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `GuardIdle` (`2.0s`, `hand_r` `4.75°`), `LightSlash_L1` (`0.6s`, `upperarm_r` `52.53°`), `Kick` (`0.6667s`, `thigh_r` `178.73°`), worst finger error `0.001°` on all 3, `errors: []`.
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 69 python files, 23 listed tests, 93 doc links, 0 problems`
+- `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=61.9, Moved=161.6cm, Mutable=True)`
+- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`Idle_Mid`: `BladeMid=(0.72,0.13,on=1)`, `OffHand=(0.22,0.88,on=1)`; `LookDown60`: 0 neck/head bones on screen; real PIE screenshots visually inspected).
+
+Not checked:
+- Live PIE visual motion of `Kick` and `L1` full arc in UE (only Blender MP4/contact sheets + UE PIE `02_1P_SlashMid_GameLight.png` windup frame checked); upper-body walk layering in live PIE; multiplayer client/server replication of remote 3P view; L2/L3/H1/H2/H3/Block/Push (still on pre-A1.5 clips until Hayden approves scaling this pipeline).
+
+Known problems / still broken:
+- Off-hand idle still shows back-of-hand/knuckles rather than a clear thumb-index ridge; L1 active cut through crosshair is 1 frame at 30 fps (`f08`, slight pommel-toward-camera foreshortening); Kick in 1P shows boot toe cap (lower ~1/8 height) rather than full sole, and reaches head height in 3/4 view (gambeson hem clips thigh externally; local 1P only).
+- Noticed, not touched: `tools/peer_claude.ps1 -Mode build` stalls in non-interactive `-p` runs (`-Mode consult` works reliably); `A_John_1P_GuardIdle` `lookdown60` in PIE has gambeson sleeves framing left/right edges while feet/collar stay squared.
+
+Needs from Hayden:
+- Live PIE sign-off on the 3-clip vertical slice (`GuardIdle` + off-hand + look-down 60°, `L1` slash, `[Q]` front kick) + two Kick taste calls: (1) toe cap vs full boot sole filling lower third; (2) chest-height vs head-height kick feel. Go/no-go to scale winning pipeline to L2/L3/H1-H3/Block/Push.
+
+Next step:
+- Claude cold review on `a15/1p-anim-bakeoff`, then Hayden live PIE pass.
+
+---
+
 ## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..a74d5d0)
 
 Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks + Claude cold review cleared; Hayden approved merge & rules 2026-12-06; visual weight waits for A1.5 clips)
@@ -68,35 +100,3 @@ Needs from Hayden:
 
 Next step:
 - Landed on `main` (`790961a`).
-
----
-
-## 2026-12-06 — Claude — A0 grip, poses and look-down in UE   (branch: claude/scope-cut-milestone-a, commits: c8424d2..26c72a1)
-
-Status: Checked (mechanical + PIE checks + Gemini cold review cleared); visual result needs Hayden-approved in live PIE
-
-Changed:
-- `tools/ue5_import_hand_poses.py`, `ue5_import_arming_sword.py`, `socket_contract.json`: poses, sword, socket from Blender grip.
-- `AshenAnimInstance.*`: hands copy the pose anims (new `OffhandReady`); curl table + contact solve deleted.
-- `AshenCharacter.*`: player = arming sword, free off-hand, no shield; 1P camera blends to the eye point at 30–60° down.
-- Tests (commit `5d97419`, Hayden-approved 2026-12-06; `07c20f4` socket contract Hayden-approved 2026-12-06): shield asserts off the player; A0 adds `06_1P_LookDown60` + neck-off-screen check.
-
-Checked (command → result):
-- `ue5_import_hand_poses.py` → worst bone-angle error 0.24° (wrong-pose control: 29 bones flagged)
-- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, ... 0 automation warnings/errors)`
-- `AshenPIE.A0GripAndReadability` → `Result={Success}`, shots 8/8, self_test 1cm=9.7mm / 9cm=-19.5mm, lookdown bones on screen: none
-- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=68.9, Moved=157.6cm, Mutable=True)`
-- `python tools/check_repo.py` → `OK - 608 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Left-hand mirroring and fist/relaxed poses seen in-game (no still covers them); feel of the look-down blend in motion; no MP4.
-
-Known problems / still broken:
-- 1P mid-swing shot shows no sword or hands; thumb_03_r −8.8 mm into grip (clipping accepted); enemies keep shields (removed in `claude/remove-shield`).
-- Noticed, not touched: scabbard holds the longsword; game target fails on editor-only test calls (`AshenCombatTests.cpp` 1369/1471).
-
-Needs from Hayden:
-- Live PIE look at grip, off-hand, look-down (batched after Battle Surge).
-
-Next step:
-- Merged into `claude/remove-shield` → `main` (`790961a`).

@@ -82,10 +82,14 @@ slice (A3.5).
       Kick = posture-breaking boot (Q); battle surge = meter from clean hits/blocks/parries (~8 to fill → 6 s of +25%
       attack speed and no flinching, E), any one-handed weapon.
       Done so far (`claude/remove-shield`, Checked + Gemini cold-reviewed): shield + Shield Charge removed; combo graph
-      = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick
-      clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
-      +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
-      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
+      = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`). Battle
+      Surge on E (`gemini/a15-battle-surge`, Checked + landed `5d249f1`): server-authoritative replicated meter + 6 s
+      +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. 3-clip 1P
+      vertical slice (`a15/1p-anim-bakeoff`, Checked, waiting Hayden live PIE): dual-agent Blender bake-off
+      (Avenue A IK vs Avenue B1 mocap hybrid) → rendered & jointly critiqued Hybrid Winner (`A_John_1P_GuardIdle`,
+      `A_John_1P_LightSlash_L1`, `A_John_1P_Kick`) imported to UE 5.9 with `retarget_source_asset` + local-viewer-only
+      1P playback (`3P`/co-op untouched). Remaining for A1.5: Hayden PIE sign-off on the 3-clip slice, then scale
+      winning pipeline to L2/L3/H1/H2/H3/Block/Push.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
