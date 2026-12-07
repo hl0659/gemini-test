@@ -18,7 +18,8 @@ enum class EAshenHandPose : uint8
 	FistClosed  UMETA(DisplayName = "Closed Fist"),
 	SwordGrip   UMETA(DisplayName = "Sword Hilt Grip"),
 	ShieldGrip  UMETA(DisplayName = "Shield Strap Grip"),
-	CastOpen    UMETA(DisplayName = "Spellcast Open")
+	CastOpen    UMETA(DisplayName = "Spellcast Open"),
+	OffhandReady UMETA(DisplayName = "Free Off-hand (loose, ready)")
 };
 
 USTRUCT(BlueprintType)
@@ -89,8 +90,8 @@ struct ASHENCOMBAT_API FAshen1PViewLayerState
 };
 
 /**
- * Grip cylinder a hand pose closes around, in the HAND bone's space (resolved on the game thread from the weapon /
- * shield socket). When valid, SwordGrip/ShieldGrip fingers curl until they touch it instead of using fixed angles.
+ * Grip cylinder in the HAND bone's space, resolved on the game thread from the weapon / shield socket. Socket check and
+ * telemetry only (AshenPIE.A0GripAndReadability): the fingers come from the authored hand-pose animations.
  */
 USTRUCT()
 struct ASHENCOMBAT_API FAshenGripContact
@@ -127,12 +128,10 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	FPoseSnapshot RecoveryPoseSnapshot;
 	float RecoveryBlendAlpha = 0.f;
 
-	/** Layered 30-finger Hand Pose override applied cleanly over locomotion & combat poses. */
-	EAshenHandPose LeftHandPose = EAshenHandPose::None;
-	EAshenHandPose RightHandPose = EAshenHandPose::None;
+	/** One-frame hand-pose animations (authored on the RIGHT hand; the left hand reads the matching _r bones). Null = fingers stay animation-driven. */
+	const UAnimSequence* LeftHandPoseSeq = nullptr;
+	const UAnimSequence* RightHandPoseSeq = nullptr;
 	float HandPoseBlendWeight = 0.f;
-	FAshenGripContact LeftGripContact;
-	FAshenGripContact RightGripContact;
 
 	/** Step 3: Shoulder-Rest / Weapon Clearance Control bulk [0..1] + armed flag. */
 	float WeaponClearanceBulk = 0.f;
@@ -160,8 +159,8 @@ struct ASHENCOMBAT_API FAshenAnimInstanceProxy : public FAnimInstanceProxy
 
 private:
 	static bool SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData);
-	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, bool bIsLeftHand, EAshenHandPose Pose, float Weight,
-		const FAshenGripContact& GripContact);
+	static void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer, bool bIsLeftHand,
+		const UAnimSequence* PoseSeq, float Weight);
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
 	static void ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer);
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
@@ -207,15 +206,23 @@ public:
 	const FAshen1PViewLayerState& GetFirstPersonViewLayer() const { return FirstPersonViewLayer; }
 
 	/**
-	 * Grip shapes the SwordGrip / ShieldGrip fingers close around, in socket space. MUST match
+	 * One-frame hand-pose animations on SK_Ashen_MetaHuman, posed by eye in Blender (tools/blender/ashen_grip_wrap.py,
+	 * exported by tools/blender/export_grip_pose_fbx.py). Authored on the right hand; the left hand mirrors by bone name.
+	 * A pose with no entry leaves the fingers animation-driven (ShieldGrip / CastOpen are parked, docs/SCOPE_DECISIONS.md).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
+	TMap<EAshenHandPose, TSoftObjectPtr<UAnimSequence>> HandPoseAnims;
+
+	/**
+	 * Grip shapes in socket space, for the socket check and the A0 grip measurement. MUST match
 	 * tools/pipeline/socket_contract.json "grip_shapes" (AshenPIE.A0GripAndReadability fails if they differ).
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
-	FVector SwordGripStartCm = FVector(0.f, 0.f, -11.5f);
+	FVector SwordGripStartCm = FVector(0.f, 0.f, -3.8f);
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
-	FVector SwordGripEndCm = FVector(0.f, 0.f, 7.5f);
+	FVector SwordGripEndCm = FVector(0.f, 0.f, 7.6f);
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
-	float SwordGripRadiusCm = 1.7f;
+	float SwordGripRadiusCm = 1.9f;
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
 	FVector ShieldGripStartCm = FVector(0.f, 0.f, -6.5f);
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
@@ -338,6 +345,14 @@ protected:
 	FAshenGripContact LeftGripContact;
 	FAshenGripContact RightGripContact;
 	bool bLoggedGripSocketError = false;
+
+	/** Loaded HandPoseAnims (kept alive for the proxy). */
+	UPROPERTY(Transient)
+	TMap<EAshenHandPose, TObjectPtr<UAnimSequence>> LoadedHandPoseAnims;
+	TSet<EAshenHandPose> ReportedHandPoseProblems;
+
+	/** Loads (once) the pose animation for Pose; logs an Error if a configured asset is missing, a Warning if none is configured. */
+	const UAnimSequence* ResolveHandPoseAnim(EAshenHandPose Pose);
 
 	/** Resolves a grip socket into hand-bone space; logs an error once (AGENTS honesty rule 6) if missing/misparented. */
 	FAshenGripContact ResolveGripContact(FName SocketName, FName HandBone, const FVector& StartCm, const FVector& EndCm, float RadiusCm);
