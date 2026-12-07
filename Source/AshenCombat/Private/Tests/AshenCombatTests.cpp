@@ -2057,19 +2057,42 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("John socket exists: %s"), Sock), BodyMesh->DoesSocketExist(FName(Sock)));
 		}
 
-		// 100% First-Person Unified Full Body: head bone hidden in 1P; arms, torso, pelvis & legs stay visible!
+		// Split-Rig First-Person: owner-only camera-attached Arms1P (EFirstPersonPrimitiveType::FirstPerson) +
+		// canonical 3P BodyMesh hiding head + upperarm_l/r for local 1P look-down while keeping torso/pelvis/legs visible!
 		TestTrue(TEXT("First-Person camera active"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->IsActive());
+		TestTrue(TEXT("First-Person camera enables native UE 5.9 FirstPerson FOV"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->bEnableFirstPersonFieldOfView);
+		TestTrue(TEXT("First-Person camera enables native UE 5.9 FirstPerson Scale"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->bEnableFirstPersonScale);
 		TestTrue(TEXT("Controller yaw locked in 1P"), John->bUseControllerRotationYaw);
+
+		USkeletalMeshComponent* Arms1P = John->GetFirstPersonArmsMesh();
+		UStaticMeshComponent* FPWeapon = John->GetFirstPersonWeaponMeshComp();
+		TestNotNull(TEXT("Split-Rig FirstPersonArmsMesh exists"), Arms1P);
+		TestNotNull(TEXT("Split-Rig FirstPersonWeaponMeshComp exists"), FPWeapon);
+		if (Arms1P)
+		{
+			TestTrue(TEXT("FirstPersonArmsMesh is OnlyOwnerSee"), Arms1P->bOnlyOwnerSee);
+			TestEqual(TEXT("FirstPersonArmsMesh uses EFirstPersonPrimitiveType::FirstPerson"), Arms1P->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestTrue(TEXT("FirstPersonArmsMesh has weapon_r_socket"), Arms1P->DoesSocketExist(TEXT("weapon_r_socket")));
+		}
+		if (FPWeapon)
+		{
+			TestTrue(TEXT("FirstPersonWeaponMeshComp is OnlyOwnerSee"), FPWeapon->bOnlyOwnerSee);
+			TestEqual(TEXT("FirstPersonWeaponMeshComp uses EFirstPersonPrimitiveType::FirstPerson"), FPWeapon->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestEqual(TEXT("FirstPersonWeaponMeshComp attached to FirstPersonArmsMesh"), FPWeapon->GetAttachParent(), static_cast<USceneComponent*>(Arms1P));
+		}
+
 		TestFalse(TEXT("Full body mesh visible to owner in 1P look-down"), BodyMesh->bOwnerNoSee);
 		TestTrue(TEXT("Head bone hidden in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 		if (bHasSplitHead)
 		{
-			TestFalse(TEXT("Split MetaHuman Head collarbone cape stays visible in 1P"), HeadComp->bOwnerNoSee);
+			TestTrue(TEXT("Split MetaHuman Head (and unclipped collarbone cape) hidden to local 1P owner"), HeadComp->bOwnerNoSee);
+			TestTrue(TEXT("Split MetaHuman Head casts hidden shadow in 1P"), HeadComp->bCastHiddenShadow);
 			TestEqual(TEXT("Split Head attached to BodyMesh"), HeadComp->GetAttachParent(), static_cast<USceneComponent*>(BodyMesh));
 			TestEqual(TEXT("Split Head driven by C++ CopyPoseFromMesh AnimInstance"), HeadComp->GetAnimClass(), UAshenMetaHumanHeadAnimInstance::StaticClass());
 		}
 		TestFalse(TEXT("Clavicle_r stays visible in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
-		TestFalse(TEXT("Upperarm_r stays visible in Unified 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+		TestTrue(TEXT("Upperarm_l hidden on 3P body in Split-Rig 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+		TestTrue(TEXT("Upperarm_r hidden on 3P body in Split-Rig 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
 		TestFalse(TEXT("Pelvis/legs remain visible in 1P look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
 	}
 
@@ -2237,15 +2260,16 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestFalse(TEXT("ToggleWeaponSheathed -> false (drawn)"), PlayerEquip->ToggleWeaponSheathed());
 		TestFalse(TEXT("Sheathed sword hidden when drawn"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
 
-		// 4b. Split-Rig Arms1P registration & NullRHI fallback slot mirroring (Chest + Gloves follow loadout toggles)
-		USkeletalMeshComponent* TestArms1P = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P"));
-		TestArms1P->SetupAttachment(John->GetRootComponent());
-		TestArms1P->SetOnlyOwnerSee(true);
-		TestArms1P->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
-		TestArms1P->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
-		TestArms1P->RegisterComponent();
-		PlayerEquip->RegisterFirstPersonArmsMesh(TestArms1P);
-		TestEqual(TEXT("Arms1P mesh registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArms1P);
+		// 4b. Split-Rig Arms1P registration, NullRHI fallback slot mirroring, and S5 MeshA -> MeshB re-registration safety
+		TestEqual(TEXT("Player defaults to FirstPersonArmsMesh registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), John->GetFirstPersonArmsMesh());
+		USkeletalMeshComponent* TestArmsA = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P_A"));
+		TestArmsA->SetupAttachment(John->GetRootComponent());
+		TestArmsA->SetOnlyOwnerSee(true);
+		TestArmsA->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		TestArmsA->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+		TestArmsA->RegisterComponent();
+		PlayerEquip->RegisterFirstPersonArmsMesh(TestArmsA);
+		TestEqual(TEXT("Arms1P mesh A registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArmsA);
 
 		auto FindFallbackChild = [&](const TCHAR* Name) -> USkeletalMeshComponent*
 		{
@@ -2264,7 +2288,27 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		{
 			TestEqual(TEXT("NullRHI Arms1P fallback inherits FirstPersonPrimitiveType"), A1PChest->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
 			TestTrue(TEXT("NullRHI Arms1P fallback inherits OnlyOwnerSee"), A1PChest->bOnlyOwnerSee);
+			TestEqual(TEXT("NullRHI Arms1P fallback Chest attached to Mesh A"), A1PChest->GetAttachParent(), static_cast<USceneComponent*>(TestArmsA));
 		}
+
+		// S5: Switch from Mesh A -> Mesh B and verify fallback slots re-attach cleanly to Mesh B
+		USkeletalMeshComponent* TestArmsB = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P_B"));
+		TestArmsB->SetupAttachment(John->GetRootComponent());
+		TestArmsB->SetOnlyOwnerSee(true);
+		TestArmsB->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		TestArmsB->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+		TestArmsB->RegisterComponent();
+		PlayerEquip->RegisterFirstPersonArmsMesh(TestArmsB);
+		TestEqual(TEXT("Arms1P mesh B registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArmsB);
+		if (A1PChest)
+		{
+			TestEqual(TEXT("S5: Arms1P fallback Chest re-attached to Mesh B"), A1PChest->GetAttachParent(), static_cast<USceneComponent*>(TestArmsB));
+		}
+		if (A1PGloves)
+		{
+			TestEqual(TEXT("S5: Arms1P fallback Gloves re-attached to Mesh B"), A1PGloves->GetAttachParent(), static_cast<USceneComponent*>(TestArmsB));
+		}
+
 		PlayerEquip->ToggleFullStarterSet(); // strip
 		TestTrue(TEXT("NullRHI Arms1P fallback Chest hidden on strip"), !A1PChest || !A1PChest->IsVisible());
 		TestTrue(TEXT("NullRHI Arms1P fallback Gloves hidden on strip"), !A1PGloves || !A1PGloves->IsVisible());
@@ -2275,7 +2319,10 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestNull(TEXT("Unregistering Arms1P clears Arms1P mesh ref"), PlayerEquip->GetArms1PMeshComp());
 		TestTrue(TEXT("Unregistering Arms1P hides fallback Chest"), !A1PChest || !A1PChest->IsVisible());
 		TestTrue(TEXT("Unregistering Arms1P hides fallback Gloves"), !A1PGloves || !A1PGloves->IsVisible());
-		TestArms1P->DestroyComponent();
+		// Restore John's canonical Split-Rig Arms1P mesh and clean up test components
+		PlayerEquip->RegisterFirstPersonArmsMesh(John->GetFirstPersonArmsMesh());
+		TestArmsA->DestroyComponent();
+		TestArmsB->DestroyComponent();
 	}
 
 	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance
