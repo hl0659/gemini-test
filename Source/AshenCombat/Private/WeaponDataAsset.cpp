@@ -85,14 +85,14 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.HitstopSeconds = 0.044f;
 		N.ForwardLungeImpulse = 135.f;
 		N.ProceduralWeightScale = 0.95f;
-		// T1/T2 Data-driven 1P diagonal Oberhau recipe (UE camera space: +X fwd, +Y right, +Z up, cm).
-		// Starts/ends at exact A_John_1P_GuardIdle framing; drives both local 1P right-arm IK and server-safe hit sweep.
+		// T2 Server-safe 1P hit-sweep path exported directly from A_John_1P_LightSlash_L1 via tools/ue5_export_1p_swing_path.py
+		// (UE camera space: +X fwd, +Y right, +Z up, cm; linear phase-time parity with Split-Rig FirstPersonArmsMesh playback).
 		N.SwingPath.bEnabled = true;
 		N.SwingPath.PosWeight = 1.0f;
 		N.SwingPath.RotWeight = 1.0f;
-		N.SwingPath.WindupEase = 1.35f;
-		N.SwingPath.ActiveEase = 0.80f;
-		N.SwingPath.RecoveryEase = 1.45f;
+		N.SwingPath.WindupEase = 1.0f;
+		N.SwingPath.ActiveEase = 1.0f;
+		N.SwingPath.RecoveryEase = 1.0f;
 		N.SwingPath.EntryBlendAlpha = 0.14f;
 		N.SwingPath.ExitBlendAlpha = 0.84f;
 		auto AddL1Key = [&N](EAshenSwingPhase Ph, float Al, FVector Hand, FVector Pole, FVector Up, FVector Edge)
@@ -106,18 +106,16 @@ UWeaponDataAsset::UWeaponDataAsset()
 			K.BladeEdgeCam = Edge.GetSafeNormal();
 			N.SwingPath.Keys.Add(K);
 		};
-		// Windup: GuardIdle -> rising 2-o'clock cock-back -> peak high-right chamber (kept inside right third so blade gleams cleanly)
-		AddL1Key(EAshenSwingPhase::Windup,   0.00f, FVector(34.f,  24.f, -22.f), FVector(-6.f, 42.f, -34.f), FVector(-0.04f,  0.14f,  0.99f), FVector(0.89f, -0.42f,  0.16f));
-		AddL1Key(EAshenSwingPhase::Windup,   0.60f, FVector(34.f,  29.f,  -8.f), FVector(-2.f, 50.f, -26.f), FVector(-0.14f,  0.48f,  0.86f), FVector(0.84f, -0.38f,  0.39f));
-		AddL1Key(EAshenSwingPhase::Windup,   1.00f, FVector(33.f,  31.f,  -2.f), FVector(-4.f, 54.f, -20.f), FVector(-0.18f,  0.58f,  0.79f), FVector(0.78f, -0.34f,  0.52f));
-		// Active: Explosive upper-right diagonal cleave -> gleaming center crosshair slice -> wide low-left follow-through
-		// (X <= 42 cm stays comfortably inside 0.96 * arm_length from shoulder behind the +17 cm camera offset)
-		AddL1Key(EAshenSwingPhase::Active,   0.22f, FVector(40.f,  20.f,  -4.f), FVector( 4.f, 46.f, -24.f), FVector( 0.56f,  0.42f,  0.71f), FVector(0.52f, -0.78f, -0.35f));
-		AddL1Key(EAshenSwingPhase::Active,   0.55f, FVector(42.f,  -2.f, -10.f), FVector( 6.f, 30.f, -32.f), FVector( 0.80f, -0.32f,  0.51f), FVector(0.36f, -0.76f, -0.54f));
-		AddL1Key(EAshenSwingPhase::Active,   1.00f, FVector(38.f, -20.f, -22.f), FVector( 4.f, 10.f, -40.f), FVector( 0.64f, -0.68f, -0.36f), FVector(0.28f, -0.48f, -0.83f));
-		// Recovery: Low-arc return underneath center reticle -> exact GuardIdle
-		AddL1Key(EAshenSwingPhase::Recovery, 0.45f, FVector(36.f,   4.f, -28.f), FVector( 0.f, 30.f, -46.f), FVector( 0.48f,  0.36f, -0.80f), FVector(0.72f, -0.58f,  0.38f));
-		AddL1Key(EAshenSwingPhase::Recovery, 1.00f, FVector(34.f,  24.f, -22.f), FVector(-6.f, 42.f, -34.f), FVector(-0.04f,  0.14f,  0.99f), FVector(0.89f, -0.42f,  0.16f));
+		// Exported from /Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1 (0.60s) at FirstPersonArmsBaseOffsetCm=(-17, 0, -178)
+		AddL1Key(EAshenSwingPhase::Windup,   0.00f, FVector( 34.00f,  24.00f, -22.00f), FVector(  5.22f,  43.25f, -31.40f), FVector(-0.0299f,  0.1400f,  0.9897f), FVector( 0.8972f, -0.4326f,  0.0884f));
+		AddL1Key(EAshenSwingPhase::Windup,   0.50f, FVector( 38.44f,  23.84f, -24.28f), FVector(  9.01f,  31.33f, -43.74f), FVector(-0.0789f,  0.7925f,  0.6048f), FVector( 0.9037f, -0.1992f,  0.3790f));
+		AddL1Key(EAshenSwingPhase::Windup,   1.00f, FVector( 38.62f,  20.62f, -15.13f), FVector( 10.57f,  29.73f, -36.17f), FVector(-0.2236f,  0.6657f,  0.7119f), FVector( 0.8857f, -0.1661f,  0.4335f));
+		AddL1Key(EAshenSwingPhase::Active,   0.25f, FVector( 51.51f,  20.63f, -21.79f), FVector( 18.24f,  27.20f, -32.32f), FVector( 0.0667f,  0.3780f,  0.9234f), FVector( 0.9885f, -0.1510f, -0.0096f));
+		AddL1Key(EAshenSwingPhase::Active,   0.50f, FVector( 57.30f,   3.51f, -31.63f), FVector( 26.43f,  15.51f, -31.50f), FVector( 0.5779f, -0.3905f,  0.7166f), FVector( 0.8065f,  0.1392f, -0.5746f));
+		AddL1Key(EAshenSwingPhase::Active,   0.75f, FVector( 51.42f, -14.30f, -44.09f), FVector( 27.33f,   3.80f, -36.81f), FVector( 0.5803f, -0.7884f,  0.2041f), FVector( 0.7433f,  0.4103f, -0.5283f));
+		AddL1Key(EAshenSwingPhase::Active,   1.00f, FVector( 38.75f, -19.76f, -60.13f), FVector( 22.24f,   2.38f, -46.14f), FVector( 0.4688f, -0.8827f,  0.0329f), FVector( 0.5708f,  0.2744f, -0.7739f));
+		AddL1Key(EAshenSwingPhase::Recovery, 0.50f, FVector( 39.91f,   9.64f, -56.37f), FVector( 10.82f,  25.77f, -54.90f), FVector( 0.8304f,  0.0971f,  0.5486f), FVector( 0.5134f, -0.5159f, -0.6858f));
+		AddL1Key(EAshenSwingPhase::Recovery, 1.00f, FVector( 34.00f,  24.00f, -22.00f), FVector(  5.22f,  43.25f, -31.40f), FVector(-0.0299f,  0.1400f,  0.9897f), FVector( 0.8972f, -0.4326f,  0.0884f));
 		ComboNodes.Add(MoveTemp(N));
 	}
 
