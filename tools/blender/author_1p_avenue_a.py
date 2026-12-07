@@ -202,12 +202,10 @@ def solve_two_bone_ik(
     p_mid = p_upper + d_hat * (l1 * cos_a) + bend_dir * (l1 * sin_a)
     p_end = p_upper + d_hat * dist
 
-    # Compute exact world rotation for upper bone
+    # Compute exact world rotation for upper bone using singularity-free bend-plane normal
+    # (bend_dir is unit-length and orthogonal to d_hat, so bend_dir.cross(d_hat) never vanishes or flips!)
     dir1_new = (p_mid - p_upper).normalized()
-    plane_n = dir1_new.cross(d_hat)
-    if plane_n.length < 1e-5:
-        plane_n = dir1_new.cross(bend_dir)
-    plane_n.normalize()
+    plane_n = bend_dir.cross(d_hat).normalized()
     f_rest_1 = rest_cache[upper_name]["frame_rest"]
     r_rest_1 = rest_cache[upper_name]["rot_rest"]
     f_new_1 = basis_from_dir_and_hint(dir1_new, plane_n)
@@ -350,6 +348,7 @@ def solve_frame_pose(
     *,
     pelvis_offset_w: Vector,
     pelvis_yaw_deg: float,
+    pelvis_pitch_deg: float = 0.0,
     spine_yaw_deg: float,
     spine_pitch_deg: float,
     spine_roll_deg: float,
@@ -366,6 +365,7 @@ def solve_frame_pose(
     r_foot_pitch_deg: float,
     l_foot_w: Vector,
     l_knee_pole_w: Vector,
+    l_foot_pitch_deg: float = 0.0,
     clavicle_r_lift_deg: float = 0.0,
     clavicle_l_lift_deg: float = 0.0,
 ):
@@ -377,8 +377,10 @@ def solve_frame_pose(
     # Armature scale is 0.01 (meters -> cm), and pelvis rest frame translates in its own local axes
     pelvis_rest_rot = (arm.matrix_world.to_3x3().normalized() @ arm.data.bones["pelvis"].matrix_local.to_3x3())
     pelvis_pb.location = (pelvis_rest_rot.transposed() @ pelvis_offset_w) * 100.0
-    if abs(pelvis_yaw_deg) > 1e-4:
-        apply_world_rot_delta(arm, "pelvis", Matrix.Rotation(math.radians(pelvis_yaw_deg), 3, "Z"))
+    if abs(pelvis_yaw_deg) > 1e-4 or abs(pelvis_pitch_deg) > 1e-4:
+        r_py = Matrix.Rotation(math.radians(pelvis_yaw_deg), 3, "Z")
+        r_pp = Matrix.Rotation(math.radians(pelvis_pitch_deg), 3, "X")
+        apply_world_rot_delta(arm, "pelvis", r_py @ r_pp)
 
     # 2. Distribute spine twist, pitch (lean back/forward), and roll smoothly across spine_01..05
     spine_bones = [("spine_01", 0.14), ("spine_02", 0.20), ("spine_03", 0.24), ("spine_04", 0.24), ("spine_05", 0.18)]
@@ -427,10 +429,10 @@ def solve_frame_pose(
     set_bone_world_rot(arm, "hand_l", (f_new_hl @ f_rest_hl.transposed()) @ hl_rest_rot)
     distribute_forearm_twist(arm, "l")
 
-    # 6. Legs: squared-forward athletic stance + front kick on right leg
+    # 6. Legs: squared-forward athletic stance + front kick on either leg
     solve_two_bone_ik(arm, "thigh_l", "calf_l", "foot_l", l_foot_w, l_knee_pole_w, rest_cache)
-    # Keep planted left foot flat on ground
-    set_bone_world_rot(arm, "foot_l", rest_cache["foot_l"]["rot_rest"])
+    l_foot_rot = Matrix.Rotation(math.radians(l_foot_pitch_deg), 3, "X") @ rest_cache["foot_l"]["rot_rest"]
+    set_bone_world_rot(arm, "foot_l", l_foot_rot)
 
     solve_two_bone_ik(arm, "thigh_r", "calf_r", "foot_r", r_foot_w, r_knee_pole_w, rest_cache)
     r_foot_rot = Matrix.Rotation(math.radians(r_foot_pitch_deg), 3, "X") @ rest_cache["foot_r"]["rot_rest"]
@@ -441,8 +443,15 @@ def solve_frame_pose(
     bpy.context.view_layer.update()
 
 
-def key_all_bones(arm: bpy.types.Object, frame: int):
+def key_all_bones(arm: bpy.types.Object, frame: int, prev_quats: dict | None = None):
     for pb in arm.pose.bones:
+        q = pb.rotation_quaternion.normalized()
+        if prev_quats is not None:
+            pq = prev_quats.get(pb.name)
+            if pq is not None and pq.dot(q) < 0.0:
+                q = -q
+            prev_quats[pb.name] = q.copy()
+        pb.rotation_quaternion = q
         pb.keyframe_insert("rotation_quaternion", frame=frame)
         if pb.name in ("root", "pelvis"):
             pb.keyframe_insert("location", frame=frame)

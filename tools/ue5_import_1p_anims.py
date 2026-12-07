@@ -32,7 +32,7 @@ FINGER_TOL_DEG = 1.0
 CLIPS = {
     "A_John_1P_GuardIdle":     (2.000, "hand_r",     0.5),
     "A_John_1P_LightSlash_L1": (0.600, "upperarm_r", 25.0),
-    "A_John_1P_Kick":          (0.667, "thigh_r",    35.0),
+    "A_John_1P_Kick":          (0.767, "thigh_l",    35.0),
 }
 
 RIGHT_FINGER_PREFIXES = ("index_", "middle_", "ring_", "pinky_", "thumb_")
@@ -92,17 +92,26 @@ def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, grip_r
     opts = unreal.AnimPoseEvaluationOptions()
     p0 = unreal.AnimPoseExtensions.get_anim_pose_at_time(seq, 0.0, opts)
 
-    # Check motion on primary bone across 12 evenly spaced samples
+    # Check motion on primary bone across 24 evenly spaced samples (+ anti-spin step gate on Kick leg!)
     q0 = unreal.AnimPoseExtensions.get_bone_pose(p0, unreal.Name(motion_bone), unreal.AnimPoseSpaces.LOCAL).rotation
+    q_prev = q0
     max_delta_deg = 0.0
-    for i in range(1, 13):
-        t = dur * (i / 12.0)
+    max_step_deg = 0.0
+    for i in range(1, 25):
+        t = dur * (i / 24.0)
         pt = unreal.AnimPoseExtensions.get_anim_pose_at_time(seq, t, opts)
         qt = unreal.AnimPoseExtensions.get_bone_pose(pt, unreal.Name(motion_bone), unreal.AnimPoseSpaces.LOCAL).rotation
         dq = q0.inversed() * qt
         max_delta_deg = max(max_delta_deg, _quat_angle_deg(dq.w))
+        dstep = q_prev.inversed() * qt
+        max_step_deg = max(max_step_deg, _quat_angle_deg(dstep.w))
+        q_prev = qt
     if max_delta_deg < min_motion_deg:
         errors.append(f"motion on {motion_bone} only {max_delta_deg:.2f} deg (< {min_motion_deg} deg)")
+    if motion_bone == "thigh_l" and max_step_deg > 42.0:
+        errors.append(f"anti-spin FAILED on thigh_l: max step {max_step_deg:.1f} deg (> 42 deg)")
+    if motion_bone == "thigh_l" and max_delta_deg > 130.0:
+        errors.append(f"hip over-rotation on thigh_l: {max_delta_deg:.1f} deg (> 130 deg)")
 
     # Check full 3D local rotation of every right-hand finger bone directly against Hayden-approved A_John_Grip_ArmingSword
     # (same UE bone axis convention, so wrong-direction bends fail immediately, not just magnitude!).
@@ -125,6 +134,7 @@ def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, grip_r
         "duration_s": round(dur, 4),
         "motion_bone": motion_bone,
         "max_motion_deg": round(max_delta_deg, 2),
+        "max_step_deg": round(max_step_deg, 2),
         "worst_finger_3d_rot_err_deg": round(worst_finger_err, 3),
         "errors": errors,
     }
