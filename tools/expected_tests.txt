@@ -9,6 +9,8 @@ AshenCombat.Combat.BranchingComboGraphAndPushAttack
 AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard
 AshenCombat.Combat.ParryClashBlockRiposte
 AshenCombat.DestructiblePhysicsPropShatter
+AshenCombat.Director.ArchetypeValidation
+AshenCombat.Director.TwelveEnemySoak120s
 AshenCombat.Dismemberment.BodyTermAndRespawn
 AshenCombat.DuelWaves.DefaultConfigValidation
 AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory

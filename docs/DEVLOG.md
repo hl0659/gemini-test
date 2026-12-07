@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-07 — Gemini — A2 RPG Party AI design & Combat Director foundation   (branch: a2/combat-director)
+
+Status: Checked (Gemini + Claude design pass + fail-closed cap probe + build + 25/25 logic tests + repo checks; not wired into `AAshenAIController` yet)
+
+Changed:
+- `docs/research/RPG_PARTY_AI_DESIGN.md`: joint Gemini + Claude RPG-party AI design (Frontliner/Skirmisher/Ranged/Support roles in 90° 1P cone, off-screen audio/windup tax, smooth-slew ring anchor, expiring Peel/Opening squad events under `K`, `SquadBudget` Rivals vs `PerTargetPool` Goblin Packs, 6 Hayden design questions).
+- `AshenGameplayTags.*`: added single-source `AI.Role.{Frontliner,Skirmisher,Ranged,Support}` tags.
+- `AshenEnemyArchetype.*`: `UPrimaryDataAsset` holding AI role tag, preferred slot, spacing, `>=0.15 s` reaction delay bounds, courage, `FAshenPoisePolicy`, and tag-referenced attacks (zero overlap with `FAshenDuelWaveConfig` or weapon damage/timing), with `Validate()` + `IsDataValid()`.
+- `AshenCombatDirectorSubsystem.*`: server-only `UTickableWorldSubsystem` (errors & denies on `NM_Client`), generic `TObjectKey<AActor>` target rings (`Front`/`Flank`/`Ranged`/`Wait` + Wait overflow), `K/H/S` placeholder caps (`active <= K`, `heavy <= H`, `special <= S`), `>=0.35 s` attack-start gap, `<=3.0 s` auto-expiring token/slot leases, active oldest-waiter fairness, and squad events (`RushedBackliner`/`TargetOpened`).
+- `AshenDirectorTests.cpp` + `tools/expected_tests.txt` (flagged Rule-5 commit): added `AshenCombat.Director.ArchetypeValidation` and `AshenCombat.Director.TwelveEnemySoak120s` (12 enemies, 2 co-op targets, 9 goblins + 3 rivals, 2 leakers, 1 mid-run destroy, fixed seed 1337, 2400 ticks).
+
+Checked (command → result):
+- Fail-closed probe (cap bypassed locally) → `TwelveEnemySoak120s Result={Fail}` (`Tick 15: Concurrent attackers exceeded K=2 (A=3 B=2)`)
+- `.\tools\run_checks.ps1` → `[BUILD] PASS`, `[TESTS] PASS (25/25 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`; `[DIRECTOR_SOAK_120S] Grants=368 Denials=11026 ExpiredTokens=33 OffScreenDenials=1175 MinGap=0.350s PeakTotal=4`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK`
+
+Not checked:
+- Real `NM_Client` network replication path (no multi-process client/server test harness yet); live PIE combat feel (director is intentionally not wired into legacy `AAshenAIController` yet).
+
+Known problems / still broken:
+- `K=2, H=1, S=1`, `MinAttackStartGapSec=0.35`, `MaxTokenLeaseSec=3.0`, and `OpeningWindow=1.2` are placeholders awaiting Hayden's sign-off.
+
+Needs from Hayden:
+- Approve flagged test commit (`AshenDirectorTests.cpp` + `tools/expected_tests.txt`); decide the 6 RPG-party AI calls in `docs/research/RPG_PARTY_AI_DESIGN.md` §5 (Rival `SquadBudget` vs uncapped, off-screen attacks, Opening Window priority vs bypass, ring anchor follow, co-op per-player vs shared budget, barks/morale & `K/H/S` values).
+
+Next step:
+- Claude cold review on `a2/combat-director`; hold branch unmerged for morning sign-off.
+
+---
+
 ## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..a74d5d0)
 
 Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks + Claude cold review cleared; Hayden approved merge & rules 2026-12-06; visual weight waits for A1.5 clips)
@@ -68,35 +98,3 @@ Needs from Hayden:
 
 Next step:
 - Landed on `main` (`790961a`).
-
----
-
-## 2026-12-06 — Claude — A0 grip, poses and look-down in UE   (branch: claude/scope-cut-milestone-a, commits: c8424d2..26c72a1)
-
-Status: Checked (mechanical + PIE checks + Gemini cold review cleared); visual result needs Hayden-approved in live PIE
-
-Changed:
-- `tools/ue5_import_hand_poses.py`, `ue5_import_arming_sword.py`, `socket_contract.json`: poses, sword, socket from Blender grip.
-- `AshenAnimInstance.*`: hands copy the pose anims (new `OffhandReady`); curl table + contact solve deleted.
-- `AshenCharacter.*`: player = arming sword, free off-hand, no shield; 1P camera blends to the eye point at 30–60° down.
-- Tests (commit `5d97419`, Hayden-approved 2026-12-06; `07c20f4` socket contract Hayden-approved 2026-12-06): shield asserts off the player; A0 adds `06_1P_LookDown60` + neck-off-screen check.
-
-Checked (command → result):
-- `ue5_import_hand_poses.py` → worst bone-angle error 0.24° (wrong-pose control: 29 bones flagged)
-- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, ... 0 automation warnings/errors)`
-- `AshenPIE.A0GripAndReadability` → `Result={Success}`, shots 8/8, self_test 1cm=9.7mm / 9cm=-19.5mm, lookdown bones on screen: none
-- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=68.9, Moved=157.6cm, Mutable=True)`
-- `python tools/check_repo.py` → `OK - 608 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Left-hand mirroring and fist/relaxed poses seen in-game (no still covers them); feel of the look-down blend in motion; no MP4.
-
-Known problems / still broken:
-- 1P mid-swing shot shows no sword or hands; thumb_03_r −8.8 mm into grip (clipping accepted); enemies keep shields (removed in `claude/remove-shield`).
-- Noticed, not touched: scabbard holds the longsword; game target fails on editor-only test calls (`AshenCombatTests.cpp` 1369/1471).
-
-Needs from Hayden:
-- Live PIE look at grip, off-hand, look-down (batched after Battle Surge).
-
-Next step:
-- Merged into `claude/remove-shield` → `main` (`790961a`).
