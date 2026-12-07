@@ -17,6 +17,7 @@ AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses
 AshenCombat.KnockdownRagdoll.RolesAndStrengthThresholds
 AshenCombat.Pillar2LifeInTheHands
 AshenCombat.Pillar3MonstersAndRivals
+AshenCombat.Skills.BattleSurge
 AshenCombat.Skills.ChannelToCastMagicSeam
 AshenCombat.Skills.FourSlotLoadoutAndDraftAbilities
 AshenCombat.Step3MutableEquipmentScabbardAndClearance

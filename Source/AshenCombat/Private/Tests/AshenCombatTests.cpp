@@ -959,13 +959,13 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	}
 
 	TestEqual(TEXT("Q default is Warrior_Kick"), QSkill->SkillId, FName(TEXT("Warrior_Kick")));
-	TestEqual(TEXT("E default is Knight_OverheadStrike"), ESkill->SkillId, FName(TEXT("Knight_OverheadStrike")));
+	TestEqual(TEXT("E default is Warrior_BattleSurge"), ESkill->SkillId, FName(TEXT("Warrior_BattleSurge")));
 	TestEqual(TEXT("R default is Elementalist_Fireball"), RSkill->SkillId, FName(TEXT("Elementalist_Fireball")));
 	TestEqual(TEXT("F default is Combo_FrostAura"), FSkill->SkillId, FName(TEXT("Combo_FrostAura")));
 
 	// Verify runtime slot swapping between MainSkill1 & MainSkill2, and rejection of cross-slot Fireball into MainSkill1
-	TestTrue(TEXT("Swap Overhead into Q slot cleanly"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, ESkill));
-	TestEqual(TEXT("Q now holds Overhead"), Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill1)->SkillId, FName(TEXT("Knight_OverheadStrike")));
+	TestTrue(TEXT("Swap BattleSurge into Q slot cleanly"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, ESkill));
+	TestEqual(TEXT("Q now holds BattleSurge"), Skills->GetEquippedSkill(EAshenSkillSlot::MainSkill1)->SkillId, FName(TEXT("Warrior_BattleSurge")));
 	TestFalse(TEXT("Reject Subclass Fireball in MainSkill1 slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, RSkill));
 	TestTrue(TEXT("Restore Kick to Q slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill1, QSkill));
 
@@ -997,7 +997,24 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Kick bashed the blocking enemy's guard open (staggered)"), bEnemyStaggered);
 
-	// 3. [E] Devastating Overhead Cleave (Windup -> Heavy Guard-Breaking Cleave)
+	// 3. [E] Devastating Overhead Cleave (equip from Main pool to preserve Overhead Strike coverage)
+	UAshenSkillDataAsset* OverheadSkill = nullptr;
+	if (const UAshenSkillLoadoutDataAsset* Loadout = Skills->GetActiveLoadout())
+	{
+		for (UAshenSkillDataAsset* Candidate : Loadout->AvailableMainSkills)
+		{
+			if (Candidate && Candidate->SkillId == FName(TEXT("Knight_OverheadStrike")))
+			{
+				OverheadSkill = Candidate;
+				break;
+			}
+		}
+	}
+	TestNotNull(TEXT("Knight_OverheadStrike remains available in Main pool"), OverheadSkill);
+	if (OverheadSkill)
+	{
+		TestTrue(TEXT("Equip Overhead Strike into E for coverage"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill2, OverheadSkill));
+	}
 	Skills->ResetAllSkillsAndCooldowns();
 	Knight->GetCharacterMovement()->StopMovementImmediately();
 	Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
@@ -1011,6 +1028,7 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Overhead Cleave entered live GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill2) > 1.0f);
 	for (int32 i = 0; i < 65; ++i) { WorldWrapper.TickTestWorld(0.02f); }
 	TestTrue(TEXT("Overhead Cleave dealt heavy damage to enemy"), Enemy->GetAttributeSet()->GetHealth() <= PreOverheadEnemyHP - 45.f);
+	TestTrue(TEXT("Restore Battle Surge to E slot"), Skills->EquipSkillInSlot(EAshenSkillSlot::MainSkill2, ESkill));
 
 	// 4. [R] Blade Fireball (Sword-Point Gather Windup -> Spawns Projectile -> AoE Blast!)
 	Skills->ResetAllSkillsAndCooldowns();
@@ -1083,6 +1101,206 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	Skills->ResetAllSkillsAndCooldowns();
 	TestEqual(TEXT("Reset clears Combo cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::ComboSkill), 0.f);
 	TestFalse(TEXT("Reset clears Frost Aura active buff"), Skills->IsFrostAuraActive());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenBattleSurgeTest,
+	"AshenCombat.Skills.BattleSurge",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenBattleSurgeTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, SpawnParams);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(FVector(135.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), SpawnParams);
+	if (!Knight || !Enemy)
+	{
+		AddError(TEXT("Failed to spawn Knight or Enemy for Battle Surge test."));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	if (AController* EnemyCtrl = Enemy->GetController())
+	{
+		EnemyCtrl->UnPossess();
+		EnemyCtrl->Destroy();
+	}
+
+	UAshenSkillComponent* Skills = Knight->GetSkillComponent();
+	UAshenCombatComponent* Combat = Knight->GetCombatComponent();
+	UAshenAttributeSet* Attrs = Knight->GetAttributeSet();
+	UAbilitySystemComponent* ASC = Knight->GetAbilitySystemComponent();
+	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
+	if (!Skills || !Combat || !Attrs || !ASC || !EnemyCombat)
+	{
+		AddError(TEXT("Missing core combat/skill components."));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	WorldWrapper.TickTestWorld(0.05f);
+
+	// 1. Enabled on player (Battle Surge equipped on E), disabled on enemy; starts at 0 and cannot activate early.
+	TestTrue(TEXT("Battle Surge enabled on player"), Combat->IsBattleSurgeEnabled());
+	TestFalse(TEXT("Battle Surge disabled on enemy"), EnemyCombat->IsBattleSurgeEnabled());
+	TestEqual(TEXT("Meter starts at 0"), Combat->GetBattleSurgeMeter(), 0.f);
+	TestFalse(TEXT("Cannot activate Battle Surge at 0 meter"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill2));
+	TestFalse(TEXT("Battle Surge remains inactive after failed press"), Combat->IsBattleSurgeActive());
+
+	// 2. Clean damaging melee hit from player sweep adds +12.5; enemy meter stays 0.
+	Attrs->SetStamina(Attrs->GetMaxStamina());
+	Enemy->GetAttributeSet()->SetHealth(Enemy->GetAttributeSet()->GetMaxHealth());
+	TestTrue(TEXT("Start light swing for clean hit meter gain"), Combat->RequestLightAttack());
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		if (Combat->GetBattleSurgeMeter() > 0.f)
+		{
+			break;
+		}
+	}
+	TestTrue(TEXT("Clean damaging sword hit granted +12.5 surge meter"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 12.5f, 0.05f));
+	TestEqual(TEXT("Enemy did not gain surge meter"), EnemyCombat->GetBattleSurgeMeter(), 0.f);
+
+	// Wait for player to return to Idle
+	for (int32 i = 0; i < 40 && Combat->GetPhase() != EAshenCombatPhase::Idle; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+
+	// 3. Push does NOT grant Battle Surge meter even when connecting cleanly.
+	const float MeterBeforePush = Combat->GetBattleSurgeMeter();
+	Attrs->SetStamina(Attrs->GetMaxStamina());
+	Enemy->SetActorLocation(FVector(115.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	TestTrue(TEXT("Start Push attack"), Combat->RequestPushOrBash());
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("Push did not grant Battle Surge meter"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), MeterBeforePush, 0.05f));
+
+	// 4. Timed Parry received grants +12.5; Standard Block received grants +12.5.
+	FAshenMeleeHitInfo Incoming;
+	Incoming.Attacker = Enemy;
+	Incoming.AttackerCombat = EnemyCombat;
+	Incoming.AttackVector = EAshenAttackVector::SlashLeft;
+	Incoming.BaseDamage = 12.f;
+	Incoming.PostureDamage = 12.f;
+	Incoming.SwingDirection = -FVector::ForwardVector;
+
+	Combat->StartBlock();
+	TestTrue(TEXT("In timed parry window right after StartBlock"), Combat->IsInParryWindow());
+	const EAshenHitOutcome ParryRes = Combat->ReceiveMeleeHit(Incoming);
+	TestEqual(TEXT("Incoming hit was parried"), ParryRes, EAshenHitOutcome::Parried);
+	TestTrue(TEXT("Timed parry granted +12.5 surge meter (total 25.0)"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 25.f, 0.05f));
+
+	// Let parry window expire into standard block
+	for (int32 i = 0; i < 20; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("Parry window expired"), Combat->IsInParryWindow());
+	TestTrue(TEXT("Still holding standard block"), Combat->IsBlocking());
+	const EAshenHitOutcome BlockRes = Combat->ReceiveMeleeHit(Incoming);
+	TestEqual(TEXT("Incoming hit was blocked"), BlockRes, EAshenHitOutcome::Blocked);
+	TestTrue(TEXT("Standard block granted +12.5 surge meter (total 37.5)"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 37.5f, 0.05f));
+	Combat->StopBlock();
+
+	// 5. Fill remaining 5 events (total 8 -> 100.0) and verify HUD + activation on [E].
+	for (int32 i = 0; i < 5; ++i)
+	{
+		TestTrue(TEXT("AddBattleSurgeMeter event fills meter"), Combat->AddBattleSurgeMeter(12.5f));
+	}
+	TestTrue(TEXT("Meter clamped at 100.0 after 8 events"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 100.f, 0.05f));
+	TestTrue(TEXT("Battle Surge ready at full meter"), Combat->CanActivateBattleSurge());
+
+	const FAshenSkillSlotHUDState PreHud = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill2);
+	TestTrue(TEXT("HUD slot uses meter"), PreHud.bUsesMeter);
+	TestTrue(TEXT("HUD slot meter full"), FMath::IsNearlyEqual(PreHud.MeterAlpha, 1.f, 0.01f));
+	TestTrue(TEXT("HUD slot ready"), PreHud.bHasEnoughResource);
+
+	const float BaselineSpeedMult = Combat->GetEffectiveAttackSpeedMultiplier(true);
+	const float BaselineWindup = Combat->ComputeWindupDuration(0.24f);
+
+	TestTrue(TEXT("Press E activates Battle Surge at full meter"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill2));
+	TestEqual(TEXT("Meter consumed to 0 on activation"), Combat->GetBattleSurgeMeter(), 0.f);
+	TestTrue(TEXT("Battle Surge is active"), Combat->IsBattleSurgeActive());
+	TestTrue(TEXT("Combat.State.BattleSurge tag present"), ASC->HasMatchingGameplayTag(AshenGameplayTags::Combat_State_BattleSurge));
+	TestTrue(TEXT("Battle Surge remaining ~6.0s"), FMath::IsNearlyEqual(Combat->GetBattleSurgeTimeRemaining(), 6.0f, 0.15f));
+
+	const FAshenSkillSlotHUDState ActiveHud = Skills->GetSlotHUDState(EAshenSkillSlot::MainSkill2);
+	TestTrue(TEXT("HUD slot reports active during surge"), ActiveHud.bIsActive);
+	TestTrue(TEXT("HUD slot reports ~6.0s active total"), FMath::IsNearlyEqual(ActiveHud.ActiveTotal, 6.0f, 0.1f));
+
+	// 6. While active: +25% melee speed, Kick NOT sped up, no meter gain while surging.
+	const float SurgeSpeedMult = Combat->GetEffectiveAttackSpeedMultiplier(true);
+	const float KickSpeedMult = Combat->GetEffectiveAttackSpeedMultiplier(false);
+	TestTrue(TEXT("Melee attack speed scaled by 1.25x during Battle Surge"), FMath::IsNearlyEqual(SurgeSpeedMult, BaselineSpeedMult * 1.25f, 0.01f));
+	TestTrue(TEXT("Kick attack speed unaffected by Battle Surge"), FMath::IsNearlyEqual(KickSpeedMult, BaselineSpeedMult, 0.01f));
+	const float SurgeWindup = Combat->ComputeWindupDuration(0.24f);
+	TestTrue(TEXT("Sword windup shortened to 0.8x during Battle Surge"), FMath::IsNearlyEqual(SurgeWindup, BaselineWindup / 1.25f, 0.005f));
+	TestFalse(TEXT("Cannot build meter while Battle Surge is active"), Combat->AddBattleSurgeMeter(12.5f));
+	TestEqual(TEXT("Meter stays 0 while active"), Combat->GetBattleSurgeMeter(), 0.f);
+
+	// 7. No flinching during Battle Surge (even heavy / overhead), while posture-break & lethal still apply.
+	Attrs->SetHealth(Attrs->GetMaxHealth());
+	Attrs->SetPosture(Attrs->GetMaxPosture());
+	FAshenMeleeHitInfo HeavyBlow = Incoming;
+	HeavyBlow.AttackVector = EAshenAttackVector::Overhead;
+	HeavyBlow.bIsHeavy = true;
+	HeavyBlow.BaseDamage = 15.f;
+	HeavyBlow.PostureDamage = 15.f;
+	const EAshenHitOutcome HeavyRes = Combat->ReceiveMeleeHit(HeavyBlow);
+	TestEqual(TEXT("Heavy blow still deals CleanHit damage"), HeavyRes, EAshenHitOutcome::CleanHit);
+	TestTrue(TEXT("Heavy blow absorbed by Battle Surge poise (no flinch)"), Combat->WasLastHitAbsorbedByPoise());
+	TestFalse(TEXT("Player did not flinch/stagger during Battle Surge"), Combat->IsStaggered());
+
+	// Full posture-break still staggers even during Battle Surge
+	FAshenMeleeHitInfo BreakBlow = Incoming;
+	BreakBlow.BaseDamage = 10.f;
+	BreakBlow.PostureDamage = Attrs->GetMaxPosture() + 50.f;
+	const EAshenHitOutcome BreakRes = Combat->ReceiveMeleeHit(BreakBlow);
+	TestEqual(TEXT("Full posture break still triggers GuardBroken during Battle Surge"), BreakRes, EAshenHitOutcome::GuardBroken);
+	TestTrue(TEXT("Full posture break still staggers player"), Combat->IsPostureBroken());
+
+	// 8. Expiration on world time restores normal speed, removes tag, and resumes flinching.
+	Combat->ResetCombatState();
+	for (int32 i = 0; i < 8; ++i)
+	{
+		Combat->AddBattleSurgeMeter(12.5f);
+	}
+	TestTrue(TEXT("Re-activate Battle Surge for expiry check"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill2));
+	TestTrue(TEXT("Active before 6s"), Combat->IsBattleSurgeActive());
+	for (int32 i = 0; i < 124; ++i) // 6.20s world time
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("Battle Surge expired after 6s"), Combat->IsBattleSurgeActive());
+	TestFalse(TEXT("Combat.State.BattleSurge tag removed on expiry"), ASC->HasMatchingGameplayTag(AshenGameplayTags::Combat_State_BattleSurge));
+	TestTrue(TEXT("Attack speed returned to baseline after expiry"), FMath::IsNearlyEqual(Combat->GetEffectiveAttackSpeedMultiplier(true), BaselineSpeedMult, 0.01f));
+
+	Attrs->SetHealth(Attrs->GetMaxHealth());
+	Attrs->SetPosture(Attrs->GetMaxPosture());
+	Combat->ReceiveMeleeHit(Incoming);
+	TestTrue(TEXT("Normal light hit flinches again after Battle Surge expires"), Combat->IsStaggered());
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
