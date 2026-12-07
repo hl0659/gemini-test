@@ -278,7 +278,7 @@ public:
 	TSoftObjectPtr<UAnimSequence> AnimIdleFidget;
 
 	// --- Local-Viewer-Only First-Person Authored Combat Animations (A1.5) ---
-	// Played only when IsLocallyControlled() && !bExternalView; remote co-op observers and external cameras stay on 3P Anim*.
+	// Played only when AAshenCharacter::IsLocalFirstPersonViewer() is true; remote co-op observers and external cameras stay on 3P Anim*.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
 	TSoftObjectPtr<UAnimSequence> Anim1P_GuardIdle;
 

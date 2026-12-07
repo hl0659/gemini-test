@@ -435,30 +435,41 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 				// 15% walk bob blended through so sword & off-hand framing stay solid while legs walk in 8 directions.
 				if (EvalSnapshot.bKeepIdleUpperBodyOnMove)
 				{
-					const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
-					const int32 SpineSplitIdx = RefSkel.FindBoneIndex(TEXT("spine_02"));
-					if (SpineSplitIdx != INDEX_NONE)
+					const uint16 ContainerSerial = BoneContainer.GetSerialNumber();
+					if (CachedUpperBodySerial != ContainerSerial || CachedUpperBodyBones.IsEmpty())
 					{
-						constexpr float UpperIdleWeight = 0.85f;
-						for (const FCompactPoseBoneIndex CompactIdx : Output.Pose.ForEachBoneIndex())
+						CachedUpperBodySerial = ContainerSerial;
+						CachedUpperBodyBones.Reset();
+						const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+						const int32 SpineSplitIdx = RefSkel.FindBoneIndex(TEXT("spine_02"));
+						if (SpineSplitIdx != INDEX_NONE)
 						{
-							const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
-							bool bIsUpper = (MeshIdx == SpineSplitIdx);
-							for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; !bIsUpper && P != INDEX_NONE && Guard < 24; P = RefSkel.GetParentIndex(P), ++Guard)
+							for (const FCompactPoseBoneIndex CompactIdx : Output.Pose.ForEachBoneIndex())
 							{
-								if (P == SpineSplitIdx)
+								const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
+								bool bIsUpper = (MeshIdx == SpineSplitIdx);
+								for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; !bIsUpper && P != INDEX_NONE && Guard < 24; P = RefSkel.GetParentIndex(P), ++Guard)
 								{
-									bIsUpper = true;
+									if (P == SpineSplitIdx)
+									{
+										bIsUpper = true;
+									}
+								}
+								if (bIsUpper)
+								{
+									CachedUpperBodyBones.Add(CompactIdx);
 								}
 							}
-							if (bIsUpper)
-							{
-								FTransform& Cur = Output.Pose[CompactIdx];
-								const FTransform& IdleTM = IdlePose[CompactIdx];
-								Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), IdleTM.GetRotation(), UpperIdleWeight).GetNormalized());
-								Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), IdleTM.GetTranslation(), UpperIdleWeight));
-							}
 						}
+					}
+
+					constexpr float UpperIdleWeight = 0.85f;
+					for (const FCompactPoseBoneIndex CompactIdx : CachedUpperBodyBones)
+					{
+						FTransform& Cur = Output.Pose[CompactIdx];
+						const FTransform& IdleTM = IdlePose[CompactIdx];
+						Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), IdleTM.GetRotation(), UpperIdleWeight).GetNormalized());
+						Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), IdleTM.GetTranslation(), UpperIdleWeight));
 					}
 				}
 			}

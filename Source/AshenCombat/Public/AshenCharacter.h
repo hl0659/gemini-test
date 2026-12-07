@@ -269,6 +269,10 @@ protected:
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyArmedIdleAnim;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> Cached1PGuardIdleAnim;
+	TWeakObjectPtr<const UWeaponDataAsset> Cached1PGuardWeapon;
+	bool bLoggedMissing1PGuardIdle = false;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyWalkAnim;
 	UPROPERTY()

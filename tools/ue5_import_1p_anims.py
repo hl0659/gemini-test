@@ -25,6 +25,7 @@ FBX_DIR = os.path.join(REPO, "ArtSource", "Exports", "Anims", "A15_Winner")
 DEST = "/Game/Art/Animations/JohnAshenSpire/FirstPerson"
 SKELETON = "/Game/MetaHumans/Common/SK_Ashen_MetaHuman"
 RETARGET_SOURCE_MESH = "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body"
+GRIP_REF_ANIM = "/Game/Art/Animations/JohnAshenSpire/HandPoses/A_John_Grip_ArmingSword"
 FINGER_TOL_DEG = 1.0
 
 # anim_name -> (expected_duration_sec, motion_check_bone, min_motion_deg)
@@ -82,14 +83,13 @@ def _import_one(anim_name, skeleton, retarget_mesh):
     return seq
 
 
-def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, saved_grip_quats):
+def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, grip_ref_pose, saved_grip_quats):
     dur = float(seq.get_play_length())
     errors = []
     if abs(dur - expected_dur) > 0.05:
         errors.append(f"duration {dur:.3f}s != expected {expected_dur:.3f}s")
 
     opts = unreal.AnimPoseEvaluationOptions()
-    ref = unreal.AnimPoseExtensions.get_reference_pose(skeleton)
     p0 = unreal.AnimPoseExtensions.get_anim_pose_at_time(seq, 0.0, opts)
 
     # Check motion on primary bone across 12 evenly spaced samples
@@ -104,29 +104,28 @@ def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, saved_
     if max_delta_deg < min_motion_deg:
         errors.append(f"motion on {motion_bone} only {max_delta_deg:.2f} deg (< {min_motion_deg} deg)")
 
-    # Check right-hand finger grip round-trip at t=0
+    # Check full 3D local rotation of every right-hand finger bone directly against Hayden-approved A_John_Grip_ArmingSword
+    # (same UE bone axis convention, so wrong-direction bends fail immediately, not just magnitude!).
     worst_finger_err = 0.0
     bad_fingers = []
-    for bname, q_wxyz in saved_grip_quats.items():
+    for bname in saved_grip_quats:
         if not (bname.endswith("_r") and bname.startswith(RIGHT_FINGER_PREFIXES)):
             continue
         bn = unreal.Name(bname)
-        r = unreal.AnimPoseExtensions.get_ref_bone_pose(ref, bn, unreal.AnimPoseSpaces.LOCAL).rotation
-        p = unreal.AnimPoseExtensions.get_bone_pose(p0, bn, unreal.AnimPoseSpaces.LOCAL).rotation
-        ue_deg = _quat_angle_deg((r.inversed() * p).w)
-        want_deg = _quat_angle_deg(q_wxyz[0])
-        err = abs(ue_deg - want_deg)
+        q_want = unreal.AnimPoseExtensions.get_bone_pose(grip_ref_pose, bn, unreal.AnimPoseSpaces.LOCAL).rotation
+        q_got = unreal.AnimPoseExtensions.get_bone_pose(p0, bn, unreal.AnimPoseSpaces.LOCAL).rotation
+        err = _quat_angle_deg((q_want.inversed() * q_got).w)
         worst_finger_err = max(worst_finger_err, err)
         if err > FINGER_TOL_DEG:
-            bad_fingers.append(f"{bname}: UE {ue_deg:.2f} vs {want_deg:.2f}")
+            bad_fingers.append(f"{bname}: 3D rot err {err:.2f} deg")
     if bad_fingers:
-        errors.append(f"finger mismatch: {bad_fingers[:6]}")
+        errors.append(f"finger 3D rotation mismatch vs A_John_Grip_ArmingSword: {bad_fingers[:6]}")
 
     return {
         "duration_s": round(dur, 4),
         "motion_bone": motion_bone,
         "max_motion_deg": round(max_delta_deg, 2),
-        "worst_finger_err_deg": round(worst_finger_err, 3),
+        "worst_finger_3d_rot_err_deg": round(worst_finger_err, 3),
         "errors": errors,
     }
 
@@ -138,13 +137,19 @@ def import_1p_anims():
     retarget_mesh = unreal.load_asset(RETARGET_SOURCE_MESH)
     if not retarget_mesh:
         raise RuntimeError(f"cannot load {RETARGET_SOURCE_MESH}")
+    grip_ref_seq = unreal.load_asset(GRIP_REF_ANIM)
+    if not isinstance(grip_ref_seq, unreal.AnimSequence):
+        raise RuntimeError(f"cannot load {GRIP_REF_ANIM}")
+    grip_ref_pose = unreal.AnimPoseExtensions.get_anim_pose_at_time(
+        grip_ref_seq, 0.0, unreal.AnimPoseEvaluationOptions()
+    )
     with open(POSES_JSON, encoding="utf-8") as f:
         saved_grip = json.load(f)["step6_four_fingers_pressed"]["bone_local_quat_wxyz"]
 
     report, failures = {}, []
     for anim_name, (exp_dur, mbone, min_deg) in CLIPS.items():
         seq = _import_one(anim_name, skeleton, retarget_mesh)
-        info = _check_clip(seq, skeleton, exp_dur, mbone, min_deg, saved_grip)
+        info = _check_clip(seq, skeleton, exp_dur, mbone, min_deg, grip_ref_pose, saved_grip)
         report[anim_name] = info
         if info["errors"]:
             failures.append(anim_name)

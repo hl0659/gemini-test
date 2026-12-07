@@ -169,6 +169,9 @@ private:
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
 
 	FAshenAnimEvalSnapshot EvalSnapshot;
+	/** Cached upper-body compact bone indices (spine_02 and descendants), rebuilt only when BoneContainer serial changes. */
+	mutable uint16 CachedUpperBodySerial = 0;
+	mutable TArray<FCompactPoseBoneIndex> CachedUpperBodyBones;
 };
 
 /**

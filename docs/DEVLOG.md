@@ -4,35 +4,36 @@
 
 ---
 
-## 2026-12-06 — Gemini + Claude — A1.5 1P 3-clip vertical slice bake-off & UE 5.9 integration   (branch: a15/1p-anim-bakeoff, commits: dcde764..00aff4c)
+## 2026-12-06 — Gemini — A1.5 1P 3-clip vertical slice bake-off & UE 5.9 integration   (branch: a15/1p-anim-bakeoff, commits: dcde764..HEAD)
 
-Status: Checked (Blender renders + joint Gemini/Claude visual critique + UE 5.9 round-trip import + 23/23 logic tests + PIE smoke + A0GripAndReadability cleared; visual sign-off needs Hayden-approved in live PIE)
+Status: Checked (Blender renders + UE 5.9 round-trip import + 23/23 logic tests + PIE smoke + A0GripAndReadability + Claude cold review fixes; visual sign-off needs Hayden-approved in live PIE)
 
 Changed:
-- `tools/blender/render_1p_anim_review.py`, `author_1p_avenue_a.py`, `author_1p_avenue_b.py`, `author_1p_winner.py`: headless Blender 5.2 1P/3Q/lookdown60 render harness (world-matrix FBX transfer fix) + dual-agent bake-off (Avenue A analytical IK vs Avenue B1 mocap hybrid) → jointly critiqued Hybrid Winner (`A_John_1P_GuardIdle`, `A_John_1P_LightSlash_L1`, `A_John_1P_Kick`).
-- `tools/ue5_import_1p_anims.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/*`, `docs/ASSET_SOURCES.md`: fail-closed UE 5.9 import onto `SK_Ashen_MetaHuman` with `retarget_source_asset = MHC_JohnAshenSpire_Body` (fixes +30 cm MetaHuman `AnimationRelative`/`AnimationScaled` double-height shift caught on first PIE screenshot inspection).
-- `WeaponDataAsset.*`, `AshenAnimInstance.*`, `AshenCharacter.*`: local-viewer-only (`IsLocalFirstPersonViewer()`) 1P playback for `GuardIdle`, `L1`, and `Kick` (yielding `FAshen1PGuardPose` IK and `WeaponClearance` while authored 1P clips drive arms; `bKeepIdleUpperBodyOnMove` keeps 1P guard on `spine_02+` over 8-dir walking legs); remote co-op observers and external cameras stay on 3P clips.
+- `tools/blender/render_1p_anim_review.py`, `author_1p_avenue_a.py`, `author_1p_avenue_b.py`, `author_1p_winner.py`: headless Blender 5.2 1P/3Q/lookdown60 render harness (world-matrix FBX transfer fix) + dual-agent bake-off (Avenue A analytical IK vs Avenue B1 mocap hybrid) → Hybrid Winner (`A_John_1P_GuardIdle`, `A_John_1P_LightSlash_L1`, `A_John_1P_Kick`; preview triage by both agents before UE import, not a pass).
+- `tools/ue5_import_1p_anims.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/*`, `docs/ASSET_SOURCES.md`: fail-closed UE 5.9 import onto `SK_Ashen_MetaHuman` with `retarget_source_asset = MHC_JohnAshenSpire_Body` (fixes +30 cm MetaHuman `AnimationRelative`/`AnimationScaled` double-height shift caught on first PIE screenshot inspection) and full-3D finger rotation check against `A_John_Grip_ArmingSword`.
+- `WeaponDataAsset.*`, `AshenAnimInstance.*`, `AshenCharacter.*`: local-viewer-only (`IsLocalFirstPersonViewer()`, requiring a local `APlayerController` so server AI never gets 1P clips) 1P playback for `GuardIdle` (cached per weapon, logs missing asset once), `L1`, and `Kick` (plus Kick Active camera punch `+2.2°` pitch / `-1.0°` roll); yields `FAshen1PGuardPose` IK and `WeaponClearance` while authored 1P clips drive arms; `bKeepIdleUpperBodyOnMove` (cached `spine_02+` bone index list) keeps 1P guard over 8-dir walking legs; remote co-op observers and external cameras stay on 3P clips for GuardIdle and L1.
 
 Checked (command → result):
-- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `GuardIdle` (`2.0s`, `hand_r` `4.75°`), `LightSlash_L1` (`0.6s`, `upperarm_r` `52.53°`), `Kick` (`0.6667s`, `thigh_r` `178.73°`), worst finger error `0.001°` on all 3, `errors: []`.
+- `tools/ue5_import_1p_anims.py` → `A15_1P_ANIM_IMPORT`: `GuardIdle` (`2.0s`, `hand_r` `4.75°`), `LightSlash_L1` (`0.6s`, `upperarm_r` `52.53°`), `Kick` (`0.6667s`, `thigh_r` `178.73°`), `worst_finger_3d_rot_err_deg: 0.0` vs `A_John_Grip_ArmingSword` on all 3, `errors: []`.
 - `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 69 python files, 23 listed tests, 93 doc links, 0 problems`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 612 game-path refs, 33 catalog refs, 73 python files, 23 listed tests, 93 doc links, 0 problems`
 - `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=61.9, Moved=161.6cm, Mutable=True)`
-- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`Idle_Mid`: `BladeMid=(0.72,0.13,on=1)`, `OffHand=(0.22,0.88,on=1)`; `LookDown60`: 0 neck/head bones on screen; real PIE screenshots visually inspected).
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=62.9, Moved=164.2cm, Mutable=True)`
+- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}` (`Idle_Mid`: `BladeMid=(0.72,0.13,on=1)`, `OffHand=(0.22,0.88,on=1)`; `LookDown60`: 0 neck/head bones on screen).
 
 Not checked:
-- Live PIE visual motion of `Kick` and `L1` full arc in UE (only Blender MP4/contact sheets + UE PIE `02_1P_SlashMid_GameLight.png` windup frame checked); upper-body walk layering in live PIE; multiplayer client/server replication of remote 3P view; L2/L3/H1/H2/H3/Block/Push (still on pre-A1.5 clips until Hayden approves scaling this pipeline).
+- Hand-to-grip cylinder distance on the 3 new `FirstPerson/` clips (`A0GripAndReadability` still audits only the 8 3P `A_John_Combat_*` slots); automated assertion that external-view shots do not play `Anim1P_GuardIdle` (deferred to a separate test PR per Rule 5); 1P gambeson/armor clipping while `WeaponClearanceBulk = 0`; full `L1` cut arc and `Kick` in live PIE (PIE `02_1P_SlashMid` captures windup only); upper-body walk layering in live PIE; listen-server co-op replication; L2/L3/H1-H3/Block/Push (still on pre-A1.5 clips).
 
 Known problems / still broken:
-- Off-hand idle still shows back-of-hand/knuckles rather than a clear thumb-index ridge; L1 active cut through crosshair is 1 frame at 30 fps (`f08`, slight pommel-toward-camera foreshortening); Kick in 1P shows boot toe cap (lower ~1/8 height) rather than full sole, and reaches head height in 3/4 view (gambeson hem clips thigh externally; local 1P only).
-- Noticed, not touched: `tools/peer_claude.ps1 -Mode build` stalls in non-interactive `-p` runs (`-Mode consult` works reliably); `A_John_1P_GuardIdle` `lookdown60` in PIE has gambeson sleeves framing left/right edges while feet/collar stay squared.
+- Off-hand idle shows back-of-hand/knuckles rather than a clear thumb-index ridge; L1 active cut through crosshair is 1 frame at 30 fps (`f08`, slight pommel foreshortening); Kick in 1P shows boot toe cap (~1/8 frame height) rather than full sole, and `thigh_r` ramps continuously to `179.4°` at `t=0.20s` (high `z=1.53m` foot target + hip roll, head height in 3/4 view with gambeson hem thigh clip); Kick still has no 3P clip for remote/external observers (unchanged from pre-branch).
+- In `06_1P_LookDown60_GameLight.png`, sleeves fill left/right edges, collar laces/buckle sit centered at bottom, dark hands sit in upper corners, and feet are below the bottom edge (no sideways torso turn, 0 neck/head bones on screen).
+- Noticed, not touched: `tools/peer_claude.ps1 -Mode build` stalls in non-interactive `-p` runs (`-Mode consult` and `-Mode review` work reliably).
 
 Needs from Hayden:
-- Live PIE sign-off on the 3-clip vertical slice (`GuardIdle` + off-hand + look-down 60°, `L1` slash, `[Q]` front kick) + two Kick taste calls: (1) toe cap vs full boot sole filling lower third; (2) chest-height vs head-height kick feel. Go/no-go to scale winning pipeline to L2/L3/H1-H3/Block/Push.
+- Live PIE sign-off on the 3-clip vertical slice (`GuardIdle` + off-hand + look-down 60°, `L1` slash, `[Q]` front kick) + two Kick calls: (1) toe cap vs full boot sole filling lower third; (2) chest-height vs head-height kick feel. Go/no-go to scale winning pipeline to L2/L3/H1-H3/Block/Push (and approve adding the 3 FirstPerson clips + external-view idle check to `AshenWorldTests.cpp`).
 
 Next step:
-- Claude cold review on `a15/1p-anim-bakeoff`, then Hayden live PIE pass.
+- Hayden live PIE pass on `a15/1p-anim-bakeoff`.
 
 ---
 

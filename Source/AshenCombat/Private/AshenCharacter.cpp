@@ -1275,19 +1275,14 @@ void AAshenCharacter::UnsheatheWeaponForCombat()
 
 bool AAshenCharacter::IsLocalFirstPersonViewer() const
 {
-	if (!IsLocallyControlled())
+	// Require a local PlayerController so server-owned AI controllers (e.g. Rival Climbers) never receive 1P clips.
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalPlayerController())
 	{
 		return false;
 	}
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		const AActor* ViewTarget = PC->GetViewTarget();
-		if (ViewTarget != nullptr && ViewTarget != this)
-		{
-			return false;
-		}
-	}
-	return true;
+	const AActor* ViewTarget = PC->GetViewTarget();
+	return (ViewTarget == nullptr || ViewTarget == this);
 }
 
 void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate)
@@ -1429,18 +1424,28 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				// Switch standing idle: local 1P armed uses authored A1.5 GuardIdle; remote co-op & external views stay on 3P mocap idle.
 				const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
 				const bool bLocal1PViewer = IsLocalFirstPersonViewer();
+				if (Weapon != Cached1PGuardWeapon.Get())
+				{
+					Cached1PGuardWeapon = Weapon;
+					Cached1PGuardIdleAnim = nullptr;
+					bLoggedMissing1PGuardIdle = false;
+				}
 				UAnimSequence* DesiredIdle = FullBodyIdleAnim;
 				if (bArmedNow)
 				{
 					if (bLocal1PViewer && Weapon && !Weapon->Anim1P_GuardIdle.IsNull())
 					{
-						UAnimSequence* Guard1P = Weapon->Anim1P_GuardIdle.LoadSynchronous();
-						if (!Guard1P)
+						if (!Cached1PGuardIdleAnim && !bLoggedMissing1PGuardIdle)
 						{
-							UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Failed to load Anim1P_GuardIdle (%s)"),
-								*Weapon->Anim1P_GuardIdle.ToString());
+							Cached1PGuardIdleAnim = Weapon->Anim1P_GuardIdle.LoadSynchronous();
+							if (!Cached1PGuardIdleAnim)
+							{
+								bLoggedMissing1PGuardIdle = true;
+								UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Failed to load Anim1P_GuardIdle (%s)"),
+									*Weapon->Anim1P_GuardIdle.ToString());
+							}
 						}
-						DesiredIdle = Guard1P ? Guard1P : FullBodyArmedIdleAnim.Get();
+						DesiredIdle = Cached1PGuardIdleAnim ? Cached1PGuardIdleAnim.Get() : FullBodyArmedIdleAnim.Get();
 					}
 					else
 					{
