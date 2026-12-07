@@ -103,6 +103,13 @@ bool UAshenCombatDirectorSubsystem::RegisterAgent(AActor* Agent, const UAshenEne
 		return false;
 	}
 
+	if (!SquadId.IsNone() && !Squads.Contains(SquadId))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem::RegisterAgent: unknown SquadId '%s' for '%s' (call RegisterSquad first)."),
+			*SquadId.ToString(), *GetNameSafe(Agent));
+		return false;
+	}
+
 	FAgentRecord& Rec = RegisteredAgents.FindOrAdd(TObjectKey<AActor>(Agent));
 	Rec.Agent = Agent;
 	Rec.Archetype = Archetype;
@@ -323,7 +330,16 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	FTargetRing& Ring = FindOrCreateRing(Target);
 	const EAshenSlotKind Preferred = Rec->Archetype->PreferredSlot;
 
-	// If already occupying a slot on this target, renew it — and promote from Wait if a preferred slot opened.
+	const FVector TargetLoc = Target->GetActorLocation();
+	const FVector AgentLoc = Agent->GetActorLocation();
+
+	// Frontliner peel intercept: if a friendly backliner is rushed, prefer the Front slot closest to the player->backliner line.
+	AActor* RushedBackliner = (Rec->Archetype->RoleTag == AshenGameplayTags::AI_Role_Frontliner)
+		? FindRushedBacklinerForSquad(Rec->SquadId, Target, Now)
+		: nullptr;
+	const FVector ReferencePoint = RushedBackliner ? RushedBackliner->GetActorLocation() : AgentLoc;
+
+	// If already occupying a slot on this target, renew it — promote from Wait or allow peel intercept if a backliner is rushed.
 	int32 ExistingIdx = INDEX_NONE;
 	for (int32 i = 0; i < Ring.Slots.Num(); ++i)
 	{
@@ -331,24 +347,11 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 		{
 			ExistingIdx = i;
 			Ring.Slots[i].LastRenewTime = Now;
-			if (Ring.Slots[i].Kind == Preferred)
+			if (Ring.Slots[i].Kind == Preferred && !RushedBackliner)
 			{
 				return i;
 			}
 			break;
-		}
-	}
-
-	const FVector TargetLoc = Target->GetActorLocation();
-	const FVector AgentLoc = Agent->GetActorLocation();
-
-	// Frontliner peel intercept: if a friendly backliner is rushed, prefer the Front slot closest to the player->backliner line.
-	FVector ReferencePoint = AgentLoc;
-	if (Rec->Archetype->RoleTag == AshenGameplayTags::AI_Role_Frontliner)
-	{
-		if (AActor* Backliner = FindRushedBacklinerForSquad(Rec->SquadId, Target, Now))
-		{
-			ReferencePoint = Backliner->GetActorLocation();
 		}
 	}
 
@@ -572,6 +575,13 @@ uint32 UAshenCombatDirectorSubsystem::RequestToken(AActor* Agent, AActor* Target
 	const TObjectKey<AActor> TargetKey(Target);
 	FTargetRing& Ring = FindOrCreateRing(Target);
 
+	// Reset stale queue position if this agent stopped requesting longer than WaiterActiveWindowSec (e.g. retreated).
+	if (Rec->WaitingSinceTime >= 0.0 && Rec->LastRequestTime >= 0.0
+		&& (Now - Rec->LastRequestTime) > static_cast<double>(Tuning.WaiterActiveWindowSec))
+	{
+		Rec->WaitingSinceTime = -1.0;
+	}
+
 	auto MarkWaiting = [&]()
 	{
 		if (Rec->WaitingSinceTime < 0.0 || Rec->WaitingTargetKey != TargetKey)
@@ -642,7 +652,13 @@ uint32 UAshenCombatDirectorSubsystem::RequestToken(AActor* Agent, AActor* Target
 
 		const bool bOtherHasPriority = HasPriorityEventForAgent(Other, Target, Now);
 		const double OtherWaitSec = Now - Other.WaitingSinceTime;
-		if ((bOtherHasPriority && !bSelfHasPriority) || (OtherWaitSec > SelfWaitSec + static_cast<double>(Tuning.FairnessLeadSec)))
+		// Strict lexicographic total order (prevents mutual yield livelock):
+		// 1. Priority tier strictly beats non-priority (priority agents NEVER yield to non-priority agents on wait time).
+		// 2. Within the same priority tier, yield only when Other has waited strictly longer by FairnessLeadSec.
+		const bool bShouldYield = (bOtherHasPriority != bSelfHasPriority)
+			? bOtherHasPriority
+			: (OtherWaitSec > SelfWaitSec + static_cast<double>(Tuning.FairnessLeadSec));
+		if (bShouldYield)
 		{
 			MarkWaiting();
 			RecordDenial(EAshenTokenDenial::YieldedToPriority, OutDenial);

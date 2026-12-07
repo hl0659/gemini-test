@@ -26,7 +26,7 @@ enum class EAshenSlotKind : uint8
 	Wait   UMETA(DisplayName = "Wait")
 };
 
-/** Per-archetype stagger/flinch-lock resistance policy (shared with UAshenCombatComponent). */
+/** Per-archetype stagger/flinch-lock resistance policy (intended to replace FAshenDuelWaveConfig flinch fields in Phase 3 wiring). */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenPoisePolicy
 {
@@ -81,8 +81,8 @@ struct ASHENCOMBAT_API FAshenArchetypeAttack
 };
 
 /**
- * Single source of truth for AI party role metadata, spacing, poise policy, and human-like reaction bounds.
- * Holds only fields not owned by FAshenDuelWaveConfig or UWeaponDataAsset (AGENTS.md Rule 7).
+ * Phase 3 DataAsset for AI party role metadata, spacing, poise policy, and human-like reaction bounds.
+ * Not wired into legacy AAshenAIController yet; replaces legacy AI-behavior fields on FAshenDuelWaveConfig once wired.
  */
 UCLASS(BlueprintType)
 class ASHENCOMBAT_API UAshenEnemyArchetype : public UPrimaryDataAsset
