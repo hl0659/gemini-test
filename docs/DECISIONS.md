@@ -38,10 +38,12 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 
 - **One-handed Sword moveset (VT2-style):** H1 = heavy horizontal sweep (replacing Shield Bash), Push = shove out from the raised sword guard, Push-Attack = blockable lunge stab; `bUnblockable` reserved for spells.
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
-  **Kick (Q, replaces Shield Charge)** — posture-breaking boot to the chest, works with anything in hand, one leg animation.
-  **Battle surge (E)** — clean damaging melee hits (not Push), blocks and parries build a server-authoritative meter
-  (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword only, not Kick) and no
-  flinching (full posture break and lethal hits still apply).
+  **Kick (Q, replaces Shield Charge)** — posture-breaking front kick to the chest, works with anything in hand, one leg
+  animation; snappy launch (`0.14 s`) with committed follow-through (`0.14 s` active + `0.40 s` recovery) that locks
+  out sword swings until complete.
+  **Battle surge (E)** — clean damaging melee hits (capped at once per swing, not Push), blocks and parries build a
+  server-authoritative meter (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword
+  only, not Kick) and no flinching (full posture break and lethal hits still apply).
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.

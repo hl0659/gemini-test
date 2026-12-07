@@ -314,9 +314,10 @@ UWeaponDataAsset::UWeaponDataAsset()
 	OverheadProfile.SweepRadiusCm = 22.f;
 	OverheadProfile.ForwardLungeImpulse = 180.f;
 
+	// Fast launch, committed front-kick extension & recovery (Hayden 2026-12-06; swings locked out until complete).
 	KickProfile.WindupTime = 0.14f;
-	KickProfile.ActiveTime = 0.11f;
-	KickProfile.RecoveryTime = 0.24f;
+	KickProfile.ActiveTime = 0.14f;
+	KickProfile.RecoveryTime = 0.40f;
 	KickProfile.StaminaCost = 12.f;
 	KickProfile.BaseDamage = 8.f;
 	KickProfile.PostureDamage = 48.f;

@@ -173,6 +173,7 @@ public:
 	bool IsInParryWindow() const { return bInParryWindow; }
 	bool IsBlocking() const { return CurrentPhase == EAshenCombatPhase::Blocking; }
 	bool IsStaggered() const { return CurrentPhase == EAshenCombatPhase::Staggered; }
+	bool IsKicking() const { return CurrentAttack == EAshenAttackVector::Kick && (CurrentPhase == EAshenCombatPhase::Windup || CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery); }
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
 	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
@@ -311,6 +312,7 @@ protected:
 
 	bool bBattleSurgeEnabled = false;
 	bool bWasBattleSurgeActive = false;
+	bool bBattleSurgeAwardedThisSwing = false;
 	float BattleSurgeMaxMeter = 100.f;
 	float BattleSurgeGainPerEvent = 12.5f;
 	float BattleSurgeDefaultDuration = 6.0f;

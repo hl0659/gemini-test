@@ -79,6 +79,7 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 			BattleSurgeActiveDuration = 0.f;
 		}
 		bWasBattleSurgeActive = false;
+		bBattleSurgeAwardedThisSwing = false;
 		SyncCombatTags();
 	}
 }
@@ -120,6 +121,7 @@ void UAshenCombatComponent::ResetCombatState()
 		BattleSurgeActiveDuration = 0.f;
 	}
 	bWasBattleSurgeActive = false;
+	bBattleSurgeAwardedThisSwing = false;
 	bTellStartedThisSwing = false;
 	TellStartPhaseElapsed = -1.f;
 	Telemetry = FAshenCombatTelemetry();
@@ -362,7 +364,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		PhaseElapsed += DeltaTime;
 
-		float CancelFrac = 0.65f;
+		float CancelFrac = (CurrentAttack == EAshenAttackVector::Kick) ? 1.0f : 0.65f;
 		if (const FAshenComboNode* ActiveNode = GetActiveComboNode())
 		{
 			CancelFrac = FMath::Clamp(ActiveNode->ChainCancelFraction, 0.20f, 0.90f);
@@ -452,7 +454,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 void UAshenCombatComponent::RequestAttackPressed()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return;
 	}
@@ -518,7 +520,7 @@ void UAshenCombatComponent::RequestAttackReleased()
 
 bool UAshenCombatComponent::RequestLightAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -553,7 +555,7 @@ bool UAshenCombatComponent::RequestLightAttack()
 
 bool UAshenCombatComponent::RequestHeavyAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -593,7 +595,7 @@ bool UAshenCombatComponent::RequestHeavyAttack()
 
 bool UAshenCombatComponent::RequestPushOrBash()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -612,7 +614,7 @@ bool UAshenCombatComponent::RequestPushOrBash()
 
 bool UAshenCombatComponent::RequestPushAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -674,6 +676,7 @@ bool UAshenCombatComponent::BeginComboNode(int32 NodeIndex, int32 OriginNodeInde
 	bInParryWindow = false;
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
+	bBattleSurgeAwardedThisSwing = false;
 
 	PhaseDuration = ComputeWindupDuration(Node->WindupTime);
 	TransitionPhase(EAshenCombatPhase::Windup);
@@ -767,6 +770,7 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 	bInParryWindow = false;
 	HitActorsThisSwing.Reset();
 	bHasPrevSweepTip = false;
+	bBattleSurgeAwardedThisSwing = false;
 
 	PhaseDuration = ComputeWindupDuration(Profile.WindupTime);
 	TransitionPhase(EAshenCombatPhase::Windup);
@@ -1596,8 +1600,9 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 					|| Outcome == EAshenHitOutcome::RiposteHit
 					|| Outcome == EAshenHitOutcome::LethalHit
 					|| Outcome == EAshenHitOutcome::GuardBroken);
-			if (bCleanDamagingHit)
+			if (bCleanDamagingHit && !bBattleSurgeAwardedThisSwing)
 			{
+				bBattleSurgeAwardedThisSwing = true;
 				AddBattleSurgeMeter(BattleSurgeGainPerEvent);
 			}
 			switch (Outcome)
@@ -1841,6 +1846,7 @@ void UAshenCombatComponent::ConfigureBattleSurge(bool bEnable, float InMaxMeter,
 		BattleSurgeEndServerTime = -1.f;
 		BattleSurgeActiveDuration = 0.f;
 		bWasBattleSurgeActive = false;
+		bBattleSurgeAwardedThisSwing = false;
 		SyncCombatTags();
 	}
 	else if (HasCombatAuthority())

@@ -1165,25 +1165,63 @@ bool FAshenBattleSurgeTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Cannot activate Battle Surge at 0 meter"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill2));
 	TestFalse(TEXT("Battle Surge remains inactive after failed press"), Combat->IsBattleSurgeActive());
 
-	// 2. Clean damaging melee hit from player sweep adds +12.5; enemy meter stays 0.
-	Attrs->SetStamina(Attrs->GetMaxStamina());
-	Enemy->GetAttributeSet()->SetHealth(Enemy->GetAttributeSet()->GetMaxHealth());
-	TestTrue(TEXT("Start light swing for clean hit meter gain"), Combat->RequestLightAttack());
-	for (int32 i = 0; i < 45; ++i)
+	// 2. Clean damaging melee cleave hitting TWO enemies in one swing adds +12.5 ONCE (once-per-swing cap); enemy meter stays 0.
+	//    Place enemies 76 cm apart (> 2x capsule radius) so their capsules never push each other out of the sweep arc.
+	Enemy->SetActorLocation(FVector(130.f, -38.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	AAshenEnemyCharacter* Enemy2 = World->SpawnActor<AAshenEnemyCharacter>(FVector(130.f, 38.f, 100.f), FRotator(0.f, 180.f, 0.f), SpawnParams);
+	if (Enemy2)
 	{
-		WorldWrapper.TickTestWorld(0.02f);
-		if (Combat->GetBattleSurgeMeter() > 0.f)
+		if (AController* Enemy2Ctrl = Enemy2->GetController())
 		{
-			break;
+			Enemy2Ctrl->UnPossess();
+			Enemy2Ctrl->Destroy();
 		}
 	}
-	TestTrue(TEXT("Clean damaging sword hit granted +12.5 surge meter"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 12.5f, 0.05f));
-	TestEqual(TEXT("Enemy did not gain surge meter"), EnemyCombat->GetBattleSurgeMeter(), 0.f);
-
-	// Wait for player to return to Idle
-	for (int32 i = 0; i < 40 && Combat->GetPhase() != EAshenCombatPhase::Idle; ++i)
+	TestNotNull(TEXT("Second enemy spawned for cleave cap check"), Enemy2);
+	WorldWrapper.TickTestWorld(0.02f);
+	Attrs->SetStamina(Attrs->GetMaxStamina());
+	Enemy->GetAttributeSet()->SetHealth(Enemy->GetAttributeSet()->GetMaxHealth());
+	const float Enemy1PreHP = Enemy->GetAttributeSet()->GetHealth();
+	const float Enemy2PreHP = Enemy2 ? Enemy2->GetAttributeSet()->GetHealth() : 0.f;
+	TestTrue(TEXT("Start H1 heavy sweep for multi-target cleave meter check"), Combat->RequestHeavyAttack());
+	for (int32 i = 0; i < 65 && Combat->GetPhase() != EAshenCombatPhase::Idle; ++i)
 	{
 		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("Cleave damaged Enemy 1"), Enemy->GetAttributeSet()->GetHealth() < Enemy1PreHP);
+	if (Enemy2)
+	{
+		TestTrue(TEXT("Cleave damaged Enemy 2"), Enemy2->GetAttributeSet()->GetHealth() < Enemy2PreHP);
+		Enemy2->Destroy();
+	}
+	TestTrue(TEXT("Multi-target cleave granted +12.5 surge meter ONCE per swing"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), 12.5f, 0.05f));
+	TestEqual(TEXT("Enemy did not gain surge meter"), EnemyCombat->GetBattleSurgeMeter(), 0.f);
+	Enemy->SetActorLocation(FVector(135.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+	// 2b. Kick locks out swinging until the full front-kick completes.
+	Attrs->SetStamina(Attrs->GetMaxStamina());
+	TestTrue(TEXT("Activate Kick via Q"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+	TestTrue(TEXT("Combat reports IsKicking during kick"), Combat->IsKicking());
+	TestFalse(TEXT("Light swing locked out during Kick windup"), Combat->RequestLightAttack());
+	TestFalse(TEXT("Heavy swing locked out during Kick windup"), Combat->RequestHeavyAttack());
+	TestFalse(TEXT("Push locked out during Kick windup"), Combat->RequestPushOrBash());
+	// Advance into Kick Recovery and verify swing stays locked out until Idle
+	for (int32 i = 0; i < 16; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+	TestTrue(TEXT("Kick still active/recovering at 0.32s"), Combat->IsKicking());
+	TestFalse(TEXT("Swing still locked out during Kick recovery"), Combat->RequestLightAttack());
+	for (int32 i = 0; i < 30 && Combat->GetPhase() != EAshenCombatPhase::Idle; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("Kick finished cleanly"), Combat->IsKicking());
+	Skills->ResetAllSkillsAndCooldowns();
+	// Note: Kick above may have connected with Enemy, so capture current meter as baseline before Push test.
+	const float PostKickMeter = Combat->GetBattleSurgeMeter();
+	if (PostKickMeter > 12.5f)
+	{
+		// Reset cleanly to exact 12.5 baseline for the remaining steps
+		Combat->ResetCombatState();
+		Combat->AddBattleSurgeMeter(12.5f);
 	}
 
 	// 3. Push does NOT grant Battle Surge meter even when connecting cleanly (assert it actually connected!).
