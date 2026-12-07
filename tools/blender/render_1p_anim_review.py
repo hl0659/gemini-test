@@ -253,7 +253,10 @@ def apply_fbx_animation(arm: bpy.types.Object, fbx_path: Path) -> tuple[int, int
     if f_end <= f_start:
         raise RuntimeError(f"FBX action has invalid frame range [{f_start}, {f_end}]: {fbx_path}")
 
-    # Copy baked pose per frame from src_arm onto John_Body_root so scale/binding matches 100%
+    # Transfer exact armature-space bone transforms in parent->child topological order.
+    # Blender's FBX importer builds animation-only armature rest bones from frame 0, so copying
+    # raw pose rotation_quaternion loses the frame-0 offset; matching world matrices preserves
+    # the exact UE SK_Ashen_MetaHuman bone transforms down to sub-millimeter precision.
     dst_act = bpy.data.actions.new(f"Review_{fbx_path.stem}")
     arm.animation_data_create().action = dst_act
     scn = bpy.context.scene
@@ -262,21 +265,43 @@ def apply_fbx_animation(arm: bpy.types.Object, fbx_path: Path) -> tuple[int, int
         pb.rotation_mode = "QUATERNION"
 
     src_bones = src_arm.pose.bones if src_arm else {}
-    common_names = [pb.name for pb in arm.pose.bones if pb.name in src_bones]
+
+    def bone_depth(b):
+        d = 0
+        p = b.parent
+        while p is not None:
+            d += 1
+            p = p.parent
+        return d
+
+    common_names = sorted(
+        [pb.name for pb in arm.pose.bones if pb.name in src_bones],
+        key=lambda n: bone_depth(arm.data.bones[n]),
+    )
     if not common_names:
         raise RuntimeError(f"FBX armature has 0 matching bones with John_Body_root: {fbx_path}")
+
+    arm_w_inv = arm.matrix_world.inverted()
 
     for frame in range(f_start, f_end + 1):
         scn.frame_set(frame)
         bpy.context.view_layer.update()
+        # Snapshot exact source world matrices at this frame
+        src_world = {bname: src_arm.matrix_world @ src_bones[bname].matrix for bname in common_names}
         for bname in common_names:
-            spb = src_bones[bname]
             dpb = arm.pose.bones[bname]
-            if spb.rotation_mode == "QUATERNION":
-                dpb.rotation_quaternion = spb.rotation_quaternion.copy()
+            target_arm_m = arm_w_inv @ src_world[bname]
+            # Preserve exact rotation for all bones; preserve translation only on root/pelvis so bone lengths stay exact
+            if bname in ("root", "pelvis"):
+                dpb.matrix = target_arm_m
             else:
-                dpb.rotation_quaternion = spb.rotation_euler.to_quaternion()
-            dpb.location = spb.location.copy()
+                cur_loc = dpb.matrix.translation.copy()
+                rot_m = target_arm_m.to_3x3().normalized().to_4x4()
+                rot_m.translation = cur_loc
+                dpb.matrix = rot_m
+            bpy.context.view_layer.update()
+        for bname in common_names:
+            dpb = arm.pose.bones[bname]
             dpb.keyframe_insert("rotation_quaternion", frame=frame)
             if bname in ("root", "pelvis"):
                 dpb.keyframe_insert("location", frame=frame)
