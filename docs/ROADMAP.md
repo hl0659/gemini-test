@@ -83,7 +83,9 @@ slice (A3.5).
       attack speed and no flinching, E), any one-handed weapon.
       Done so far (`claude/remove-shield`, Checked + Gemini cold-reviewed): shield + Shield Charge removed; combo graph
       = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick
-      clip yet).
+      clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
+      +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
+      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

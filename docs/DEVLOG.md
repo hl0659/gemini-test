@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-12-06 — Gemini — A1.5 Battle Surge on E + FPS measurement   (branch: gemini/a15-battle-surge, commits: ae3f8c1..HEAD)
+
+Status: Checked (build + 23/23 logic tests + PIE smoke + repo checks); awaiting Claude cold review + Hayden PIE pass
+
+Changed:
+- `AshenCombatComponent.*`, `AshenGameplayTags.*`: server-authoritative replicated Battle Surge meter (`BattleSurgeMeter`) + `BattleSurgeEndServerTime` (world time, no per-tick dirty rep); +12.5 on clean damaging melee hits (not Push), blocks, and parries (gated to owners with Battle Surge equipped; no gain while active); `GetEffectiveAttackSpeedMultiplier` (+25% melee speed, excludes Kick); poise-absorbs hit flinches while active (posture break and lethal hits still apply); `Combat.State.BattleSurge` tag.
+- `AshenGameplayAbility.*`, `AshenSkillDataAsset.*`, `AshenSkillComponent.*`: `UAshenGA_BattleSurge` on `[E]` (data-driven tuning on `UAshenSkillDataAsset`; `CheckCost`/ready check before `CommitAbility`); `Knight_OverheadStrike` kept in `AvailableMainSkills`; `SyncBattleSurgeConfig()` enables meter only when equipped.
+- `AshenCharacter.cpp`, `AshenHUD.cpp`, `AshenDungeonGameMode.cpp`: attack anim `TotalDuration` synced to `GetEffectiveAttackSpeedMultiplier`; `[E]` slot card shows meter % bar and `ACTIVE Xs` countdown.
+- Tests (commit `9c33fef`, flagged for Reviewer + Hayden): updated `FourSlotLoadoutAndDraftAbilities` default `[E]` (still equips `OverheadStrike` for coverage), added `AshenCombat.Skills.BattleSurge` + `tools/expected_tests.txt`.
+
+Checked (command → result):
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 602 game-path refs, 33 catalog refs, 68 python files, 23 listed tests, 93 doc links, 0 problems`
+- `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)` (first run hit pre-existing RNG flake in `CombosFeintsAndReactiveBlock` line 662; immediate re-run passed 23/23)
+- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=67.5, Moved=158.6cm, Mutable=True)`
+- Standalone 1080p `profile_insights.py` (on `main @ 790961a`) → `avg=7.612 ms (131.4 FPS), p95=8.891 ms` (`PASS`)
+
+Not checked:
+- Live multiplayer replication of `BattleSurgeMeter` / `BattleSurgeEndServerTime` (no client/server test harness yet); live PIE feel of Battle Surge / Kick / Push / A0 grip (batched for Hayden).
+
+Known problems / still broken:
+- Noticed, not touched: `AshenCombat.AI.CombosFeintsAndReactiveBlock` (`AshenCombatTests.cpp:662`) flaked once on `>= 3 windups` in 5 s (passed on re-run); Kick still lacks a 1P leg clip (A1.5 anim phase).
+
+Needs from Hayden:
+- Confirm Battle Surge posture-break rule (full posture break still staggers during Surge — recommend yes); approve flagged test commit `9c33fef`; combined live PIE playtest of A0 + VT2 Sword + Kick + Battle Surge.
+
+Next step:
+- Claude cold-reviews `gemini/a15-battle-surge`, resolve any findings, then Hayden PIE pass + start A1.5 1P animation avenues.
+
+---
+
 ## 2026-12-06 — Claude — Remove the shield (Milestone A)   (branch: claude/remove-shield, commits: bd600ec..bdf3d86 + merge main)
 
 Status: Checked (build + logic tests + PIE smoke + Gemini cold review cleared); feel of H1 sweep / Push / Kick batched for Hayden PIE after Battle Surge
@@ -27,7 +58,7 @@ Not checked:
 
 Known problems / still broken:
 - Kick has no animation (player plays nothing; A1.5 needs one leg clip). Push uses the old shield-bash clip (Attack_02).
-- PIE smoke FPS 48.2 vs 68.9 last run (threshold 45); capped 1h measurement next.
+- PIE smoke FPS 48.2 vs 68.9 last run (threshold 45); diagnosed on `main @ 790961a` (Standalone 131.4 FPS; smoke averages 5 screenshot stalls + 2 Mutable swaps into 115 ticks).
 - Cold-review follow-ups (Should-fix, non-blocking): `UAshenGA_Kick` commits cooldown before checking combat readiness/stamina; `ApplyHandPoseLayer` scans all bones + string-maps `_l`→`_r` per frame.
 - Kept per Hayden: shield mesh, `build_knight_shield.py`, `shield_*` sockets, `ShieldGrip` pose, `MS_Ashen_ShieldBash`.
 
@@ -35,7 +66,7 @@ Needs from Hayden:
 - Flagged commits `bdf3d86`, `5d97419`, and `07c20f4` all Hayden-approved 2026-12-06. Live PIE check batched after Battle Surge.
 
 Next step:
-- Land unified branch on `main`, run 1-hour FPS measurement, then implement Battle Surge on E.
+- Landed on `main` (`790961a`).
 
 ---
 
@@ -67,37 +98,4 @@ Needs from Hayden:
 - Live PIE look at grip, off-hand, look-down (batched after Battle Surge).
 
 Next step:
-- Merged into `claude/remove-shield` → `main`.
-
----
-
-## 2026-12-06 — Claude — Doc consolidation per Hayden's answers   (branch: docs/consolidate, commits: f7fd8f5..baf9d8c)
-
-Status: Checked (repo checks + Gemini cold review cleared)
-
-Changed:
-- `docs/DECISIONS.md` (new): absorbs SCOPE_DECISIONS, ROADMAP "Decisions" block, systems-design decision log + open questions; old files/blocks deleted.
-- `docs/GAME_SYSTEMS_DESIGN.md` → `docs/vision/` (frozen vision; gains 10-stat model + 3-track progression from DESIGN_BIBLE §3–4).
-- `DESIGN_BIBLE.md` / `WORLD_BIBLE.md`: deduped; church never knew the First Ascendant multiclassed; home/camp builder = future nice-to-have.
-- `docs/ART_DIRECTION.md` (new) ← ASSET_SPEC + COLOR_VALUE_BIBLE; TECH_BLUEPRINT facts + export gotchas → `CODEBASE_MAP.md` (UE 5.9, no drive paths).
-- Deleted `docs/proposals/` (LFS + locking kept as ROADMAP Infra #3), devlog archive, `docs/archive/agents_v1/`.
-- `README.md` = single doc index; `AGENTS.md` v2.4 rule 10 (agents own docs; design choices raised to Hayden in chat); 2 stale `Source/` comments.
-- `tools/check_repo.py` + self-test: new `doc-link` rule (judge change, Hayden-approved #8).
-- `docs/DEVLOG.md`: trimmed to 3 entries; the dropped entry's open FPS-trend task moved to ROADMAP Process.
-
-Checked (command → result):
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule` (failed with `planted 'doc-link': exit 0` before the rule existed)
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 80 doc links, 0 problems`
-- `git grep` for the deleted doc names → hits only in this devlog's history entries.
-
-Not checked:
-- UE build (2 C++ comment-only edits); CI run (`git push` is outside the build allowlist); that no design fact was lost in merges — Reviewer should diff old vs. new.
-
-Known problems / still broken:
-- `DECISIONS.md` is ~200 lines (a record, not a research/proposal doc, but over the 120-line target).
-
-Needs from Hayden:
-- Nothing — merged to `main` (`dc795d8`).
-
-Next step:
-- Unify with `claude/remove-shield`.
+- Merged into `claude/remove-shield` → `main` (`790961a`).
