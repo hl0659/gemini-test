@@ -1980,13 +1980,23 @@ namespace AshenPIETestInternal
 			if (!bSetupDone)
 			{
 				APlayerController* PC = PIEWorld->GetFirstPlayerController();
-				if (!PC) { return false; }
-				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				if (PC)
 				{
-					PlayerChar = *It;
-					break;
+					for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+					{
+						PlayerChar = *It;
+						break;
+					}
 				}
-				if (!PlayerChar.IsValid()) { return false; }
+				if (!PC || !PlayerChar.IsValid())
+				{
+					if (++WaitTicks > 180)
+					{
+						Test->AddError(TEXT("A15CombatMotionCapture: Timed out waiting for PlayerController/PlayerChar"));
+						return true;
+					}
+					return false;
+				}
 
 				if (!FGripShapeContract::LoadFromSocketContract(Contract))
 				{
@@ -2571,13 +2581,23 @@ namespace AshenPIETestInternal
 			if (!bSetupDone)
 			{
 				APlayerController* PC = PIEWorld->GetFirstPlayerController();
-				if (!PC) { return false; }
-				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				if (PC)
 				{
-					PlayerChar = *It;
-					break;
+					for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+					{
+						PlayerChar = *It;
+						break;
+					}
 				}
-				if (!PlayerChar.IsValid()) { return false; }
+				if (!PC || !PlayerChar.IsValid())
+				{
+					if (++WaitTicks > 180)
+					{
+						Test->AddError(TEXT("A15CombatMotionCapture: Timed out waiting for PlayerController/PlayerChar"));
+						return true;
+					}
+					return false;
+				}
 
 				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
 				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
@@ -2626,16 +2646,18 @@ namespace AshenPIETestInternal
 				CurRot.Pitch = 0.f;
 				PC->SetControlRotation(CurRot);
 
-				// Gentle fill light so gloved hands, blade, and boot read clearly without blowing out whites
-				UPointLightComponent* Fill = NewObject<UPointLightComponent>(PlayerChar.Get());
-				Fill->SetIntensity(2800.f);
-				Fill->SetAttenuationRadius(320.f);
-				Fill->SetLightColor(FLinearColor(1.0f, 0.93f, 0.84f));
-				Fill->SetCastShadows(false);
-				Fill->RegisterComponent();
-				Fill->AttachToComponent(PlayerChar->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-				Fill->SetRelativeLocation(FVector(55.f, 15.f, 65.f));
-				FillLight = Fill;
+				// External-only inspection fill light attached to InspectCam (1P shots stay under real game lighting!)
+				if (InspectCam.IsValid())
+				{
+					UPointLightComponent* Fill = NewObject<UPointLightComponent>(InspectCam.Get());
+					Fill->SetIntensity(0.f);
+					Fill->SetAttenuationRadius(520.f);
+					Fill->SetLightColor(FLinearColor(1.0f, 0.94f, 0.86f));
+					Fill->SetCastShadows(false);
+					Fill->RegisterComponent();
+					Fill->AttachToComponent(InspectCam->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					FillLight = Fill;
+				}
 
 				SeqIdle = Weapon->Anim1P_GuardIdle.LoadSynchronous();
 				SeqL1   = Weapon->Anim1P_LightSlash_L1.LoadSynchronous();
@@ -2646,7 +2668,7 @@ namespace AshenPIETestInternal
 					return true;
 				}
 
-				// Build ordered shot schedule: (FileName, Seq, TimeSec, bExternal3Q)
+				// Real gameplay triggers + real 1P lighting for 1P shots; pulled-back well-lit external 3/4 for full-leg Kick audit
 				Shots = {
 					{ TEXT("01_1P_GuardIdle.png"),         SeqIdle, 0.000f, false },
 					{ TEXT("02_1P_L1_f06_Windup.png"),     SeqL1,   0.200f, false },
@@ -2681,25 +2703,33 @@ namespace AshenPIETestInternal
 							const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
 							const FVector Fwd = PlayerChar->GetActorForwardVector();
 							const FVector Right = PlayerChar->GetActorRightVector();
-							// Left-3/4 external view aimed cleanly at John's kicking left leg & knee!
-							const FVector CamPos = Base + Fwd * 230.f - Right * 155.f + FVector(0.f, 0.f, 118.f);
-							const FVector LookAt = Base + Fwd * 25.f + FVector(0.f, 0.f, 98.f);
+							// Full head-to-toe left-3/4 view aimed at John's kicking left hip, knee, shin, and boot!
+							const FVector CamPos = Base + Fwd * 285.f - Right * 195.f + FVector(0.f, 0.f, 118.f);
+							const FVector LookAt = Base + Fwd * 35.f + FVector(0.f, 0.f, 96.f);
 							InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
-							if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(42.f); }
+							if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(48.f); }
+							if (FillLight.IsValid()) { FillLight->SetIntensity(9500.f); }
 							PC->SetViewTarget(InspectCam.Get());
 						}
 						else
 						{
+							if (FillLight.IsValid()) { FillLight->SetIntensity(0.f); }
 							PC->SetViewTarget(PlayerChar.Get());
 						}
 
 						BodyM->bPauseAnims = false;
-						FAshen1PViewLayerState OffLayer;
-						OffLayer.bActive = false;
-						AnimInst->SetFirstPersonViewLayer(OffLayer, true);
-						AnimInst->SetWeaponClearanceConfig(0.f, true);
-						AnimInst->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false);
-						AnimInst->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false);
+						// Let AAshenCharacter::Tick drive FirstPersonViewLayer & WeaponClearance naturally (no manual bypass!)
+						if (S.Seq == SeqIdle)
+						{
+							AnimInst->ReturnToLocomotion(0.0f);
+							PlayerChar->Tick(0.016f);
+						}
+						else
+						{
+							AnimInst->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false);
+							PlayerChar->Tick(0.016f);
+							AnimInst->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false);
+						}
 						BodyM->RefreshBoneTransforms(nullptr);
 						BodyM->bPauseAnims = true;
 					}

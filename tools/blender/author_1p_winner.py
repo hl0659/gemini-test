@@ -136,11 +136,13 @@ def author_winner_idle(arm, ctx, idle_clip) -> tuple[Path, dict]:
         p["blade_up_w"] = A.cam_dir_to_world(0.14 + 0.010 * math.sin(ph), -0.04 + 0.010 * math.cos(ph), 0.99)
         return p
 
-    gate = {"max_r_bend": 0.0, "max_l_bend": 0.0, "f0_fingers_ndc_y": {}}
+    gate = {"max_r_bend": 0.0, "max_l_bend": 0.0, "f0_fingers_ndc_y": {}, "max_pinky_ndc_y": -9.9}
 
     def hook(f, _t, _p):
         gate["max_r_bend"] = max(gate["max_r_bend"], _wrist_bend_deg(arm, "r"))
         gate["max_l_bend"] = max(gate["max_l_bend"], _wrist_bend_deg(arm, "l"))
+        _, py, _ = project_cam_ndc(arm.matrix_world @ arm.pose.bones["pinky_02_r"].head)
+        gate["max_pinky_ndc_y"] = max(gate["max_pinky_ndc_y"], py)
         if f == 0:
             for b in ("thumb_02_r", "index_02_r", "middle_02_r", "ring_02_r", "pinky_02_r"):
                 _, ny, _ = project_cam_ndc(arm.matrix_world @ arm.pose.bones[b].head)
@@ -148,7 +150,7 @@ def author_winner_idle(arm, ctx, idle_clip) -> tuple[Path, dict]:
 
     out = bake_winner(arm, ctx, "A_John_1P_GuardIdle", n, params, hook)
 
-    # Fail-closed GuardIdle framing & wrist-straightness gate
+    # Fail-closed GuardIdle framing & wrist-straightness gate (checks solved bones across full loop)
     fy = gate["f0_fingers_ndc_y"]
     errs = []
     if gate["max_r_bend"] > 14.0:
@@ -158,8 +160,8 @@ def author_winner_idle(arm, ctx, idle_clip) -> tuple[Path, dict]:
     for b in ("thumb_02_r", "index_02_r", "middle_02_r"):
         if fy[b] <= -1.0:
             errs.append(f"{b} fell below bottom edge (ndc_y={fy[b]})")
-    if fy["pinky_02_r"] > -0.96:
-        errs.append(f"pinky_02_r still too high in frame (ndc_y={fy['pinky_02_r']} > -0.96)")
+    if gate["max_pinky_ndc_y"] > -1.0:
+        errs.append(f"pinky_02_r rose onto screen during loop (max_ndc_y={gate['max_pinky_ndc_y']:.3f} > -1.0)")
     if errs:
         raise RuntimeError(f"GuardIdle gate FAILED: {errs} | gate={gate}")
 
@@ -168,6 +170,7 @@ def author_winner_idle(arm, ctx, idle_clip) -> tuple[Path, dict]:
         "seam_cost": round(seam_cost(s0), 4),
         "max_r_wrist_bend_deg": round(gate["max_r_bend"], 1),
         "max_l_wrist_bend_deg": round(gate["max_l_bend"], 1),
+        "max_pinky_ndc_y": round(gate["max_pinky_ndc_y"], 3),
         "f0_fingers_ndc_y": fy,
     }
 
@@ -279,16 +282,24 @@ def author_winner_l1(arm, ctx, slash_clip) -> tuple[Path, dict]:
         p["clavicle_r_lift_deg"] = A.hermite_scalar(clav_r_keys, t)
         return p
 
+    w_rot = ctx[1].transposed()  # exact weapon rotation in hand_r space
+    w_pos_m = ctx[2]             # exact weapon grip translation in hand_r space (meters)
     active_tips: list[tuple[int, float, float, float]] = []
     max_grip_fwd = 0.0
 
-    def hook(f, _t, p):
+    def hook(f, _t, _p):
         nonlocal max_grip_fwd
-        _, _, gf = project_cam_ndc(p["sword_grip_w"])
+        # Measure ACTUAL post-IK solved hand_r + weapon socket transform (not input targets!)
+        hr_m = arm.matrix_world @ arm.pose.bones["hand_r"].matrix
+        hr_rot = hr_m.to_3x3().normalized()
+        solved_grip_w = hr_m.translation + hr_rot @ w_pos_m
+        solved_blade_up_w = (hr_rot @ w_rot).col[2].normalized()
+        _, _, gf = project_cam_ndc(solved_grip_w)
         max_grip_fwd = max(max_grip_fwd, gf)
         if 6 <= f <= 11:
-            tip_w = p["sword_grip_w"] + p["blade_up_w"].normalized() * 0.85
-            nx, ny, tf = project_cam_ndc(tip_w)
+            # Arming sword tip is +0.76 m along weapon +Z (matches render_1p_anim_review.py)
+            solved_tip_w = solved_grip_w + solved_blade_up_w * 0.76
+            nx, ny, tf = project_cam_ndc(solved_tip_w)
             active_tips.append((f, round(nx, 3), round(ny, 3), round(tf, 3)))
 
     out = bake_winner(arm, ctx, "A_John_1P_LightSlash_L1", n, params, hook)
