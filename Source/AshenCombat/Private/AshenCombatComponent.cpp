@@ -11,6 +11,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
@@ -248,16 +249,12 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		PoiseRemaining = FMath::Max(0.f, PoiseRemaining - DeltaTime);
 	}
 
-	// Battle Surge expires on world time (never extended by hitstop or chill); sync tags immediately on expiry.
+	// Battle Surge expires on server world time (never extended by hitstop or chill); sync tags on both start and expiry (incl. clients).
 	const bool bSurgeActiveNow = IsBattleSurgeActive();
-	if (bWasBattleSurgeActive && !bSurgeActiveNow)
+	if (bSurgeActiveNow != bWasBattleSurgeActive)
 	{
-		bWasBattleSurgeActive = false;
+		bWasBattleSurgeActive = bSurgeActiveNow;
 		SyncCombatTags();
-	}
-	else if (bSurgeActiveNow)
-	{
-		bWasBattleSurgeActive = true;
 	}
 
 	// Hitstop micro-freeze (pauses swing progression briefly on impact for tactile weight)
@@ -1816,6 +1813,20 @@ bool UAshenCombatComponent::HasCombatAuthority() const
 	return !OwnerActor || OwnerActor->HasAuthority();
 }
 
+float UAshenCombatComponent::GetCombatServerWorldTimeSeconds() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0.f;
+	}
+	if (const AGameStateBase* GS = World->GetGameState())
+	{
+		return GS->GetServerWorldTimeSeconds();
+	}
+	return World->GetTimeSeconds();
+}
+
 void UAshenCombatComponent::ConfigureBattleSurge(bool bEnable, float InMaxMeter, float InGainPerEvent, float InDefaultDuration, float InDefaultSpeedBonus)
 {
 	bBattleSurgeEnabled = bEnable;
@@ -1864,7 +1875,7 @@ bool UAshenCombatComponent::IsBattleSurgeActive() const
 	{
 		return false;
 	}
-	return GetWorld()->GetTimeSeconds() < BattleSurgeEndServerTime;
+	return GetCombatServerWorldTimeSeconds() < BattleSurgeEndServerTime;
 }
 
 float UAshenCombatComponent::GetBattleSurgeMeterAlpha() const
@@ -1878,7 +1889,7 @@ float UAshenCombatComponent::GetBattleSurgeTimeRemaining() const
 	{
 		return 0.f;
 	}
-	return FMath::Max(0.f, BattleSurgeEndServerTime - GetWorld()->GetTimeSeconds());
+	return FMath::Max(0.f, BattleSurgeEndServerTime - GetCombatServerWorldTimeSeconds());
 }
 
 bool UAshenCombatComponent::TryActivateBattleSurge(float DurationSeconds, float SpeedBonus)
@@ -1892,7 +1903,7 @@ bool UAshenCombatComponent::TryActivateBattleSurge(float DurationSeconds, float 
 	BattleSurgeMeter = 0.f;
 	BattleSurgeActiveDuration = Dur;
 	BattleSurgeActiveSpeedBonus = Bonus;
-	BattleSurgeEndServerTime = GetWorld()->GetTimeSeconds() + Dur;
+	BattleSurgeEndServerTime = GetCombatServerWorldTimeSeconds() + Dur;
 	bWasBattleSurgeActive = true;
 	SyncCombatTags();
 	RecordCombatEvent(TEXT("BATTLE SURGE!"));

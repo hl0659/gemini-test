@@ -1186,15 +1186,23 @@ bool FAshenBattleSurgeTest::RunTest(const FString& Parameters)
 		WorldWrapper.TickTestWorld(0.02f);
 	}
 
-	// 3. Push does NOT grant Battle Surge meter even when connecting cleanly.
+	// 3. Push does NOT grant Battle Surge meter even when connecting cleanly (assert it actually connected!).
 	const float MeterBeforePush = Combat->GetBattleSurgeMeter();
 	Attrs->SetStamina(Attrs->GetMaxStamina());
+	Enemy->GetAttributeSet()->SetPosture(Enemy->GetAttributeSet()->GetMaxPosture());
+	const float EnemyPostureBeforePush = Enemy->GetAttributeSet()->GetPosture();
 	Enemy->SetActorLocation(FVector(115.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 	TestTrue(TEXT("Start Push attack"), Combat->RequestPushOrBash());
+	bool bPushConnected = false;
 	for (int32 i = 0; i < 45; ++i)
 	{
 		WorldWrapper.TickTestWorld(0.02f);
+		if (Enemy->GetAttributeSet()->GetPosture() < EnemyPostureBeforePush || EnemyCombat->IsStaggered())
+		{
+			bPushConnected = true;
+		}
 	}
+	TestTrue(TEXT("Push actually connected with enemy before verifying zero meter gain"), bPushConnected);
 	TestTrue(TEXT("Push did not grant Battle Surge meter"), FMath::IsNearlyEqual(Combat->GetBattleSurgeMeter(), MeterBeforePush, 0.05f));
 
 	// 4. Timed Parry received grants +12.5; Standard Block received grants +12.5.

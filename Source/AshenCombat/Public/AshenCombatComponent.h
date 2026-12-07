@@ -307,6 +307,7 @@ protected:
 
 	// --- Battle Surge (replicated end server time avoids per-tick dirty replication) ---
 	bool HasCombatAuthority() const;
+	float GetCombatServerWorldTimeSeconds() const;
 
 	bool bBattleSurgeEnabled = false;
 	bool bWasBattleSurgeActive = false;

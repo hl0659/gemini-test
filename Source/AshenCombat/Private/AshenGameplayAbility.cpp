@@ -346,6 +346,7 @@ void UAshenGA_Kick::ActivateAbility(
 UAshenGA_BattleSurge::UAshenGA_BattleSurge()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 }
 
 bool UAshenGA_BattleSurge::CheckCost(
