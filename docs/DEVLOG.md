@@ -4,31 +4,33 @@
 
 ---
 
-## 2026-12-07 — Gemini — Infra #2 Logic/Render test split   (branch: infra/logic-render-split, commits: 0579ce5..HEAD)
+## 2026-12-07 — Gemini — A2 RPG Party AI design & Combat Director foundation   (branch: a2/combat-director, commits: 0c189e4..HEAD)
 
-Status: Checked (build + `-Logic` 23/23 + `-Render` 2/2 DX12 PIE + fail-closed self-tests + `check_repo.py` + Claude cold review addressed; commits `0579ce5`, `6f72ffb`, and review follow-up flagged for Hayden Rule-5 sign-off)
+Status: Checked (Gemini + Claude design pass + fail-closed cap probe + build + 25/25 logic tests + repo checks + Claude cold review Blockers fixed; not wired into `AAshenAIController` yet)
 
 Changed:
-- `tools/CheckVerify.ps1`, `tools/run_checks.ps1`, `tools/test_run_checks.ps1`: extracted shared manifest/log grader; added `-Logic` (default, `-NullRHI`), `-Render` (DX12 PIE + timeout + `pie_telemetry.json` thresholds + 2 named pre-existing `L_DungeonGym` startup warnings allowlisted), `-All`, and 6-case fail-closed self-test.
-- Flagged Rule-5 commit (`TEST EXPECTATIONS`): added `tools/expected_render_tests.txt` (`# filter: AshenPIE`), renamed 3 white-light studio audits (`AshenPIE.WhiteLight*` → `AshenAudit.WhiteLight*`) in `AshenWorldTests.cpp`, extended `tools/check_repo.py` / `tools/test_check_repo.py` to enforce both manifests with zero overlap, widened `.github/workflows/repo-checks.yml` tripwire.
+- `docs/research/RPG_PARTY_AI_DESIGN.md`: joint Gemini + Claude RPG-party AI design (Frontliner/Skirmisher/Ranged/Support roles in 90° 1P cone, off-screen audio/windup tax, smooth-slew ring anchor, expiring Peel/Opening squad events under `K`, `SquadBudget` Rivals vs `PerTargetPool` Goblin Packs, 6 Hayden design questions incl. `FAshenDuelWaveConfig` ownership handoff).
+- `AshenGameplayTags.*`: added single-source `AI.Role.{Frontliner,Skirmisher,Ranged,Support}` tags.
+- `AshenEnemyArchetype.*`: Phase 3 target `UPrimaryDataAsset` for AI role tag, preferred slot, spacing, `>=0.15 s` reaction delay bounds, courage, `FAshenPoisePolicy`, and tag-referenced attacks, with `Validate()` + `IsDataValid()`. *Not wired yet; replaces overlapping legacy AI fields on `FAshenDuelWaveConfig` when Phase 3 wiring lands.*
+- `AshenCombatDirectorSubsystem.*`: server-only `UTickableWorldSubsystem` (errors & denies on `NM_Client`), generic `TObjectKey<AActor>` target rings (`Front`/`Flank`/`Ranged`/`Wait` + Wait overflow + Frontliner peel intercept re-evaluation), `K/H/S` placeholder caps (`active <= K`, `heavy <= H`, `special <= S`), `>=0.35 s` attack-start gap, `<=3.0 s` auto-expiring token/slot leases, strict lexicographic priority/waiter fairness (fixes mutual-yield livelock + stale queue reset), and error rejection of unregistered `SquadId`.
+- `AshenDirectorTests.cpp` + `tools/expected_tests.txt` (flagged Rule-5 commit): added `AshenCombat.Director.ArchetypeValidation` and `AshenCombat.Director.TwelveEnemySoak120s` (12 enemies, 2 co-op targets, `SquadBudget=1` rivals split across both targets, 2 token leakers, 1 slot-expiry test, 1 mid-run destroy, OpeningWindow vs old-waiter non-livelock regression check, fixed seed 1337, 2400 ticks).
 
 Checked (command → result):
-- `.\tools\test_run_checks.ps1` → `[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid`
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (23/23 logic tests succeeded...)`, `[TESTS][RENDER] PIE telemetry OK (FPS=93.5, Moved=117.0cm, Mutable=True)`, `[TESTS][RENDER] PASS (2/2 render tests succeeded...)`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - ... 25 listed tests ... 0 problems`
+- Fail-closed probe (cap bypassed locally) → `TwelveEnemySoak120s Result={Fail}` (`Tick 15: Concurrent attackers exceeded K=2 (A=3 B=2)`)
+- `.\tools\run_checks.ps1` → `[BUILD] PASS`, `[TESTS] PASS (25/25 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK`
 
 Not checked:
-- Running `AshenAudit.WhiteLight*` after rename; GitHub Actions runner execution of `.github/workflows/repo-checks.yml`; consolidating/deleting `tools/run_pie_verify.ps1` (left intact pending Hayden call).
+- Real `NM_Client` network authority denial path (no multi-process client/server test harness yet); live PIE combat feel (director is intentionally not wired into legacy `AAshenAIController` yet); real AI polling intervals > `WaiterActiveWindowSec` (0.25 s).
 
 Known problems / still broken:
-- `L_DungeonGym` emits 2 pre-existing UE PIE startup warnings (`LogCrowdFollowing` missing NavMesh; `LogPlayerController` `bEnableMotionControls` mismatch), explicitly allowlisted in `tools/CheckVerify.ps1` for `-Render` only.
+- `K=2, H=1, S=1`, `MinAttackStartGapSec=0.35`, `MaxTokenLeaseSec=3.0`, and `OpeningWindow=1.2` are placeholders awaiting Hayden's sign-off; `UAshenEnemyArchetype` poise/reaction/cooldown fields temporarily overlap legacy `FAshenDuelWaveConfig` until Phase 3 wiring deletes the legacy fields.
 
 Needs from Hayden:
-- Sign-off on flagged Rule-5 commit (`expected_render_tests.txt`, `AshenAudit.WhiteLight*` rename, 2 allowlisted PIE startup warnings); confirm whether to retire `tools/run_pie_verify.ps1` in favor of `run_checks.ps1 -Render`.
+- Approve flagged test commits (`AshenDirectorTests.cpp` + `tools/expected_tests.txt`); decide the 6 RPG-party AI calls in `docs/research/RPG_PARTY_AI_DESIGN.md` §5 (Rival `SquadBudget` vs uncapped, off-screen windup ownership, Opening Window priority vs bypass, ring anchor follow, co-op per-player vs shared budget, `UAshenEnemyArchetype` ownership over `FAshenDuelWaveConfig` + barks/morale + `K/H/S` values).
 
 Next step:
-- Merge `infra/logic-render-split` after Hayden sign-off.
+- Hold `a2/combat-director` unmerged for Hayden's morning sign-off.
 
 ---
 

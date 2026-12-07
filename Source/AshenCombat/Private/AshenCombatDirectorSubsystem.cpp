@@ -1,0 +1,925 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenCombatDirectorSubsystem.h"
+#include "AshenCombatModule.h"
+#include "AshenGameplayTags.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+
+namespace
+{
+	int32 TokenKindIndex(EAshenTokenKind Kind)
+	{
+		return static_cast<int32>(Kind);
+	}
+
+	float SafeNormalizeYawDelta(float TargetYaw, float CurrentYaw)
+	{
+		return FRotator::NormalizeAxis(TargetYaw - CurrentYaw);
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UAshenCombatDirectorSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.GetNetMode() == NM_Client)
+	{
+		bDisabledOnClient = true;
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem: initialized on NM_Client — director is server-only and will reject all requests."));
+	}
+}
+
+TStatId UAshenCombatDirectorSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UAshenCombatDirectorSubsystem, STATGROUP_Tickables);
+}
+
+bool UAshenCombatDirectorSubsystem::EnsureServerAuthority(const TCHAR* CallerName) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || bDisabledOnClient || World->GetNetMode() == NM_Client)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem::%s called without server authority (NetMode=%d)."),
+			CallerName, World ? static_cast<int32>(World->GetNetMode()) : -1);
+		return false;
+	}
+	return true;
+}
+
+double UAshenCombatDirectorSubsystem::GetDirectorTimeSec() const
+{
+	const UWorld* World = GetWorld();
+	return World ? static_cast<double>(World->GetTimeSeconds()) : 0.0;
+}
+
+void UAshenCombatDirectorSubsystem::SetTuning(const FAshenDirectorTuning& InTuning)
+{
+	Tuning = InTuning;
+	Tuning.MaxConcurrentAttackers_K = FMath::Max(1, Tuning.MaxConcurrentAttackers_K);
+	Tuning.MaxConcurrentHeavy_H = FMath::Clamp(Tuning.MaxConcurrentHeavy_H, 0, Tuning.MaxConcurrentAttackers_K);
+	Tuning.MaxConcurrentSpecial_S = FMath::Clamp(Tuning.MaxConcurrentSpecial_S, 0, Tuning.MaxConcurrentAttackers_K);
+	Tuning.MinAttackStartGapSec = FMath::Max(0.f, Tuning.MinAttackStartGapSec);
+	Tuning.MaxTokenLeaseSec = FMath::Clamp(Tuning.MaxTokenLeaseSec, 0.2f, 3.0f);
+	Tuning.SlotLeaseTimeoutSec = FMath::Clamp(Tuning.SlotLeaseTimeoutSec, 0.2f, 3.0f);
+}
+
+bool UAshenCombatDirectorSubsystem::RegisterSquad(FName SquadId, const FAshenSquadConfig& Config)
+{
+	if (!EnsureServerAuthority(TEXT("RegisterSquad")) || SquadId.IsNone())
+	{
+		return false;
+	}
+
+	FSquadState& State = Squads.FindOrAdd(SquadId);
+	State.Config = Config;
+	State.Config.MaxConcurrentAttackers = FMath::Max(1, State.Config.MaxConcurrentAttackers);
+	State.Config.MaxConcurrentHeavy = FMath::Clamp(State.Config.MaxConcurrentHeavy, 0, State.Config.MaxConcurrentAttackers);
+	State.Config.MaxConcurrentSpecial = FMath::Clamp(State.Config.MaxConcurrentSpecial, 0, State.Config.MaxConcurrentAttackers);
+	return true;
+}
+
+bool UAshenCombatDirectorSubsystem::RegisterAgent(AActor* Agent, const UAshenEnemyArchetype* Archetype, FName SquadId)
+{
+	if (!EnsureServerAuthority(TEXT("RegisterAgent")) || !Agent)
+	{
+		return false;
+	}
+	if (!Archetype)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem::RegisterAgent: null Archetype for '%s'."), *GetNameSafe(Agent));
+		return false;
+	}
+
+	FString ValidationErr;
+	if (!Archetype->Validate(ValidationErr))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem::RegisterAgent: invalid Archetype '%s' for '%s': %s"),
+			*GetNameSafe(Archetype), *GetNameSafe(Agent), *ValidationErr);
+		return false;
+	}
+
+	if (!SquadId.IsNone() && !Squads.Contains(SquadId))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem::RegisterAgent: unknown SquadId '%s' for '%s' (call RegisterSquad first)."),
+			*SquadId.ToString(), *GetNameSafe(Agent));
+		return false;
+	}
+
+	FAgentRecord& Rec = RegisteredAgents.FindOrAdd(TObjectKey<AActor>(Agent));
+	Rec.Agent = Agent;
+	Rec.Archetype = Archetype;
+	Rec.SquadId = SquadId;
+	Rec.WaitingSinceTime = -1.0;
+	Rec.LastRequestTime = -1.0;
+	return true;
+}
+
+void UAshenCombatDirectorSubsystem::UnregisterAgent(AActor* Agent)
+{
+	if (!Agent)
+	{
+		return;
+	}
+
+	const TObjectKey<AActor> Key(Agent);
+	RegisteredAgents.Remove(Key);
+
+	for (int32 i = ActiveLeases.Num() - 1; i >= 0; --i)
+	{
+		if (ActiveLeases[i].Agent.Get() == Agent)
+		{
+			ReleaseLeaseInternal(i, false);
+		}
+	}
+
+	for (auto& Pair : TargetRings)
+	{
+		for (FRingSlot& Slot : Pair.Value.Slots)
+		{
+			if (Slot.Occupant.Get() == Agent)
+			{
+				Slot.Occupant.Reset();
+				Slot.LastRenewTime = 0.0;
+			}
+		}
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::PublishSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor* SubjectActor, AActor* TargetActor, float DurationSec)
+{
+	if (!EnsureServerAuthority(TEXT("PublishSquadEvent")) || SquadId.IsNone())
+	{
+		return false;
+	}
+
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return false;
+	}
+
+	const double Now = GetDirectorTimeSec();
+	FSquadEvent Ev;
+	Ev.Kind = Kind;
+	Ev.SubjectActor = SubjectActor;
+	Ev.TargetActor = TargetActor;
+	Ev.ExpireTime = Now + FMath::Clamp(DurationSec, 0.1f, 5.0f);
+	Squad->Events.Add(Ev);
+	return true;
+}
+
+void UAshenCombatDirectorSubsystem::BuildDefaultSlotsForRing(FTargetRing& Ring) const
+{
+	Ring.Slots.Reset();
+
+	auto AddBand = [&Ring](EAshenSlotKind Kind, int32 Count, float RadiusCm, const TArray<float>& Angles)
+	{
+		for (int32 i = 0; i < Count && i < Angles.Num(); ++i)
+		{
+			FRingSlot Slot;
+			Slot.Kind = Kind;
+			Slot.LocalYawDeg = Angles[i];
+			Slot.RadiusCm = RadiusCm;
+			Ring.Slots.Add(Slot);
+		}
+	};
+
+	// Front cone: within +-35 deg of target view
+	TArray<float> FrontAngles;
+	if (Tuning.FrontSlotCount == 1)
+	{
+		FrontAngles.Add(0.f);
+	}
+	else if (Tuning.FrontSlotCount > 1)
+	{
+		for (int32 i = 0; i < Tuning.FrontSlotCount; ++i)
+		{
+			const float Alpha = static_cast<float>(i) / static_cast<float>(Tuning.FrontSlotCount - 1);
+			FrontAngles.Add(FMath::Lerp(-35.f, 35.f, Alpha));
+		}
+	}
+	AddBand(EAshenSlotKind::Front, Tuning.FrontSlotCount, Tuning.FrontRadiusCm, FrontAngles);
+
+	// Flank slots: 75..105 deg left/right
+	TArray<float> FlankAngles;
+	for (int32 i = 0; i < Tuning.FlankSlotCount; ++i)
+	{
+		const float Sign = (i % 2 == 0) ? -1.f : 1.f;
+		const int32 PairIdx = i / 2;
+		FlankAngles.Add(Sign * (85.f + PairIdx * 20.f));
+	}
+	AddBand(EAshenSlotKind::Flank, Tuning.FlankSlotCount, Tuning.FlankRadiusCm, FlankAngles);
+
+	// Ranged slots: behind front cone (-45..+45 deg at 900 cm)
+	TArray<float> RangedAngles;
+	if (Tuning.RangedSlotCount == 1)
+	{
+		RangedAngles.Add(0.f);
+	}
+	else if (Tuning.RangedSlotCount > 1)
+	{
+		for (int32 i = 0; i < Tuning.RangedSlotCount; ++i)
+		{
+			const float Alpha = static_cast<float>(i) / static_cast<float>(Tuning.RangedSlotCount - 1);
+			RangedAngles.Add(FMath::Lerp(-45.f, 45.f, Alpha));
+		}
+	}
+	AddBand(EAshenSlotKind::Ranged, Tuning.RangedSlotCount, Tuning.RangedRadiusCm, RangedAngles);
+
+	// Outer wait ring evenly distributed around 360 deg
+	TArray<float> WaitAngles;
+	for (int32 i = 0; i < Tuning.WaitSlotCount; ++i)
+	{
+		WaitAngles.Add(-180.f + (360.f * static_cast<float>(i) / static_cast<float>(FMath::Max(1, Tuning.WaitSlotCount))));
+	}
+	AddBand(EAshenSlotKind::Wait, Tuning.WaitSlotCount, Tuning.WaitRadiusCm, WaitAngles);
+}
+
+int32 UAshenCombatDirectorSubsystem::AppendOverflowWaitSlot(FTargetRing& Ring) const
+{
+	int32 WaitCount = 0;
+	for (const FRingSlot& S : Ring.Slots)
+	{
+		if (S.Kind == EAshenSlotKind::Wait)
+		{
+			WaitCount++;
+		}
+	}
+	FRingSlot Overflow;
+	Overflow.Kind = EAshenSlotKind::Wait;
+	Overflow.LocalYawDeg = FRotator::NormalizeAxis(22.5f + WaitCount * 37.5f);
+	Overflow.RadiusCm = Tuning.WaitRadiusCm + 90.f;
+	return Ring.Slots.Add(Overflow);
+}
+
+UAshenCombatDirectorSubsystem::FTargetRing& UAshenCombatDirectorSubsystem::FindOrCreateRing(AActor* Target)
+{
+	const TObjectKey<AActor> Key(Target);
+	if (FTargetRing* Existing = TargetRings.Find(Key))
+	{
+		return *Existing;
+	}
+
+	FTargetRing& Created = TargetRings.Add(Key);
+	Created.Target = Target;
+	Created.AnchorYawDeg = Target ? Target->GetActorRotation().Yaw : 0.f;
+	Created.bAnchorInitialized = true;
+	BuildDefaultSlotsForRing(Created);
+	return Created;
+}
+
+AActor* UAshenCombatDirectorSubsystem::FindRushedBacklinerForSquad(FName SquadId, AActor* Target, double Now) const
+{
+	if (SquadId.IsNone())
+	{
+		return nullptr;
+	}
+	const FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return nullptr;
+	}
+	for (const FSquadEvent& Ev : Squad->Events)
+	{
+		if (Ev.Kind == EAshenSquadEventKind::RushedBackliner && Ev.ExpireTime > Now && Ev.TargetActor.Get() == Target && Ev.SubjectActor.IsValid())
+		{
+			return Ev.SubjectActor.Get();
+		}
+	}
+	return nullptr;
+}
+
+int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
+{
+	if (!EnsureServerAuthority(TEXT("RequestSlot")) || !Agent || !Target)
+	{
+		return INDEX_NONE;
+	}
+
+	const FAgentRecord* Rec = RegisteredAgents.Find(TObjectKey<AActor>(Agent));
+	if (!Rec || !Rec->Archetype.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	const double Now = GetDirectorTimeSec();
+	CleanupExpiredAndDead(Now);
+
+	// Release any slot this agent held on a DIFFERENT target so one agent never occupies two rings.
+	const TObjectKey<AActor> TargetKey(Target);
+	for (auto& Pair : TargetRings)
+	{
+		if (Pair.Key != TargetKey)
+		{
+			for (FRingSlot& Slot : Pair.Value.Slots)
+			{
+				if (Slot.Occupant.Get() == Agent)
+				{
+					Slot.Occupant.Reset();
+					Slot.LastRenewTime = 0.0;
+				}
+			}
+		}
+	}
+
+	FTargetRing& Ring = FindOrCreateRing(Target);
+	const EAshenSlotKind Preferred = Rec->Archetype->PreferredSlot;
+
+	const FVector TargetLoc = Target->GetActorLocation();
+	const FVector AgentLoc = Agent->GetActorLocation();
+
+	// Frontliner peel intercept: if a friendly backliner is rushed, prefer the Front slot closest to the player->backliner line.
+	AActor* RushedBackliner = (Rec->Archetype->RoleTag == AshenGameplayTags::AI_Role_Frontliner)
+		? FindRushedBacklinerForSquad(Rec->SquadId, Target, Now)
+		: nullptr;
+	const FVector ReferencePoint = RushedBackliner ? RushedBackliner->GetActorLocation() : AgentLoc;
+
+	// If already occupying a slot on this target, renew it — promote from Wait or allow peel intercept if a backliner is rushed.
+	int32 ExistingIdx = INDEX_NONE;
+	for (int32 i = 0; i < Ring.Slots.Num(); ++i)
+	{
+		if (Ring.Slots[i].Occupant.Get() == Agent)
+		{
+			ExistingIdx = i;
+			Ring.Slots[i].LastRenewTime = Now;
+			if (Ring.Slots[i].Kind == Preferred && !RushedBackliner)
+			{
+				return i;
+			}
+			break;
+		}
+	}
+
+	auto PickBestFreeInKind = [&](EAshenSlotKind WantedKind) -> int32
+	{
+		int32 BestIdx = INDEX_NONE;
+		float BestDistSq = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < Ring.Slots.Num(); ++i)
+		{
+			const FRingSlot& S = Ring.Slots[i];
+			if (S.Kind != WantedKind || S.Occupant.IsValid())
+			{
+				continue;
+			}
+			const float WorldYawRad = FMath::DegreesToRadians(Ring.AnchorYawDeg + S.LocalYawDeg);
+			const FVector SlotLoc = TargetLoc + FVector(FMath::Cos(WorldYawRad), FMath::Sin(WorldYawRad), 0.f) * S.RadiusCm;
+			const float DistSq = FVector::DistSquared2D(ReferencePoint, SlotLoc);
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				BestIdx = i;
+			}
+		}
+		return BestIdx;
+	};
+
+	int32 ChosenIdx = PickBestFreeInKind(Preferred);
+	if (ChosenIdx == INDEX_NONE && ExistingIdx != INDEX_NONE)
+	{
+		// Keep existing Wait slot rather than thrashing
+		return ExistingIdx;
+	}
+	if (ChosenIdx == INDEX_NONE)
+	{
+		ChosenIdx = PickBestFreeInKind(EAshenSlotKind::Wait);
+	}
+	if (ChosenIdx == INDEX_NONE)
+	{
+		ChosenIdx = AppendOverflowWaitSlot(Ring);
+	}
+
+	if (ExistingIdx != INDEX_NONE && ExistingIdx != ChosenIdx)
+	{
+		Ring.Slots[ExistingIdx].Occupant.Reset();
+		Ring.Slots[ExistingIdx].LastRenewTime = 0.0;
+	}
+
+	Ring.Slots[ChosenIdx].Occupant = Agent;
+	Ring.Slots[ChosenIdx].LastRenewTime = Now;
+	return ChosenIdx;
+}
+
+bool UAshenCombatDirectorSubsystem::GetSlotWorldLocation(AActor* Target, int32 SlotIndex, FVector& OutWorldLocation, EAshenSlotKind* OutKind) const
+{
+	if (!Target)
+	{
+		return false;
+	}
+	const FTargetRing* Ring = TargetRings.Find(TObjectKey<AActor>(Target));
+	if (!Ring || !Ring->Slots.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	const FRingSlot& S = Ring->Slots[SlotIndex];
+	const float WorldYawRad = FMath::DegreesToRadians(Ring->AnchorYawDeg + S.LocalYawDeg);
+	OutWorldLocation = Target->GetActorLocation() + FVector(FMath::Cos(WorldYawRad), FMath::Sin(WorldYawRad), 0.f) * S.RadiusCm;
+	if (OutKind)
+	{
+		*OutKind = S.Kind;
+	}
+	return true;
+}
+
+void UAshenCombatDirectorSubsystem::ReleaseSlot(AActor* Agent, AActor* Target)
+{
+	if (!Agent || !Target)
+	{
+		return;
+	}
+	if (FTargetRing* Ring = TargetRings.Find(TObjectKey<AActor>(Target)))
+	{
+		for (FRingSlot& S : Ring->Slots)
+		{
+			if (S.Occupant.Get() == Agent)
+			{
+				S.Occupant.Reset();
+				S.LastRenewTime = 0.0;
+			}
+		}
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::CanAcceptKindForTarget(const FTargetRing& Ring, EAshenTokenKind Kind) const
+{
+	const int32 Total = Ring.InUse[0] + Ring.InUse[1] + Ring.InUse[2];
+	if (Total >= Tuning.MaxConcurrentAttackers_K)
+	{
+		return false;
+	}
+	if (Kind == EAshenTokenKind::Heavy && Ring.InUse[TokenKindIndex(Kind)] >= FMath::Min(Tuning.MaxConcurrentHeavy_H, Tuning.MaxConcurrentAttackers_K))
+	{
+		return false;
+	}
+	if (Kind == EAshenTokenKind::Special && Ring.InUse[TokenKindIndex(Kind)] >= FMath::Min(Tuning.MaxConcurrentSpecial_S, Tuning.MaxConcurrentAttackers_K))
+	{
+		return false;
+	}
+	return true;
+}
+
+bool UAshenCombatDirectorSubsystem::CanAcceptKindForSquad(const FSquadState& Squad, EAshenTokenKind Kind) const
+{
+	if (Squad.Config.Policy != EAshenTokenPolicy::SquadBudget)
+	{
+		return true;
+	}
+	const int32 Total = Squad.InUse[0] + Squad.InUse[1] + Squad.InUse[2];
+	if (Total >= Squad.Config.MaxConcurrentAttackers)
+	{
+		return false;
+	}
+	if (Kind == EAshenTokenKind::Heavy && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentHeavy)
+	{
+		return false;
+	}
+	if (Kind == EAshenTokenKind::Special && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentSpecial)
+	{
+		return false;
+	}
+	return true;
+}
+
+bool UAshenCombatDirectorSubsystem::HasPriorityEventForAgent(const FAgentRecord& Record, AActor* Target, double Now) const
+{
+	if (Record.SquadId.IsNone() || !Record.Archetype.IsValid())
+	{
+		return false;
+	}
+	const FSquadState* Squad = Squads.Find(Record.SquadId);
+	if (!Squad)
+	{
+		return false;
+	}
+	for (const FSquadEvent& Ev : Squad->Events)
+	{
+		if (Ev.ExpireTime <= Now || Ev.TargetActor.Get() != Target)
+		{
+			continue;
+		}
+		if (Ev.Kind == EAshenSquadEventKind::RushedBackliner && Record.Archetype->RoleTag == AshenGameplayTags::AI_Role_Frontliner)
+		{
+			return true;
+		}
+		if (Ev.Kind == EAshenSquadEventKind::TargetOpened && Record.Archetype->RoleTag == AshenGameplayTags::AI_Role_Skirmisher)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UAshenCombatDirectorSubsystem::RecordDenial(EAshenTokenDenial Reason, EAshenTokenDenial& OutDenial)
+{
+	OutDenial = Reason;
+	Stats.TotalDenials++;
+	const int32 Idx = static_cast<int32>(Reason);
+	if (Idx >= 0 && Idx < UE_ARRAY_COUNT(Stats.DenialsByReason))
+	{
+		Stats.DenialsByReason[Idx]++;
+	}
+}
+
+uint32 UAshenCombatDirectorSubsystem::RequestToken(AActor* Agent, AActor* Target, EAshenTokenKind Kind, bool bHasOffScreenTell, EAshenTokenDenial& OutDenial)
+{
+	OutDenial = EAshenTokenDenial::None;
+	if (!EnsureServerAuthority(TEXT("RequestToken")))
+	{
+		RecordDenial(EAshenTokenDenial::NotAuthority, OutDenial);
+		return 0;
+	}
+	if (!Agent || !Target)
+	{
+		RecordDenial(EAshenTokenDenial::Unregistered, OutDenial);
+		return 0;
+	}
+
+	const double Now = GetDirectorTimeSec();
+	CleanupExpiredAndDead(Now);
+
+	FAgentRecord* Rec = RegisteredAgents.Find(TObjectKey<AActor>(Agent));
+	if (!Rec || !Rec->Archetype.IsValid())
+	{
+		RecordDenial(EAshenTokenDenial::Unregistered, OutDenial);
+		return 0;
+	}
+
+	for (const FTokenLease& Lease : ActiveLeases)
+	{
+		if (Lease.Agent.Get() == Agent)
+		{
+			RecordDenial(EAshenTokenDenial::AlreadyHolding, OutDenial);
+			return 0;
+		}
+	}
+
+	// Off-screen 1P readability tax: outside target's view cone requires explicit audio tell + extra windup.
+	const FVector ToAgent2D = (Agent->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+	const FVector TargetFwd2D = Target->GetActorForwardVector().GetSafeNormal2D();
+	if (!ToAgent2D.IsNearlyZero() && !TargetFwd2D.IsNearlyZero())
+	{
+		const float CosAngle = FVector::DotProduct(TargetFwd2D, ToAgent2D);
+		const float MinCos = FMath::Cos(FMath::DegreesToRadians(Tuning.ViewHalfAngleDeg));
+		if (CosAngle < MinCos && !bHasOffScreenTell)
+		{
+			RecordDenial(EAshenTokenDenial::OffScreenNoTell, OutDenial);
+			return 0;
+		}
+	}
+
+	const TObjectKey<AActor> TargetKey(Target);
+	FTargetRing& Ring = FindOrCreateRing(Target);
+
+	// Reset stale queue position if this agent stopped requesting longer than WaiterActiveWindowSec (e.g. retreated).
+	if (Rec->WaitingSinceTime >= 0.0 && Rec->LastRequestTime >= 0.0
+		&& (Now - Rec->LastRequestTime) > static_cast<double>(Tuning.WaiterActiveWindowSec))
+	{
+		Rec->WaitingSinceTime = -1.0;
+	}
+
+	auto MarkWaiting = [&]()
+	{
+		if (Rec->WaitingSinceTime < 0.0 || Rec->WaitingTargetKey != TargetKey)
+		{
+			Rec->WaitingSinceTime = Now;
+			Rec->WaitingTargetKey = TargetKey;
+		}
+		Rec->LastRequestTime = Now;
+		Rec->WaitingKind = Kind;
+	};
+
+	// Minimum attack-start spacing per target (always enforced).
+	const double GapSinceLast = Now - Ring.LastAttackStartTime;
+	if (GapSinceLast + KINDA_SMALL_NUMBER < static_cast<double>(Tuning.MinAttackStartGapSec))
+	{
+		MarkWaiting();
+		RecordDenial(EAshenTokenDenial::StartGap, OutDenial);
+		return 0;
+	}
+
+	// Per-target pool capacity check (K, H, S).
+	if (!CanAcceptKindForTarget(Ring, Kind))
+	{
+		MarkWaiting();
+		RecordDenial(EAshenTokenDenial::PoolEmpty, OutDenial);
+		return 0;
+	}
+
+	// Optional squad budget check (Rival Squad sequencing).
+	FSquadState* Squad = (!Rec->SquadId.IsNone()) ? Squads.Find(Rec->SquadId) : nullptr;
+	if (Squad && !CanAcceptKindForSquad(*Squad, Kind))
+	{
+		MarkWaiting();
+		RecordDenial(EAshenTokenDenial::PoolEmpty, OutDenial);
+		return 0;
+	}
+
+	// Priority + active-waiter fairness: never bypasses K; only yields to an active waiter who requested within WaiterActiveWindowSec.
+	const bool bSelfHasPriority = HasPriorityEventForAgent(*Rec, Target, Now);
+	const double SelfWaitSec = (Rec->WaitingSinceTime >= 0.0 && Rec->WaitingTargetKey == TargetKey) ? (Now - Rec->WaitingSinceTime) : 0.0;
+	for (const auto& Pair : RegisteredAgents)
+	{
+		const FAgentRecord& Other = Pair.Value;
+		AActor* OtherActor = Other.Agent.Get();
+		if (!OtherActor || OtherActor == Agent)
+		{
+			continue;
+		}
+		if (Other.WaitingSinceTime < 0.0 || Other.WaitingTargetKey != TargetKey)
+		{
+			continue;
+		}
+		if ((Now - Other.LastRequestTime) > static_cast<double>(Tuning.WaiterActiveWindowSec))
+		{
+			continue;
+		}
+		if (!CanAcceptKindForTarget(Ring, Other.WaitingKind))
+		{
+			continue;
+		}
+		if (const FSquadState* OtherSquad = (!Other.SquadId.IsNone()) ? Squads.Find(Other.SquadId) : nullptr)
+		{
+			if (!CanAcceptKindForSquad(*OtherSquad, Other.WaitingKind))
+			{
+				continue;
+			}
+		}
+
+		const bool bOtherHasPriority = HasPriorityEventForAgent(Other, Target, Now);
+		const double OtherWaitSec = Now - Other.WaitingSinceTime;
+		// Strict lexicographic total order (prevents mutual yield livelock):
+		// 1. Priority tier strictly beats non-priority (priority agents NEVER yield to non-priority agents on wait time).
+		// 2. Within the same priority tier, yield only when Other has waited strictly longer by FairnessLeadSec.
+		const bool bShouldYield = (bOtherHasPriority != bSelfHasPriority)
+			? bOtherHasPriority
+			: (OtherWaitSec > SelfWaitSec + static_cast<double>(Tuning.FairnessLeadSec));
+		if (bShouldYield)
+		{
+			MarkWaiting();
+			RecordDenial(EAshenTokenDenial::YieldedToPriority, OutDenial);
+			return 0;
+		}
+	}
+
+	// Grant token lease.
+	const uint32 Handle = NextLeaseHandle++;
+	if (NextLeaseHandle == 0)
+	{
+		NextLeaseHandle = 1;
+	}
+
+	FTokenLease Lease;
+	Lease.Handle = Handle;
+	Lease.Agent = Agent;
+	Lease.Target = Target;
+	Lease.TargetKey = TargetKey;
+	Lease.SquadId = Rec->SquadId;
+	Lease.Kind = Kind;
+	Lease.GrantTime = Now;
+	Lease.ExpireTime = Now + static_cast<double>(FMath::Min(Tuning.MaxTokenLeaseSec, 3.0f));
+	ActiveLeases.Add(Lease);
+
+	const int32 KIdx = TokenKindIndex(Kind);
+	Ring.InUse[KIdx]++;
+	if (Squad)
+	{
+		Squad->InUse[KIdx]++;
+	}
+
+	if (Ring.LastAttackStartTime >= 0.0)
+	{
+		Stats.MinObservedStartGapSec = FMath::Min(Stats.MinObservedStartGapSec, Now - Ring.LastAttackStartTime);
+	}
+	Ring.LastAttackStartTime = Now;
+
+	Rec->WaitingSinceTime = -1.0;
+	Rec->LastRequestTime = Now;
+
+	Stats.TotalGrants++;
+	const int32 TargetTotal = Ring.InUse[0] + Ring.InUse[1] + Ring.InUse[2];
+	int32& PeakTotal = Stats.PeakConcurrentByTarget.FindOrAdd(TargetKey);
+	PeakTotal = FMath::Max(PeakTotal, TargetTotal);
+	int32& PeakHeavy = Stats.PeakHeavyByTarget.FindOrAdd(TargetKey);
+	PeakHeavy = FMath::Max(PeakHeavy, Ring.InUse[TokenKindIndex(EAshenTokenKind::Heavy)]);
+	int32& PeakSpecial = Stats.PeakSpecialByTarget.FindOrAdd(TargetKey);
+	PeakSpecial = FMath::Max(PeakSpecial, Ring.InUse[TokenKindIndex(EAshenTokenKind::Special)]);
+	Stats.PeakTotalAcrossAllTargets = FMath::Max(Stats.PeakTotalAcrossAllTargets, ActiveLeases.Num());
+
+	return Handle;
+}
+
+bool UAshenCombatDirectorSubsystem::ReleaseToken(uint32 LeaseHandle)
+{
+	if (LeaseHandle == 0)
+	{
+		return false;
+	}
+	for (int32 i = 0; i < ActiveLeases.Num(); ++i)
+	{
+		if (ActiveLeases[i].Handle == LeaseHandle)
+		{
+			ReleaseLeaseInternal(i, false);
+			return true;
+		}
+	}
+	return false;
+}
+
+void UAshenCombatDirectorSubsystem::ReleaseLeaseInternal(int32 LeaseIndex, bool bExpired)
+{
+	if (!ActiveLeases.IsValidIndex(LeaseIndex))
+	{
+		return;
+	}
+	const FTokenLease Lease = ActiveLeases[LeaseIndex];
+	ActiveLeases.RemoveAtSwap(LeaseIndex);
+
+	const int32 KIdx = TokenKindIndex(Lease.Kind);
+	if (FTargetRing* Ring = TargetRings.Find(Lease.TargetKey))
+	{
+		Ring->InUse[KIdx] = FMath::Max(0, Ring->InUse[KIdx] - 1);
+	}
+	if (!Lease.SquadId.IsNone())
+	{
+		if (FSquadState* Squad = Squads.Find(Lease.SquadId))
+		{
+			Squad->InUse[KIdx] = FMath::Max(0, Squad->InUse[KIdx] - 1);
+		}
+	}
+	if (bExpired)
+	{
+		Stats.ExpiredTokenLeases++;
+		UE_LOG(LogAshenCombat, Verbose, TEXT("UAshenCombatDirectorSubsystem: auto-expired stale token lease %u for agent '%s'."),
+			Lease.Handle, *GetNameSafe(Lease.Agent.Get()));
+	}
+}
+
+void UAshenCombatDirectorSubsystem::CleanupExpiredAndDead(double Now)
+{
+	for (int32 i = ActiveLeases.Num() - 1; i >= 0; --i)
+	{
+		const FTokenLease& Lease = ActiveLeases[i];
+		const bool bDead = !Lease.Agent.IsValid() || !Lease.Target.IsValid();
+		const bool bExpired = Now >= Lease.ExpireTime;
+		if (bDead || bExpired)
+		{
+			ReleaseLeaseInternal(i, bExpired && !bDead);
+		}
+	}
+
+	for (auto It = RegisteredAgents.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().Agent.IsValid() || !It.Value().Archetype.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	const double SlotTimeout = static_cast<double>(FMath::Min(Tuning.SlotLeaseTimeoutSec, 3.0f));
+	for (auto It = TargetRings.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().Target.IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		for (FRingSlot& Slot : It.Value().Slots)
+		{
+			if (!Slot.Occupant.IsValid())
+			{
+				Slot.Occupant.Reset();
+				Slot.LastRenewTime = 0.0;
+			}
+			else if ((Now - Slot.LastRenewTime) > SlotTimeout)
+			{
+				Slot.Occupant.Reset();
+				Slot.LastRenewTime = 0.0;
+				Stats.ExpiredSlotLeases++;
+			}
+		}
+	}
+
+	for (auto& Pair : Squads)
+	{
+		Pair.Value.Events.RemoveAll([Now](const FSquadEvent& Ev)
+		{
+			return Now >= Ev.ExpireTime || !Ev.TargetActor.IsValid();
+		});
+	}
+}
+
+void UAshenCombatDirectorSubsystem::Tick(float DeltaTime)
+{
+	if (bDisabledOnClient || !GetWorld() || GetWorld()->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	const double Now = GetDirectorTimeSec();
+	CleanupExpiredAndDead(Now);
+
+	// Smoothly slew each target ring's anchor yaw (deadband + max deg/s) so head turns don't spin the whole pack.
+	const float MaxStep = Tuning.AnchorFollowMaxDegPerSec * FMath::Max(0.f, DeltaTime);
+	for (auto& Pair : TargetRings)
+	{
+		FTargetRing& Ring = Pair.Value;
+		AActor* Target = Ring.Target.Get();
+		if (!Target)
+		{
+			continue;
+		}
+		const float TargetYaw = Target->GetActorRotation().Yaw;
+		if (!Ring.bAnchorInitialized)
+		{
+			Ring.AnchorYawDeg = TargetYaw;
+			Ring.bAnchorInitialized = true;
+			continue;
+		}
+		const float DeltaYaw = SafeNormalizeYawDelta(TargetYaw, Ring.AnchorYawDeg);
+		if (FMath::Abs(DeltaYaw) > Tuning.AnchorDeadbandDeg)
+		{
+			const float Excess = FMath::Abs(DeltaYaw) - Tuning.AnchorDeadbandDeg;
+			const float Step = FMath::Min(Excess, MaxStep) * FMath::Sign(DeltaYaw);
+			Ring.AnchorYawDeg = FRotator::NormalizeAxis(Ring.AnchorYawDeg + Step);
+		}
+	}
+}
+
+int32 UAshenCombatDirectorSubsystem::GetActiveTokenCountForTarget(AActor* Target) const
+{
+	const FTargetRing* Ring = Target ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	return Ring ? (Ring->InUse[0] + Ring->InUse[1] + Ring->InUse[2]) : 0;
+}
+
+int32 UAshenCombatDirectorSubsystem::GetActiveTokenCountForTargetByKind(AActor* Target, EAshenTokenKind Kind) const
+{
+	const FTargetRing* Ring = Target ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	return Ring ? Ring->InUse[TokenKindIndex(Kind)] : 0;
+}
+
+int32 UAshenCombatDirectorSubsystem::GetActiveTokenCountForSquad(FName SquadId) const
+{
+	const FSquadState* Squad = Squads.Find(SquadId);
+	return Squad ? (Squad->InUse[0] + Squad->InUse[1] + Squad->InUse[2]) : 0;
+}
+
+double UAshenCombatDirectorSubsystem::GetOldestActiveLeaseAgeSec() const
+{
+	const double Now = GetDirectorTimeSec();
+	double MaxAge = 0.0;
+	for (const FTokenLease& Lease : ActiveLeases)
+	{
+		MaxAge = FMath::Max(MaxAge, Now - Lease.GrantTime);
+	}
+	return MaxAge;
+}
+
+int32 UAshenCombatDirectorSubsystem::GetSlotOccupantCount(AActor* Target) const
+{
+	const FTargetRing* Ring = Target ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	if (!Ring)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const FRingSlot& S : Ring->Slots)
+	{
+		if (S.Occupant.IsValid())
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+bool UAshenCombatDirectorSubsystem::HasDuplicateSlotOccupants(AActor* Target) const
+{
+	const FTargetRing* Ring = Target ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	if (!Ring)
+	{
+		return false;
+	}
+	TSet<const AActor*> Seen;
+	for (const FRingSlot& S : Ring->Slots)
+	{
+		if (const AActor* Occ = S.Occupant.Get())
+		{
+			if (Seen.Contains(Occ))
+			{
+				return true;
+			}
+			Seen.Add(Occ);
+		}
+	}
+	return false;
+}
+
+void UAshenCombatDirectorSubsystem::ResetStats()
+{
+	Stats = FAshenDirectorStats{};
+}

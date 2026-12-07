@@ -44,4 +44,9 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Zoom,         "Sense.Sight.Zoom");
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Hearing_Radar,      "Sense.Hearing.Radar");
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Perception_Danger,  "Sense.Perception.Danger");
+
+	UE_DEFINE_GAMEPLAY_TAG(AI_Role_Frontliner,       "AI.Role.Frontliner");
+	UE_DEFINE_GAMEPLAY_TAG(AI_Role_Skirmisher,       "AI.Role.Skirmisher");
+	UE_DEFINE_GAMEPLAY_TAG(AI_Role_Ranged,           "AI.Role.Ranged");
+	UE_DEFINE_GAMEPLAY_TAG(AI_Role_Support,          "AI.Role.Support");
 }
