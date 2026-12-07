@@ -40,18 +40,23 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
   **Kick (Q, replaces Shield Charge)** — posture-breaking front kick to the chest, works with anything in hand, one leg
   animation; snappy launch (`0.14 s`) with committed follow-through (`0.14 s` active + `0.40 s` recovery) that locks
-  out sword swings until complete.
+  out sword swings until complete. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the
+  earlier Shield Charge) — low STR guard-breaks weak-enough opponents; high STR delivers ragdoll knockback/launch.
   **Battle surge (E)** — clean damaging melee hits (capped at once per swing, not Push), blocks and parries build a
   server-authoritative meter (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword
   only, not Kick) and no flinching (full posture break and lethal hits still apply).
+- **Drawn-sword idle fidgets (2026-12-07):** reserved for enemy NPCs / 3P only; 1P `GuardIdle` stays clean and steady.
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.
 - **1P weapon framing reference: Vermintide 2** ("elite framing for all the weapons"). The 1P view layer's per-weapon
   guard poses aim for that look (full body stays; framing is local-viewer only).
-- **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour. Temporary per-floor
-  baseline: ~3–4 enemy families with variants + 1–2 Rival Climbers + 1 boss (~8–10 distinct behaviours). Rival
-  Climber AI has no fairness cap.
+- **Enemy variety & RPG-party AI vision (2026-12-07):** Different enemies need genuinely different, intelligent
+  behaviour. Encounters should coordinate complementary roles like **fighting an actual RPG party** (frontliner/tank
+  holding space & peeling, flanker/skirmisher taking side slots, ranged/support/caster behind frontliners, Rival
+  Climber squads), not isolated generic mobs; deep Gemini↔Claude design iteration precedes implementation. Temporary
+  per-floor baseline: ~3–4 enemy families with variants + 1–2 Rival Climbers + 1 boss (~8–10 distinct behaviours).
+  Rival Climber AI has no fairness cap.
 - **Goblin asset route:** Meshy (free concept preview first; confirm credits with Hayden before spending).
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 

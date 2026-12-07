@@ -66,7 +66,10 @@ slice (A3.5).
       Parked with the shield: shield grip, the shield 1 cm self-test failure (-0.8 mm baseline).
       **Known bug (Hayden PIE 2026-12-06):** looking down with weapons drawn puts the camera inside the gambeson
       collar/chest. Fix in the 1P view layer: camera near-clip/forward offset or local-viewer-only collar/neck
-      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
+      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body (approved clearance
+      threshold: `>= 2 cm`).
+      **Known bug (Hayden PIE 2026-12-07):** looking down 60°+ leaves John's persistent full-body arms sticking
+      straight forward horizontally (needs AimOffset / camera-pitch follow later).
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
       tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
       `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, per Gemini's A1 review (git history); clip-timestamp timing deferred to A2)* telemetry;
