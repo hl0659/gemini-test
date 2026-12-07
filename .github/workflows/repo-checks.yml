@@ -51,7 +51,7 @@ jobs:
           fi
           CHANGED="$(git diff --name-only "$BASE" HEAD -- \
             'tools/expected_*tests.txt' 'Source/*/Private/Tests/*' 'tools/run_checks.ps1' 'tools/CheckVerify.ps1' \
-            'tools/test_run_checks.ps1' 'tools/run_pie_verify.ps1' \
+            'tools/test_run_checks.ps1' 'tools/visual_harness.py' 'tools/test_visual_harness.py' \
             'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/pipeline/socket_contract.json' \
             'Config/QA/*' '.github/workflows/*')"
           if [ -z "$CHANGED" ]; then

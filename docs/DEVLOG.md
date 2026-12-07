@@ -4,32 +4,34 @@
 
 ---
 
-## 2026-12-07 — Gemini — Tier 1 Unattended Visual Harness (presets, raw metrics, pure-numpy SSIM)   (branch: infra/visual-harness-tier1, commits: 7225e1a..HEAD)
+## 2026-12-07 — Gemini + Claude — Overnight queue merges & Hayden design calls   (branch: main, merges: 6 branches)
 
-Status: Checked (9/9 self-tests + end-to-end DX12 real PIE capture + log `Result={Success}` verification + live missing-shot fail-closed probe + 23/23 logic tests + repo checks + Claude cold-review Blockers fixed; visual sign-off & golden-ref promotion require Hayden)
+Status: Checked (all 6 Hayden-approved branches merged to `main`, `tools/run_pie_verify.ps1` retired, `AshenPIE.VisualHarnessTier1` added to `tools/expected_render_tests.txt`, full integrated `-All` + Python/PowerShell self-tests green; visual branches `a0/lookdown-collar`, `a3/gore-hitbone`, `a15/1p-anim-bakeoff`, `a15/review-followups` held unmerged for live PIE / 1P anim pass)
 
 Changed:
-- `Config/QA/visual_harness_presets.json`: data-driven shot manifest (`01_1P_Level_Drawn`, `02_1P_LookDown60_Drawn`, `03_1P_LookDown80_Drawn`, `04_Ext_Quarter_Studio`) for `/Game/Maps/L_DungeonGym`.
-- `Source/AshenWorld/Private/Tests/AshenWorldTests.cpp` (flagged Rule-5 commit): added `AshenPIE.VisualHarnessTier1` real-PIE latent test (with controller/player timeout, non-null `InspectCam` guard, fail-closed `ComputeSignedCameraMeshClearance` return, 14/26 majority-ray inside-mesh signed clearance, and `upperarm_r -> hand_r` world + camera-local `atan2(Z,X)` angle with no invented arm threshold).
-- `tools/visual_harness.py` & `tools/test_visual_harness.py`: wipes `output_dir` BEFORE UE launch AND verifies `Result={Success}` (0 `Result={Fail}`) in `visual_harness_tier1.log`; enforces `mutable_active == True`, `shots_missing == 0`, valid distinct `--ref-dir`, finite non-bool metrics, pure-numpy separable 11×11 Gaussian (`sigma=1.5`) perceptual SSIM, aspect-preserving before|after contact sheet, and one-page Markdown report.
+- Merged Hayden-approved branches: `docs/overnight-notes`, `fix/ai-combo-flake` (deterministic `FRandomStream` duel AI), `infra/logic-render-split` (`run_checks.ps1 -Logic/-Render/-All` + `CheckVerify.ps1` + `test_run_checks.ps1` + dual-manifest `check_repo.py`), `a2/combat-director` (`docs/research/RPG_PARTY_AI_DESIGN.md` + server-only `UAshenCombatDirectorSubsystem` + `UAshenEnemyArchetype` + 120 s soak test, unwired), `b1/dungeon-mission-graph` (`tools/dungeon/mission_graph.py` + `test_mission_graph.py`), and `infra/visual-harness-tier1` (`Config/QA/visual_harness_presets.json`, `AshenPIE.VisualHarnessTier1`, `tools/visual_harness.py`, `tools/test_visual_harness.py`).
+- Retired `tools/run_pie_verify.ps1` (Hayden-approved 2026-12-07) and added `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` (`3/3` render gates).
+- `docs/DECISIONS.md` & `docs/ROADMAP.md` & `docs/CODEBASE_MAP.md`: logged Hayden's 2026-12-07 calls (RPG Party AI `SquadBudget` + off-screen audio/windup + shared scaled co-op encounter budget + broken goblin 50/50 coin flip; full head/limb dismemberment with explicit hit bone winning over Overhead; dual progression+shortcut lever-gates; A1.5 slash cock-back & 1P kick visibility; well-lit visual harness test room; ticked Infra #2).
 
 Checked (command → result):
-- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 9/9 checks passed (ssim_same=1.0000, ssim_noisy=0.2831, all fail-closed traps caught)`
-- `python tools/visual_harness.py --run-ue` → `[VISUAL_HARNESS] Checked - 4 presets graded, flags=0` (`Mutable=True`, inner client viewport `1274x682`; `LookDown80` raw `arm_vs_cam=+53.9 deg`, `clearance=21.20 cm`; visually inspected by Gemini & Claude)
-- Live missing-shot probe (deleted `03_1P_LookDown80_Drawn.png` in temp copy) → `MISSING_SHOT_RC=1` (`[VISUAL_HARNESS] FAIL (1 error(s)): Missing or empty preset shot`)
-- `.\tools\run_checks.ps1` → `[TESTS] PASS (23/23)` & `python tools/check_repo.py` → `[CHECK_REPO] OK`
+- `.\tools\test_run_checks.ps1` → `[RUN_CHECKS_SELFTEST] OK - 6/6 planted failures caught, 2/2 manifests valid`
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
+- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 10/10 planted defects caught, 500/500 seeds valid`
+- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 9/9 checks passed`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK` (0 problems)
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `25/25 PASS`, Render `3/3 PASS`
 
 Not checked:
-- Hayden-approved golden reference baseline comparison (no references promoted yet); fixed-exposure/pause lock against Lumen/TSR torch flicker across two separate PIE runs; widening `expected_tests.txt` to include `AshenPIE.*`; `test_visual_harness.py` is not yet wired into `run_checks.ps1`.
+- Held visual/PIE branches (`a0/lookdown-collar`, `a3/gore-hitbone`, `a15/1p-anim-bakeoff`, `a15/review-followups`) not merged yet; well-lit test room preset for Visual Harness not yet authored; real `NM_Client` multiplayer replication for `UAshenCombatDirectorSubsystem`.
 
 Known problems / still broken:
-- Inner PIE window client area captures at `1274x682` (varies by DPI/window chrome vs requested `1280x720`); `04_Ext_Quarter_Studio` fill light is dim and sword/guard pose needs Hayden's PIE look; `AshenPIE.VisualHarnessTier1` sits outside `expected_tests.txt` until Task 2 lands.
+- `a15/1p-anim-bakeoff` needs 1P animation pass (slash cock-back anticipation + longer arc, 1P kick raised into view, left-hand + wider motion); `VisualHarnessTier1` needs well-lit test room presets; `a3/gore-hitbone` needs explicit-hit-bone-wins tweak + bare-head/limb severing in A3.
 
 Needs from Hayden:
-- Approve flagged test commits (`AshenWorldTests.cpp`), choose golden-diff SSIM tolerance (placeholder `0.95`), and confirm adding `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` after Task 2 merges.
+- Pick next focus: 1P animation pass on `a15/1p-anim-bakeoff` or live PIE pass on `a0/lookdown-collar` / `a3/gore-hitbone`.
 
 Next step:
-- Hold `infra/visual-harness-tier1` unmerged for Hayden's morning sign-off.
+- Continue Milestone A true next steps (A1.5 1P animation pass + A0/A3 PIE sign-off).
 
 ---
 
@@ -48,20 +50,19 @@ Checked (command → result):
 - `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule`
 - `python tools/check_repo.py` → `[CHECK_REPO] OK - 602 game-path refs, 33 catalog refs, 68 python files, 23 listed tests, 93 doc links, 0 problems`
 - `tools/run_checks.ps1` → `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)` (first run before `a74d5d0` hit pre-existing RNG flake in `CombosFeintsAndReactiveBlock` line 662; re-runs passed 23/23)
-- `tools/run_pie_verify.ps1` → `[PIE_VERIFY] PASS — Live-PIE smoke thresholds met (FPS=67.5, Moved=158.6cm, Mutable=True)`
 - Standalone 1080p `profile_insights.py` (on `main @ 790961a`) → `avg=7.612 ms (131.4 FPS), p95=8.891 ms` (`PASS`)
 
 Not checked:
 - Live multiplayer replication of `BattleSurgeMeter` / `BattleSurgeEndServerTime` (no client/server test harness yet); live PIE feel of Battle Surge / Kick / Push / A0 grip (batched for Hayden).
 
 Known problems / still broken:
-- Noticed, not touched: `AshenCombat.AI.CombosFeintsAndReactiveBlock` (`AshenCombatTests.cpp:662`) flaked once on `>= 3 windups` in 5 s (passed on re-runs); `AshenDungeonGameMode.cpp:589-590` camp preset only cycles `AvailableMainSkills[0..1]` (`OverheadStrike` at `[2]` unreachable via camp swap); Kick still lacks a 1P leg clip (A1.5 anim phase).
+- Noticed, not touched: `AshenDungeonGameMode.cpp:589-590` camp preset only cycles `AvailableMainSkills[0..1]` (`OverheadStrike` at `[2]` unreachable via camp swap); Kick still lacks a 1P leg clip (A1.5 anim phase).
 
 Needs from Hayden:
-- Confirm two Battle Surge calls: (1) full posture break still staggers during Surge (recommend yes); (2) cleave meter gain per-enemy-hit vs capped at once-per-swing (recommend once-per-swing so packs don't fill Surge in 2 swings). Approve flagged test commits `9c33fef`/`a74d5d0`; combined live PIE playtest of A0 + VT2 Sword + Kick + Battle Surge.
+- Combined live PIE playtest of A0 + VT2 Sword + Kick + Battle Surge.
 
 Next step:
-- Hayden PIE pass + approve merge of `gemini/a15-battle-surge`, then start dual-agent A1.5 1P animation avenues.
+- Merged to `main` (`5d249f1`).
 
 ---
 
@@ -79,7 +80,6 @@ Changed:
 
 Checked (command → result):
 - `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- `tools/run_pie_verify.ps1` → `PASS — Live-PIE smoke thresholds met (FPS=48.2, Moved=176.7cm, Mutable=True)`
 - `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}`, `shots=8/8`
 - `python tools/check_repo.py` → `OK - 601 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
 
@@ -88,8 +88,6 @@ Not checked:
 
 Known problems / still broken:
 - Kick has no animation (player plays nothing; A1.5 needs one leg clip). Push uses the old shield-bash clip (Attack_02).
-- PIE smoke FPS 48.2 vs 68.9 last run (threshold 45); diagnosed on `main @ 790961a` (Standalone 131.4 FPS; smoke averages 5 screenshot stalls + 2 Mutable swaps into 115 ticks).
-- Cold-review follow-ups (Should-fix, non-blocking): `UAshenGA_Kick` commits cooldown before checking combat readiness/stamina; `ApplyHandPoseLayer` scans all bones + string-maps `_l`→`_r` per frame.
 - Kept per Hayden: shield mesh, `build_knight_shield.py`, `shield_*` sockets, `ShieldGrip` pose, `MS_Ashen_ShieldBash`.
 
 Needs from Hayden:
