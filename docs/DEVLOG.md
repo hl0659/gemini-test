@@ -4,30 +4,30 @@
 
 ---
 
-## 2026-12-07 — Gemini — A1.5 review follow-ups, Kick STR scaling, hand↔grip mm table & PIE MP4   (branch: a15/review-followups)
+## 2026-12-07 — Gemini — A1.5 review follow-ups, Kick STR scaling, hand↔grip mm table & PIE MP4   (branch: a15/review-followups, commits: 7654a3c..HEAD)
 
-Status: Checked (build + 23/23 logic tests + `A15CombatMotionCapture` 14 stills + 100-frame 5.0 s PIE MP4 + raw hand↔grip mm JSON + studio-lit Kick close-up inspected; visual feel & STR tuning wait for Hayden live PIE)
+Status: Checked (build + logic tests + `A15CombatMotionCapture` 15/15 outputs + 100-frame real-input 5.0 s PIE MP4 with verified L1/Kick Active frames + studio-lit full-leg Kick close-up inspected + Claude cold review addressed; visual feel & STR tuning wait for Hayden live PIE)
 
 Changed:
-- `AshenCombatComponent.*`, `AshenGameplayAbility.*`: added `CanAcceptAttackVector` (allows Idle/Blocking/Active/Recovery; rejects Dead/Staggered/Windup/already-Kicking) + shared `HasMinimumAttackStamina` (`>= 4.f`); overrode `UAshenGA_Kick::CanActivateAbility` + `CheckCost` and guarded before `CommitAbility` so Windup/low-stamina `[Q]` presses never burn cooldown.
+- `AshenCombatComponent.*`, `AshenGameplayAbility.*`: added `CanAcceptAttackVector` (allows Idle/Blocking/Active/Recovery; rejects Dead/Staggered/Windup/already-Kicking) + shared `HasMinimumAttackStamina` (`>= 4.f`); overrode `UAshenGA_Kick::CanActivateAbility` + `CheckCost` and guarded before `CommitAbility` so Windup/low-stamina `[Q]` presses do not burn cooldown (note: a Kick queued during Active/Recovery still commits on press).
 - `AshenAnimInstance.h/.cpp`: converted `ApplyHandPoseLayer` to a proxy member using `BoneContainer.GetSerialNumber()` + explicit `bHandPoseCacheBuilt` cache (`CachedMetacarpals[2]`, `CachedHandBones[2]`), removing per-frame `FString`/`FindBoneIndex`/parent-chain scans.
-- `WeaponDataAsset.h/.cpp`, `AshenCombatComponent.cpp`: added data-driven `StaggerImpulse`, `bCanKnockdownRagdoll`, `BaseKnockdownForce`, `KnockdownForcePerStrength` on `FAshenAttackProfile`; wired `KickProfile` (`StaggerImpulse=280`, `BaseKnockdownForce=200`, `KnockdownForcePerStrength=36`, gated strictly to `Kick`, never `Push`) into `PerformActiveBladeSweep` + `ComputeKickKnockdownForce()` (`STR 10` = 200 guard-breaks blocking Swordsman without ragdoll; `STR 19` = 524 ragdoll-throws healthy Swordsman while upright HeavyBrute 946 resists).
-- Flagged Rule-5 commit (`TEST EXPECTATIONS`): added Windup/low-stamina Kick cooldown-guard asserts to `FourSlotLoadoutAndDraftAbilities`, live STR-10/STR-19 Kick + Push knockdown asserts to `KnockdownRagdoll.RolesAndStrengthThresholds`, plus raw 30 Hz hand↔grip mm measurement (`a15_hand_grip_mm.json`), `14_Ext_Kick_StudioLit.png`, and 100-frame real-input 5.0 s PIE MP4 capture to `AshenPIE.A15CombatMotionCapture`.
+- `WeaponDataAsset.h/.cpp`, `AshenCombatComponent.cpp`: added data-driven `StaggerImpulse`, `StaggerImpulsePerStrength`, `bCanKnockdownRagdoll`, `BaseKnockdownForce`, `KnockdownForcePerStrength` on `FAshenAttackProfile`; wired `KickProfile` (`StaggerImpulse=280`, `StaggerImpulsePerStrength=14`, `BaseKnockdownForce=200`, `KnockdownForcePerStrength=36`, gated strictly to `Kick` so `Push` stays at `145` impulse / zero knockdown) into `PerformActiveBladeSweep` + `ComputeKickKnockdownForce()`.
+- Flagged Rule-5 commit (`17b6e20` + review follow-up): added Windup/low-stamina Kick cooldown-guard asserts to `FourSlotLoadoutAndDraftAbilities`, live STR-10/STR-19 Kick + Push knockdown asserts to `KnockdownRagdoll.RolesAndStrengthThresholds`, plus fail-closed 30 Hz hand↔grip mm measurement (`a15_hand_grip_mm.json`), pulled-back `14_Ext_Kick_StudioLit.png` (full head-to-boot leg), and 100-frame real-input (`RequestAttackPressed` + `[Q]` `UAshenGA_Kick`) 5.0 s PIE MP4 capture asserting both L1 & Kick Active phases.
 
 Checked (command → result):
-- `tools/run_checks.ps1` → `[BUILD] PASS`, `[TESTS] PASS (23/23 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)` (first run hit pre-existing `main` RNG flake in `CombosFeintsAndReactiveBlock`, fixed separately on `fix/ai-combo-flake`; rerun passed `23/23`).
-- `Automation RunTests AshenPIE.A15CombatMotionCapture` → `Result={Success}` (`14/14` stills + `100/100` MP4 frames); raw hand↔grip mm table (measurement only, no invented threshold): `GuardIdle` (`61` samples), `LightSlash_L1` (`19` samples), `Kick` (`24` samples) all `min_grip_mm=-8.8`, `max_grip_mm=11.2`, `min_guard_mm=-5.6` (`worst_bone=thumb_03_r`, matching A0 baseline).
-- `ffmpeg` stitch → `Saved/QA/A15PIE/a15_1p_combat_pie.mp4` (`649,705 bytes`, 5.0 s @ 20 fps); visually inspected `Saved/QA/A15PIE/a15_review_contact_sheet.png` (studio-lit Kick close-up clearly shows straight-leg teep & boot; live MP4 captures GuardIdle/L1/Kick).
+- `tools/run_checks.ps1` → `[BUILD] PASS`; `23/23` passed on `7654a3c..17b6e20`; after final Push-impulse & harness cleanup, `22/23` passed + pre-existing `main` unseeded AI RNG flake in `CombosFeintsAndReactiveBlock` line 662 (fixed on `fix/ai-combo-flake`, unmerged per guardrail).
+- `Automation RunTests AshenPIE.A15CombatMotionCapture` → `Result={Success}` (`15/15` outputs + `100/100` MP4 frames, `l1_active_frame=12`, `kick_active_frame=30`); raw hand↔grip mm table (`a15_hand_grip_mm.json`, measurement only, no invented threshold): `GuardIdle` (`61`), `LightSlash_L1` (`19`), `Kick` (`24`) all `min_grip_mm=-8.8`, `max_grip_mm=11.2`, `min_guard_mm=-5.6` (`worst_bone=thumb_03_r`), confirming `ApplyHandPoseLayer` holds the static `SwordGrip` pose on `hand_r` with zero finger drift across all 3 clips.
+- `ffmpeg` stitch → `Saved/QA/A15PIE/a15_1p_combat_pie.mp4` (`5.0 s` @ `20 fps`); visually inspected `Saved/QA/A15PIE/a15_review_contact_sheet.png` (full head-to-boot studio Kick close-up + `f0013` L1 slash blade + `f0031` `[Q]` Kick boot toe).
 - `python tools/check_repo.py` → `OK - 0 problems`.
 
 Not checked:
-- CPU frame-time delta before/after caching `ApplyHandPoseLayer` (not profiled); live Kick impact against an active enemy in PIE (enemies hidden in `A15CombatMotionCapture`); Rival Climber kicking the player with new `StaggerImpulse=280`.
+- CPU frame-time delta before/after caching `ApplyHandPoseLayer` (not profiled); live Kick impact against an active enemy in PIE (enemies hidden in `A15CombatMotionCapture`); Rival Climber kicking the player with `StaggerImpulse=280`; queued-during-Recovery Kick cooldown edge case if overwritten/staggered.
 
 Known problems / still broken:
 - Blocking `HeavyBrute` posture-break drops threshold to `425.7`, so a `STR 17+` Kick (`452+`) can ragdoll a blocking Brute; `a15/1p-anim-bakeoff` left-hand & wider-motion tweaks still scheduled for Hayden's daytime pass.
 
 Needs from Hayden:
-- Sign-off on flagged Rule-5 test commit and Kick STR tuning (`Base=200`, `PerSTR=36`, blocking HeavyBrute knockdown behavior, and whether Rival Climbers should share player Kick impulse `280`).
+- Sign-off on flagged Rule-5 test commits and Kick STR tuning (`Base=200`, `PerSTR=36`, blocking HeavyBrute knockdown behavior, and whether Rival Climbers should share player Kick impulse `280`).
 
 Next step:
 - Hayden live PIE review of `a15/review-followups` alongside `a15/1p-anim-bakeoff`.

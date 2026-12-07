@@ -336,6 +336,7 @@ UWeaponDataAsset::UWeaponDataAsset()
 	// At STR 10: force=200 (guard-breaks/shoves blocking Swordsman=223 without ragdoll; ragdolls posture-broken swarmers).
 	// At high STR (19+): force=524+ (ragdoll-launches healthy Swordsman=496; upright HeavyBrute=946 still resists).
 	KickProfile.StaggerImpulse = 280.f;
+	KickProfile.StaggerImpulsePerStrength = 14.f;
 	KickProfile.bCanKnockdownRagdoll = true;
 	KickProfile.BaseKnockdownForce = 200.f;
 	KickProfile.KnockdownForcePerStrength = 36.f;

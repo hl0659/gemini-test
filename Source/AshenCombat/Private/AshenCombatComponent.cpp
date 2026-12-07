@@ -1459,7 +1459,8 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;
 	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;
 	const float ArmorPierceRatio = ActiveNode ? ActiveNode->ArmorPierceRatio : 0.70f;
-	const float LegacyFallbackImpulse = (LegacyProfile.StaggerImpulse > 0.f) ? LegacyProfile.StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
+	const bool bUseKickProfileImpulse = (CurrentAttack == EAshenAttackVector::Kick) && (LegacyProfile.StaggerImpulse > 0.f);
+	const float LegacyFallbackImpulse = bUseKickProfileImpulse ? LegacyProfile.StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
 	const float StaggerImpulse = ActiveNode ? ActiveNode->StaggerImpulse : LegacyFallbackImpulse;
 	const bool bBreaksGuard = ActiveNode ? ActiveNode->bBreaksGuard : (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::Push);
 
@@ -1633,7 +1634,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 				const float AttackerStr = Attributes ? Attributes->GetStrength() : 10.f;
 				Info.bCanKnockdownRagdoll = true;
 				Info.KnockdownForce = ComputeKickKnockdownForce();
-				Info.StaggerImpulse += FMath::Max(0.f, AttackerStr - 10.f) * 14.f;
+				Info.StaggerImpulse += FMath::Max(0.f, AttackerStr - 10.f) * LegacyProfile.StaggerImpulsePerStrength;
 			}
 			Info.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
 			Info.SwingDirection = SwingVelocityDir;
