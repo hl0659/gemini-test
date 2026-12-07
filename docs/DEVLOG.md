@@ -1,6 +1,34 @@
 # Ashen Spire — Development Log (Active Window)
 
-> Keeps the **most recent 2–3 sessions** only (~4–8 KB cap). Older entries live in `docs/DEVLOG_ARCHIVE.md`.
+> Keeps the **most recent 3 sessions** only (~4–8 KB cap). Older entries live in `docs/DEVLOG_ARCHIVE.md`.
+
+---
+
+## 2026-12-06 — Gemini — Two-engineer peer setup + governing docs cleanup   (branch: docs/governing-docs-and-peer-setup)
+
+Status: Checked
+
+Changed:
+- `CLAUDE.md`, `tools/peer_claude.ps1`, `.agents/skills/peer-claude/SKILL.md`: added collaborative two-engineer workflow (`consult`/`review`/`build` modes + `--resume`) so Gemini and Claude check each other's work from one hub.
+- `AGENTS.md` (v2.3): clarified Rule 4 vs. Rule 5 (agents may prototype/author freely; shipping new player-visible assets to `main` or paid spend requires Hayden's approval) and updated Roles for the peer workflow.
+- `docs/SCOPE_DECISIONS.md`, `docs/ROADMAP.md`, `docs/DESIGN_BIBLE.md`, `docs/WORLD_BIBLE.md`, `docs/GAME_SYSTEMS_DESIGN.md`, `docs/COLOR_VALUE_BIBLE.md`: reconciled governing docs per Hayden's audit (removed "no dummy-grinding" and "Dark-fantasy" lock; demoted `DESIGN_BIBLE.md` below line 5 to working direction; aligned class/specialization acquisition to 3 routes; softened zero-fill-lights to a guideline; kept deleveled world & Rival Climber no-fairness-cap; softened fast-travel & RNG dodge rolls to maybe/TBD).
+
+Checked (command → result):
+- `.\tools\peer_claude.ps1 -Mode consult -Prompt "Smoke test..." -Json` → exit 0 (`claude-opus-5-5` loaded `CLAUDE.md` in `plan` mode)
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 6/6 planted violations caught by exactly their rule`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems`
+
+Not checked:
+- `tools/peer_claude.ps1 -Mode build` (edit/worktree mode not exercised yet); UE/C++ build (docs/tooling only).
+
+Known problems / still broken:
+- `ASSET_SPEC.md` and `CODEBASE_MAP.md` still contain mixed UE 5.8/5.9 labels and a few doc-level machine paths (left out of this pass).
+
+Needs from Hayden:
+- Nothing — all 7 doc calls approved before merge.
+
+Next step:
+- Merge to `main` after Claude cold review, then resume A0 on `claude/scope-cut-milestone-a`.
 
 ---
 

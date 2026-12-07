@@ -75,7 +75,7 @@ Every system must fit the world's two layers: a hidden training simulation under
 
 ### Player uniqueness
 
-- Only the player can absorb classes, and only the player can hold two classes (Main + Subclass).
+- Only the player can hold two classes (Main + Subclass / multiclassing). Specializations and class pieces are acquired via three routes (killing a carrier, being granted a copy by a master, or rare dungeons — see `docs/SCOPE_DECISIONS.md`).
 - The player's map artifact (see Dungeons, discovery and the map artifact) is the in-world reason the player outpaces a world that otherwise takes decades to advance.
 
 ## Time, calendar and pacing
@@ -1035,14 +1035,14 @@ These carry the most weight and deserve their own detailed design passes, not ju
 - [ ] Who controls Spire transit between floors, and is it tolled?
 - [ ] How deep cooking goes and what food does.
 - [ ] Update `docs/WORLD_BIBLE.md` and `docs/DESIGN_BIBLE.md`: the church never knew the First Ascendant multi-classed (remove "scrubbed from scripture"), and remove the home/camp builder from the world bible.
-- [ ] Third-person camera: Hayden is seriously considering it. Decide which version (none, an exploration camera with first-person combat, or full third-person combat) before investing more in player third-person armor and animation.
+- [x] Third-person camera: Decided in `docs/SCOPE_DECISIONS.md` (combat is first-person only; exploration-only third-person camera comes later).
 
 ### Decision log (2026-12-05 session)
 
 | Area | Decision |
 | --- | --- |
 | Rivals | Called the Rival system. Persistent named climbers, neutral until in-game actions make them otherwise. Strong guilds hold more named slots. |
-| Classes | Only the player absorbs classes and holds two. |
+| Classes | Only the player multiclasses (holds two). Acquisition follows the 3 routes in `docs/SCOPE_DECISIONS.md` (kill, master grant, rare dungeons). |
 | Church | Sincere, not a villain faction. Never knew the saint multi-classed. Class absorption is seen as stealing from the Spark cycle. |
 | Respawn | A game convention; the world does not react to it. |
 | Factions | Every faction, not just the church, gains and loses influence per settlement. |

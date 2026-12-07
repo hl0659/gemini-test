@@ -53,7 +53,7 @@
 
 ## 5. Core Systemic World Rules
 
-- **No Ubiquitous Fast-Travel Shrines:** Preserves living roads, carriages, caravans, waystations, and an authentic floor economy. True teleportation is player-only and exceedingly rare (e.g., S-Rank spell or extraordinary item).
+- **Fast Travel (Working Direction / Maybe):** Leaning against ubiquitous fast-travel shrines to preserve living roads, carriages, caravans, waystations, and floor economy (with rare player teleportation), though not locked.
 - **Outer-Floor Dungeons & Earned Crystal Shortcuts:**
   - Standard procedural outer dungeons use clean **physical entrance facades** (crypt stairs, sunken bulkheads, ruins, caves) streaming/transitioning into dedicated procedural interiors (avoiding ugly terrain cutouts and immersion-breaking teleport spam).
   - **Crystal Thresholds** are reserved for special anomalous dungeon types and as **dungeon-end links** transporting survivors to another distant dungeon across the floor (earned, dangerous subterranean fast travel).
@@ -61,8 +61,8 @@
   - No gear durability/decay busywork. Dying wakes the player in **whatever bed they last slept in**—a purchased house in Spire City or a village, a rented inn room, or a pitched **camp bedroll** out in the frontier before a dungeon delve (in-world rationalized via the unique relic/bond; tracked invisibly as a simulation rollback).
   - **Lived-In Floor Scale & Housing/Builder:** Players should be able to spend days of real playtime living on Floor 1 alone—buying a home in town (or using a lightweight modular snap **camp/home builder** built atop our modular architecture kits), preparing at home, and making genuine physical treks out into the wilds to hunt overworld beasties or delve outer dungeons before ever feeling forced to push upward.
   - **Punishment & Recovery:** Dying inflicts a **temporary loss of physical stats** (lossy rollback). Returning to the death spot reclaims your **fragmented soul**, granting a buff that lets you earn those lost stat points back much faster.
-- **Lethal Soul Class Absorption:**
-  - Classes are **never** gained through friendly sparring or honor bouts. The Multi-Class Relic requires **killing** a rival climber and absorbing the class-bearing shard of their soul—creating a dark, ruthless undercurrent that tempts players toward doing whatever is necessary.
+- **Class & Specialization Acquisition (3 Routes, per `docs/SCOPE_DECISIONS.md`):**
+  - Specializations are additions to the soul and can be acquired three ways: **killing a carrier** and absorbing their piece, being **granted a copy by a master** (who retired to Floor 1), or **finding a piece in rare dungeons**. Killing a rival climber remains a ruthless option, not the sole gate.
 - **Unified Magic, Spellcrafting & Archetype Casters:**
   - **Body Wiring:** Pure Martial builds aren't wired for magic; a Caster Subclass cracks the door open; a Caster Main opens it wide; Caster Main + Caster Subclass blows it off the hinges.
   - **Archetype Split:** Caster classes split by *how* they wield magic (e.g., **Pure Mage** vs. **Battlemage**) atop one unified spell system rather than narrow elemental silos.

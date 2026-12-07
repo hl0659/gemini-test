@@ -1,10 +1,13 @@
-# Ashen Spire — Agent Instructions (v2.2, Hayden-approved 2026-12-06)
+# Ashen Spire — Agent Instructions (v2.3, Hayden-approved 2026-12-06)
 
 ### Roles
 - **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
-  credits, tie-breaks between agents. Nothing visual is "done" until Hayden says so in live PIE.
+  credits, shipping new player-visible assets to `main`, tie-breaks between agents. Nothing visual is "done" until
+  Hayden says so in live PIE.
 - **Builder** — the agent doing a task. Writes code, runs checks, captures evidence, writes the devlog entry.
-- **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini alternate roles per task.
+- **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini act as peer engineers under one
+  hub (`CLAUDE.md`, `tools/peer_claude.ps1`, `.agents/skills/peer-claude/SKILL.md`), consulting on design/pitfalls
+  before coding and alternating Builder/Reviewer per task automatically.
 
 ### Session start
 1. Read `docs/ROADMAP.md` → the one active task.
@@ -16,13 +19,13 @@
 2. **Stay on the task.** Anything else noticed goes in the devlog under "Noticed, not touched".
 3. **Two-attempt cap.** If the same root problem survives two honest hypothesis → change → check cycles, stop and report
    what was tried and what you think the real cause is. Don't tune numbers for rounds 3–5.
-4. **No new tools, models, plugins, player-visible assets, or paid spend** without Hayden's approval (generate free
-   concept previews before spending Meshy tokens).
-5. **Organic art vs. code & asset boundaries:** Agents don't author organic art in code (meshes, character motion,
-   cloth shapes, fire). Code places, fits, imports, binds and measures. Organic source comes from Hayden or approved
-   tools (Meshy, mocap, Mantaflow, etc.). `Forma-Pipe` is for hard-surface geometry only. Rival Climbers wear/wield
-   real shared player gear — never throwaway enemy-only props.
-6. **100% First-Person gameplay:** No free-roam 3P gameplay camera. John (`MHC_JohnAshenSpire_Body` + live Mutable gear)
+4. **No new tools, models, plugins, or paid spend** without Hayden's approval (generate free concept previews before
+   spending Meshy tokens). Shipping new player-visible assets to `main` requires Hayden's approval.
+5. **Art and motion:** Agents may prototype/author any asset, character motion included, with whatever approved tool fits
+   (Blender via MCP, Forma-Pipe, Meshy, mocap, code). Authoring isn't approval: Hayden judges every visual result in
+   live PIE (Honesty rule 1). Rival Climbers wear/wield real shared player gear — never throwaway enemy-only props.
+6. **First-person combat:** Milestone A is first person only. Combat is always first person; an exploration-only
+   third-person camera comes later (`docs/SCOPE_DECISIONS.md`). John (`MHC_JohnAshenSpire_Body` + live Mutable gear)
    stays a full body so looking down shows real gear and external cameras (camp, cutscenes, inspection) work naturally.
 7. **One source of truth per fact.** Sockets: only `tools/pipeline/socket_contract.json` via
    `tools/ue5_apply_socket_contract.py`. Gear: only `Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py`
