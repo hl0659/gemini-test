@@ -2548,7 +2548,7 @@ namespace AshenPIETestInternal
 		FString Lighting; // "game" or "studio"
 	};
 
-	static void ComputeSignedCameraMeshClearance(
+	static bool ComputeSignedCameraMeshClearance(
 		USkeletalMeshComponent* Comp,
 		const FVector& CamWorldLoc,
 		float& OutSignedClearanceCm,
@@ -2558,12 +2558,12 @@ namespace AshenPIETestInternal
 		OutInsideRays = 0;
 		if (!Comp)
 		{
-			return;
+			return false;
 		}
 		const FSkeletalMeshRenderData* RenderData = Comp->GetSkeletalMeshRenderData();
 		if (!RenderData || RenderData->LODRenderData.Num() == 0)
 		{
-			return;
+			return false;
 		}
 
 		const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
@@ -2572,7 +2572,7 @@ namespace AshenPIETestInternal
 		const FRawStaticIndexBuffer16or32Interface* IdxBuf = LOD.MultiSizeIndexContainer.GetIndexBuffer();
 		if (!SkinBuf || !IdxBuf || PosBuf.GetNumVertices() == 0)
 		{
-			return;
+			return false;
 		}
 
 		TArray<FMatrix44f> RefToLocals;
@@ -2695,7 +2695,9 @@ namespace AshenPIETestInternal
 			}
 		}
 		const float MinDistCm = (MinDistSq < TNumericLimits<float>::Max()) ? FMath::Sqrt(MinDistSq) : 999.f;
+		// Majority vote (>=14 of 26 uniform directions odd-parity) flags camera as inside closed mesh -> negative clearance.
 		OutSignedClearanceCm = (OutInsideRays >= 14) ? -MinDistCm : MinDistCm;
+		return (MinDistSq < TNumericLimits<float>::Max());
 	}
 
 	class FAshenVisualHarnessTier1Command : public IAutomationLatentCommand
@@ -2733,13 +2735,20 @@ namespace AshenPIETestInternal
 			if (!bSetupDone)
 			{
 				APlayerController* PC = PIEWorld->GetFirstPlayerController();
-				if (!PC) { return false; }
 				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
 				{
 					PlayerChar = *It;
 					break;
 				}
-				if (!PlayerChar.IsValid()) { return false; }
+				if (!PC || !PlayerChar.IsValid())
+				{
+					if (++SetupWaitTicks > 180)
+					{
+						Test->AddError(TEXT("VisualHarnessTier1: Timed out waiting for PlayerController / AAshenCharacter"));
+						return true;
+					}
+					return false;
+				}
 
 				// Load data-driven presets JSON (fail closed!)
 				const FString PresetPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("QA"), TEXT("visual_harness_presets.json"));
@@ -2888,8 +2897,13 @@ namespace AshenPIETestInternal
 				const float BaseYaw = PlayerChar->GetActorRotation().Yaw;
 				PC->SetControlRotation(FRotator(Cur.CameraPitchDeg, BaseYaw + Cur.CameraYawDeg, 0.f));
 
-				if (Cur.CameraMode.Equals(TEXT("external"), ESearchCase::IgnoreCase) && InspectCam.IsValid())
+				if (Cur.CameraMode.Equals(TEXT("external"), ESearchCase::IgnoreCase))
 				{
+					if (!InspectCam.IsValid())
+					{
+						Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: External InspectCam missing on preset %s"), *Cur.Id));
+						return true;
+					}
 					const FVector CharLoc = PlayerChar->GetActorLocation();
 					const FRotator CharRot = PlayerChar->GetActorRotation();
 					const FVector CamPos = CharLoc + CharRot.RotateVector(Cur.ExtOffset);
@@ -2929,7 +2943,11 @@ namespace AshenPIETestInternal
 
 				float SignedClearanceCm = 999.f;
 				int32 InsideRays = 0;
-				ComputeSignedCameraMeshClearance(BodyM, CamLoc, SignedClearanceCm, InsideRays);
+				if (!ComputeSignedCameraMeshClearance(BodyM, CamLoc, SignedClearanceCm, InsideRays))
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Failed to compute skinned mesh clearance on preset %s"), *Cur.Id));
+					return true;
+				}
 
 				const int32 UpperIdx = BodyM->GetBoneIndex(TEXT("upperarm_r"));
 				const int32 HandIdx = BodyM->GetBoneIndex(TEXT("hand_r"));
@@ -2980,6 +2998,7 @@ namespace AshenPIETestInternal
 		bool bMutableChecked = false;
 		bool bMutableActive = false;
 		int32 WaitTicks = 0;
+		int32 SetupWaitTicks = 0;
 		int32 WarmupTicks = 0;
 		int32 PresetIdx = 0;
 		int32 PresetSubTick = 0;
