@@ -746,14 +746,16 @@ def author_winner_kick(
         (0.667,  46.0),
         (dur,    35.9),
     ]
+    # At f09 the shin angles ~22.5 deg above horizontal; negative foot_dorsi (-16 deg) counters that upward tilt
+    # so the boot sole presses flat forward into the enemy's gut/chest instead of curling the toes back toward the player.
     foot_dorsi_keys = [
-        (0.000, 14.8),
-        (0.167, 26.0),
-        (0.233, 30.0),   # boot sole flat forward
-        (0.300, 32.0),   # peak dorsiflexion driving heel/ball into target
-        (0.400, 32.0),
-        (0.533, 18.0),
-        (dur,   14.8),
+        (0.000,  14.8),
+        (0.167,   0.0),  # relaxed foot during knee chamber
+        (0.233, -15.0),  # boot sole vertical/flat forward entering Active window
+        (0.300, -16.0),  # peak Active push: ball/sole leading flat forward (toes never point back at player!)
+        (0.400, -16.0),  # steady weighted hold
+        (0.533,   0.0),  # relaxed re-chamber
+        (dur,    14.8),
     ]
 
     # Pelvis shifts over planted right leg (-X), then THRUSTS FORWARD (-Y) during Active f06->f09!
