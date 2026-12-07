@@ -1,6 +1,39 @@
 # Ashen Spire — Development Log (Active Window)
 
-> Keeps the **most recent 3 sessions** only (~4–8 KB cap). Older entries live in `docs/DEVLOG_ARCHIVE.md`.
+> Keeps the **most recent 3 sessions** only (~4–8 KB cap). Older entries live in git history (no archive file).
+
+---
+
+## 2026-12-06 — Claude — Doc consolidation per Hayden's answers   (branch: docs/consolidate, commits: f7fd8f5..baf9d8c)
+
+Status: Checked (repo checks) · docs content Unverified until Gemini cold review
+
+Changed:
+- `docs/DECISIONS.md` (new): absorbs SCOPE_DECISIONS, ROADMAP "Decisions" block, systems-design decision log + open questions; old files/blocks deleted.
+- `docs/GAME_SYSTEMS_DESIGN.md` → `docs/vision/` (frozen vision; gains 10-stat model + 3-track progression from DESIGN_BIBLE §3–4).
+- `DESIGN_BIBLE.md` / `WORLD_BIBLE.md`: deduped; church never knew the First Ascendant multiclassed; home/camp builder = future nice-to-have.
+- `docs/ART_DIRECTION.md` (new) ← ASSET_SPEC + COLOR_VALUE_BIBLE; TECH_BLUEPRINT facts + export gotchas → `CODEBASE_MAP.md` (UE 5.9, no drive paths).
+- Deleted `docs/proposals/` (LFS + locking kept as ROADMAP Infra #3), devlog archive, `docs/archive/agents_v1/`.
+- `README.md` = single doc index; `AGENTS.md` v2.4 rule 10 (agents own docs; design choices raised to Hayden in chat); 2 stale `Source/` comments.
+- `tools/check_repo.py` + self-test: new `doc-link` rule (judge change, Hayden-approved #8).
+- `docs/DEVLOG.md`: trimmed to 3 entries; the dropped entry's open FPS-trend task moved to ROADMAP Process.
+
+Checked (command → result):
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 7/7 planted violations caught by exactly their rule` (failed with `planted 'doc-link': exit 0` before the rule existed)
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 80 doc links, 0 problems`
+- `git grep` for the deleted doc names → hits only in this devlog's history entries.
+
+Not checked:
+- UE build (2 C++ comment-only edits); CI run (`git push` is outside the build allowlist); that no design fact was lost in merges — Reviewer should diff old vs. new.
+
+Known problems / still broken:
+- `DECISIONS.md` is ~200 lines (a record, not a research/proposal doc, but over the 120-line target).
+
+Needs from Hayden:
+- Push `docs/consolidate`; CI will need the `test-change-approved` label for the checker change.
+
+Next step:
+- Gemini cold-reviews `docs/consolidate`, starting with `docs/DECISIONS.md` vs. the deleted SCOPE_DECISIONS and `tools/check_repo.py` doc-link.
 
 ---
 
@@ -48,37 +81,3 @@ Not checked: compile of the merged branch; any A0 claim beyond reading the diff.
 Needs from Hayden: nothing yet — later, pick guard height on screen from 2–3 stills.
 
 Next step: Gemini builds the merged branch and runs the 22 tests (review doc §0).
-
----
-
-## 2026-12-06 — Claude — A1 review fixes + INFRA #1–#2 repo checks   (branch: claude/elegant-brahmagupta-jjtxq6, commits: 5efb338..f3234f6)
-
-Status: Checked (repo checks + CI) · Unverified (C++ fixes, run_checks.ps1 edits: need PC build)
-
-Changed:
-- `AshenAIController.cpp`, `AshenCombatComponent.cpp/.h`: Gemini A1 review fixes (stale reactive block after stagger; tell lead in phase time, re-armed on heavy promotion).
-- `tools/AshenEnv.ps1`, `tools/ashen_paths.py` (new): only readers of `UE5_ROOT`, `BLENDER_EXE`, `ASHEN_LOCAL_AI_REPOS`; ~40 tools scripts now resolve repo paths from their own location.
-- `tools/check_repo.py` + `tools/test_check_repo.py` (new): 6 repo invariants + self-test planting one violation per rule.
-- `tools/expected_tests.txt` (new) + `tools/run_checks.ps1`: exact passed test names must match the list (was a hard-coded 22). **Judge change — needs Reviewer + Hayden.**
-- `.github/workflows/repo-checks.yml` (new): self-test + check on every push; PRs touching tests/thresholds/checkers fail until labelled `test-change-approved`.
-- `docs/ASSET_SOURCES.md` (new): 8 catalog source files that live only on Hayden's PC.
-
-Checked (command → result):
-- `python3 tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 6/6 planted violations caught by exactly their rule`
-- `python3 tools/check_repo.py` → `[CHECK_REPO] OK - 606 game-path refs, 33 catalog refs, 62 python files, 22 listed tests, 0 problems` (failed with 8 catalog-ref problems before ASSET_SOURCES.md existed)
-- GitHub Actions run 47596332761 @ f3234f6 → `check-repo success`, `judge-change-tripwire success` with 6 warning annotations.
-
-Not checked:
-- C++ fixes and every `.ps1` edit — no UE/pwsh in the cloud lane. `Path={...}` parsing of UE test lines in `run_checks.ps1` is assumed.
-- Python tool scripts were only compiled, not run (need UE/Blender).
-
-Known problems / still broken:
-- `run_checks.ps1` and other runners now **require `UE5_ROOT`** (and Blender runners `BLENDER_EXE`); unset → clear error.
-
-Needs from Hayden:
-- Nothing. Judge changes (test-name matching, CI tripwire + `test-change-approved` label) Hayden-approved 2026-12-06.
-
-Next step:
-- Gemini: `setx UE5_ROOT <UE 5.9 folder>` once, rebuild, `tools/run_checks.ps1` → expect `22/22 … names match tools/expected_tests.txt`.
-- Gemini (Hayden asked): PIE smoke FPS trend 116.9 → 97.4 → 86.2 → 64.8 → 67.5 → 60.5 across sessions. Check for a 60 Hz cap
-  (vsync / `t.MaxFPS`), then one `tools/pipeline/profile_insights.py` capture in Standalone (not editor PIE): report avg/p95 ms and top 5 costs.

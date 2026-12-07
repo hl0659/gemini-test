@@ -40,6 +40,9 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
 - [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
       filter split still to do.
+- [ ] PIE FPS trend (Hayden asked): smoke FPS fell 116.9 → 97.4 → 86.2 → 64.8 → 67.5 → 60.5 across sessions. Check
+      for a 60 Hz cap (vsync / `t.MaxFPS`), then one `tools/pipeline/profile_insights.py` Standalone capture: avg/p95 ms
+      and top 5 costs. (Carried from a trimmed devlog entry.)
 - [ ] Infra #3: Git LFS + LFS file locking for binary assets (`*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`,
       `*.jpg`). Needs Hayden: check the current GitHub LFS quota first; going-forward only unless Hayden wants a
       history rewrite.
