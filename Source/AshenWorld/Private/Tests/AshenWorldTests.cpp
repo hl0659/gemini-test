@@ -3413,14 +3413,6 @@ namespace AshenPIETestInternal
 					if (!bMp4L1SecondPressed && Elapsed >= 3.50) { bMp4L1SecondPressed = true; Combat->RequestAttackPressed(); }
 					if (!bMp4L1SecondReleased && Elapsed >= 3.58) { bMp4L1SecondReleased = true; Combat->RequestAttackReleased(); }
 
-					if (Combat->GetPhase() == EAshenCombatPhase::Windup
-						&& Combat->GetCurrentAttack() != EAshenAttackVector::Kick
-						&& Combat->GetCurrentAttack() != EAshenAttackVector::None
-						&& Combat->GetPhaseAlpha() >= 0.75f
-						&& Mp4L1WindupFrame < 0)
-					{
-						Mp4L1WindupFrame = Mp4CapturedCount;
-					}
 					if (Combat->GetPhase() == EAshenCombatPhase::Active)
 					{
 						if (Combat->GetCurrentAttack() == EAshenAttackVector::Kick && Mp4KickActiveFrame < 0)
@@ -3442,6 +3434,30 @@ namespace AshenPIETestInternal
 									BodyM->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace));
 								const float ErrCm = FVector::Dist(HandCS, VL.RightTargetCS);
 								Mp4L1PathMaxErrCm = FMath::Max(Mp4L1PathMaxErrCm, ErrCm);
+
+								// Live PIE T2 alignment check (Blocker #1): compare ACTUAL rendered weapon_r_socket blade tip
+								// against CombatComponent::ComputeActiveSweepSegmentWorld's WorldDir from the same SweepOrigin.
+								if (const FAshenComboNode* ActiveNode = Combat->GetActiveComboNode())
+								{
+									const FVector SweepOrigin = PlayerChar->GetFirstPersonCameraBaseWorldLocation();
+									const FRotator AimRot = PC->GetControlRotation();
+									FVector BladeStart, BladeTip, SweepDir;
+									Combat->ComputeActiveSweepSegmentWorld(
+										ActiveNode, Combat->GetCurrentAttack(), Combat->GetPhaseAlpha(),
+										SweepOrigin, AimRot, ActiveNode->ReachCm, BladeStart, BladeTip, SweepDir);
+									const FTransform SockW = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+									const FVector LiveTipW = SockW.TransformPosition(FVector(0.f, 0.f, Weapon->BladeLengthCm));
+									const FVector LiveTipDir = (LiveTipW - SweepOrigin).GetSafeNormal();
+									const float AlignDeg = FMath::RadiansToDegrees(
+										FMath::Acos(FMath::Clamp(FVector::DotProduct(LiveTipDir, SweepDir), -1.f, 1.f)));
+									if (AlignDeg > 6.0f)
+									{
+										UE_LOG(LogTemp, Warning, TEXT("[A15_SWEEP_ALIGN] alpha=%.3f align_deg=%.2f live_dir=%s sweep_dir=%s sock_z=%s"),
+											Combat->GetPhaseAlpha(), AlignDeg, *LiveTipDir.ToCompactString(), *SweepDir.ToCompactString(),
+											*SockW.GetUnitAxis(EAxis::Z).ToCompactString());
+									}
+									Mp4L1LiveSweepAlignMaxDeg = FMath::Max(Mp4L1LiveSweepAlignMaxDeg, AlignDeg);
+								}
 								++Mp4L1PathSamples;
 							}
 						}
@@ -3469,8 +3485,10 @@ namespace AshenPIETestInternal
 				if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real LMB L1 entered Active phase during capture (frame=%d)"), Mp4L1ActiveFrame), Mp4L1ActiveFrame >= 0);
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real [Q] Kick entered Active phase during capture (frame=%d)"), Mp4KickActiveFrame), Mp4KickActiveFrame >= 0);
-				Test->TestTrue(FString::Printf(TEXT("A15 MP4: L1 FAshen1PSwingPath drove hand_r directly during Active (samples=%d, max_err=%.2f cm <= 10 cm)"),
-					Mp4L1PathSamples, Mp4L1PathMaxErrCm), Mp4L1PathSamples >= 1 && Mp4L1PathMaxErrCm <= 10.0f);
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: L1 FAshen1PSwingPath drove hand_r directly during Active (samples=%d, max_err=%.2f cm <= 5.0 cm)"),
+					Mp4L1PathSamples, Mp4L1PathMaxErrCm), Mp4L1PathSamples >= 1 && Mp4L1PathMaxErrCm <= 5.0f);
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: live rendered weapon_r_socket blade tip aligns with T2 sweep ray (max_deg=%.2f <= 6.0 deg, includes ~7.6 cm grip socket offset)"),
+					Mp4L1LiveSweepAlignMaxDeg), Mp4L1PathSamples >= 1 && Mp4L1LiveSweepAlignMaxDeg <= 6.0f);
 				int32 Missing = 0;
 				for (const FString& Path : ExpectedShots)
 				{
@@ -3492,10 +3510,10 @@ namespace AshenPIETestInternal
 				{
 					Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing %d/%d MP4 frames"), MissingMp4, ExpectedMp4Frames.Num()));
 				}
-				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d outputs + %d/%d MP4 frames (l1_windup=%d l1_active=%d kick_active=%d l1_path_samples=%d l1_path_max_err_cm=%.2f) to %s"),
+				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d outputs + %d/%d MP4 frames (l1_active=%d kick_active=%d l1_path_samples=%d l1_path_max_err_cm=%.2f l1_live_sweep_align_max_deg=%.2f) to %s"),
 					ExpectedShots.Num() - Missing, ExpectedShots.Num(),
 					ExpectedMp4Frames.Num() - MissingMp4, ExpectedMp4Frames.Num(),
-					Mp4L1WindupFrame, Mp4L1ActiveFrame, Mp4KickActiveFrame, Mp4L1PathSamples, Mp4L1PathMaxErrCm, *ShotDir);
+					Mp4L1ActiveFrame, Mp4KickActiveFrame, Mp4L1PathSamples, Mp4L1PathMaxErrCm, Mp4L1LiveSweepAlignMaxDeg, *ShotDir);
 				return true;
 			}
 
@@ -3528,11 +3546,11 @@ namespace AshenPIETestInternal
 		bool bMp4KickTriggered = false;
 		bool bMp4L1SecondPressed = false;
 		bool bMp4L1SecondReleased = false;
-		int32 Mp4L1WindupFrame = -1;
 		int32 Mp4L1ActiveFrame = -1;
 		int32 Mp4KickActiveFrame = -1;
 		int32 Mp4L1PathSamples = 0;
 		float Mp4L1PathMaxErrCm = 0.f;
+		float Mp4L1LiveSweepAlignMaxDeg = 0.f;
 		TArray<FShotSpec> Shots;
 		TArray<FString> ExpectedShots;
 		TArray<FString> ExpectedMp4Frames;
