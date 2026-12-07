@@ -2164,40 +2164,62 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 			// S3 — Heavy Windup hold -> Active transition continuity on phase-locked FirstPersonArmsMesh (zero 1-frame pop):
 			if (UAshenCombatComponent* Combat = John->GetCombatComponent())
 			{
-				if (UAshenAnimInstance* ArmsAnim = Arms1P ? Cast<UAshenAnimInstance>(Arms1P->GetAnimInstance()) : nullptr)
+				const UWeaponDataAsset* Weapon = Combat->GetEquippedWeapon();
+				if (Weapon && Arms1P)
 				{
-					Combat->ResetCombatState();
-					Combat->RequestAttackPressed();
-					// Hold LMB long enough to promote into Heavy Windup, reach apex hold, and auto-release into Active
-					float LastWindupAnimTime = 0.f;
-					bool bObservedHeavyWindup = false;
-					bool bObservedActive = false;
-					float FirstActiveAnimTime = 0.f;
-					for (int32 Step = 0; Step < 220; ++Step)
+					if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(Arms1P->GetAnimInstance()))
 					{
-						WorldWrapper.TickTestWorld(0.01f);
-						if (Combat->GetPhase() == EAshenCombatPhase::Windup && Combat->IsHeavyAttack())
+						Combat->ResetCombatState();
+						Combat->RequestAttackPressed();
+						// Hold LMB long enough to promote into Heavy Windup, reach apex hold, and auto-release into Active
+						float LastWindupAnimTime = 0.f;
+						bool bObservedHeavyWindup = false;
+						bool bObservedActive = false;
+						float FirstActiveAnimTime = 0.f;
+						const FAshenComboNode* HeavyNode = nullptr;
+						UAnimSequence* HeavySeq = nullptr;
+						for (int32 Step = 0; Step < 220; ++Step)
 						{
-							bObservedHeavyWindup = true;
-							LastWindupAnimTime = ArmsAnim->GetActiveActionTime();
+							WorldWrapper.TickTestWorld(0.01f);
+							if (Combat->GetPhase() == EAshenCombatPhase::Windup && Combat->IsHeavyAttack())
+							{
+								bObservedHeavyWindup = true;
+								HeavyNode = Combat->GetActiveComboNode();
+								HeavySeq = ArmsAnim->GetActiveActionSequence();
+								LastWindupAnimTime = ArmsAnim->GetActiveActionTime();
+							}
+							else if (Combat->GetPhase() == EAshenCombatPhase::Active)
+							{
+								bObservedActive = true;
+								FirstActiveAnimTime = ArmsAnim->GetActiveActionTime();
+								break;
+							}
 						}
-						else if (Combat->GetPhase() == EAshenCombatPhase::Active)
+						Combat->RequestAttackReleased();
+						TestTrue(TEXT("S3 Heavy hold reached Heavy Windup"), bObservedHeavyWindup && HeavyNode != nullptr);
+						TestTrue(TEXT("S3 Heavy hold transitioned into Active"), bObservedActive);
+						if (bObservedHeavyWindup && bObservedActive && HeavyNode)
 						{
-							bObservedActive = true;
-							FirstActiveAnimTime = ArmsAnim->GetActiveActionTime();
-							break;
+							UAnimSequence* ExpectedHeavySeq = Weapon->ResolveFirstPersonAnimForNode(*HeavyNode);
+							TestEqual(TEXT("S3 Arms1P played ResolveFirstPersonAnimForNode(HeavyNode) so phase lock engaged"),
+								HeavySeq, ExpectedHeavySeq);
+							const float AnimLen = HeavySeq ? HeavySeq->GetPlayLength() : 0.f;
+							const float TotalDur = FMath::Max(0.05f, HeavyNode->WindupTime + HeavyNode->ActiveTime + HeavyNode->RecoveryTime);
+							const float RawWindupEnd = (HeavyNode->WindupTime / TotalDur) * AnimLen;
+							const float HoldSec = HeavyNode->HeavyApexHoldSeconds;
+							const float ExpectedWindupEnd = FMath::Min(RawWindupEnd, HoldSec);
+							const float JumpSec = FMath::Abs(FirstActiveAnimTime - LastWindupAnimTime);
+							UE_LOG(LogTemp, Display, TEXT("[S3_HEAVY_CONTINUITY] clip=%s len=%.3fs raw_windup_end=%.3fs hold=%.3fs prev=%.3fs active0=%.3fs jump=%.3fs"),
+								*GetNameSafe(HeavySeq), AnimLen, RawWindupEnd, HoldSec, LastWindupAnimTime, FirstActiveAnimTime, JumpSec);
+							TestTrue(FString::Printf(TEXT("S3 Heavy clip exercises hold clamp (raw_windup_end=%.3fs > hold=%.3fs + 0.05s, old code would pop)"),
+								RawWindupEnd, HoldSec), RawWindupEnd > HoldSec + 0.05f);
+							TestTrue(FString::Printf(TEXT("S3 Last Windup time pinned at HoldSec (prev=%.3fs vs expected=%.3fs <= 0.02s)"),
+								LastWindupAnimTime, ExpectedWindupEnd), FMath::Abs(LastWindupAnimTime - ExpectedWindupEnd) <= 0.02f);
+							TestTrue(FString::Printf(TEXT("S3 Heavy Windup->Active anim time continuous (prev=%.3fs active0=%.3fs jump=%.3fs <= 0.05s)"),
+								LastWindupAnimTime, FirstActiveAnimTime, JumpSec), JumpSec <= 0.05f);
 						}
+						Combat->ResetCombatState();
 					}
-					Combat->RequestAttackReleased();
-					TestTrue(TEXT("S3 Heavy hold reached Heavy Windup"), bObservedHeavyWindup);
-					TestTrue(TEXT("S3 Heavy hold transitioned into Active"), bObservedActive);
-					if (bObservedHeavyWindup && bObservedActive)
-					{
-						const float JumpSec = FMath::Abs(FirstActiveAnimTime - LastWindupAnimTime);
-						TestTrue(FString::Printf(TEXT("S3 Heavy Windup->Active anim time continuous (prev=%.3fs active0=%.3fs jump=%.3fs <= 0.05s)"),
-							LastWindupAnimTime, FirstActiveAnimTime, JumpSec), JumpSec <= 0.05f);
-					}
-					Combat->ResetCombatState();
 				}
 			}
 
