@@ -39,7 +39,32 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 	Kick->ResourceCost = 0.f;
 	Kick->AccentColor = FLinearColor(0.92f, 0.72f, 0.28f, 1.0f);
 
-	// 2. [E] Knight Main Skill 2 (Draft): DEVASTATING OVERHEAD STRIKE (High-Risk, Massive Execution Slam)
+	// 2. [E] Base warrior skill: BATTLE SURGE (docs/DECISIONS.md).
+	//    Clean melee hits, blocks, and parries build a server-authoritative meter (~8 events -> 100);
+	//    spending it grants 6 s of +25% melee attack speed and no flinching.
+	UAshenSkillDataAsset* BattleSurge = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Warrior_BattleSurge"));
+	BattleSurge->SkillId = TEXT("Warrior_BattleSurge");
+	BattleSurge->DisplayName = FText::FromString(TEXT("Battle Surge"));
+	BattleSurge->ShortHUDLabel = TEXT("BATTLE SURGE");
+	BattleSurge->Description = FText::FromString(TEXT("Clean melee hits, blocks, and parries build a surge meter. Spend a full meter for 6 s of faster sword attacks and no flinching."));
+	BattleSurge->OwningClassId = TEXT("Warrior");
+	BattleSurge->PreferredSlot = EAshenSkillSlot::MainSkill2;
+	BattleSurge->bAllowInEitherMainSlot = true;
+	BattleSurge->AbilityClass = UAshenGA_BattleSurge::StaticClass();
+	BattleSurge->SkillTag = AshenGameplayTags::Skill_Warrior_BattleSurge;
+	BattleSurge->CooldownTag = AshenGameplayTags::Cooldown_Skill_Main2;
+	BattleSurge->TriggerMode = EAshenSkillTriggerMode::Instant;
+	BattleSurge->CooldownSeconds = 0.f;
+	BattleSurge->ResourceType = EAshenSkillResourceType::None; // gated and consumed via Battle Surge meter
+	BattleSurge->ResourceCost = 0.f;
+	BattleSurge->EffectDuration = 6.0f;
+	BattleSurge->BattleSurgeMaxMeter = 100.f;
+	BattleSurge->BattleSurgeGainPerEvent = 12.5f;
+	BattleSurge->BattleSurgeSpeedBonus = 0.25f;
+	BattleSurge->AccentColor = FLinearColor(0.96f, 0.42f, 0.18f, 1.0f);
+	BattleSurge->SFX_Cast = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
+
+	// 2b. Knight Main Skill (available in pool): DEVASTATING OVERHEAD STRIKE (High-Risk, Massive Execution Slam)
 	UAshenSkillDataAsset* OverheadStrike = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Knight_OverheadStrike"));
 	OverheadStrike->SkillId = TEXT("Knight_OverheadStrike");
 	OverheadStrike->DisplayName = FText::FromString(TEXT("Overhead Cleave"));
@@ -131,12 +156,13 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 
 	// Populate selectable pools & default active 4-slot loadout
 	AvailableMainSkills.Add(Kick);
+	AvailableMainSkills.Add(BattleSurge);
 	AvailableMainSkills.Add(OverheadStrike);
 	AvailableSubclassSkills.Add(Fireball);
 	AvailableComboSkills.Add(FrostAura);
 
 	EquippedMainSkill1 = Kick;
-	EquippedMainSkill2 = OverheadStrike;
+	EquippedMainSkill2 = BattleSurge;
 	EquippedSubclassSkill = Fireball;
 	EquippedComboSkill = FrostAura;
 }

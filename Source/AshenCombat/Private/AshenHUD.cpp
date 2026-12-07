@@ -185,7 +185,7 @@ void AAshenHUD::DrawHUD()
 			? TEXT("Shift: Sprint  |  L-Alt: Dodge  |  C: Push  |  H: Inspect  |  G: Reset")
 			: TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  C: Quick Push  |  H: Inspect"),
 		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Devastating Overhead Cleave"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
 	if (bIsGauntletMode)
 	{
@@ -363,12 +363,29 @@ void AAshenHUD::DrawSkillSlotCard(float X, float Y, float W, float H, const FAsh
 		return;
 	}
 
-	// Live Active Aura / Duration Bar ([F] Frost Aura)
+	// Live Active Aura / Duration Bar ([F] Frost Aura, [E] Battle Surge)
 	if (SlotState.bIsActive && SlotState.ActiveTotal > 0.5f)
 	{
 		const float ActivePct = FMath::Clamp(SlotState.ActiveRemaining / SlotState.ActiveTotal, 0.f, 1.f);
-		DrawRect(FLinearColor(SlotState.AccentColor.R, SlotState.AccentColor.G, SlotState.AccentColor.B, 0.28f), X, Y + H - 7.f, W * ActivePct, 7.f);
-		DrawText(FString::Printf(TEXT("ACTIVE %.1fs"), SlotState.ActiveRemaining), FLinearColor(0.58f, 0.94f, 1.0f, 1.0f), X + W - 68.f, Y + 46.f, GEngine->GetSmallFont(), 0.82f);
+		DrawRect(FLinearColor(SlotState.AccentColor.R, SlotState.AccentColor.G, SlotState.AccentColor.B, 0.32f), X, Y + H - 7.f, W * ActivePct, 7.f);
+		DrawText(FString::Printf(TEXT("ACTIVE %.1fs"), SlotState.ActiveRemaining), FLinearColor(0.98f, 0.86f, 0.45f, 1.0f), X + W - 68.f, Y + 46.f, GEngine->GetSmallFont(), 0.82f);
+		return;
+	}
+
+	// Meter-Driven Skill Progress Bar ([E] Battle Surge)
+	if (SlotState.bUsesMeter)
+	{
+		const float MeterPct = FMath::Clamp(SlotState.MeterAlpha, 0.f, 1.f);
+		DrawRect(FLinearColor(0.08f, 0.08f, 0.09f, 0.85f), X, Y + H - 7.f, W, 7.f);
+		DrawRect(FLinearColor(SlotState.AccentColor.R, SlotState.AccentColor.G, SlotState.AccentColor.B, bReady ? 0.95f : 0.72f), X, Y + H - 7.f, W * MeterPct, 7.f);
+		if (bReady)
+		{
+			DrawText(TEXT("READY"), FLinearColor(0.65f, 0.92f, 0.65f, 0.95f), X + W - 44.f, Y + 46.f, GEngine->GetSmallFont(), 0.82f);
+		}
+		else
+		{
+			DrawText(FString::Printf(TEXT("%.0f%%"), MeterPct * 100.f), FLinearColor(0.92f, 0.78f, 0.56f, 0.92f), X + W - 36.f, Y + 46.f, GEngine->GetSmallFont(), 0.82f);
+		}
 		return;
 	}
 

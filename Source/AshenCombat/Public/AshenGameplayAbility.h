@@ -82,6 +82,24 @@ public:
 };
 
 /**
+ * [E] Base warrior skill: BATTLE SURGE (docs/DECISIONS.md).
+ * Clean melee hits, blocks, and parries fill a server-authoritative meter on UAshenCombatComponent;
+ * spending a full meter grants faster melee attacks and no flinching for EffectDuration seconds.
+ */
+UCLASS()
+class ASHENCOMBAT_API UAshenGA_BattleSurge : public UAshenGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UAshenGA_BattleSurge();
+
+	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	virtual void ApplyCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+};
+
+/**
  * [E] Knight Main Skill 2 (Draft): DEVASTATING OVERHEAD STRIKE.
  * Heavy telegraphed overhead execution cleave that breaks guard, pierces armor,
  * and shatters enemy posture in a front cleave corridor.

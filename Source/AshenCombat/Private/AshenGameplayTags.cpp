@@ -14,6 +14,7 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Dodging,     "Combat.State.Dodging");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Staggered,        "Combat.State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Chilled,          "Combat.State.Chilled");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_State_BattleSurge,      "Combat.State.BattleSurge");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_State_Dead,             "Combat.State.Dead");
 
 	UE_DEFINE_GAMEPLAY_TAG(Skill_State_Casting,           "Skill.State.Casting");
@@ -21,6 +22,7 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Buff_FrostAura,          "Skill.Buff.FrostAura");
 
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Warrior_Kick,            "Skill.Warrior.Kick");
+	UE_DEFINE_GAMEPLAY_TAG(Skill_Warrior_BattleSurge,     "Skill.Warrior.BattleSurge");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Knight_OverheadStrike,   "Skill.Knight.OverheadStrike");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Elementalist_Fireball,   "Skill.Elementalist.Fireball");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Combo_FrostAura,         "Skill.Combo.FrostAura");

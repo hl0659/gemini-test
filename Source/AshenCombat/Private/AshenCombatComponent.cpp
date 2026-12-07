@@ -13,6 +13,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
@@ -20,6 +21,16 @@
 UAshenCombatComponent::UAshenCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	SetIsReplicatedByDefault(true);
+}
+
+void UAshenCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeMeter);
+	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeEndServerTime);
+	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveDuration);
+	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveSpeedBonus);
 }
 
 void UAshenCombatComponent::BeginPlay()
@@ -61,6 +72,12 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 		CurrentAttack = EAshenAttackVector::None;
 		QueuedAttack = EAshenAttackVector::None;
 		CurrentPhase = EAshenCombatPhase::Idle;
+		if (HasCombatAuthority())
+		{
+			BattleSurgeEndServerTime = -1.f;
+			BattleSurgeActiveDuration = 0.f;
+		}
+		bWasBattleSurgeActive = false;
 		SyncCombatTags();
 	}
 }
@@ -95,6 +112,13 @@ void UAshenCombatComponent::ResetCombatState()
 	PoiseRemaining = 0.f;
 	RecentFlinchTimes.Reset();
 	ConsecutiveFlinches = 0;
+	if (HasCombatAuthority())
+	{
+		BattleSurgeMeter = 0.f;
+		BattleSurgeEndServerTime = -1.f;
+		BattleSurgeActiveDuration = 0.f;
+	}
+	bWasBattleSurgeActive = false;
 	bTellStartedThisSwing = false;
 	TellStartPhaseElapsed = -1.f;
 	Telemetry = FAshenCombatTelemetry();
@@ -222,6 +246,18 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	if (PoiseRemaining > 0.f)
 	{
 		PoiseRemaining = FMath::Max(0.f, PoiseRemaining - DeltaTime);
+	}
+
+	// Battle Surge expires on world time (never extended by hitstop or chill); sync tags immediately on expiry.
+	const bool bSurgeActiveNow = IsBattleSurgeActive();
+	if (bWasBattleSurgeActive && !bSurgeActiveNow)
+	{
+		bWasBattleSurgeActive = false;
+		SyncCombatTags();
+	}
+	else if (bSurgeActiveNow)
+	{
+		bWasBattleSurgeActive = true;
 	}
 
 	// Hitstop micro-freeze (pauses swing progression briefly on impact for tactile weight)
@@ -957,6 +993,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection);
 		}
 		RecordCombatEvent(TEXT("TIMED PARRY! — RIPOSTE OPEN!"));
+		AddBattleSurgeMeter(BattleSurgeGainPerEvent);
 		if (HitInfo.AttackerCombat)
 		{
 			HitInfo.AttackerCombat->ApplyHitstop(0.085f);
@@ -1056,6 +1093,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, -HitInfo.SwingDirection);
 		}
 		RecordCombatEvent(TEXT("BLOCK"));
+		AddBattleSurgeMeter(BattleSurgeGainPerEvent);
 		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Blocked);
 		return EAshenHitOutcome::Blocked;
 	}
@@ -1087,13 +1125,20 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 	ApplyHitstop(bLethal ? 0.085f : (bIsRiposte ? 0.080f : HitInfo.HitstopSeconds));
 
-	// A1 poise: decide now (before knockback) whether a non-lethal light hit is shrugged off. Heavies, overheads and
-	// guard-breaks always flinch; posture breaks and ripostes are never absorbed.
+	// A1 poise + Battle Surge no-flinch: decide now (before knockback) whether a non-lethal hit is shrugged off.
+	// Battle Surge ignores light/heavy/guard-break hit flinches, but full posture break and lethal blows still apply.
 	const bool bHasSwingPoise = (CurrentPhase == EAshenCombatPhase::Active)
 		|| (CurrentPhase == EAshenCombatPhase::Windup && GetPhaseAlpha() >= 0.50f);
 	const bool bForcefulHit = HitInfo.bIsHeavy || bIsGuardBreakMove || HitInfo.AttackVector == EAshenAttackVector::Overhead;
 	bool bAbsorbedByPoise = false;
-	if (!bLethal && !bJustBrokePosture && !bIsRiposte && !bForcefulHit && !bHasSwingPoise)
+	if (!bLethal && !bJustBrokePosture && !bIsRiposte && IsBattleSurgeActive())
+	{
+		bAbsorbedByPoise = true;
+		Telemetry.HitsAbsorbedByPoise++;
+		ConsecutiveFlinches = 0;
+		bLastHitAbsorbedByPoise = true;
+	}
+	else if (!bLethal && !bJustBrokePosture && !bIsRiposte && !bForcefulHit && !bHasSwingPoise)
 	{
 		bAbsorbedByPoise = !bLightHitsFlinch || PoiseRemaining > 0.f || ConsumeFlinchBudget(HitInfo.Attacker);
 		if (bAbsorbedByPoise)
@@ -1247,7 +1292,7 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 
 	if (EquippedWeapon && CurrentAttack != EAshenAttackVector::None)
 	{
-		const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+		const float SpeedMult = GetEffectiveAttackSpeedMultiplier(CurrentAttack != EAshenAttackVector::Kick);
 		const FAshenComboNode* ActiveNode = GetActiveComboNode();
 
 		if (NewPhase == EAshenCombatPhase::Active)
@@ -1354,6 +1399,7 @@ void UAshenCombatComponent::SyncCombatTags()
 	SetTag(AshenGameplayTags::Combat_State_ParryWindow, bInParryWindow);
 	SetTag(AshenGameplayTags::Combat_State_Staggered, CurrentPhase == EAshenCombatPhase::Staggered);
 	SetTag(AshenGameplayTags::Combat_State_Chilled, ChillTimeRemaining > 0.f);
+	SetTag(AshenGameplayTags::Combat_State_BattleSurge, IsBattleSurgeActive());
 	SetTag(AshenGameplayTags::Combat_Attack_Push, bAttacking && CurrentAttack == EAshenAttackVector::Push);
 	SetTag(AshenGameplayTags::Combat_Attack_PushAttack, bAttacking && IsPushAttackActive());
 }
@@ -1548,6 +1594,15 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 			Info.HitBoneName = Hit.BoneName;
 
 			const EAshenHitOutcome Outcome = TargetCombat->ReceiveMeleeHit(Info);
+			const bool bCleanDamagingHit = (CurrentAttack != EAshenAttackVector::Push) && (FinalDamage > 0.f)
+				&& (Outcome == EAshenHitOutcome::CleanHit
+					|| Outcome == EAshenHitOutcome::RiposteHit
+					|| Outcome == EAshenHitOutcome::LethalHit
+					|| Outcome == EAshenHitOutcome::GuardBroken);
+			if (bCleanDamagingHit)
+			{
+				AddBattleSurgeMeter(BattleSurgeGainPerEvent);
+			}
 			switch (Outcome)
 			{
 			case EAshenHitOutcome::Parried:
@@ -1745,10 +1800,109 @@ bool UAshenCombatComponent::IsInParryableTell() const
 	return (TellLeadSeconds > 0.f) ? (GetWindupRemaining() <= TellLeadSeconds) : (GetPhaseAlpha() >= 0.45f);
 }
 
+float UAshenCombatComponent::GetEffectiveAttackSpeedMultiplier(bool bAllowBattleSurge) const
+{
+	const float BaseMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+	if (bAllowBattleSurge && IsBattleSurgeActive())
+	{
+		return BaseMult * (1.0f + FMath::Max(0.f, BattleSurgeActiveSpeedBonus));
+	}
+	return BaseMult;
+}
+
+bool UAshenCombatComponent::HasCombatAuthority() const
+{
+	const AActor* OwnerActor = GetOwner();
+	return !OwnerActor || OwnerActor->HasAuthority();
+}
+
+void UAshenCombatComponent::ConfigureBattleSurge(bool bEnable, float InMaxMeter, float InGainPerEvent, float InDefaultDuration, float InDefaultSpeedBonus)
+{
+	bBattleSurgeEnabled = bEnable;
+	BattleSurgeMaxMeter = FMath::Max(1.f, InMaxMeter);
+	BattleSurgeGainPerEvent = FMath::Max(0.f, InGainPerEvent);
+	BattleSurgeDefaultDuration = FMath::Max(0.5f, InDefaultDuration);
+	BattleSurgeDefaultSpeedBonus = FMath::Max(0.f, InDefaultSpeedBonus);
+
+	if (!bBattleSurgeEnabled && HasCombatAuthority())
+	{
+		BattleSurgeMeter = 0.f;
+		BattleSurgeEndServerTime = -1.f;
+		BattleSurgeActiveDuration = 0.f;
+		bWasBattleSurgeActive = false;
+		SyncCombatTags();
+	}
+	else if (HasCombatAuthority())
+	{
+		BattleSurgeMeter = FMath::Clamp(BattleSurgeMeter, 0.f, BattleSurgeMaxMeter);
+	}
+}
+
+bool UAshenCombatComponent::AddBattleSurgeMeter(float Amount)
+{
+	if (!HasCombatAuthority() || !bBattleSurgeEnabled || bIsDead || IsBattleSurgeActive() || Amount <= 0.f)
+	{
+		return false;
+	}
+	const float Prev = BattleSurgeMeter;
+	BattleSurgeMeter = FMath::Clamp(BattleSurgeMeter + Amount, 0.f, BattleSurgeMaxMeter);
+	return BattleSurgeMeter > Prev;
+}
+
+bool UAshenCombatComponent::CanActivateBattleSurge() const
+{
+	return bBattleSurgeEnabled
+		&& !bIsDead
+		&& !IsBattleSurgeActive()
+		&& BattleSurgeMaxMeter > 0.f
+		&& BattleSurgeMeter >= BattleSurgeMaxMeter - KINDA_SMALL_NUMBER;
+}
+
+bool UAshenCombatComponent::IsBattleSurgeActive() const
+{
+	if (BattleSurgeEndServerTime < 0.f || !GetWorld())
+	{
+		return false;
+	}
+	return GetWorld()->GetTimeSeconds() < BattleSurgeEndServerTime;
+}
+
+float UAshenCombatComponent::GetBattleSurgeMeterAlpha() const
+{
+	return (BattleSurgeMaxMeter > KINDA_SMALL_NUMBER) ? FMath::Clamp(BattleSurgeMeter / BattleSurgeMaxMeter, 0.f, 1.f) : 0.f;
+}
+
+float UAshenCombatComponent::GetBattleSurgeTimeRemaining() const
+{
+	if (!IsBattleSurgeActive() || !GetWorld())
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, BattleSurgeEndServerTime - GetWorld()->GetTimeSeconds());
+}
+
+bool UAshenCombatComponent::TryActivateBattleSurge(float DurationSeconds, float SpeedBonus)
+{
+	if (!HasCombatAuthority() || !CanActivateBattleSurge() || !GetWorld())
+	{
+		return false;
+	}
+	const float Dur = (DurationSeconds > 0.f) ? DurationSeconds : BattleSurgeDefaultDuration;
+	const float Bonus = (SpeedBonus >= 0.f) ? SpeedBonus : BattleSurgeDefaultSpeedBonus;
+	BattleSurgeMeter = 0.f;
+	BattleSurgeActiveDuration = Dur;
+	BattleSurgeActiveSpeedBonus = Bonus;
+	BattleSurgeEndServerTime = GetWorld()->GetTimeSeconds() + Dur;
+	bWasBattleSurgeActive = true;
+	SyncCombatTags();
+	RecordCombatEvent(TEXT("BATTLE SURGE!"));
+	return true;
+}
+
 float UAshenCombatComponent::ComputeWindupDuration(float AuthoredWindupSeconds) const
 {
-	// Single attack-speed scaling (Dexterity), then a floor so the full tell lead plus a short anticipation always fits.
-	const float SpeedMult = Attributes ? Attributes->GetAttackSpeedMultiplier() : 1.0f;
+	// Single attack-speed scaling (Dexterity + Battle Surge for melee swings), then a floor so TellLeadSeconds fits.
+	const float SpeedMult = GetEffectiveAttackSpeedMultiplier(CurrentAttack != EAshenAttackVector::Kick);
 	const float Scaled = AuthoredWindupSeconds / FMath::Max(0.25f, SpeedMult);
 	constexpr float MinAnticipationBeforeTell = 0.12f;
 	return (TellLeadSeconds > 0.f) ? FMath::Max(Scaled, TellLeadSeconds + MinAnticipationBeforeTell) : Scaled;

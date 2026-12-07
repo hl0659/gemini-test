@@ -196,6 +196,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Payload")
 	float ImpulseStrength = 480.f;
 
+	// --- Battle Surge Meter & Buff Tuning (data-driven for Skill_Warrior_BattleSurge) ---
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|BattleSurge", meta = (ClampMin = "1.0"))
+	float BattleSurgeMaxMeter = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|BattleSurge", meta = (ClampMin = "0.5"))
+	float BattleSurgeGainPerEvent = 12.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|BattleSurge", meta = (ClampMin = "0.0"))
+	float BattleSurgeSpeedBonus = 0.25f;
+
 	// --- Unified Magic / Spellcrafting Seam ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skill|Magic")
 	bool bIsUnifiedSpell = false;

@@ -47,6 +47,7 @@ void UAshenSkillComponent::RefreshGrantedAbilities()
 	{
 		GrantSlotAbility(Slot, ActiveLoadout->GetSkillForSlot(Slot));
 	}
+	SyncBattleSurgeConfig();
 }
 
 bool UAshenSkillComponent::EquipSkillInSlot(EAshenSkillSlot Slot, UAshenSkillDataAsset* NewSkill)
@@ -65,7 +66,51 @@ bool UAshenSkillComponent::EquipSkillInSlot(EAshenSkillSlot Slot, UAshenSkillDat
 	{
 		GrantSlotAbility(Slot, NewSkill);
 	}
+	SyncBattleSurgeConfig();
 	return true;
+}
+
+void UAshenSkillComponent::SyncBattleSurgeConfig()
+{
+	if (!CombatComponent)
+	{
+		return;
+	}
+
+	const UAshenSkillDataAsset* SurgeSkill = nullptr;
+	if (ActiveLoadout)
+	{
+		const EAshenSkillSlot AllSlots[] =
+		{
+			EAshenSkillSlot::MainSkill1,
+			EAshenSkillSlot::MainSkill2,
+			EAshenSkillSlot::SubclassSkill,
+			EAshenSkillSlot::ComboSkill
+		};
+		for (EAshenSkillSlot Slot : AllSlots)
+		{
+			const UAshenSkillDataAsset* Candidate = ActiveLoadout->GetSkillForSlot(Slot);
+			if (Candidate && Candidate->AbilityClass == UAshenGA_BattleSurge::StaticClass())
+			{
+				SurgeSkill = Candidate;
+				break;
+			}
+		}
+	}
+
+	if (SurgeSkill)
+	{
+		CombatComponent->ConfigureBattleSurge(
+			true,
+			SurgeSkill->BattleSurgeMaxMeter,
+			SurgeSkill->BattleSurgeGainPerEvent,
+			SurgeSkill->EffectDuration,
+			SurgeSkill->BattleSurgeSpeedBonus);
+	}
+	else
+	{
+		CombatComponent->ConfigureBattleSurge(false);
+	}
 }
 
 void UAshenSkillComponent::GrantSlotAbility(EAshenSkillSlot Slot, UAshenSkillDataAsset* SkillData)
@@ -458,6 +503,19 @@ FAshenSkillSlotHUDState UAshenSkillComponent::GetSlotHUDState(EAshenSkillSlot Sl
 		State.bIsActive = ActiveInst->IsInActiveDuration();
 		State.ActiveRemaining = ActiveInst->GetActiveDurationRemaining();
 		State.ActiveTotal = ActiveInst->GetActiveDurationTotal();
+	}
+
+	if (Skill->AbilityClass == UAshenGA_BattleSurge::StaticClass() && CombatComponent)
+	{
+		State.bUsesMeter = true;
+		State.MeterAlpha = CombatComponent->GetBattleSurgeMeterAlpha();
+		State.bHasEnoughResource = CombatComponent->CanActivateBattleSurge();
+		if (CombatComponent->IsBattleSurgeActive())
+		{
+			State.bIsActive = true;
+			State.ActiveRemaining = CombatComponent->GetBattleSurgeTimeRemaining();
+			State.ActiveTotal = CombatComponent->GetBattleSurgeActiveDuration();
+		}
 	}
 
 	return State;

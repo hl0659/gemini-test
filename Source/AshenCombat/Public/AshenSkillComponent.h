@@ -71,6 +71,12 @@ struct FAshenSkillSlotHUDState
 
 	UPROPERTY(BlueprintReadOnly)
 	float ActiveTotal = 0.f;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bUsesMeter = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	float MeterAlpha = 0.f;
 };
 
 /**
@@ -163,6 +169,7 @@ public:
 protected:
 	void GrantSlotAbility(EAshenSkillSlot Slot, UAshenSkillDataAsset* SkillData);
 	void ClearSlotAbility(EAshenSkillSlot Slot);
+	void SyncBattleSurgeConfig();
 	UAshenGameplayAbility* FindActiveInstanceForSlot(EAshenSkillSlot Slot) const;
 
 	UPROPERTY()

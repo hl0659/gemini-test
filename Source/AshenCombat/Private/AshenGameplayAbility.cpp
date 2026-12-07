@@ -340,6 +340,77 @@ void UAshenGA_Kick::ActivateAbility(
 }
 
 // ============================================================================
+// [E] UAshenGA_BattleSurge — Base warrior meter-driven melee surge (docs/DECISIONS.md)
+// ============================================================================
+
+UAshenGA_BattleSurge::UAshenGA_BattleSurge()
+{
+	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+}
+
+bool UAshenGA_BattleSurge::CheckCost(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!ActorInfo || !ActorInfo->AvatarActor.IsValid())
+	{
+		return false;
+	}
+	const UAshenCombatComponent* Combat = ActorInfo->AvatarActor->FindComponentByClass<UAshenCombatComponent>();
+	return Combat && Combat->CanActivateBattleSurge();
+}
+
+void UAshenGA_BattleSurge::ApplyCost(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo) const
+{
+	// Meter is consumed atomically on the server inside TryActivateBattleSurge().
+}
+
+void UAshenGA_BattleSurge::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	UAshenCombatComponent* Combat = GetAshenCombatComponent();
+	if (!Combat || !Combat->CanActivateBattleSurge())
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	const UAshenSkillDataAsset* Data = GetSkillData();
+	const float Duration = (Data && Data->EffectDuration > 0.f) ? Data->EffectDuration : 6.0f;
+	const float SpeedBonus = Data ? Data->BattleSurgeSpeedBonus : 0.25f;
+
+	if (!Combat->TryActivateBattleSurge(Duration, SpeedBonus))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	if (UAshenSkillComponent* SkillComp = GetAshenSkillComponent())
+	{
+		SkillComp->RecordSkillEvent(TEXT("BATTLE SURGE!"));
+	}
+	if (Data)
+	{
+		PlaySkillSFX(Data->SFX_Cast, 0.90f, 0.96f, 1.06f);
+	}
+
+	EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
+}
+
+// ============================================================================
 // [E] UAshenGA_OverheadStrike — Devastating Overhead Execution Cleave
 // ============================================================================
 

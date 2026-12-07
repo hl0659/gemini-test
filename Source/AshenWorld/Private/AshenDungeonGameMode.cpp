@@ -604,8 +604,8 @@ bool AAshenDungeonGameMode::CycleShrineLoadoutPreset()
 	ShowStatusBanner(
 		FString::Printf(TEXT("CAMP LOADOUT: %s"), *GetActiveLoadoutPresetName()),
 		ActiveLoadoutPresetIndex == 0
-			? TEXT("[Q] Kick  |  [E] Overhead Slam  |  [R] Fireball  |  [F] Frost Aura")
-			: TEXT("[Q] Overhead Slam  |  [E] Kick  |  [R] Fireball  |  [F] Frost Aura"),
+			? TEXT("[Q] Kick  |  [E] Battle Surge  |  [R] Fireball  |  [F] Frost Aura")
+			: TEXT("[Q] Battle Surge  |  [E] Kick  |  [R] Fireball  |  [F] Frost Aura"),
 		3.0f);
 	return true;
 }

@@ -377,7 +377,9 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		return;
 	}
 
-	const float SpeedMult = AttributeSet ? AttributeSet->GetAttackSpeedMultiplier() : 1.0f;
+	const float SpeedMult = CombatComponent
+		? CombatComponent->GetEffectiveAttackSpeedMultiplier(AttackVector != EAshenAttackVector::Kick)
+		: (AttributeSet ? AttributeSet->GetAttackSpeedMultiplier() : 1.0f);
 
 	if (NewPhase == EAshenCombatPhase::Windup)
 	{

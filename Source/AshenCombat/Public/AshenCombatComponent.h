@@ -120,6 +120,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	void InitializeCombat(UAbilitySystemComponent* InASC, UAshenAttributeSet* InAttributes);
 
@@ -182,6 +183,22 @@ public:
 
 	/** Effective windup after the single attack-speed scaling, floored so TellLeadSeconds always fits. */
 	float ComputeWindupDuration(float AuthoredWindupSeconds) const;
+
+	/** Combined attack-speed multiplier (Dexterity, plus Battle Surge when active and allowed for melee). */
+	float GetEffectiveAttackSpeedMultiplier(bool bAllowBattleSurge = true) const;
+
+	// --- Battle Surge (server-authoritative meter + timed melee surge, docs/DECISIONS.md) ---
+	void ConfigureBattleSurge(bool bEnable, float InMaxMeter = 100.f, float InGainPerEvent = 12.5f, float InDefaultDuration = 6.0f, float InDefaultSpeedBonus = 0.25f);
+	bool AddBattleSurgeMeter(float Amount);
+	bool TryActivateBattleSurge(float DurationSeconds = -1.f, float SpeedBonus = -1.f);
+	bool CanActivateBattleSurge() const;
+	bool IsBattleSurgeEnabled() const { return bBattleSurgeEnabled; }
+	bool IsBattleSurgeActive() const;
+	float GetBattleSurgeMeter() const { return BattleSurgeMeter; }
+	float GetBattleSurgeMaxMeter() const { return BattleSurgeMaxMeter; }
+	float GetBattleSurgeMeterAlpha() const;
+	float GetBattleSurgeTimeRemaining() const;
+	float GetBattleSurgeActiveDuration() const { return BattleSurgeActiveDuration; }
 
 	/** Configure honest timing + poise (enemies; player keeps defaults = legacy behaviour). */
 	void ConfigureTimingAndPoise(float InTellLeadSeconds, bool bInLightHitsFlinch, int32 InFlinchBudget, float InFlinchWindowSeconds, float InPoiseSeconds);
@@ -287,6 +304,28 @@ protected:
 
 	void NoteSelfAction();
 	bool ConsumeFlinchBudget(AActor* Attacker);
+
+	// --- Battle Surge (replicated end server time avoids per-tick dirty replication) ---
+	bool HasCombatAuthority() const;
+
+	bool bBattleSurgeEnabled = false;
+	bool bWasBattleSurgeActive = false;
+	float BattleSurgeMaxMeter = 100.f;
+	float BattleSurgeGainPerEvent = 12.5f;
+	float BattleSurgeDefaultDuration = 6.0f;
+	float BattleSurgeDefaultSpeedBonus = 0.25f;
+
+	UPROPERTY(Replicated)
+	float BattleSurgeMeter = 0.f;
+
+	UPROPERTY(Replicated)
+	float BattleSurgeEndServerTime = -1.f;
+
+	UPROPERTY(Replicated)
+	float BattleSurgeActiveDuration = 0.f;
+
+	UPROPERTY(Replicated)
+	float BattleSurgeActiveSpeedBonus = 0.25f;
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> HitActorsThisSwing;
