@@ -54,20 +54,12 @@ One one-handed sword, first person only, so the early gates test melee feel and 
   so only the first three fingers + thumb and crossguard sit in frame (pommel/pinky below bottom edge, straight wrist);
   empty left off-hand pulled back slightly less with thumb/index ridge angled up-inward. Brief off-hand brace on L1
   windup is approved before clearing out of frame during the slash.
-- **1P Combat Kinematics & Gate Thresholds (Hayden, 2026-12-07):**
-  - **1P Sword Swings (T1 + T2, Hayden 2026-12-07):** Data-driven camera-space `FAshen1PSwingPath` recipes (`HandCam`,
-    `ElbowPoleCam`, `BladeUpCam`, `BladeEdgeCam`, centripetal Catmull-Rom + shortest-arc Slerp, path-only `0.96` reach
-    clamp, zero-lag direct weights, `0.10 s` interrupt fade-out) on `FAshenComboNode` drive local 1P right-arm IK while
-    the underlying 1P clip drives torso twist + off-hand brace/clear; **T2** samples the same `FAshen1PSwingPath` from
-    deterministic `FirstPersonCameraBaseWorldLocation` for server-safe Active hit sweeps (`AAshenCharacter` ticks after
-    `CombatComponent` so visible sword and hit sweep stay on the same frame). Approved live-PIE gates (at level pitch):
-    `hand_r` tracking `<= 5.0 cm` and live rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°` (includes
-    ~7.6 cm grip socket offset). Gameplay sweep `ReachCm` may extend past visual blade tip (`165 cm` on arming sword `L1`) and varies per
-    weapon/node in data. Heavy windup hold moved to `FAshenComboNode::HeavyApexHoldSeconds`. **T3 skipped:** 1P
-    `GuardIdle` stays clean and steady; `GripTightness` squeeze-on-windup/hit parked in Polish list.
-  - **1P Kick:** Remains authored in **body-driven FK on the kicking leg** (`thigh_l → calf_l → foot_l`, knee bend
-    `<= 15°` at push/hold, planted right-leg reach `< 0.97`, `foot_dorsi_deg = -16°` — visual-only flat-sole check for
-    Hayden in PIE). Lock L1 + Kick in PIE before scaling `FAshen1PSwingPath` to L2/L3/H1–H3/Push/PushAttack/Block.
+- **1P Rig Architecture & Combat Kinematics (Hayden, 2026-12-07 — supersedes single-mesh 1P IK overlay):**
+  - **Split-Rig committed:** Owner-only camera-attached `Arms1P` component (second UE 5.9 Mutable component on `CO_Ashen_Hero_Base` merging `BaseBody + Chest + Hands + Shoulders` clipped by `SM_ClipHull_1PBodyMask` with `_A1P`-scoped tags, rendered via UE 5.9 native `EFirstPersonPrimitiveType::FirstPerson` + `FirstPersonFieldOfView`/`FirstPersonScale` to stop wall clipping) paired with the canonical full 3P body (`GetMesh()`, hiding `head` + `upperarm_l/r` for local 1P owner so looking down shows real Mutable torso/belt/legs/boots and real 3P Kick leg; unhiding for co-op teammates & external inspection cameras). Owner arm-shadow proxy deferred out of Milestone A (head shadow is already omitted; logged as a known gap).
+  - **1P Sword Motion Source & Cleanup:** No paid animation packs (stays consistent with "No asset purchases"). Next trial uses **Hayden's 1P-staged phone + broomstick video → local NVIDIA GEM-X (`tools/motion/extract_gemx_soma.py`)** retargeted onto `Arms1P` with a Blender cleanup/gate pass (derive/constrain `BladeEdge` from slash velocity during Active + anatomical wrist-angle and wrist-speed limits across Windup/Recovery/Thrusts). Runtime Two-Bone IK arm driving and spine-pitch follow will be deleted on `a16/split-rig`.
+  - **Server-Safe Hit Sweeps (T2 kept):** `FAshen1PSwingPath` stays as the camera-space sweep format (generated from the authored/retargeted clip so visuals and hit sweeps have one source of truth), sampled from deterministic `FirstPersonCameraBaseWorldLocation` (`AAshenCharacter` ticks after `CombatComponent`); gameplay `ReachCm` (`165 cm` on `L1`) stays per-weapon/node in data; Heavy windup hold uses `FAshenComboNode::HeavyApexHoldSeconds`. Approved live-PIE blade-tip vs sweep alignment gate (at level pitch): `<= 6.0°`.
+  - **1P Kick:** Stays on the **3P body legs** (`GetMesh()`, left-leg teep `1.18–1.34 m`, `-7.5°` local-only `CalcCamera` dip, `foot_dorsi_deg = -16°` flat-sole). Movement reads right in PIE; loosen robotic feel (staggered pelvis→thigh→calf→foot keys or GEM-X capture, recoil/settle instead of frozen hold, spine counter-lean).
+  - **T3 skipped:** 1P `GuardIdle` stays clean and steady; `GripTightness` squeeze-on-windup/hit parked in Polish list.
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.

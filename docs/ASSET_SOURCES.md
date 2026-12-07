@@ -26,5 +26,6 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 | `ArtSource/Exports/Anims/A15_Winner/A_John_1P_GuardIdle.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_GuardIdle` | derived | — |
 | `ArtSource/Exports/Anims/A15_Winner/A_John_1P_LightSlash_L1.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1` | derived | — |
 | `ArtSource/Exports/Anims/A15_Winner/A_John_1P_Kick.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick` | derived | — |
+| `ArtSource/Mutable/ClipHulls/SM_ClipHull_1PBodyMask.fbx` | generated | `tools/blender/build_mutable_clip_hulls.py --only SM_ClipHull_1PBodyMask` | `tools/ue5_sync_gear_catalog.py --mutable-only` → `/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PBodyMask` (Split-Rig `Arms1P`) | derived | — |
 
 All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.

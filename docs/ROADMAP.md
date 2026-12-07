@@ -88,11 +88,12 @@ slice (A3.5).
       clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
       +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
       A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
-      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked, awaiting Hayden live PIE sign-off): `LightSlash_L1` moved to
-      data-driven T1 `FAshen1PSwingPath` recipe + T2 unified server-safe hit sweep (real PIE at level pitch: `hand_r`
-      `<= 5.0 cm`, live rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°`); `Kick` push peak aligned to `0.18–0.30 s` Active
-      window (`1.317 m`), flat-forward boot sole (`foot_dorsi=-16°`, visual-only), + local-only `-7.5°` 1P camera pitch
-      dip; scale `FAshen1PSwingPath` to L2/L3/H1–H3/Push/Block after PIE sign-off.
+      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked; Hayden PIE found L1 wrist snap/off-screen recovery & stiff
+      look-down arms, Kick movement functional but robotic): Hayden committed to **Split-Rig** (`Arms1P` on camera +
+      UE 5.9 `FirstPerson` rendering + arm/head-hidden 3P look-down body + 3P Kick leg) + **GEM-X 1P-staged video**
+      motion source (no paid packs). Branch 1 (`a16/mutable-arms1p`, Checked): two-component Mutable `CO_Ashen_Hero_Base`
+      (`Body` + `Arms1P` with `SM_ClipHull_1PBodyMask` & isolated `_A1P` tags, `0/0/0` leaks armored & bare). Next:
+      `a16/split-rig` (wire `Arms1P` to camera, hide 3P `upperarm_l/r`, delete runtime arm IK) + Hayden's GEM-X test clips.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p)
+
+Status: Checked (Blender clip-hull audit + UE 5.9 Mutable two-component rebuild + build + 26/26 logic + 5/5 real DX12 PIE render + repo checks passed; no gameplay/camera visual changes yet — awaiting `a16/split-rig` wiring)
+
+Changed:
+- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/ASSET_SOURCES.md`: recorded Hayden's 2026-12-07 commitment to Split-Rig (`Arms1P` + arm/head-hidden 3P look-down body + 3P Kick), GEM-X 1P-staged video motion source (no paid packs), and `SM_ClipHull_1PBodyMask.fbx` source.
+- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`: added watertight 28-tri stepped-prism `SM_ClipHull_1PBodyMask` (`x_upper=±31.2 cm`, `x_lower=±31.5 cm`, `y=±34 cm`, `z=[-15,215] cm`) with BVHTree torso/forearm audit (`100%` clipped/kept across `BaseBody`, `Gambeson`, `Gloves`), `--only` flag, and `--mutable-only` rebuild mode.
+- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Content/Art/Gear/Mutable/{CO_Ashen_Hero_Base,ClipHulls/SM_ClipHull_1PBodyMask}.uasset`: added second UE 5.9 Mutable component `"Arms1P"` merging `BaseBody + Chest + Hands + Shoulders` with isolated `_A1P` + `Arms1P_Mask` tags, root always-active `SM_ClipHull_1PBodyMask` modifier, and `_A1P` copies of gear-vs-skin/sleeve clip modifiers (`0.040 s` compile).
+- `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`: added `RegisterFirstPersonArmsMesh()` + optional 3rd param on `InitializeForBodyMesh()` binding a second `UCustomizableSkeletalComponent("Arms1P")` to the shared `MutableInstance`, `EnsurePostProcessAnimBP` swap tracking on `Arms1P`, and `-NullRHI` fallback slots inheriting `OnlyOwnerSee`/`FirstPersonPrimitiveType`.
+- Flagged Rule-5 test commit: added NullRHI `Arms1P` fallback assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
+
+Checked (command → result):
+- `blender --background --python-exit-code 1 --python tools/blender/build_mutable_clip_hulls.py -- --only SM_ClipHull_1PBodyMask` → `tris=28 non_manifold_edges=0`; `BaseBody` `11721/11721 (100.0%)` clipped / `12118/12118 (100.0%)` kept; `Gambeson` `4531/4531 (100.0%)` / `936/936 (100.0%)`; `Gloves` `10636/10636 (100.0%)` kept.
+- `UnrealEditor-Cmd ... -ExecutePythonScript=.../tools/ue5_sync_gear_catalog.py --mutable-only` → `MUTABLE_BUILD_RESULT: state=2 compiled=1 saved=1`, `GEAR_CATALOG_SYNC_SUMMARY={"dt_ok": true, "mut_ok": true, "co_compiled": true}`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS`, Render `5/5 PASS` (`FPS=76.1, Moved=151.6cm, Mutable=True`; `MUTABLE_ARMS1P_AUDIT`: `Body_4` 40062 verts / 8 mats, `Arms1P_4` armored 19081 verts / 3 mats `leaks=0/0/0 pp_abp=1`, `Arms1P_5` bare 14650 verts / 1 mat `leaks=0/0/0`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK` (`31 listed tests`, `0 problems`, `9/9` planted violations caught).
+
+Not checked:
+- Live gameplay 1P camera attachment, `FirstPersonPrimitiveType` TSR/motion-blur behavior, and hiding `upperarm_l/r` on `GetMesh()` (deferred by design to next branch `a16/split-rig`); `Shoulders` group on `Arms1P` (no shoulder armor row in `GearCatalog.json` yet); bright PBR close-up lighting on `Saved/QA/MutableArms1P/arms1p_{armored,bare}.png` (studio lights at `Z=1800` rendered silhouette-dark against `L_DungeonGym` exposure; mesh vertex audit verified geometry).
+
+Known problems / still broken:
+- `a16/mutable-arms1p` does not attach `Arms1P` to `AAshenCharacter` yet (zero gameplay change until `a16/split-rig`); `Arms1P` studio audit PNGs are under-exposed silhouettes.
+
+Needs from Hayden:
+- Rule-5 sign-off on the flagged test commit (`AshenPIE.MutableArms1PVerification` + `Step3MutableEquipmentScabbardAndClearance` fallback checks); when home from work, 2-minute phone+broomstick `L1` + `Kick` test video in `ArtSource/Motion/hayden_gemx/`.
+
+Next step:
+- Claude cold review on `a16/mutable-arms1p`, then start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
+
+---
+
 ## 2026-12-07 — Gemini — A1.5 T1/T2 1P SwingPath (L1) + Active-aligned flat-sole Kick & 7.5° dip   (branch: a15/1p-motion-pass, commits: a8e0d94..HEAD)
 
 Status: Checked (Blender FK Kick + UE 5.9 import + build + 26/26 logic + 4/4 real DX12 PIE render + 5s PIE MP4 + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
@@ -61,34 +92,3 @@ Needs from Hayden:
 
 Next step:
 - Return to Milestone A (`A1.5` 1P animation pass + `a0/lookdown-collar` / `a3/gore-hitbone` PIE sign-off).
-
----
-
-## 2026-12-07 — Gemini + Claude — Overnight queue merges & Hayden design calls   (branch: main, merges: 6 branches)
-
-Status: Checked (all 6 Hayden-approved branches merged to `main`, `tools/run_pie_verify.ps1` retired, `AshenPIE.VisualHarnessTier1` added to `tools/expected_render_tests.txt`, full integrated `-All` + Python/PowerShell self-tests green; visual branches `a0/lookdown-collar`, `a3/gore-hitbone`, `a15/1p-anim-bakeoff`, `a15/review-followups` held unmerged for live PIE / 1P anim pass)
-
-Changed:
-- Merged Hayden-approved branches: `docs/overnight-notes`, `fix/ai-combo-flake` (deterministic `FRandomStream` duel AI), `infra/logic-render-split` (`run_checks.ps1 -Logic/-Render/-All` + `CheckVerify.ps1` + `test_run_checks.ps1` + dual-manifest `check_repo.py`), `a2/combat-director` (`docs/research/RPG_PARTY_AI_DESIGN.md` + server-only `UAshenCombatDirectorSubsystem` + `UAshenEnemyArchetype` + 120 s soak test, unwired), `b1/dungeon-mission-graph` (`tools/dungeon/mission_graph.py` + `test_mission_graph.py`), and `infra/visual-harness-tier1` (`Config/QA/visual_harness_presets.json`, `AshenPIE.VisualHarnessTier1`, `tools/visual_harness.py`, `tools/test_visual_harness.py`).
-- Retired `tools/run_pie_verify.ps1` (Hayden-approved 2026-12-07) and added `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` (`3/3` render gates).
-- `docs/DECISIONS.md` & `docs/ROADMAP.md` & `docs/CODEBASE_MAP.md`: logged Hayden's 2026-12-07 calls (RPG Party AI `SquadBudget` + off-screen audio/windup + shared scaled co-op encounter budget + broken goblin 50/50 coin flip; full head/limb dismemberment with explicit hit bone winning over Overhead; dual progression+shortcut lever-gates; A1.5 slash cock-back & 1P kick visibility; well-lit visual harness test room; ticked Infra #2).
-
-Checked (command → result):
-- `.\tools\test_run_checks.ps1` → `[RUN_CHECKS_SELFTEST] OK - 6/6 planted failures caught, 2/2 manifests valid`
-- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
-- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 10/10 planted defects caught, 500/500 seeds valid`
-- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 9/9 checks passed`
-- `python tools/check_repo.py` → `[CHECK_REPO] OK` (0 problems)
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `25/25 PASS`, Render `3/3 PASS`
-
-Not checked:
-- Held visual/PIE branches (`a0/lookdown-collar`, `a3/gore-hitbone`, `a15/1p-anim-bakeoff`, `a15/review-followups`) not merged yet; well-lit test room preset for Visual Harness not yet authored; real `NM_Client` multiplayer replication for `UAshenCombatDirectorSubsystem`.
-
-Known problems / still broken:
-- `a15/1p-anim-bakeoff` needs 1P animation pass (slash cock-back anticipation + longer arc, 1P kick raised into view, left-hand + wider motion); `VisualHarnessTier1` needs well-lit test room presets; `a3/gore-hitbone` needs explicit-hit-bone-wins tweak + bare-head/limb severing in A3.
-
-Needs from Hayden:
-- Pick next focus: 1P animation pass on `a15/1p-anim-bakeoff` or live PIE pass on `a0/lookdown-collar` / `a3/gore-hitbone`.
-
-Next step:
-- Continue Milestone A true next steps (A1.5 1P animation pass + A0/A3 PIE sign-off).
