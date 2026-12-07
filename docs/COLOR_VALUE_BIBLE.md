@@ -7,7 +7,7 @@
 
 ## Visual Thesis: One World, Two Moods, Shared DNA
 
-Floor 1 is a **grounded photorealistic dark-fantasy highland frontier** (*Elden Ring: Limgrave* × *Skyrim* × *Demon's Souls* × *Vermintide 2*): windswept slate-and-heather highlands dotted with warm timber-and-stone settlements hugging the dark monolith, plunging downward into cold, damp, torchlit subterranean vaults.
+Floor 1 is a **grounded photorealistic fantasy highland frontier** (*Elden Ring: Limgrave* × *Skyrim* × *Demon's Souls* × *Vermintide 2*): windswept slate-and-heather highlands dotted with warm timber-and-stone settlements hugging the central monolith, plunging downward into cold, damp, torchlit subterranean vaults.
 
 Rather than tinting assets differently per map (which breaks visual cohesion whenever a player walks from a sunlit village into a crypt), Ashen Spire separates art direction into **two strict layers**:
 

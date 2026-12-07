@@ -90,7 +90,7 @@ A class specialization (for example Knight or Duelist for the warrior) is an add
 - **Not permanent:** classes and specializations swap for free at any safe area (camp, home). No one is locked into one specialization; a thousand-hour game on one world needs that freedom.
 - **The shield is core to the Knight**, not to the base warrior.
 - **Mages don't specialize;** they grow through essences.
-- **Training on dummies is allowed.** The "no dummy-grinding" line in DESIGN_BIBLE.md is wrong and should be removed.
+- **Training on dummies is allowed.** (The old "no dummy-grinding" line in `DESIGN_BIBLE.md` has been removed.)
 
 ### Census and retirement
 

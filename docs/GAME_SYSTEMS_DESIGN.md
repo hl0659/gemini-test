@@ -40,7 +40,7 @@ A living-world system earns its place only if it produces moments the player can
 3. **Cheap when nobody is looking.** Detail scales with distance from the player. Far-away floors run as numbers in a table.
 4. **One information system serves everything.** Crime news, prices, rumors and guild news all travel the same way: carried by people, at the speed of people.
 5. **Same rules for the player and NPCs wherever possible.** A player-led guild runs on the same simulation as an NPC guild. Reputation, succession and influence use the same formulas for everyone.
-6. **No fast travel across a floor.** This is load-bearing. It is why information, trade and crime have geography.
+6. **Fast travel across a floor (working direction / maybe):** Leaning against ubiquitous fast-travel across a floor so information, trade, and crime have geography — not locked as a hard constraint.
 7. **Neutral by default.** Guilds, factions and rivals start neutral. Hostility comes from something that happened in the world, not from a faction label.
 8. **Tunable by running the world without the player.** The simulation stays separable from rendering so it can be run headless for years of game time and tuned on distributions (see Living world simulation architecture).
 
@@ -231,10 +231,10 @@ Other climbers are persistent, fully fleshed named people who live, climb, feud 
 - Form and act on feuds, alliances and grudges with each other and with the player.
 - Show up in the player's path through schedules, contracts, dungeons and guild business, not only scripted encounters.
 
-### Class absorption
+### Class & specialization acquisition
 
-- Only the player absorbs classes, by killing a climber who holds one (see World premise constraints).
-- Every absorption permanently removes a named person from the world.
+- Specializations/classes are acquired via three routes: **killing a carrier** (absorbing their piece), being **granted a copy by a master**, or **finding a piece in rare dungeons** (see `docs/SCOPE_DECISIONS.md`).
+- When the player uses the kill route, that absorption permanently removes a named person from the world.
 - New Awakening cohorts each Cycle refill the pool.
 
 ## Factions, influence and reputation

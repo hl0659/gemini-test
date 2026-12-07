@@ -62,11 +62,10 @@
   - **Lived-In Floor Scale & Housing/Builder:** Players should be able to spend days of real playtime living on Floor 1 alone—buying a home in town (or using a lightweight modular snap **camp/home builder** built atop our modular architecture kits), preparing at home, and making genuine physical treks out into the wilds to hunt overworld beasties or delve outer dungeons before ever feeling forced to push upward.
   - **Punishment & Recovery:** Dying inflicts a **temporary loss of physical stats** (lossy rollback). Returning to the death spot reclaims your **fragmented soul**, granting a buff that lets you earn those lost stat points back much faster.
 - **Class & Specialization Acquisition (3 Routes, per `docs/SCOPE_DECISIONS.md`):**
-  - Specializations are additions to the soul and can be acquired three ways: **killing a carrier** and absorbing their piece, being **granted a copy by a master** (who retired to Floor 1), or **finding a piece in rare dungeons**. Killing a rival climber remains a ruthless option, not the sole gate.
-- **Unified Magic, Spellcrafting & Archetype Casters:**
-  - **Body Wiring:** Pure Martial builds aren't wired for magic; a Caster Subclass cracks the door open; a Caster Main opens it wide; Caster Main + Caster Subclass blows it off the hinges.
-  - **Archetype Split:** Caster classes split by *how* they wield magic (e.g., **Pure Mage** vs. **Battlemage**) atop one unified spell system rather than narrow elemental silos.
-  - **Channel-to-Cast Input:** A magic slot (`Q`/`E`/`R`) channels a prepared school/grimoire through your hands/weapon while `LMB`/`RMB`/gestures cast varied learned or custom-crafted spells—delivering mage versatility without MMO hotbar bloat.
+  - Specializations are additions to the soul and can be acquired three ways: **killing a carrier** and absorbing their piece, being **granted a copy by a master** (who retired to Floor 1), or **finding a piece in rare dungeons**.
+- **Unified Magic & Six Essences (per `docs/SCOPE_DECISIONS.md`):**
+  - **Open-Handed Channeling:** Mages cast open-handed through six essences (Fire, Frost, Lightning, Force, Life, Death) and grow by discovering and practicing essences rather than through specializations.
+  - **Multiclassing:** Martial + Mage multiclassing channels one essence on `R` and fuses it on `F`; Mage + Mage channels essences on `Q`/`E`/`R` and fuses the last two on `F`.
   - **World-Driven Essence Ranks (`D → S`) & Shapes:** Every Essence (Fire, Frost, Lightning, Force, Space, etc.) scales up to `S-Rank` via teachers, guilds, and **biome breakthroughs** (e.g., harnessing a Volcanic Floor's caldera heart for `A/S-Rank` Fire). **S-Rank pinnacles** are acquired only through deep exploration or extraordinary barter/trade with elite climbers. **Delivery Shapes** unlock via overall Spellcasting proficiency/level.
   - **Systemic Verticality:** Broad Morrowind-style permissiveness for magic mobility (levitation, jump, blink) and martial traversal (climbing, mantling, grappling), with rare diegetic wards only where narratively justified.
 - **Society & Guilds:**

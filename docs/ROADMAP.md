@@ -75,8 +75,9 @@ slice (A3.5).
       by eye in Blender around the real sword mesh, layered onto the finger bones; socket placed by eye in the posed
       hand; `GetFingerCurlProfile` curl table deleted (plan: `SCOPE_DECISIONS.md` "The grip fix"). Free off-hand:
       loose fist near the chest in guard, out of frame during swings. Live PIE sign-off.
-      Already Checked and kept: forearm twist under Mutable, `A_John_Combat_*` wiring + root-lock, grip measurement,
-      1P view layer (`FAshen1PGuardPose`; its number tuning is past the two-attempt cap, A1.5 replaces it in 1P).
+      Already Checked and kept: forearm twist under Mutable, `A_John_Combat_*` wiring + root-lock, grip measurement;
+      1P view layer (`FAshen1PGuardPose`) lives on `claude/scope-cut-milestone-a` (pending merge; its number tuning is
+      past the two-attempt cap, A1.5 replaces it in 1P).
       Parked with the shield: shield grip, the shield 1 cm self-test failure (-0.8 mm baseline).
       **Known bug (Hayden PIE 2026-12-06):** looking down with weapons drawn puts the camera inside the gambeson
       collar/chest. Fix in the 1P view layer: camera near-clip/forward offset or local-viewer-only collar/neck

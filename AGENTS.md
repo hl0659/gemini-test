@@ -2,8 +2,7 @@
 
 ### Roles
 - **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
-  credits, shipping new player-visible assets to `main`, tie-breaks between agents. Nothing visual is "done" until
-  Hayden says so in live PIE.
+  credits, tie-breaks between agents. Nothing visual is "done" until Hayden says so in live PIE.
 - **Builder** — the agent doing a task. Writes code, runs checks, captures evidence, writes the devlog entry.
 - **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini act as peer engineers under one
   hub (`CLAUDE.md`, `tools/peer_claude.ps1`, `.agents/skills/peer-claude/SKILL.md`), consulting on design/pitfalls
