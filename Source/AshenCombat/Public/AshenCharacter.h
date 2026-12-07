@@ -72,7 +72,6 @@ public:
 
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
-	UStaticMeshComponent* GetShieldMeshComp() const { return ShieldMeshComp; }
 
 	/** Computes grounded body turn rate (deg/sec) scaled by GAS Agility (Level 1 AGI=10 -> ~200 deg/s). */
 	UFUNCTION(BlueprintPure, Category = "Movement|TurnWeight")
@@ -147,10 +146,6 @@ protected:
 	/** Primary weapon mesh attached directly to GetMesh() canonical weapon_r_socket at 1:1 scale. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
-
-	/** Offhand shield mesh attached directly to GetMesh() canonical shield_hand_l_socket at 1:1 scale. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
-	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -309,7 +304,7 @@ protected:
 	float WalkBobPhase = 0.f;
 	int32 LastFootstepHalfCycle = 0;
 
-	// Strafe banking, sprint tuck, landing dip, shield bash punch & dodge feel
+	// Strafe banking, sprint tuck, landing dip, push punch & dodge feel
 	float SmoothedStrafeBank = 0.f;
 	float SprintTuckAlpha = 0.f;
 	float LandingDipZ = 0.f;
@@ -332,7 +327,6 @@ protected:
 	float CameraPunchPitch = 0.f;
 	float CameraPunchRoll = 0.f;
 	float BlockBlendAlpha = 0.f;
-	float SkillShieldBraceAlpha = 0.f;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
 };

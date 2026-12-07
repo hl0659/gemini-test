@@ -80,18 +80,12 @@ AAshenCharacter::AAshenCharacter()
 	FullBodyHeadMeshComp->SetOwnerNoSee(false);
 	FullBodyHeadMeshComp->SetVisibility(false);
 
-	// Primary Weapon & Offhand Shield attached directly to John's canonical sockets at 1:1 scale
+	// Primary weapon attached directly to John's canonical sockets at 1:1 scale
 	WeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMeshComp"));
 	WeaponMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComp->SetCastShadow(true);
 	WeaponMeshComp->SetVisibility(false);
-
-	ShieldMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldMeshComp"));
-	ShieldMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
-	ShieldMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ShieldMeshComp->SetCastShadow(true);
-	ShieldMeshComp->SetVisibility(false);
 
 	// GAS AbilitySystemComponent + 10-Stat AttributeSet
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -284,8 +278,8 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 
 void AAshenCharacter::ConfigurePlayerWeapon()
 {
-	// Milestone A player loadout: arming sword, free off-hand, no shield (docs/SCOPE_DECISIONS.md).
-	// Enemies keep the UWeaponDataAsset defaults (longsword + heater shield).
+	// Milestone A player loadout: arming sword, free off-hand (docs/SCOPE_DECISIONS.md).
+	// Enemies keep the UWeaponDataAsset defaults (longsword).
 	UWeaponDataAsset* Weapon = CombatComponent ? const_cast<UWeaponDataAsset*>(CombatComponent->GetEquippedWeapon()) : nullptr;
 	if (!Weapon)
 	{
@@ -300,8 +294,6 @@ void AAshenCharacter::ConfigurePlayerWeapon()
 	}
 	Weapon->WeaponDisplayName = FText::FromString(TEXT("Arming Sword"));
 	Weapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_ArmingSword_01.SM_Weapon_ArmingSword_01")));
-	Weapon->OffhandShieldMesh.Reset();
-	Weapon->bHasOffhandShield = false;
 }
 
 void AAshenCharacter::RefreshWeaponVisuals()
@@ -345,35 +337,6 @@ void AAshenCharacter::RefreshWeaponVisuals()
 			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
 		}
 	}
-
-	if (ShieldMeshComp)
-	{
-		if (Weapon->bHasOffhandShield)
-		{
-			if (UStaticMesh* ShieldMesh = Weapon->OffhandShieldMesh.LoadSynchronous())
-			{
-				if (!BodyMesh->DoesSocketExist(TEXT("shield_hand_l_socket")))
-				{
-					UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: Missing required socket 'shield_hand_l_socket' on %s. Run tools/ue5_apply_socket_contract.py."), *GetNameSafe(BodyMesh->GetSkeletalMeshAsset()));
-					ShieldMeshComp->SetStaticMesh(nullptr);
-					ShieldMeshComp->SetVisibility(false);
-				}
-				else
-				{
-					ShieldMeshComp->SetStaticMesh(ShieldMesh);
-					ShieldMeshComp->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("shield_hand_l_socket"));
-					ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-					ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-					ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
-				}
-			}
-		}
-		else
-		{
-			ShieldMeshComp->SetStaticMesh(nullptr);
-			ShieldMeshComp->SetVisibility(false);
-		}
-	}
 }
 
 void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector)
@@ -392,14 +355,14 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 	const FAshenComboNode* ActiveNode = CombatComponent->GetActiveComboNode();
 	const float WeightScale = ActiveNode ? ActiveNode->ProceduralWeightScale : 1.0f;
 
-	// Directional camera torque & shield bash punch work even if skeletal arms aren't present
+	// Directional camera torque & push punch work even if skeletal arms aren't present
 	if (NewPhase == EAshenCombatPhase::Active)
 	{
 		if (AttackVector == EAshenAttackVector::SlashRight)      { CameraPunchRoll = +2.8f * WeightScale; CameraPunchPitch = -0.8f * WeightScale; }
 		else if (AttackVector == EAshenAttackVector::SlashLeft)  { CameraPunchRoll = -2.8f * WeightScale; CameraPunchPitch = -0.8f * WeightScale; }
 		else if (AttackVector == EAshenAttackVector::Overhead)   { CameraPunchPitch = -3.8f * WeightScale; }
 		else if (AttackVector == EAshenAttackVector::Thrust)     { CameraPunchPitch = -1.5f * WeightScale; CameraPunchRoll = +0.9f * WeightScale; }
-		else if (AttackVector == EAshenAttackVector::ShieldBash)
+		else if (AttackVector == EAshenAttackVector::Push)
 		{
 			BashPunchAlpha = 1.0f;
 			CameraPunchPitch = -2.6f * WeightScale;
@@ -434,7 +397,7 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			case EAshenAttackVector::SlashLeft:  AnimToPlay = Weapon->AnimSlashLeft.LoadSynchronous(); break;
 			case EAshenAttackVector::Thrust:     AnimToPlay = Weapon->AnimThrust.LoadSynchronous(); break;
 			case EAshenAttackVector::Overhead:   AnimToPlay = Weapon->AnimOverhead.LoadSynchronous(); break;
-			case EAshenAttackVector::ShieldBash: AnimToPlay = Weapon->AnimShieldBash.LoadSynchronous() ? Weapon->AnimShieldBash.LoadSynchronous() : Weapon->AnimParrySnap.LoadSynchronous(); break;
+			case EAshenAttackVector::Push:       AnimToPlay = Weapon->AnimPush.LoadSynchronous() ? Weapon->AnimPush.LoadSynchronous() : Weapon->AnimParrySnap.LoadSynchronous(); break;
 			default: break;
 			}
 			const FAshenAttackProfile& Prof = Weapon->GetAttackProfile(AttackVector);
@@ -631,11 +594,7 @@ void AAshenCharacter::Tick(float DeltaTime)
 		const bool bBlockingSkill = SkillComponent && SkillComponent->IsAnyBlockingSkillActive();
 		const bool bCanSprint = bIsSprinting && LastMoveInput.Y > 0.2f && !bBlockingSkill && (!CombatComponent || CombatComponent->GetPhase() == EAshenCombatPhase::Idle);
 		float TargetSpeed = WalkSpeed;
-		if (SkillPres.bShieldCharging)
-		{
-			TargetSpeed = 220.f;
-		}
-		else if (SkillPres.bOverheadWindingUp)
+		if (SkillPres.bOverheadWindingUp)
 		{
 			TargetSpeed = 235.f;
 		}
@@ -812,7 +771,7 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 	const float BobY = FMath::Cos(WalkBobPhase) * (MoveNorm * 0.92f) * BobScale;
 	const float BobZ = -FMath::Abs(FMath::Sin(WalkBobPhase)) * (MoveNorm * 0.95f) * BobScale;
 
-	// 4. Strafe Banking, Real Sprint Weapon Tuck, Dodge Bank & Shield Bash Forward Punch
+	// 4. Strafe Banking, Real Sprint Weapon Tuck, Dodge Bank & Push Forward Punch
 	const float TargetStrafe = FMath::Clamp(LastMoveInput.X, -1.f, 1.f) * (bGrounded ? 1.f : 0.35f);
 	SmoothedStrafeBank = FMath::FInterpTo(SmoothedStrafeBank, TargetStrafe, ClampedDt, 9.5f);
 
@@ -896,15 +855,7 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 	if (FirstPersonCamera)
 	{
 		float SkillFOV = 0.f;
-		if (SkillPres.bShieldRamming)
-		{
-			SkillFOV = +7.5f;
-		}
-		else if (SkillPres.bShieldCharging)
-		{
-			SkillFOV = -4.5f * SkillPres.ShieldChargeAlpha;
-		}
-		else if (SkillPres.bOverheadWindingUp)
+		if (SkillPres.bOverheadWindingUp)
 		{
 			SkillFOV = -5.2f * OverheadRaise;
 		}
@@ -1225,7 +1176,7 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 			1.0f);
 	}
 
-	// Weapon/shield attachment happens in RefreshWeaponVisuals (from the equipped UWeaponDataAsset), called after this.
+	// Weapon attachment happens in RefreshWeaponVisuals (from the equipped UWeaponDataAsset), called after this.
 
 	// Initialize shared UE 5.9 Mutable + Physical Forma Hip Scabbard Equipment
 	if (EquipmentComponent)
@@ -1323,10 +1274,6 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 	if (WeaponMeshComp)
 	{
 		WeaponMeshComp->SetVisibility(bArmedNow && WeaponMeshComp->GetStaticMesh() != nullptr, false);
-	}
-	if (ShieldMeshComp)
-	{
-		ShieldMeshComp->SetVisibility(bArmedNow && ShieldMeshComp->GetStaticMesh() != nullptr, false);
 	}
 
 	if (USkeletalMeshComponent* BodyMesh = GetMesh())
@@ -1443,7 +1390,7 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 
 				BodyMesh->SetRelativeRotation(FRotator(0.f, -90.f + BodyRootYawOffset, 0.f));
 
-				// Switch standing idle between armed Sword & Shield guard vs unarmed relaxed stand
+				// Switch standing idle between armed sword guard vs unarmed relaxed stand
 				const bool bUseArmedBodyIdle = bArmedNow;
 				if (FullBodyArmedIdleAnim && (bUseArmedBodyIdle != bLastFullBodyArmedIdle))
 				{
@@ -1468,7 +1415,7 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				const UWeaponDataAsset* Weapon0 = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
 				const bool bInActiveCombat = CombatComponent && (CombatComponent->GetPhase() != EAshenCombatPhase::Idle || CombatComponent->IsBlocking());
 				const EAshenHandPose LeftPose  = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen)
-					: ((Weapon0 && Weapon0->bHasOffhandShield) ? EAshenHandPose::ShieldGrip : EAshenHandPose::OffhandReady);
+					: EAshenHandPose::OffhandReady;
 				const EAshenHandPose RightPose = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen) : EAshenHandPose::SwordGrip;
 				BodyAnim->SetHandPoses(LeftPose, RightPose, 1.0f);
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
@@ -1567,7 +1514,7 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					ViewLayer.LeftTargetCS  = CamToCS.TransformPosition(LeftTargetCam);
 					ViewLayer.LeftPoleCS    = CamToCS.TransformPosition(Guard.LeftElbowPoleCamCm);
 
-					// Solve exact CS hand rotations from socket_contract.json local transforms so blade & shield face camera targets with zero Euler guesswork
+					// Solve exact CS hand rotations from socket_contract.json local transforms so the blade faces camera targets with zero Euler guesswork
 					if (const USkeletalMeshSocket* WeapSock = BodyMesh->GetSocketByName(TEXT("weapon_r_socket")))
 					{
 						const FVector BladeUpCS   = CamToCS.TransformVectorNoScale(Guard.RightBladeUpCam).GetSafeNormal();
@@ -1581,23 +1528,7 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 						}
 					}
 
-					// Free off-hand (no shield): no shield-facing rotation; the hand keeps its animated rotation.
-					const USkeletalMeshSocket* ShieldSock = Weapon->bHasOffhandShield ? BodyMesh->GetSocketByName(TEXT("shield_hand_l_socket")) : nullptr;
-					if (ShieldSock)
-					{
-						const FVector ShieldUpCam    = bUseBlockPose ? Guard.LeftShieldBlockUpCam    : Guard.LeftShieldUpCam;
-						const FVector ShieldFrontCam = bUseBlockPose ? Guard.LeftShieldBlockFrontCam : Guard.LeftShieldFrontCam;
-						const FVector ShieldUpCS     = CamToCS.TransformVectorNoScale(ShieldUpCam).GetSafeNormal();
-						const FVector ShieldFrontCS  = CamToCS.TransformVectorNoScale(ShieldFrontCam).GetSafeNormal();
-						if (!ShieldUpCS.IsNearlyZero() && !ShieldFrontCS.IsNearlyZero())
-						{
-							// socket_contract.json: shield_hand_l_socket +Z = crown/top, -Y = front face -> +Y = -front face
-							const FQuat DesiredShieldCS = FRotationMatrix::MakeFromZY(ShieldUpCS, -ShieldFrontCS).ToQuat();
-							const FQuat ShieldLocalRot  = ShieldSock->GetSocketLocalTransform().GetRotation();
-							ViewLayer.DesiredLeftHandCSRot = (DesiredShieldCS * ShieldLocalRot.Inverse()).GetNormalized();
-							ViewLayer.bApplyLeftHandRot = true;
-						}
-					}
+					// Free off-hand: no rotation target; the hand keeps its animated rotation.
 				}
 				BodyAnim->SetFirstPersonViewLayer(ViewLayer, bForceImmediate);
 			}

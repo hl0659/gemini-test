@@ -46,7 +46,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAshenEnemyDefeatedEvent, class AAshenEnemyC
 /**
  * Milestone 1 Combat Gauntlet Enemy Archetype #1: Humanoid Gothic Swordsman.
  * Driven by GAS (UAshenAttributeSet), shared UAshenCombatComponent (directional
- * Slash/Thrust/Overhead, Shield Block, Parry/Clash, Kick Guard-Break), 10 60 FPS
+ * Slash/Thrust/Overhead, Weapon Block, Parry/Clash, Kick Guard-Break), 10 60 FPS
  * Skeletal Animations, directional hit-reacts, Posture Break riposte window,
  * and lethal Physics Asset Ragdoll + clean Head/Sword-Arm Dismemberment!
  */
@@ -173,9 +173,6 @@ protected:
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
-	TObjectPtr<UStaticMeshComponent> ShieldMeshComp;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<UStaticMeshComponent> HeadAccessoryMeshComp;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
@@ -224,7 +221,6 @@ protected:
 	float BaseMoveSpeed = 300.f;
 	float NaturalWalkSpeedCmS = 165.f;
 	float KnockdownResistanceThreshold = 460.f;
-	bool bEquipShield = true;
 	bool bHyperArmorAttacks = false;
 	bool bUseDungeonLOSAggro = false;
 	int32 AshShardReward = 25;

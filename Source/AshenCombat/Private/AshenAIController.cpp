@@ -151,7 +151,7 @@ FVector AAshenAIController::ApplyObstacleAvoidance(const AAshenEnemyCharacter* S
 
 void AAshenAIController::NotifyBlockedPlayerHit()
 {
-	// Capable duelists counter-slash right off a successful shield block instead of standing passively!
+	// Capable duelists counter-slash right off a successful block instead of standing passively!
 	if (DuelState == EAshenDuelAIState::GuardBlock)
 	{
 		bPendingBlockCounter = true;
@@ -433,7 +433,7 @@ void AAshenAIController::Tick(float DeltaTime)
 		FaceTargetSmoothly(PlayerKnight, DeltaTime);
 	}
 
-	// Reactive Shield Guard: rolled once per player windup, fires after a human-like delay (A1), only when facing the
+	// Reactive Guard: rolled once per player windup, fires after a human-like delay (A1), only when facing the
 	// player. Each recent flinch adds PressureBlockChancePerFlinch, so enemies learn to block a combo they're eating.
 	const UAshenCombatComponent* PlayerCombat = PlayerKnight->GetCombatComponent();
 	const bool bPlayerSwinging = PlayerCombat
@@ -474,7 +474,7 @@ void AAshenAIController::Tick(float DeltaTime)
 		{
 			PendingReactiveBlockTimer = 0.f;
 			// Under pressure (recently flinched) also raise the guard while the player is recovering mid-combo, so the
-			// next light in the chain meets a shield instead of re-flinching us.
+			// next light in the chain meets a raised guard instead of re-flinching us.
 			const bool bPlayerChaining = PlayerCombat && PlayerCombat->GetPhase() == EAshenCombatPhase::Recovery
 				&& EnemyCombat->GetRecentFlinchCount() > 0;
 			if ((bPlayerSwinging || bPlayerChaining) && EnemyCombat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber())
@@ -771,7 +771,7 @@ void AAshenAIController::Tick(float DeltaTime)
 			EnemyCombat->StopBlock();
 			if (bPendingBlockCounter && Dist <= MaxAttackRangeCm + 30.f)
 			{
-				// Punish mindless shield-spam with an immediate counter-slash!
+				// Punish mindless attack-spam into the guard with an immediate counter-slash!
 				AttackCooldown = 0.f;
 				BeginPlannedAttack(Enemy, EnemyCombat);
 			}

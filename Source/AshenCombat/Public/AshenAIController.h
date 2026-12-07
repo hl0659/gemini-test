@@ -29,7 +29,7 @@ enum class EAshenDuelAIState : uint8
  * Tactical Medieval Swordsman AI Controller for L_CombatGauntlet.
  * Attaches UE 5.8 UStateTreeAIComponent (ready for StateTree asset overrides) and
  * executes a wave-escalating duelist combat brain: spacing, footwork circling,
- * deterministic reactive Shield Block against player windups, multi-hit combos,
+ * deterministic reactive Block against player windups, multi-hit combos,
  * readable feints, fair parryable tells, and riposte punish windows.
  */
 UCLASS()

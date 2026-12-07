@@ -61,7 +61,7 @@ TArray<FAshenDuelWaveConfig> UAshenDuelWaveDataAsset::CreateDefaultWaves()
 		Wave2.WaveNumber = 2;
 		Wave2.WaveTitle = TEXT("IRON SWORDSMAN");
 		Wave2.EnemyDisplayName = TEXT("WAVE 2: IRON SWORDSMAN");
-		Wave2.TacticalHint = TEXT("2-hit combos & reactive shield blocks. Shield Push (RMB+LMB) or Push-Attack pierces guard!");
+		Wave2.TacticalHint = TEXT("2-hit combos & reactive blocks. Push (RMB+LMB) or Kick [Q] bashes the guard open!");
 
 		Wave2.MaxHealth = 260.f;
 		Wave2.MaxPosture = 95.f;

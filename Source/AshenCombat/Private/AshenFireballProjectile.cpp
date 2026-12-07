@@ -266,7 +266,7 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 			BlastInfo.HitstopSeconds = 0.045f;
 			BlastInfo.bIsHeavy = true;
 			BlastInfo.bBreaksGuard = false;
-			BlastInfo.bIgnoresShield = true; // Fireball splash wraps around shields!
+			BlastInfo.bUnblockable = true; // Fireball splash wraps around a raised guard!
 			BlastInfo.bIsMagical = true;
 			BlastInfo.bCanKnockdownRagdoll = true;
 			BlastInfo.HitLocation = ImpactLocation;

@@ -13,7 +13,7 @@ class UNiagaraSystem;
 
 /**
  * Real Chaos-physics destructible dungeon prop (e.g., damp iron-bound wooden supply crate).
- * Simulates physical stacking, player bumps, melee sword/shield-bash impulses, and shatters
+ * Simulates physical stacking, player bumps, melee sword/push/kick impulses, and shatters
  * into sculpted physical splinter debris chunks along the strike direction when broken.
  */
 UCLASS(Blueprintable)
@@ -26,7 +26,7 @@ public:
 
 	virtual void BeginPlay() override;
 
-	/** Applies melee, shield-bash, or spell-blast physical impulse and damage. Returns true if this hit shattered the prop. */
+	/** Applies melee, push/kick, or spell-blast physical impulse and damage. Returns true if this hit shattered the prop. */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Destructible")
 	bool ApplyMeleeImpact(
 		const FVector& HitLocation,

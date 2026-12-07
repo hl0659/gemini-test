@@ -73,11 +73,6 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComp->SetCastShadow(true);
 
-	ShieldMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldMeshComp"));
-	ShieldMeshComp->SetupAttachment(GetMesh());
-	ShieldMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ShieldMeshComp->SetCastShadow(true);
-
 	HeadAccessoryMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadAccessoryMeshComp"));
 	HeadAccessoryMeshComp->SetupAttachment(GetMesh());
 	HeadAccessoryMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -173,8 +168,8 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		EnemyWeapon = NewObject<UWeaponDataAsset>(this, TEXT("EnemySwordsmanWeapon"));
 	}
 
-	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword & Heater Shield"));
-	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses Shield Block (player gets Timed Parry!)
+	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword"));
+	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
 	// Reset to canonical 60 FPS exact-length Pillar 3 baseline profiles (deliberate parry-readable windup holds!)
 	// SlashRight / SlashLeft: 72f (1.20s): 0.58s Windup (w/ 10f anticipation hold), 0.20s Active, 0.42s Recovery
@@ -398,29 +393,6 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 		}
 	}
 
-	if (ShieldMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01")))
-	{
-		if (UStaticMesh* ShieldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Shield_KnightHeater_01.SM_Shield_KnightHeater_01")))
-		{
-			const FName TargetShieldSocket = bUsingJohnMetaHuman ? FName(TEXT("shield_hand_l_socket")) : FName(TEXT("shield_l_socket"));
-			if (!GetMesh()->DoesSocketExist(TargetShieldSocket))
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket '%s' on %s."), *TargetShieldSocket.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
-				ShieldMeshComp->SetStaticMesh(nullptr);
-				ShieldMeshComp->SetVisibility(false);
-			}
-			else
-			{
-				ShieldMeshComp->SetStaticMesh(ShieldMesh);
-				ShieldMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TargetShieldSocket);
-				ShieldMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				ShieldMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				ShieldMeshComp->SetRelativeScale3D(FVector(1.0f));
-				ShieldMeshComp->SetVisibility(true);
-			}
-		}
-	}
-
 	auto SafeLoadAnim = [](const TCHAR* PkgPath, const TCHAR* ObjPath) -> UAnimSequence*
 	{
 		return FPackageName::DoesPackageExist(PkgPath) ? LoadObject<UAnimSequence>(nullptr, ObjPath) : nullptr;
@@ -428,7 +400,7 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 
 	if (bUsingJohnMetaHuman && FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04")))
 	{
-		// Step 2: 60 FPS 1H Sword & Shield optical mocap natively retargeted onto 6'4" SK_Ashen_MetaHuman!
+		// Step 2: 60 FPS 1H sword mocap (source pack was sword & shield; shield removed 2026-12-06) retargeted onto 6'4" SK_Ashen_MetaHuman!
 		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04"));
 		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01.A_John_Combat_Walk_01"));
 		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03.A_John_Combat_Slash_03"));
@@ -443,7 +415,7 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 
 		if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
 		{
-			AnimInst->SetHandPoses(EAshenHandPose::ShieldGrip, EAshenHandPose::SwordGrip, 1.0f);
+			AnimInst->SetHandPoses(EAshenHandPose::OffhandReady, EAshenHandPose::SwordGrip, 1.0f);
 		}
 	}
 	else if (bUsingCanonicalManny)
@@ -543,7 +515,6 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			}
 		}
 		if (HeadAccessoryMeshComp) { HeadAccessoryMeshComp->SetVisibility(false); }
-		if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(false); }
 
 		if (GetCapsuleComponent())
 		{
@@ -688,7 +659,6 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			// Rival Pyromancer shares canonical Knight armor/helm (no unapproved enemy-only conehead buckets!)
 			// differentiated via charred-iron crimson finish on ALL slots, PyroFocusBlade, and left-hand ember cast glow.
 			if (HelmMeshComp) { HelmMeshComp->SetVisibility(true); }
-			if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(false); }
 			HeadAccessoryMeshComp->SetVisibility(false);
 
 			if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Materials/MI_Ashen_RivalPyroArmor")))
@@ -738,12 +708,11 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		else if (EnemyRole == EAshenEnemyRole::RivalSwordsman)
 		{
 			if (HelmMeshComp) { HelmMeshComp->SetVisibility(false); }
-			if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(ShieldMeshComp->GetStaticMesh() != nullptr); }
 			if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
 			HeadAccessoryMeshComp->SetVisibility(false);
 			if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
 			{
-				AnimInst->SetHandPoses(EAshenHandPose::ShieldGrip, EAshenHandPose::SwordGrip, 1.0f);
+				AnimInst->SetHandPoses(EAshenHandPose::OffhandReady, EAshenHandPose::SwordGrip, 1.0f);
 			}
 		}
 		else
@@ -890,10 +859,6 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 	{
 		HelmMeshComp->SetVisibility(!bIsDefeated && ActiveWaveConfig.bShowHelm);
 	}
-	if (ShieldMeshComp)
-	{
-		ShieldMeshComp->SetVisibility(!bIsDefeated && bEquipShield);
-	}
 
 	if (ActiveWaveConfig.bUseArmorTint)
 	{
@@ -902,7 +867,6 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 		ApplyMaterialTintToMesh(CuirassMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
 		ApplyMaterialTintToMesh(ArmsMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
 		ApplyMaterialTintToMesh(GreavesMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
-		// Keep MI_Ashen_ShieldFace's calibrated dark brushed-iron finish intact (never wash out shield with ArmorTint!)
 	}
 
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
@@ -927,7 +891,7 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 	case EAshenEnemyRole::PackSwarmer:
 		Cfg.WaveTitle = TEXT("FLOOR 1 BEAST");
 		Cfg.EnemyDisplayName = TEXT("ASH HOUND");
-		Cfg.TacticalHint = TEXT("Feral highland pack stalker — fast flanker; parry its lunge bite or bowl it over with Shield Charge!");
+		Cfg.TacticalHint = TEXT("Feral highland pack stalker — fast flanker; parry its lunge bite or kick it off-balance!");
 		Cfg.MaxHealth = 52.f * TierScale;
 		Cfg.MaxPosture = 38.f * TierScale;
 		Cfg.PostureRegen = 6.f;
@@ -954,7 +918,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 
 		BaseMoveSpeed = 475.f;
 		KnockdownResistanceThreshold = 230.f;
-		bEquipShield = false;
 		bHyperArmorAttacks = false;
 		bIsRivalClimber = false;
 		RivalClassShardId = NAME_None;
@@ -992,7 +955,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 
 		BaseMoveSpeed = 265.f;
 		KnockdownResistanceThreshold = 820.f;
-		bEquipShield = false;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
 		RivalClassShardId = NAME_None;
@@ -1030,7 +992,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 
 		BaseMoveSpeed = 285.f;
 		KnockdownResistanceThreshold = 940.f;
-		bEquipShield = false;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
 		RivalClassShardId = NAME_None;
@@ -1071,7 +1032,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 
 		BaseMoveSpeed = 355.f;
 		KnockdownResistanceThreshold = 380.f;
-		bEquipShield = false;
 		bHyperArmorAttacks = false;
 		bIsRivalClimber = true;
 		RivalClassShardId = TEXT("Pyromancer");
@@ -1114,7 +1074,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		BaseMoveSpeed = 220.f;
 		NaturalWalkSpeedCmS = 148.f;
 		KnockdownResistanceThreshold = 460.f;
-		bEquipShield = true;
 		bHyperArmorAttacks = false;
 		bIsRivalClimber = true;
 		RivalClassShardId = TEXT("Knight");
@@ -1642,7 +1601,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		return;
 	}
 
-	// Live Knockdown Ragdoll check (size/strength/poise-gated — e.g. Shield Charge & Fireball!)
+	// Live Knockdown Ragdoll check (size/strength/poise-gated — e.g. Fireball!)
 	if (Outcome != EAshenHitOutcome::Blocked && Outcome != EAshenHitOutcome::Parried)
 	{
 		const bool bVulnerablePosture = (Outcome == EAshenHitOutcome::RiposteHit || Outcome == EAshenHitOutcome::GuardBroken);
@@ -1808,18 +1767,12 @@ void AAshenEnemyCharacter::TriggerLethalRagdollAndDismember(const FAshenMeleeHit
 		}
 	}
 
-	// Step 2: Drop Sword & Shield as physical clattering steel props
+	// Step 2: Drop the sword as a physical clattering steel props
 	if (WeaponMeshComp && WeaponMeshComp->GetStaticMesh())
 	{
 		const FTransform SwordXform = WeaponMeshComp->GetComponentTransform();
 		WeaponMeshComp->SetVisibility(false);
 		SpawnSeveredPhysicsChunk(WeaponMeshComp->GetStaticMesh(), SwordXform, KillImpulseDir * 240.f + FVector(0.f, 0.f, 160.f));
-	}
-	if (ShieldMeshComp && ShieldMeshComp->GetStaticMesh())
-	{
-		const FTransform ShieldXform = ShieldMeshComp->GetComponentTransform();
-		ShieldMeshComp->SetVisibility(false);
-		SpawnSeveredPhysicsChunk(ShieldMeshComp->GetStaticMesh(), ShieldXform, (-KillImpulseDir) * 180.f + FVector(0.f, 0.f, 120.f));
 	}
 
 	if (GetMesh())
@@ -1965,7 +1918,6 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	RestoreSlot(GreavesMeshComp, true);
 
 	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(true); }
-	if (ShieldMeshComp) { ShieldMeshComp->SetVisibility(bEquipShield); }
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	SetActorTransform(InitialSpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
