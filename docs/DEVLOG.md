@@ -6,7 +6,7 @@
 
 ## 2026-12-06 — Gemini — Two-engineer peer setup + governing docs cleanup   (branch: docs/governing-docs-and-peer-setup, commits: f7b70b0..HEAD)
 
-Status: Checked (Claude cold-reviewed; Blockers 1–2 & Should-fix 3–6, 8–10 addressed)
+Status: Checked (check_repo + selftest; Claude cold-reviewed and cleared)
 
 Changed:
 - `CLAUDE.md`, `tools/peer_claude.ps1`, `.agents/skills/peer-claude/SKILL.md`: added collaborative two-engineer workflow (`consult`/`review`/`build` modes, UTF-8 piping, scoped `build` allowlist, error-preserving exit, `--resume`).

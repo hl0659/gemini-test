@@ -76,7 +76,7 @@ switch ($Mode) {
         $cliArgs += @('--permission-mode', 'acceptEdits')
         $cliArgs += @(
             '--allowedTools',
-            'Read,Edit,Write,Glob,Grep,Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git add*),Bash(git commit*),Bash(python*),Bash(powershell*),Bash(pwsh*)'
+            'Read,Edit,Write,Glob,Grep,Bash(git status*),Bash(git diff*),Bash(git log*),Bash(git add*),Bash(git commit*),Bash(python tools/*),Bash(python3 tools/*),Bash(powershell* -File tools/run_checks.ps1*)'
         )
         if ($Worktree) {
             $cliArgs += @('--worktree', $Worktree)
