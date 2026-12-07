@@ -82,7 +82,9 @@ AAshenCharacter::AAshenCharacter()
 	FirstPersonArmsMesh->SetOnlyOwnerSee(true);
 	FirstPersonArmsMesh->SetOwnerNoSee(false);
 	FirstPersonArmsMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
-	FirstPersonArmsMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	// Default to OnlyTickPoseWhenRendered so remote co-op proxies / server copies pay zero 1P anim cost;
+	// upgraded to AlwaysTickPoseAndRefreshBones only while locally viewed in 1P (UpdateFirstPersonBodyState).
+	FirstPersonArmsMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 
 	// Owner-only Split-Rig 1P weapon attached to FirstPersonArmsMesh's weapon_r_socket
 	FirstPersonWeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonWeaponMeshComp"));
@@ -229,9 +231,67 @@ void AAshenCharacter::BeginPlay()
 	}
 }
 
-UStaticMeshComponent* AAshenCharacter::GetActiveDisplayWeaponMeshComp() const
+void AAshenCharacter::PossessedBy(AController* NewController)
 {
-	return (IsLocalFirstPersonViewer() && FirstPersonWeaponMeshComp) ? FirstPersonWeaponMeshComp.Get() : WeaponMeshComp.Get();
+	Super::PossessedBy(NewController);
+	SyncArms1PEquipmentBinding();
+	UpdateFirstPersonBodyState(0.f, true);
+}
+
+void AAshenCharacter::UnPossessed()
+{
+	Super::UnPossessed();
+	SyncArms1PEquipmentBinding();
+	UpdateFirstPersonBodyState(0.f, true);
+}
+
+void AAshenCharacter::OnRep_Controller()
+{
+	Super::OnRep_Controller();
+	SyncArms1PEquipmentBinding();
+	UpdateFirstPersonBodyState(0.f, true);
+}
+
+void AAshenCharacter::SyncArms1PEquipmentBinding()
+{
+	if (!EquipmentComponent || !bHasFullBodyMesh)
+	{
+		return;
+	}
+	EquipmentComponent->RegisterFirstPersonArmsMesh(IsLocallyOwnedCharacter() ? FirstPersonArmsMesh.Get() : nullptr);
+}
+
+namespace AshenCharacterInternal
+{
+	// Continuous phase-locked animation time for Split-Rig FirstPersonArmsMesh combo clips.
+	// When a heavy windup holds at HoldSec < (Windup/Total)*AnimLen, Active remaps smoothly from HoldSec -> ActiveEnd
+	// so transitioning Windup -> Active produces zero 1-frame animation pop.
+	static float ComputePhaseLockedComboAnimTime(
+		const FAshenComboNode& Node,
+		EAshenCombatPhase Phase,
+		float PhaseAlpha,
+		float AnimLen,
+		bool bIsHeavy,
+		float HoldSec)
+	{
+		const float SafeLen = FMath::Max(0.01f, AnimLen);
+		const float TotalNodeDur = FMath::Max(0.05f, Node.WindupTime + Node.ActiveTime + Node.RecoveryTime);
+		const float Alpha = FMath::Clamp(PhaseAlpha, 0.f, 1.f);
+		const float RawWindupEnd = (Node.WindupTime / TotalNodeDur) * SafeLen;
+		const float WindupEnd = bIsHeavy ? FMath::Min(RawWindupEnd, FMath::Clamp(HoldSec, 0.f, SafeLen)) : RawWindupEnd;
+		const float ActiveEnd = FMath::Max(WindupEnd, ((Node.WindupTime + Node.ActiveTime) / TotalNodeDur) * SafeLen);
+
+		if (Phase == EAshenCombatPhase::Windup)
+		{
+			const float RawTime = Alpha * RawWindupEnd;
+			return bIsHeavy ? FMath::Min(RawTime, WindupEnd) : RawTime;
+		}
+		if (Phase == EAshenCombatPhase::Active)
+		{
+			return FMath::Lerp(WindupEnd, ActiveEnd, Alpha);
+		}
+		return FMath::Lerp(ActiveEnd, SafeLen, Alpha);
+	}
 }
 
 bool AAshenCharacter::PlayCompatibleAnimOnMesh(USkeletalMeshComponent* TargetMesh, UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const
@@ -414,10 +474,7 @@ void AAshenCharacter::RefreshWeaponVisuals()
 		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::RefreshWeaponVisuals: weapon mesh '%s' failed to load."), *Weapon->WeaponMesh.ToString());
 	}
 	AttachWeaponToMesh(WeaponMeshComp, BodyMesh, TEXT("BodyMesh"));
-	if (FirstPersonArmsMesh && FirstPersonArmsMesh->GetSkeletalMeshAsset())
-	{
-		AttachWeaponToMesh(FirstPersonWeaponMeshComp, FirstPersonArmsMesh, TEXT("FirstPersonArmsMesh"));
-	}
+	AttachWeaponToMesh(FirstPersonWeaponMeshComp, FirstPersonArmsMesh, TEXT("FirstPersonArmsMesh"));
 }
 
 void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector)
@@ -552,13 +609,14 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		};
 		SyncActiveRate(BodyMesh, BodyAnim);
 		SyncActiveRate(FirstPersonArmsMesh, ArmsAnim);
-		if (ActiveNode && ArmsAnim)
+		if (ActiveNode && ArmsAnim && IsLocallyOwnedCharacter())
 		{
 			UAnimSequence* ActiveSeq = ArmsAnim->GetActiveActionSequence();
 			if (ActiveSeq && ActiveSeq == Weapon->ResolveFirstPersonAnimForNode(*ActiveNode))
 			{
-				const float TotalNodeDur = FMath::Max(0.05f, ActiveNode->WindupTime + ActiveNode->ActiveTime + ActiveNode->RecoveryTime);
-				const float ActiveStartTime = (ActiveNode->WindupTime / TotalNodeDur) * FMath::Max(0.01f, ActiveSeq->GetPlayLength());
+				const float ActiveStartTime = AshenCharacterInternal::ComputePhaseLockedComboAnimTime(
+					*ActiveNode, EAshenCombatPhase::Active, 0.f, ActiveSeq->GetPlayLength(),
+					CombatComponent->IsHeavyAttack(), ActiveNode->HeavyApexHoldSeconds);
 				ArmsAnim->SetPrimaryActionTimeLocked(ActiveStartTime);
 			}
 		}
@@ -815,8 +873,8 @@ void AAshenCharacter::Tick(float DeltaTime)
 
 		// Phase-lock Split-Rig FirstPersonArmsMesh combo clips directly to CombatComponent's authoritative
 		// (Phase, PhaseAlpha) clock so variable-FPS transitions, Chill slow, Battle Surge haste, and heavy-apex
-		// holds never drift the visible 1P blade away from the server-authoritative T2 hit sweep.
-		if (FirstPersonArmsMesh)
+		// holds never drift or pop the visible 1P blade away from the server-authoritative T2 hit sweep.
+		if (FirstPersonArmsMesh && IsLocallyOwnedCharacter())
 		{
 			if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
 			{
@@ -829,26 +887,9 @@ void AAshenCharacter::Tick(float DeltaTime)
 				if (bInComboPhase && HoldNode && Weapon && ActiveSeq
 					&& ActiveSeq == Weapon->ResolveFirstPersonAnimForNode(*HoldNode))
 				{
-					const float TotalNodeDur = FMath::Max(0.05f, HoldNode->WindupTime + HoldNode->ActiveTime + HoldNode->RecoveryTime);
-					const float Alpha = FMath::Clamp(CombatComponent->GetPhaseAlpha(), 0.f, 1.f);
-					float PhaseFraction = 0.f;
-					if (Phase == EAshenCombatPhase::Windup)
-					{
-						PhaseFraction = (Alpha * HoldNode->WindupTime) / TotalNodeDur;
-					}
-					else if (Phase == EAshenCombatPhase::Active)
-					{
-						PhaseFraction = (HoldNode->WindupTime + Alpha * HoldNode->ActiveTime) / TotalNodeDur;
-					}
-					else
-					{
-						PhaseFraction = (HoldNode->WindupTime + HoldNode->ActiveTime + Alpha * HoldNode->RecoveryTime) / TotalNodeDur;
-					}
-					float TargetAnimTime = PhaseFraction * FMath::Max(0.01f, ActiveSeq->GetPlayLength());
-					if (CombatComponent->IsHeavyAttack() && Phase == EAshenCombatPhase::Windup)
-					{
-						TargetAnimTime = FMath::Min(TargetAnimTime, HoldSec);
-					}
+					const float TargetAnimTime = AshenCharacterInternal::ComputePhaseLockedComboAnimTime(
+						*HoldNode, Phase, CombatComponent->GetPhaseAlpha(), ActiveSeq->GetPlayLength(),
+						CombatComponent->IsHeavyAttack(), HoldSec);
 					ArmsAnim->SetPrimaryActionTimeLocked(TargetAnimTime);
 				}
 				else
@@ -1423,7 +1464,9 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 		StarterLoadout.bShoulders = false;
 		StarterLoadout.bCloak = false;
 		StarterLoadout.bHipScabbard = true;
-		EquipmentComponent->InitializeForBodyMesh(BodyMesh, StarterLoadout, FirstPersonArmsMesh);
+		// Only bind the second Mutable "Arms1P" component when locally owned (remote co-op proxies and server
+		// copies never display FirstPersonArmsMesh; PossessedBy/OnRep_Controller re-sync if ownership changes).
+		EquipmentComponent->InitializeForBodyMesh(BodyMesh, StarterLoadout, IsLocallyOwnedCharacter() ? FirstPersonArmsMesh.Get() : nullptr);
 	}
 }
 
@@ -1482,9 +1525,16 @@ void AAshenCharacter::UnsheatheWeaponForCombat()
 	}
 }
 
+bool AAshenCharacter::IsLocallyOwnedCharacter() const
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	return (PC != nullptr && PC->IsLocalPlayerController());
+}
+
 bool AAshenCharacter::IsLocalFirstPersonViewer() const
 {
-	// Require a local PlayerController so server-owned AI controllers (e.g. Rival Climbers) never receive 1P clips.
+	// Require a local PlayerController viewing this pawn so remote co-op proxies, listen-server copies of remote
+	// clients, AI controllers, and external inspection cameras never hide 3P bones or enable 1P-only Arms1P.
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !PC->IsLocalPlayerController())
 	{
@@ -1585,41 +1635,37 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 		FirstPersonCamera->SetActive(true);
 	}
 
-	// Hide head bone when viewed through our own 1P camera; unhide automatically when viewed by an external camera (camp/cutscene/audit)
-	bool bExternalView = false;
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		const AActor* ViewTarget = PC->GetViewTarget();
-		bExternalView = (ViewTarget != nullptr && ViewTarget != this);
-	}
-
 	const bool bSheathed = EquipmentComponent && EquipmentComponent->IsWeaponSheathed();
 	const bool bArmedNow = !bBareBodyTestMode && !bSheathed;
 	const bool bLocal1PViewerNow = IsLocalFirstPersonViewer();
+	const bool bLocalOwner = IsLocallyOwnedCharacter();
 	if (WeaponMeshComp)
 	{
-		WeaponMeshComp->SetOwnerNoSee(bLocal1PViewerNow && !bExternalView);
+		WeaponMeshComp->SetOwnerNoSee(bLocal1PViewerNow);
 		WeaponMeshComp->SetVisibility(bArmedNow && WeaponMeshComp->GetStaticMesh() != nullptr, false);
 	}
 	if (FirstPersonArmsMesh)
 	{
-		FirstPersonArmsMesh->SetVisibility(bLocal1PViewerNow && !bExternalView, false);
+		FirstPersonArmsMesh->SetVisibility(bLocal1PViewerNow, false);
+		FirstPersonArmsMesh->VisibilityBasedAnimTickOption = bLocal1PViewerNow
+			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	}
 	if (FirstPersonWeaponMeshComp)
 	{
-		FirstPersonWeaponMeshComp->SetVisibility(bLocal1PViewerNow && !bExternalView && bArmedNow && FirstPersonWeaponMeshComp->GetStaticMesh() != nullptr, false);
+		FirstPersonWeaponMeshComp->SetVisibility(bLocal1PViewerNow && bArmedNow && FirstPersonWeaponMeshComp->GetStaticMesh() != nullptr, false);
 	}
 
 	if (USkeletalMeshComponent* BodyMesh = GetMesh())
 	{
 		if (bHasFullBodyMesh)
 		{
-			BodyMesh->SetRelativeLocation(FVector(bExternalView ? 0.f : -7.f, 0.f, -96.f));
-
-			// Split-Rig local 1P owner: hide head + both arm chains (upperarm_l/r) on the 3P body and set OwnerNoSee
-			// on the split MetaHuman head (so its unclipped collarbone/chest skin cape cannot poke through Gambeson on
-			// look-down, while bCastHiddenShadow keeps the head shadow and co-op/external views stay intact).
-			const bool bWantLocal1PBodyHidden = !bExternalView;
+			// Split-Rig local 1P owner ONLY: hide head + both arm chains (upperarm_l/r) on the 3P body and set
+			// OwnerNoSee on the split MetaHuman head (so its unclipped collarbone/chest skin cape cannot poke through
+			// Gambeson on look-down, while bCastHiddenShadow keeps the head shadow). Remote co-op teammates,
+			// listen-server copies of remote clients, and external inspection cameras keep all 3P bones unhidden.
+			const bool bWantLocal1PBodyHidden = bLocal1PViewerNow;
+			BodyMesh->SetRelativeLocation(FVector(bWantLocal1PBodyHidden ? -7.f : 0.f, 0.f, -96.f));
 			if (FullBodyHeadMeshComp && bUsingSplitBodyHead)
 			{
 				FullBodyHeadMeshComp->SetOwnerNoSee(bWantLocal1PBodyHidden);
@@ -1773,8 +1819,8 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
 				BodyAnim->SetWeaponClearanceConfig(ArmorBulk, bArmedNow);
 
-				// Sync Split-Rig FirstPersonArmsMesh animation state (camera-attached, zero runtime arm IK / spine-pitch hacks)
-				if (FirstPersonArmsMesh)
+				// Sync Split-Rig FirstPersonArmsMesh animation state (locally owned characters only)
+				if (FirstPersonArmsMesh && bLocalOwner)
 				{
 					if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(FirstPersonArmsMesh->GetAnimInstance()))
 					{

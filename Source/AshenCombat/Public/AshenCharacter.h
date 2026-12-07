@@ -79,8 +79,11 @@ public:
 	UStaticMeshComponent* GetFirstPersonWeaponMeshComp() const { return FirstPersonWeaponMeshComp; }
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
-	/** Returns FirstPersonWeaponMeshComp when viewed from the local 1P camera, else 3P WeaponMeshComp. */
-	UStaticMeshComponent* GetActiveDisplayWeaponMeshComp() const;
+
+	/** True when possessed by a local PlayerController (false for remote co-op proxies and unpossessed pawns). */
+	bool IsLocallyOwnedCharacter() const;
+	/** True when viewed through this character's own local 1P camera (false for remote co-op players or external cameras). */
+	bool IsLocalFirstPersonViewer() const;
 
 	/** Computes grounded body turn rate (deg/sec) scaled by GAS Agility (Level 1 AGI=10 -> ~200 deg/s). */
 	UFUNCTION(BlueprintPure, Category = "Movement|TurnWeight")
@@ -102,6 +105,9 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+	virtual void OnRep_Controller() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
 
@@ -110,9 +116,8 @@ protected:
 	void ConfigurePlayerWeapon();
 	void RefreshWeaponVisuals();
 	void SetupCanonicalFullBodyMesh();
+	void SyncArms1PEquipmentBinding();
 	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
-	/** True when this character is viewed through its own local 1P camera (false for remote co-op players or external cameras). */
-	bool IsLocalFirstPersonViewer() const;
 	void UpdateCameraAndFootsteps(float DeltaTime);
 	bool PlayCompatibleAnimOnMesh(USkeletalMeshComponent* TargetMesh, UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;

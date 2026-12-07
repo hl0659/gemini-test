@@ -115,6 +115,14 @@ def main() -> None:
         )
         if not skel_comp.does_socket_exist(SOCKET_NAME):
             raise RuntimeError(f"Mesh {mesh_path} is missing required socket '{SOCKET_NAME}'")
+        if skel_comp.get_bone_index(ELBOW_BONE) < 0:
+            raise RuntimeError(f"Mesh {mesh_path} is missing required bone '{ELBOW_BONE}'")
+        mesh_skel = skel_mesh.skeleton
+        anim_skel = anim_seq.get_skeleton()
+        if mesh_skel is None or anim_skel is None or mesh_skel != anim_skel:
+            raise RuntimeError(
+                f"Skeleton mismatch between mesh ({mesh_skel}) and anim ({anim_skel})"
+            )
 
         builder = unreal.AshenPillar2AssetBuilder
         keys = []
@@ -152,8 +160,9 @@ def main() -> None:
         ep = k["elbow_pole_cam"]
         bu = k["blade_up_cam"]
         be = k["blade_edge_cam"]
+        phase_tok = f'{k["phase"]},'
         cpp_lines.append(
-            f'AddL1Key(EAshenSwingPhase::{k["phase"]:8s}, {k["alpha"]:4.2f}f, '
+            f'AddL1Key(EAshenSwingPhase::{phase_tok:<9s} {k["alpha"]:4.2f}f, '
             f'FVector({hc[0]:6.2f}f, {hc[1]:6.2f}f, {hc[2]:6.2f}f), '
             f'FVector({ep[0]:6.2f}f, {ep[1]:6.2f}f, {ep[2]:6.2f}f), '
             f'FVector({bu[0]:7.4f}f, {bu[1]:7.4f}f, {bu[2]:7.4f}f), '
