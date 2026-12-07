@@ -4,3 +4,4 @@
 # filter: AshenPIE
 AshenPIE.A0GripAndReadability
 AshenPIE.LiveDungeonGymSmoke
+AshenPIE.VisualHarnessTier1

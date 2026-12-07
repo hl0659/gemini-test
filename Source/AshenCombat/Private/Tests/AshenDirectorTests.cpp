@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
+#include "UObject/StrongObjectPtr.h"
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenGameplayTags.h"
@@ -167,19 +168,19 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Build 4 role archetypes
-	UAshenEnemyArchetype* ArchFront = MakeTestArchetype(World, TEXT("SoakFront"),
+	// Build 4 role archetypes (strong-rooted so UE periodic GC during 120s soak cannot collect transient test DataAssets)
+	TStrongObjectPtr<UAshenEnemyArchetype> ArchFront(MakeTestArchetype(World, TEXT("SoakFront"),
 		AshenGameplayTags::AI_Role_Frontliner, EAshenSlotKind::Front, EAshenTokenKind::Heavy,
-		AshenGameplayTags::Combat_Attack_Overhead, 130.f, 210.f);
-	UAshenEnemyArchetype* ArchSkirm = MakeTestArchetype(World, TEXT("SoakSkirm"),
+		AshenGameplayTags::Combat_Attack_Overhead, 130.f, 210.f));
+	TStrongObjectPtr<UAshenEnemyArchetype> ArchSkirm(MakeTestArchetype(World, TEXT("SoakSkirm"),
 		AshenGameplayTags::AI_Role_Skirmisher, EAshenSlotKind::Flank, EAshenTokenKind::Light,
-		AshenGameplayTags::Combat_Attack_SlashLeft, 160.f, 240.f);
-	UAshenEnemyArchetype* ArchRanged = MakeTestArchetype(World, TEXT("SoakRanged"),
+		AshenGameplayTags::Combat_Attack_SlashLeft, 160.f, 240.f));
+	TStrongObjectPtr<UAshenEnemyArchetype> ArchRanged(MakeTestArchetype(World, TEXT("SoakRanged"),
 		AshenGameplayTags::AI_Role_Ranged, EAshenSlotKind::Ranged, EAshenTokenKind::Special,
-		AshenGameplayTags::Skill_Elementalist_Fireball, 700.f, 1100.f);
-	UAshenEnemyArchetype* ArchSupport = MakeTestArchetype(World, TEXT("SoakSupport"),
+		AshenGameplayTags::Skill_Elementalist_Fireball, 700.f, 1100.f));
+	TStrongObjectPtr<UAshenEnemyArchetype> ArchSupport(MakeTestArchetype(World, TEXT("SoakSupport"),
 		AshenGameplayTags::AI_Role_Support, EAshenSlotKind::Ranged, EAshenTokenKind::Special,
-		AshenGameplayTags::Skill_Combo_FrostAura, 700.f, 1100.f);
+		AshenGameplayTags::Skill_Combo_FrostAura, 700.f, 1100.f));
 
 	struct FSimAgent
 	{
@@ -207,26 +208,26 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 		AActor* AssignedTarget = (i < 6 || i == 9) ? PlayerA : PlayerB;
 		const FName Squad = bIsRival ? RivalSquadId : GoblinSquadId;
 
-		UAshenEnemyArchetype* Arch = ArchSkirm;
+		UAshenEnemyArchetype* Arch = ArchSkirm.Get();
 		EAshenTokenKind Kind = EAshenTokenKind::Light;
 		if (i % 4 == 0)
 		{
-			Arch = ArchFront;
+			Arch = ArchFront.Get();
 			Kind = EAshenTokenKind::Heavy;
 		}
 		else if (i % 4 == 1)
 		{
-			Arch = ArchSkirm;
+			Arch = ArchSkirm.Get();
 			Kind = EAshenTokenKind::Light;
 		}
 		else if (i % 4 == 2)
 		{
-			Arch = ArchRanged;
+			Arch = ArchRanged.Get();
 			Kind = EAshenTokenKind::Special;
 		}
 		else
 		{
-			Arch = ArchSupport;
+			Arch = ArchSupport.Get();
 			Kind = EAshenTokenKind::Light;
 		}
 
@@ -459,10 +460,10 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 		AActor* BlockerHolder2 = SpawnPositionedTestActor(World, FVector(3350.f, 40.f, 100.f), FRotator::ZeroRotator);
 		AActor* OldWaiter = SpawnPositionedTestActor(World, FVector(3350.f, -40.f, 100.f), FRotator::ZeroRotator);
 		AActor* PrioritySkirm = SpawnPositionedTestActor(World, FVector(3360.f, 20.f, 100.f), FRotator::ZeroRotator);
-		Director->RegisterAgent(BlockerHolder1, ArchFront, GoblinSquadId);
-		Director->RegisterAgent(BlockerHolder2, ArchFront, GoblinSquadId);
-		Director->RegisterAgent(OldWaiter, ArchFront, GoblinSquadId);
-		Director->RegisterAgent(PrioritySkirm, ArchSkirm, RivalSquadId);
+		Director->RegisterAgent(BlockerHolder1, ArchFront.Get(), GoblinSquadId);
+		Director->RegisterAgent(BlockerHolder2, ArchFront.Get(), GoblinSquadId);
+		Director->RegisterAgent(OldWaiter, ArchFront.Get(), GoblinSquadId);
+		Director->RegisterAgent(PrioritySkirm, ArchSkirm.Get(), RivalSquadId);
 
 		// Drain RivalSquad active leases first by advancing past 3.0s
 		for (int32 T = 0; T < 70; ++T) { WorldWrapper.TickTestWorld(Dt); }

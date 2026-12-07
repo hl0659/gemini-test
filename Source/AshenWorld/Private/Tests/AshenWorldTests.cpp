@@ -582,7 +582,7 @@ bool FAshenLookDevRigPresetsTest::RunTest(const FString& Parameters)
 
 // ============================================================================
 // Live PIE Telemetry & Scripted Smoke Test (/Game/Maps/L_DungeonGym)
-// Runs under real DX12 (-RenderOffScreen) via tools/run_pie_verify.ps1 to
+// Runs under real DX12 via tools/run_checks.ps1 -Render to
 // catch headless-vs-PIE drift: real BeginPlay, real movement, real sword
 // combat vs. Chaos destructible crates, live torch flicker, and frame pacing.
 // ============================================================================
