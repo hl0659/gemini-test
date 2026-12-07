@@ -2247,7 +2247,12 @@ namespace AshenPIETestInternal
 				int32 VX = 0, VY = 0;
 				PC->GetViewportSize(VX, VY);
 				if (VX <= 0 || VY <= 0) { return; }
-				USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh() ? PlayerChar->GetFirstPersonArmsMesh() : BodyM;
+				USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh();
+				if (!ArmsM)
+				{
+					Test->AddError(FString::Printf(TEXT("A0GripAndReadability (%s): FirstPersonArmsMesh is null (no silent BodyM fallback)"), Label));
+					return;
+				}
 				const FTransform WeapXf = ArmsM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
 				const FVector HiltW     = WeapXf.GetLocation();
 				const FVector BladeMidW = WeapXf.TransformPosition(FVector(0.f, 0.f, 45.f));
@@ -2969,9 +2974,13 @@ namespace AshenPIETestInternal
 					return true;
 				}
 
-				USkeletalMeshComponent* ArmMeasureMesh = (Cur.CameraMode.Equals(TEXT("1p"), ESearchCase::IgnoreCase) && PlayerChar->GetFirstPersonArmsMesh())
-					? PlayerChar->GetFirstPersonArmsMesh()
-					: BodyM;
+				const bool bIs1PPreset = Cur.CameraMode.Equals(TEXT("1p"), ESearchCase::IgnoreCase);
+				USkeletalMeshComponent* ArmMeasureMesh = bIs1PPreset ? PlayerChar->GetFirstPersonArmsMesh() : BodyM;
+				if (!ArmMeasureMesh)
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: FirstPersonArmsMesh is null on 1P preset %s (no silent BodyM fallback)"), *Cur.Id));
+					return true;
+				}
 				const UAshenAnimInstance* MeasureAnim = Cast<UAshenAnimInstance>(ArmMeasureMesh->GetAnimInstance());
 				UE_LOG(LogTemp, Display, TEXT("[VISUAL_HARNESS_PRESET] id=%s mesh=%s vis=%d idle=%s act=%s sheathed=%d view=%s"),
 					*Cur.Id, *GetNameSafe(ArmMeasureMesh), ArmMeasureMesh->IsVisible() ? 1 : 0,
@@ -3536,7 +3545,7 @@ namespace AshenPIETestInternal
 				if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real LMB L1 entered Active phase during capture (frame=%d)"), Mp4L1ActiveFrame), Mp4L1ActiveFrame >= 0);
 				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real [Q] Kick entered Active phase during capture (frame=%d)"), Mp4KickActiveFrame), Mp4KickActiveFrame >= 0);
-				Test->TestTrue(FString::Printf(TEXT("A15 MP4: Split-Rig Arms1P weapon_r_socket blade tip aligns with T2 sweep ray (samples=%d, max_deg=%.2f <= 6.0 deg)"),
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: Split-Rig Arms1P socket-space weapon_r_socket blade tip aligns with T2 sweep ray (samples=%d, max_deg=%.2f <= 6.0 deg)"),
 					Mp4L1PathSamples, Mp4L1LiveSweepAlignMaxDeg), Mp4L1PathSamples >= 1 && Mp4L1LiveSweepAlignMaxDeg <= 6.0f);
 				int32 Missing = 0;
 				for (const FString& Path : ExpectedShots)
@@ -3802,6 +3811,20 @@ namespace AshenPIETestInternal
 				return M != nullptr && M->GetName() != TEXT("MHC_JohnAshenSpire_Body");
 			};
 
+			auto RestoreAndCleanup = [&]()
+			{
+				if (APlayerController* CurPC = PIEWorld->GetFirstPlayerController())
+				{
+					if (PlayerChar.IsValid())
+					{
+						CurPC->SetViewTarget(PlayerChar.Get());
+					}
+				}
+				if (TestArmsComp.IsValid()) { TestArmsComp->DestroyComponent(); }
+				if (TestArmsActor.IsValid()) { TestArmsActor->Destroy(); }
+				if (PreviewCam.IsValid()) { PreviewCam->Destroy(); }
+			};
+
 			// Phase 0: Wait for initial armored Mutable build of BOTH Body and Arms1P
 			if (Phase == 0)
 			{
@@ -3848,6 +3871,8 @@ namespace AshenPIETestInternal
 				{
 					Test->AddError(FString::Printf(TEXT("MutableArms1PVerification: Timed out waiting for initial Mutable Body/Arms1P build (mutable=%d body=%s arms=%s)"),
 						Equip->IsUsingMutableRuntime() ? 1 : 0, *GetNameSafe(CurBody), *GetNameSafe(CurArms)));
+					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
+					RestoreAndCleanup();
 					return true;
 				}
 				return false;
@@ -3904,6 +3929,9 @@ namespace AshenPIETestInternal
 				else if (PhaseTicks > 90)
 				{
 					Test->AddError(TEXT("MutableArms1PVerification: Timed out waiting for Bare Arms1P Mutable swap"));
+					Equip->ToggleFullStarterSet();
+					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
+					RestoreAndCleanup();
 					return true;
 				}
 				return false;
@@ -3920,13 +3948,7 @@ namespace AshenPIETestInternal
 				Test->TestNotNull(TEXT("MutableArms1P: S5 re-registering canonical FirstPersonArmsMesh creates fresh MutableArms1PComp"), Equip->GetMutableArms1PComp());
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_armored.png written"), IFileManager::Get().FileExists(*ArmoredShotPath));
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_bare.png written"), IFileManager::Get().FileExists(*BareShotPath));
-				if (APlayerController* CurPC = PIEWorld->GetFirstPlayerController())
-				{
-					CurPC->SetViewTarget(PlayerChar.Get());
-				}
-				if (TestArmsComp.IsValid()) { TestArmsComp->DestroyComponent(); }
-				if (TestArmsActor.IsValid()) { TestArmsActor->Destroy(); }
-				if (PreviewCam.IsValid()) { PreviewCam->Destroy(); }
+				RestoreAndCleanup();
 				return true;
 			}
 

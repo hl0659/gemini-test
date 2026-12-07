@@ -22,8 +22,11 @@
 #include "AshenSkillDataAsset.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/InputSettings.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraSystem.h"
@@ -2082,18 +2085,149 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 		}
 
 		TestFalse(TEXT("Full body mesh visible to owner in 1P look-down"), BodyMesh->bOwnerNoSee);
-		TestTrue(TEXT("Head bone hidden in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 		if (bHasSplitHead)
 		{
-			TestTrue(TEXT("Split MetaHuman Head (and unclipped collarbone cape) hidden to local 1P owner"), HeadComp->bOwnerNoSee);
-			TestTrue(TEXT("Split MetaHuman Head casts hidden shadow in 1P"), HeadComp->bCastHiddenShadow);
 			TestEqual(TEXT("Split Head attached to BodyMesh"), HeadComp->GetAttachParent(), static_cast<USceneComponent*>(BodyMesh));
 			TestEqual(TEXT("Split Head driven by C++ CopyPoseFromMesh AnimInstance"), HeadComp->GetAnimClass(), UAshenMetaHumanHeadAnimInstance::StaticClass());
 		}
-		TestFalse(TEXT("Clavicle_r stays visible in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
-		TestTrue(TEXT("Upperarm_l hidden on 3P body in Split-Rig 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
-		TestTrue(TEXT("Upperarm_r hidden on 3P body in Split-Rig 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
-		TestFalse(TEXT("Pelvis/legs remain visible in 1P look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
+
+		// B1/S4 Case A — Uncontrolled / Remote co-op proxy (no local PlayerController):
+		// 3P head and arms MUST stay unhidden so co-op teammates never render headless/armless,
+		// and FirstPersonArmsMesh stays invisible / OnlyTickPoseWhenRendered with no Mutable Arms1P bound.
+		TestFalse(TEXT("Uncontrolled/remote John is NOT local 1P viewer"), John->IsLocalFirstPersonViewer());
+		TestFalse(TEXT("Uncontrolled/remote John head bone stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+		TestFalse(TEXT("Uncontrolled/remote John upperarm_l stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+		TestFalse(TEXT("Uncontrolled/remote John upperarm_r stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+		if (bHasSplitHead)
+		{
+			TestFalse(TEXT("Uncontrolled/remote John Split Head stays visible (bOwnerNoSee=false)"), HeadComp->bOwnerNoSee);
+		}
+		if (Arms1P)
+		{
+			TestFalse(TEXT("Uncontrolled/remote John FirstPersonArmsMesh hidden"), Arms1P->IsVisible());
+			TestEqual(TEXT("Uncontrolled/remote John FirstPersonArmsMesh skips offscreen anim ticks"),
+				Arms1P->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered);
+		}
+		if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
+		{
+			TestNull(TEXT("Uncontrolled/remote John does not allocate MutableArms1PComp"), Equip->GetMutableArms1PComp());
+		}
+
+		// B1/S4 Case B — Locally possessed 1P owner:
+		// Hides 3P head + upperarm_l/r and sets OwnerNoSee on Split Head (keeping bCastHiddenShadow),
+		// shows FirstPersonArmsMesh + FirstPersonWeaponMeshComp and hides 3P WeaponMeshComp from owner.
+		// Avoid UE 5.9 APlayerController CDO bEnableMotionControls=true vs DefaultInput.ini=False warning in -NullRHI
+		UInputSettings* InputSettings = UInputSettings::GetInputSettings();
+		const bool bSavedMotionControls = InputSettings ? InputSettings->bEnableMotionControls : false;
+		if (InputSettings) { InputSettings->bEnableMotionControls = true; }
+		APlayerController* LocalPC = World->SpawnActor<APlayerController>(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (InputSettings) { InputSettings->bEnableMotionControls = bSavedMotionControls; }
+		ULocalPlayer* FakeLocalPlayer = NewObject<ULocalPlayer>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(World));
+		TestNotNull(TEXT("Spawned local test PlayerController"), LocalPC);
+		if (LocalPC && FakeLocalPlayer)
+		{
+			LocalPC->bEnableMotionControls = false;
+			LocalPC->Player = FakeLocalPlayer;
+			LocalPC->Possess(John);
+			WorldWrapper.TickTestWorld(0.016f);
+
+			TestTrue(TEXT("Locally possessed John IS local 1P viewer"), John->IsLocalFirstPersonViewer());
+			if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
+			{
+				TestEqual(TEXT("S4: Locally possessed John registers FirstPersonArmsMesh on EquipmentComponent"), Equip->GetArms1PMeshComp(), Arms1P);
+			}
+			TestTrue(TEXT("Local 1P John hides 3P head bone"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+			TestFalse(TEXT("Local 1P John keeps clavicle_r visible"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
+			TestTrue(TEXT("Local 1P John hides 3P upperarm_l"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+			TestTrue(TEXT("Local 1P John hides 3P upperarm_r"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+			TestFalse(TEXT("Local 1P John keeps pelvis/legs visible for look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
+			if (bHasSplitHead)
+			{
+				TestTrue(TEXT("Local 1P John hides Split MetaHuman Head collarbone cape via bOwnerNoSee"), HeadComp->bOwnerNoSee);
+				TestTrue(TEXT("Local 1P John Split Head preserves bCastHiddenShadow"), HeadComp->bCastHiddenShadow);
+			}
+			if (Arms1P)
+			{
+				TestTrue(TEXT("Local 1P John FirstPersonArmsMesh visible"), Arms1P->IsVisible());
+				TestEqual(TEXT("Local 1P John FirstPersonArmsMesh ticks pose"),
+					Arms1P->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
+			}
+			if (FPWeapon)
+			{
+				TestTrue(TEXT("Local 1P John FirstPersonWeaponMeshComp visible"), FPWeapon->IsVisible());
+			}
+			if (UStaticMeshComponent* BodyWeapon = John->GetWeaponMeshComp())
+			{
+				TestTrue(TEXT("Local 1P John hides 3P WeaponMeshComp from owner"), BodyWeapon->bOwnerNoSee);
+			}
+
+			// S3 — Heavy Windup hold -> Active transition continuity on phase-locked FirstPersonArmsMesh (zero 1-frame pop):
+			if (UAshenCombatComponent* Combat = John->GetCombatComponent())
+			{
+				if (UAshenAnimInstance* ArmsAnim = Arms1P ? Cast<UAshenAnimInstance>(Arms1P->GetAnimInstance()) : nullptr)
+				{
+					Combat->ResetCombatState();
+					Combat->RequestAttackPressed();
+					// Hold LMB long enough to promote into Heavy Windup, reach apex hold, and auto-release into Active
+					float LastWindupAnimTime = 0.f;
+					bool bObservedHeavyWindup = false;
+					bool bObservedActive = false;
+					float FirstActiveAnimTime = 0.f;
+					for (int32 Step = 0; Step < 220; ++Step)
+					{
+						WorldWrapper.TickTestWorld(0.01f);
+						if (Combat->GetPhase() == EAshenCombatPhase::Windup && Combat->IsHeavyAttack())
+						{
+							bObservedHeavyWindup = true;
+							LastWindupAnimTime = ArmsAnim->GetActiveActionTime();
+						}
+						else if (Combat->GetPhase() == EAshenCombatPhase::Active)
+						{
+							bObservedActive = true;
+							FirstActiveAnimTime = ArmsAnim->GetActiveActionTime();
+							break;
+						}
+					}
+					Combat->RequestAttackReleased();
+					TestTrue(TEXT("S3 Heavy hold reached Heavy Windup"), bObservedHeavyWindup);
+					TestTrue(TEXT("S3 Heavy hold transitioned into Active"), bObservedActive);
+					if (bObservedHeavyWindup && bObservedActive)
+					{
+						const float JumpSec = FMath::Abs(FirstActiveAnimTime - LastWindupAnimTime);
+						TestTrue(FString::Printf(TEXT("S3 Heavy Windup->Active anim time continuous (prev=%.3fs active0=%.3fs jump=%.3fs <= 0.05s)"),
+							LastWindupAnimTime, FirstActiveAnimTime, JumpSec), JumpSec <= 0.05f);
+					}
+					Combat->ResetCombatState();
+				}
+			}
+
+			// B1 Case C — External inspection camera on locally possessed John unhides all 3P bones & hides 1P arms:
+			AActor* ExtCam = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(200.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+			if (ExtCam)
+			{
+				LocalPC->SetViewTarget(ExtCam);
+				WorldWrapper.TickTestWorld(0.016f);
+				TestFalse(TEXT("External view is NOT local 1P viewer"), John->IsLocalFirstPersonViewer());
+				TestFalse(TEXT("External view unhides 3P head bone"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+				TestFalse(TEXT("External view unhides 3P upperarm_l"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+				TestFalse(TEXT("External view unhides 3P upperarm_r"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+				if (bHasSplitHead)
+				{
+					TestFalse(TEXT("External view unhides Split Head (bOwnerNoSee=false)"), HeadComp->bOwnerNoSee);
+				}
+				if (Arms1P)
+				{
+					TestFalse(TEXT("External view hides FirstPersonArmsMesh"), Arms1P->IsVisible());
+				}
+				if (UStaticMeshComponent* BodyWeapon = John->GetWeaponMeshComp())
+				{
+					TestFalse(TEXT("External view shows 3P WeaponMeshComp"), BodyWeapon->bOwnerNoSee);
+				}
+			}
+
+			LocalPC->UnPossess();
+			LocalPC->Player = nullptr;
+		}
 	}
 
 	// Rival Knight also shares John AshenSpire canonical body + synchronized head
@@ -2260,8 +2394,8 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestFalse(TEXT("ToggleWeaponSheathed -> false (drawn)"), PlayerEquip->ToggleWeaponSheathed());
 		TestFalse(TEXT("Sheathed sword hidden when drawn"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
 
-		// 4b. Split-Rig Arms1P registration, NullRHI fallback slot mirroring, and S5 MeshA -> MeshB re-registration safety
-		TestEqual(TEXT("Player defaults to FirstPersonArmsMesh registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), John->GetFirstPersonArmsMesh());
+		// 4b. Split-Rig Arms1P registration (S4: uncontrolled/remote pawn starts unregistered), NullRHI fallback slot mirroring, and S5 MeshA -> MeshB re-registration safety
+		TestNull(TEXT("S4: Uncontrolled/remote John leaves Arms1P unregistered by default"), PlayerEquip->GetArms1PMeshComp());
 		USkeletalMeshComponent* TestArmsA = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P_A"));
 		TestArmsA->SetupAttachment(John->GetRootComponent());
 		TestArmsA->SetOnlyOwnerSee(true);
