@@ -116,7 +116,8 @@ void UAshenEquipmentComponent::SetupArms1PMutableBinding()
 	}
 	if (!MutableArms1PComp)
 	{
-		MutableArms1PComp = NewObject<UCustomizableSkeletalComponent>(Owner, TEXT("AshenMutableArms1PComp"));
+		const FName UniqueName = MakeUniqueObjectName(Owner, UCustomizableSkeletalComponent::StaticClass(), TEXT("AshenMutableArms1PComp"));
+		MutableArms1PComp = NewObject<UCustomizableSkeletalComponent>(Owner, UniqueName);
 		if (MutableArms1PComp)
 		{
 			MutableArms1PComp->SetupAttachment(ArmsMesh);
@@ -321,6 +322,15 @@ USkeletalMeshComponent* UAshenEquipmentComponent::EnsureFallbackSlot(TObjectPtr<
 		SlotComp->bUseAttachParentBound = true;
 		SlotComp->RegisterComponent();
 		SlotComp->SetLeaderPoseComponent(LeaderMesh);
+	}
+	else if (SlotComp->GetAttachParent() != LeaderMesh)
+	{
+		SlotComp->AttachToComponent(LeaderMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		SlotComp->SetCastShadow(LeaderMesh->CastShadow);
+		SlotComp->SetOnlyOwnerSee(LeaderMesh->bOnlyOwnerSee);
+		SlotComp->SetOwnerNoSee(LeaderMesh->bOwnerNoSee);
+		SlotComp->SetFirstPersonPrimitiveType(LeaderMesh->FirstPersonPrimitiveType);
+		SlotComp->SetLeaderPoseComponent(LeaderMesh, true);
 	}
 	return SlotComp;
 }

@@ -66,35 +66,6 @@ struct ASHENCOMBAT_API FAshenAnimSlotSnapshot
 	bool bLoop = false;
 };
 
-USTRUCT()
-struct ASHENCOMBAT_API FAshen1PViewLayerState
-{
-	GENERATED_BODY()
-
-	bool bActive = false;
-	float PosWeight = 0.f;
-	/** Independent left-arm position IK weight (< 0 mirrors PosWeight for legacy callers; 0 leaves left arm clip-driven). */
-	float LeftPosWeight = -1.f;
-	float RightRotWeight = 0.f;
-	float LeftRotWeight = 0.f;
-	/** When true, weights come directly from FAshen1PSwingPath (bypassing 14/s weight lag in NativeUpdateAnimation). */
-	bool bDirectWeights = false;
-	/** When true, clamp right-arm IK effector reach to <= 0.96 * arm length (path-driven arms only; guard poses untouched). */
-	bool bClampRightArmReach = false;
-	float SpinePitchDeg = 0.f;
-	FQuat CamToCSRot = FQuat::Identity;
-
-	FVector RightTargetCS = FVector::ZeroVector;
-	FVector RightPoleCS = FVector::ZeroVector;
-	FQuat DesiredRightHandCSRot = FQuat::Identity;
-	bool bApplyRightHandRot = false;
-
-	FVector LeftTargetCS = FVector::ZeroVector;
-	FVector LeftPoleCS = FVector::ZeroVector;
-	FQuat DesiredLeftHandCSRot = FQuat::Identity;
-	bool bApplyLeftHandRot = false;
-};
-
 /**
  * Grip cylinder in the HAND bone's space, resolved on the game thread from the weapon / shield socket. Socket check and
  * telemetry only (AshenPIE.A0GripAndReadability): the fingers come from the authored hand-pose animations.
@@ -143,10 +114,7 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 	float WeaponClearanceBulk = 0.f;
 	bool bWeaponClearanceArmed = false;
 
-	/** Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
-	FAshen1PViewLayerState FirstPersonViewLayer;
-
-	/** When true (local 1P authored GuardIdle), locomotion walks the lower body while keeping IdleSeq on spine_02+. */
+	/** When true, locomotion walks the lower body while keeping IdleSeq on spine_02+. */
 	bool bKeepIdleUpperBodyOnMove = false;
 };
 
@@ -172,7 +140,6 @@ private:
 	void ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer, bool bIsLeftHand,
 		const UAnimSequence* PoseSeq, float Weight) const;
 	static void ApplyWeaponClearanceControl(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, float ShoulderBulk, bool bIsArmed);
-	static void ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer);
 	static void ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer);
 
 	struct FCachedHandBoneEntry
@@ -231,11 +198,7 @@ public:
 	float GetWeaponClearanceBulk() const { return WeaponClearanceBulk; }
 	bool IsWeaponClearanceArmed() const { return bWeaponClearanceArmed; }
 
-	/** Configures the local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
-	void SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate = false);
-	const FAshen1PViewLayerState& GetFirstPersonViewLayer() const { return FirstPersonViewLayer; }
-
-	/** When true (local 1P authored GuardIdle), keep IdleSeq on the upper body (spine_02+) while lower body walks. */
+	/** When true, keep IdleSeq on the upper body (spine_02+) while lower body walks. */
 	void SetKeepIdleUpperBodyOnMove(bool bInKeep);
 	bool GetKeepIdleUpperBodyOnMove() const { return bKeepIdleUpperBodyOnMove; }
 
@@ -283,6 +246,12 @@ public:
 
 	/** Holds the primary action playback cursor at its current time (e.g. Heavy Windup apex). */
 	void SetHoldAtApex(bool bHold);
+
+	/** Locks the primary action slot's playback cursor to an externally synchronized phase time (seconds). */
+	void SetPrimaryActionTimeLocked(float TimeSeconds);
+
+	/** Releases any external phase-time lock so the primary action advances freely by PlayRate again. */
+	void UnlockPrimaryActionTime();
 
 	/** Updates playback rate on the currently active primary action slot. */
 	void SetActiveActionPlayRate(float PlayRate);
@@ -371,6 +340,7 @@ protected:
 	float MoveSpeedAlpha = 0.f;
 	float TargetMoveSpeedNorm = 0.f;
 	bool bHoldAtApex = false;
+	bool bLockPrimaryActionTime = false;
 
 	EAshenHandPose LeftHandPose = EAshenHandPose::None;
 	EAshenHandPose RightHandPose = EAshenHandPose::None;
@@ -394,8 +364,6 @@ protected:
 	float WeaponClearanceBulk = 0.f;
 	bool bWeaponClearanceArmed = false;
 
-	FAshen1PViewLayerState FirstPersonViewLayer;
-	FAshen1PViewLayerState TargetFirstPersonViewLayer;
 	bool bKeepIdleUpperBodyOnMove = false;
 
 	FTransform PendingRootMotionDelta = FTransform::Identity;
