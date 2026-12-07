@@ -1,4 +1,4 @@
-# Ashen Spire — Agent Instructions (v2.3, Hayden-approved 2026-12-06)
+# Ashen Spire — Agent Instructions (v2.4, Hayden-approved 2026-12-06)
 
 ### Roles
 - **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
@@ -24,7 +24,7 @@
    (Blender via MCP, Forma-Pipe, Meshy, mocap, code). Authoring isn't approval: Hayden judges every visual result in
    live PIE (Honesty rule 1). Rival Climbers wear/wield real shared player gear — never throwaway enemy-only props.
 6. **First-person combat:** Milestone A is first person only. Combat is always first person; an exploration-only
-   third-person camera comes later (`docs/SCOPE_DECISIONS.md`). John (`MHC_JohnAshenSpire_Body` + live Mutable gear)
+   third-person camera comes later (`docs/DECISIONS.md`). John (`MHC_JohnAshenSpire_Body` + live Mutable gear)
    stays a full body so looking down shows real gear and external cameras (camp, cutscenes, inspection) work naturally.
 7. **One source of truth per fact.** Sockets: only `tools/pipeline/socket_contract.json` via
    `tools/ue5_apply_socket_contract.py`. Gear: only `Config/Equipment/GearCatalog.json` → `tools/blender/onboard_gear.py`
@@ -36,7 +36,9 @@
 10. **Keep docs short and Hayden-facing chat minimal:** Target **≤100–120 lines** per research, proposal, or review doc
     (bullets and tables, not essays). Put agent-to-agent technical back-and-forth in git docs/PR comments; only surface
     plain-English decisions and blockers Hayden actually needs to answer in chat. A build goes to Hayden only with a
-    short note: what to try, what is known broken.
+    short note: what to try, what is known broken. **Hayden does not edit docs directly — agents maintain the docs,
+    and every design choice is always raised to Hayden in chat**; record his answer in `docs/DECISIONS.md`. The doc
+    index is `README.md`.
 11. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
     (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; randomness that affects what
     players see comes from a replicated seed.
@@ -117,7 +119,8 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
 
 ### Session end
 1. Update `docs/ROADMAP.md` checkboxes (a box is ticked only at Checked or Hayden-approved, as appropriate).
-2. Append a devlog entry in the format below (max ~20 lines; keep 3 newest, archive the rest).
+2. Append a devlog entry in the format below (max ~20 lines; keep the 3 newest and delete older ones — git
+   history is the archive; no archive file).
 3. Commit and push the branch. Hand off with: branch name + what the Reviewer should look at first.
 
 ### `docs/DEVLOG.md` entry format
