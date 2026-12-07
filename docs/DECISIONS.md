@@ -60,9 +60,9 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     clamp, zero-lag direct weights, `0.10 s` interrupt fade-out) on `FAshenComboNode` drive local 1P right-arm IK while
     the underlying 1P clip drives torso twist + off-hand brace/clear; **T2** samples the same `FAshen1PSwingPath` from
     deterministic `FirstPersonCameraBaseWorldLocation` for server-safe Active hit sweeps (`AAshenCharacter` ticks after
-    `CombatComponent` so visible sword and hit sweep stay on the same frame). Approved live-PIE gates: `hand_r` tracking
-    `<= 5.0 cm` and live rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°` (includes ~7.6 cm grip socket
-    offset). Gameplay sweep `ReachCm` may extend past visual blade tip (`165 cm` on arming sword `L1`) and varies per
+    `CombatComponent` so visible sword and hit sweep stay on the same frame). Approved live-PIE gates (at level pitch):
+    `hand_r` tracking `<= 5.0 cm` and live rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°` (includes
+    ~7.6 cm grip socket offset). Gameplay sweep `ReachCm` may extend past visual blade tip (`165 cm` on arming sword `L1`) and varies per
     weapon/node in data. Heavy windup hold moved to `FAshenComboNode::HeavyApexHoldSeconds`. **T3 skipped:** 1P
     `GuardIdle` stays clean and steady; `GripTightness` squeeze-on-windup/hit parked in Polish list.
   - **1P Kick:** Remains authored in **body-driven FK on the kicking leg** (`thigh_l → calf_l → foot_l`, knee bend

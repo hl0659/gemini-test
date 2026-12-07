@@ -89,8 +89,8 @@ slice (A3.5).
       +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
       A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
       Updated 2026-12-07 on `a15/1p-motion-pass` (Checked, awaiting Hayden live PIE sign-off): `LightSlash_L1` moved to
-      data-driven T1 `FAshen1PSwingPath` recipe + T2 unified server-safe hit sweep (real PIE: `hand_r` `<= 5.0 cm`, live
-      rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°`); `Kick` push peak aligned to `0.18–0.30 s` Active
+      data-driven T1 `FAshen1PSwingPath` recipe + T2 unified server-safe hit sweep (real PIE at level pitch: `hand_r`
+      `<= 5.0 cm`, live rendered `weapon_r_socket` blade tip vs sweep ray `<= 6.0°`); `Kick` push peak aligned to `0.18–0.30 s` Active
       window (`1.317 m`), flat-forward boot sole (`foot_dorsi=-16°`, visual-only), + local-only `-7.5°` 1P camera pitch
       dip; scale `FAshen1PSwingPath` to L2/L3/H1–H3/Push/Block after PIE sign-off.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
