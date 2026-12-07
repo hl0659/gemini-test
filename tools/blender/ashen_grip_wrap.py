@@ -102,6 +102,50 @@ class GripWrap:
         self.wrap(f, *best[1:4])
         return {"t": best[1], "spread": best[2], "tip_bend": best[3], "overlap_cm": [round(x, 2) for x in best[4]]}
 
+    def clench(self, f, ratio=(0.9, 1.0, 0.75), limits=(95, 110, 85), touch_mm=0.5):
+        """Clenched fist (no handle): close all three joints together on the finger's own curl axis, in a fixed
+        ratio, until the tip pad meets the finger's own base segment (Hayden: in a clenched fist the pads press
+        against the long part of the finger). Produced the approved `fist_tight_v1` (2026-12-06)."""
+        from mathutils.kdtree import KDTree
+        h, R, s = self.h, self.R, self.s
+        chain = [f"{f}_0{k}_{s}" for k in (1, 2, 3)]
+        axes = []
+        for k, b in enumerate(chain):
+            d_rest = ((R[chain[k + 1]].translation - R[b].translation) if k < 2
+                      else (R[b].translation - R[chain[k - 1]].translation)).normalized()
+            axes.append(self._own_axis(chain, b, d_rest))
+
+        def set_s(a):
+            for k, b in enumerate(chain):
+                h.basis[b] = Matrix.Rotation(math.radians(min(a * ratio[k], limits[k])), 4, axes[k])
+            h.update_halves()
+
+        def seg_pts(seg, M):
+            D = {n: M[n] @ h.rest_inv[n] for n in h.order}
+            out = []
+            for i in h.by_seg.get(seg, ()):
+                co, ws, _ = h.verts[i]
+                p = Vector((0.0, 0.0, 0.0))
+                for b, w in ws:
+                    p += w * ((D.get(b) or h.static_D[b]) @ co)
+                out.append(p)
+            return out
+
+        a, gap = 0, None
+        while a <= math.ceil(max(l / r for l, r in zip(limits, ratio))):
+            set_s(a)
+            M = h.fk()
+            base = seg_pts(chain[0], M)
+            kd = KDTree(len(base))
+            for i, p in enumerate(base):
+                kd.insert(p, i)
+            kd.balance()
+            gap = min(kd.find(p)[2] for p in seg_pts(chain[2], M)) * 10.0   # armature cm -> mm
+            if gap <= touch_mm:
+                break
+            a += 1
+        return {"deg": [round(min(a * r, l)) for r, l in zip(ratio, limits)], "tip_to_base_mm": round(gap, 1)}
+
     def apply(self, fingers=("index", "middle", "ring", "pinky")):
         for b in self.h.order:
             if b.split("_")[0] in fingers:
