@@ -147,34 +147,14 @@ def generate_mission_graph(seed: int) -> MissionGraph:
             g.add_node(MissionNode(merge, "hub", layer=current_layer + 4, lane=0, cycle_ids=[cid]))
             g.nodes[current_anchor].cycle_ids.append(cid)
 
-            # Open long arc
+            # Dormans lock-key cycle:
+            #   Main progression: anchor --(locked:key)--> lock_room -> merge
+            #   Key wing: anchor -> u1 -> u2(key) -> u3, with one-way shortcut merge -> u3 closing the loop.
             g.add_edge(MissionEdge(current_anchor, u1, kind="open", bidirectional=True, cycle_id=cid))
             g.add_edge(MissionEdge(u1, u2, kind="open", bidirectional=True, cycle_id=cid))
             g.add_edge(MissionEdge(u2, u3, kind="open", bidirectional=True, cycle_id=cid))
-            # One-way drop/shortcut or open rejoin from u3 -> merge? Make u3 -> l1 blocked? No:
-            # Classic Unexplored lock-key loop: u2 (key) connects back to anchor via u1, AND u3 leads to merge ONLY
-            # via the locked lower arc OR u3 is a one-way back to anchor? Better:
-            # Anchor -> u1 -> u2 (key) -> u3 -> merge (LONG OPEN ARC? Wait: if u3->merge is open, lock isn't needed!).
-            # Make u3 -> l1? No: Anchor -> l1 (LOCKED by key_id) -> merge; and u2 (key) -> u3 -> Anchor?
-            # Wait: for a TRUE lock-key loop where lock gates progression AND forms a cycle:
-            #   Anchor -> u1 -> u2(key) -> u3 -> (one-way shortcut back to Anchor OR back to l1?)
-            #   Even cleaner Dormans pattern:
-            #     Main forward gate: Anchor --(locked:key)--> l1 -> merge
-            #     Side wing to get key: Anchor -> u1 -> u2(key) -> u3 --(shortcut)--> l1 (or merge? NO: shortcut to Anchor or u1!)
-            #     Wait: if u3 --(locked:key)--> merge AND Anchor --(open)--> l1 --(locked:key)--> merge, both locked.
-            #     Classic Dormans lock-key cycle:
-            #       Anchor -> u1 -> u2(key) -> u3 (side loop returns to Anchor via u3->l1? If u3->l1 is open, l1 is before lock!)
-            #       YES!! Put the LOCK on `l1 -> merge` (or `Anchor -> l1` locked), and connect `u3 -> l1` as a one-way shortcut OR open return:
-            #       Wait: if `Anchor -> l1` is LOCKED(key), `l1 -> merge` is OPEN, `Anchor -> u1 -> u2(key)` is OPEN,
-            #       and `merge -> u3 -> u2` is ONE-WAY shortcut back? No, then merge->u3->u2->u1->Anchor is a full cycle,
-            #       AND to reach `merge` you MUST get `key` at `u2`, return to `Anchor`, unlock `Anchor -> l1 -> merge`!
-            #       Let's verify:
-            #         - Without `Anchor -> l1` (locked edge removed): `u2(key)` is reachable via `Anchor -> u1 -> u2`!
-            #         - With `key`: player unlocks `Anchor -> l1 -> merge`!
-            #         - Cycle: `Anchor -> u1 -> u2 -> u3 <-(shortcut)- merge <- l1 <- Anchor` (all arcs >=2 edges, distinct roles, zero parallel edges!).
             g.add_edge(MissionEdge(current_anchor, l1, kind="locked", bidirectional=True, requires=key_id, cycle_id=cid))
             g.add_edge(MissionEdge(l1, merge, kind="open", bidirectional=True, cycle_id=cid))
-            # One-way return from merge -> u3 -> u2 closes the physical loop after unlocking!
             g.add_edge(MissionEdge(merge, u3, kind="shortcut", bidirectional=False, cycle_id=cid))
 
             g.cycles.append(CycleRecord(
@@ -188,14 +168,13 @@ def generate_mission_graph(seed: int) -> MissionGraph:
 
         elif ckind == "lever_gate":
             lever_id = f"lever_{idx}"
-            # Direct path Anchor --(gated:lever)--> gate_room -> merge
-            # Side loop: Anchor -> s1(combat) -> s2(lever) -> s3(shrine/combat) -> merge (one-way or open?
-            # If s3 -> gate_room is open, gate on Anchor->gate_room is bypassed? NO: gate blocks Anchor->gate_room,
-            # player traverses Anchor -> s1 -> s2(lever) -> s3 -> gate_room (from the far side!) -> pulls lever to open Anchor<->gate_room!)
+            # Genuine progression lever-gate cycle:
+            #   Main progression: anchor --(gated:lever)--> gate_room -> merge (blocked until lever is pulled!)
+            #   Lever wing: anchor -> s1 -> s2(lever) -> s3, with one-way return shortcut merge -> s3 closing the loop.
             s1 = next_id("combat")
             s2 = next_id("lever")
             s3 = next_id("shrine" if rng.random() < 0.5 else "combat")
-            gate_room = next_id("lock")
+            gate_room = next_id("gate")
             merge = next_id("hub")
 
             g.add_node(MissionNode(s1, "combat", layer=current_layer + 1, lane=-1, cycle_ids=[cid]))
@@ -205,14 +184,15 @@ def generate_mission_graph(seed: int) -> MissionGraph:
             g.add_node(MissionNode(merge, "hub", layer=current_layer + 4, lane=0, cycle_ids=[cid]))
             g.nodes[current_anchor].cycle_ids.append(cid)
 
-            # Side loop to pull lever
+            # Open wing to pull lever
             g.add_edge(MissionEdge(current_anchor, s1, kind="open", bidirectional=True, cycle_id=cid))
             g.add_edge(MissionEdge(s1, s2, kind="open", bidirectional=True, cycle_id=cid))
             g.add_edge(MissionEdge(s2, s3, kind="open", bidirectional=True, cycle_id=cid))
-            g.add_edge(MissionEdge(s3, merge, kind="open", bidirectional=True, cycle_id=cid))
-            # Gated direct passage opened once lever is pulled
+            # Gated forward passage opened once lever is pulled
             g.add_edge(MissionEdge(current_anchor, gate_room, kind="gated", bidirectional=True, requires=lever_id, cycle_id=cid))
             g.add_edge(MissionEdge(gate_room, merge, kind="open", bidirectional=True, cycle_id=cid))
+            # One-way return from merge -> s3 closes the loop after opening the gate
+            g.add_edge(MissionEdge(merge, s3, kind="shortcut", bidirectional=False, cycle_id=cid))
 
             g.cycles.append(CycleRecord(
                 cycle_id=cid,
@@ -245,10 +225,35 @@ def generate_mission_graph(seed: int) -> MissionGraph:
             g.add_edge(MissionEdge(w2, sc_mid, kind="shortcut", bidirectional=False, cycle_id=cid))
             g.add_edge(MissionEdge(sc_mid, early_hub, kind="shortcut", bidirectional=False, cycle_id=cid))
 
+            # Record the actual closed loop path from early_hub -> ... -> current_anchor -> w1 -> w2 -> sc_mid -> early_hub
+            spine_path: List[str] = [early_hub]
+            if early_hub != current_anchor:
+                undir_tmp: Dict[str, List[str]] = {nid: [] for nid in g.nodes}
+                for ex in g.edges:
+                    if ex.src != sc_mid and ex.dst != sc_mid:
+                        undir_tmp[ex.src].append(ex.dst)
+                        undir_tmp[ex.dst].append(ex.src)
+                parent: Dict[str, Optional[str]] = {early_hub: None}
+                dq_p = deque([early_hub])
+                while dq_p:
+                    cur_p = dq_p.popleft()
+                    if cur_p == current_anchor:
+                        break
+                    for nxt_p in undir_tmp[cur_p]:
+                        if nxt_p not in parent:
+                            parent[nxt_p] = cur_p
+                            dq_p.append(nxt_p)
+                rev: List[str] = []
+                walk: Optional[str] = current_anchor
+                while walk is not None:
+                    rev.append(walk)
+                    walk = parent.get(walk)
+                spine_path = list(reversed(rev))
+
             g.cycles.append(CycleRecord(
                 cycle_id=cid,
                 kind="shortcut_back",
-                nodes=[early_hub, current_anchor, w1, w2, sc_mid],
+                nodes=spine_path + [w1, w2, sc_mid],
                 requirement_id=None,
             ))
             current_anchor = merge
@@ -296,7 +301,7 @@ def _state_space_bfs(
     disabled = disabled_edge_indices or set()
     adj: Dict[str, List[Tuple[str, Optional[str]]]] = {nid: [] for nid in g.nodes}
     for idx, e in enumerate(g.edges):
-        if idx in disabled:
+        if idx in disabled or e.src not in g.nodes or e.dst not in g.nodes:
             continue
         adj[e.src].append((e.dst, e.requires))
         if e.bidirectional:
@@ -339,6 +344,8 @@ def _can_reach_target_from_state(
 ) -> bool:
     adj: Dict[str, List[Tuple[str, Optional[str]]]] = {nid: [] for nid in g.nodes}
     for e in g.edges:
+        if e.src not in g.nodes or e.dst not in g.nodes:
+            continue
         adj[e.src].append((e.dst, e.requires))
         if e.bidirectional:
             adj[e.dst].append((e.src, e.requires))
@@ -428,6 +435,10 @@ def validate_mission_graph(
             errors.append(
                 f"Requirement '{e.requires}' (on {prov_nodes}) is NOT reachable before its own lock/gate {e.src}->{e.dst}"
             )
+        if "goal" in vis_without_lock:
+            errors.append(
+                f"Redundant lock/gate {e.src}->{e.dst} (requires '{e.requires}'): goal is still reachable with this edge removed"
+            )
 
     # 4. No soft-lock trap from any reachable state (must still be able to reach goal or start)
     for st in visited_states:
@@ -464,6 +475,18 @@ def validate_mission_graph(
     for c in g.cycles:
         if len(set(c.nodes)) < 4:
             errors.append(f"Cycle {c.cycle_id} ({c.kind}) too trivial: only {len(set(c.nodes))} distinct nodes")
+            continue
+        missing = [nid for nid in c.nodes if nid not in g.nodes]
+        if missing:
+            errors.append(f"Cycle {c.cycle_id} references unknown nodes: {missing}")
+            continue
+        # Verify CycleRecord nodes actually form a closed undirected loop in g.edges
+        n_c = len(c.nodes)
+        for ci in range(n_c):
+            u, v = c.nodes[ci], c.nodes[(ci + 1) % n_c]
+            if v not in undir_adj.get(u, ()):
+                errors.append(f"Cycle {c.cycle_id} is not a real loop: missing edge {u} -- {v}")
+                break
 
     # 6. Dead-end ratio (degree-1 nodes excluding start & goal)
     dead_ends = [nid for nid, deg in undirected_deg.items() if deg <= 1 and nid not in ("start", "goal")]
@@ -600,13 +623,16 @@ def render_mission_graph_png(
                 draw_dashed_polyline(pts, fill=col, w=3, dash_every=2)
             else:
                 draw.line(pts, fill=col, width=3)
-            if not e.bidirectional or e.kind in ("locked", "gated"):
-                draw_arrowhead(pts[-3], pts[-1], fill=col)
+            # Place arrowheads at midpoint/70% along directed shortcut curves so node labels never cover them
+            if not e.bidirectional:
+                a_idx = max(1, int(len(pts) * 0.65))
+                draw_arrowhead(pts[a_idx - 1], pts[a_idx], fill=col, tip_pullback=0.0, size=12.0)
             mid_pt = pts[len(pts) // 2]
         else:
             draw.line([p0, p2], fill=col, width=3)
-            if not e.bidirectional or e.kind in ("locked", "gated"):
-                draw_arrowhead(p0, p2, fill=col)
+            if not e.bidirectional:
+                mid_arrow = (p0[0] + (p2[0] - p0[0]) * 0.65, p0[1] + (p2[1] - p0[1]) * 0.65)
+                draw_arrowhead(p0, mid_arrow, fill=col, tip_pullback=0.0, size=12.0)
             mid_pt = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5)
 
         if e.requires:
@@ -651,7 +677,9 @@ def render_mission_graph_png(
             draw.polygon(pts, fill=fill_bg, outline=col)
             draw.line(pts + [pts[0]], fill=col, width=3)
         elif n.kind == "lock":
-            draw.rectangle([x - r, y - r, x + r, y + r], fill=fill_bg, outline=col, width=3)
+            sq_col = (245, 196, 72) if nid.startswith("gate_") else col
+            draw.rectangle([x - r, y - r, x + r, y + r], fill=fill_bg, outline=sq_col, width=3)
+            col = sq_col
         elif n.kind == "boss":
             pts = [
                 (x + (r + 3) * math.cos(math.radians(60 * k + 30)), y + (r + 3) * math.sin(math.radians(60 * k + 30)))
@@ -662,8 +690,8 @@ def render_mission_graph_png(
         else:
             draw.ellipse([x - r, y - r, x + r, y + r], fill=fill_bg, outline=col, width=3)
 
-        # Short label inside/below node
-        short_label = n.kind.upper()[:5] if n.kind in ("start", "goal", "boss", "key", "lever", "lock") else nid
+        # Short unique label below node
+        short_label = n.kind.upper() if n.kind in ("start", "goal", "boss") else nid
         if n.provides:
             short_label = n.provides
         tb = draw.textbbox((0, 0), short_label, font=font_node)
@@ -693,12 +721,12 @@ def render_mission_graph_png(
     footer_y = height - 102
     draw.rectangle([24, footer_y, width - 24, height - 18], fill=(28, 34, 44), outline=(65, 78, 98), width=2)
     legend = (
-        "SHAPES: Double-Circle=Start/Goal | Diamond=Key | Triangle=Lever | Square=Lock/Gate | Hexagon=Boss | Circle=Room/Hub\n"
-        "EDGES: Solid-Blue/Orange=Cycle Open | Red-Arrow=Locked(Key) | Gold-Arrow=Gated(Lever) | Dashed-Green-Arrow=One-Way Shortcut\n"
+        "SHAPES: Double-Circle=Start/Goal | Diamond=Key | Triangle=Lever | Square=Lock(Red)/Gate(Gold) | Hexagon=Boss | Circle=Room/Hub\n"
+        "EDGES: Blue=C1 Open | Orange=C2 Open | Red=Locked(Key) | Gold=Gated(Lever) | Dashed-Green-Arrow=One-Way Shortcut\n"
         f"METRICS: Nodes={int(metrics.get('node_count', 0))}  Edges={int(metrics.get('edge_count', 0))}  "
         f"CycleRank={int(metrics.get('cycle_rank', 0))}  DeadEnds={int(metrics.get('dead_ends', 0))} "
         f"({metrics.get('dead_end_ratio', 0.0)*100:.1f}%)  CritPath={int(metrics.get('critical_path_len', 0))}  "
-        f"Valid={'PASS' if ok else 'FAIL'}  LabelOverlaps={len(overlaps)}"
+        f"Validators={'OK' if ok else 'FAIL'}  LabelOverlaps={len(overlaps)}"
     )
     draw.multiline_text((40, footer_y + 12), legend, fill=(216, 224, 236), font=font_small, spacing=6)
 

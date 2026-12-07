@@ -107,6 +107,34 @@ def test_planted_validator_failures() -> int:
     assert not ok and any("Parallel edge" in e for e in errs), f"Failed to catch parallel edge: {errs}"
     caught += 1
 
+    # 7. Redundant lock/gate that does NOT gate goal progression (open bypass around lock)
+    g7 = _make_minimal_valid_graph()
+    g7.add_edge(mg.MissionEdge("wing", "merge", kind="open", bidirectional=True))
+    ok, errs, _ = mg.validate_mission_graph(g7)
+    assert not ok and any("Redundant lock/gate" in e for e in errs), f"Failed to catch redundant lock/gate: {errs}"
+    caught += 1
+
+    # 8. Lock requiring a key no node provides
+    g8 = _make_minimal_valid_graph()
+    g8.nodes["key_room"].provides = None
+    ok, errs, _ = mg.validate_mission_graph(g8)
+    assert not ok and any("no node provides" in e for e in errs), f"Failed to catch missing key provider: {errs}"
+    caught += 1
+
+    # 9. Dangling edge fails cleanly with errors (no KeyError crash)
+    g9 = _make_minimal_valid_graph()
+    g9.edges.append(mg.MissionEdge("hub", "ghost_room", kind="open"))
+    ok, errs, _ = mg.validate_mission_graph(g9)
+    assert not ok and any("Dangling edge" in e for e in errs), f"Failed to catch dangling edge cleanly: {errs}"
+    caught += 1
+
+    # 10. Fake CycleRecord whose nodes do not form a real edge loop
+    g10 = _make_minimal_valid_graph()
+    g10.cycles.append(mg.CycleRecord("C_FAKE", "lock_key", ["start", "key_room", "goal", "lock_room"], "k1"))
+    ok, errs, _ = mg.validate_mission_graph(g10)
+    assert not ok and any("not a real loop" in e for e in errs), f"Failed to catch fake cycle record: {errs}"
+    caught += 1
+
     return caught
 
 
@@ -139,7 +167,7 @@ def main() -> int:
     batch = test_determinism_and_500_seeds()
     test_render_zero_overlaps()
     print(
-        f"[MISSION_GRAPH_TESTS] OK - {caught}/6 planted defects caught, "
+        f"[MISSION_GRAPH_TESTS] OK - {caught}/10 planted defects caught, "
         f"{batch['passed']}/{batch['total_seeds']} seeds valid, "
         f"cycle_kinds={batch['cycle_kind_counts']}, 5/5 renders zero label overlaps"
     )

@@ -4,30 +4,30 @@
 
 ---
 
-## 2026-12-07 — Gemini — B1 Spike C cyclic dungeon mission-graph generator   (branch: b1/dungeon-mission-graph)
+## 2026-12-07 — Gemini — B1 Spike C cyclic dungeon mission-graph generator   (branch: b1/dungeon-mission-graph, commits: 8024067..HEAD)
 
-Status: Checked (6/6 planted validator failures caught + 500/500 seeds valid + 3 rendered graphs visually inspected + repo checks; 2D/3D Forma room-template embedding comes in Spike D)
+Status: Checked (10/10 planted validator failures caught + 500/500 seeds valid + 3 rendered graphs visually inspected by Gemini & Claude + Claude cold-review Blocker fixed + repo checks; 2D/3D Forma room-template embedding comes in Spike D)
 
 Changed:
-- `tools/dungeon/mission_graph.py`: seeded Dormans/Unexplored-style cyclic dungeon mission-graph generator producing 1–2 genuine cycles (`lock_key`, `lever_gate`, `shortcut_back`) + bounded side branches, fail-closed state-space BFS validators (100% reachability, key/lever strictly reachable before its own lock/gate with that edge individually removed, no one-way soft-lock traps, topological cycle rank >= 1, no parallel edges, dead-end ratio <= 0.35), 500-seed metrics summary JSON, and deterministic Pillow PNG renderer with color-blind-safe shapes and fail-closed zero-label-overlap check.
-- `tools/dungeon/test_mission_graph.py`: unit test suite proving 6 planted bad graphs fail closed (orphan node, key behind lock, acyclic tree, excessive dead-ends, one-way soft-lock trap, parallel edge), determinism, 500/500 batch validity across all 3 cycle templates, and 5/5 zero-overlap renders.
+- `tools/dungeon/mission_graph.py`: seeded Dormans/Unexplored-style cyclic dungeon mission-graph generator producing 1–2 genuine cycles (`lock_key`, `lever_gate`, `shortcut_back`) + bounded side branches, fail-closed state-space BFS validators (100% reachability, key/lever strictly reachable before its own lock/gate AND non-redundant progression gating, no one-way soft-lock traps, topological cycle rank >= 1, real closed-loop `CycleRecord` edge check, no parallel/dangling edges, dead-end ratio <= 0.35), 500-seed metrics summary JSON, and deterministic Pillow PNG renderer with color-blind-safe shapes, mid-curve unobstructed shortcut arrowheads, distinct red Lock / gold Gate labels, and fail-closed zero-label-overlap check.
+- `tools/dungeon/test_mission_graph.py`: unit test suite proving 10 planted bad graphs fail closed (orphan node, key behind lock, acyclic tree, excessive dead-ends, one-way soft-lock trap, parallel edge, redundant lock/gate bypass, missing key provider, dangling edge without crash, fake cycle record), determinism, 500/500 batch validity across all 3 cycle templates, and 5/5 zero-overlap renders.
 
 Checked (command → result):
-- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 6/6 planted defects caught, 500/500 seeds valid, cycle_kinds={'lock_key': 324, 'lever_gate': 338, 'shortcut_back': 156}, 5/5 renders zero label overlaps`
-- `python tools/dungeon/mission_graph.py --seeds 500 --render-seeds 1 5 19` → `[MISSION_GRAPH] passed=500/500 failed=0 render_overlaps=0 ... nodes_mean=12.92 cycles_mean=1.636 dead_end_mean=0.082`; visually inspected `Saved/QA/DungeonGraphs/mission_graphs_sheet.png` (caught & fixed non-ASCII em-dash glyph + switched defaults to diverse seeds 1, 5, 19).
+- `python tools/dungeon/test_mission_graph.py` → `[MISSION_GRAPH_TESTS] OK - 10/10 planted defects caught, 500/500 seeds valid, cycle_kinds={'lock_key': 324, 'lever_gate': 338, 'shortcut_back': 156}, 5/5 renders zero label overlaps`
+- `python tools/dungeon/mission_graph.py --seeds 500 --render-seeds 1 5 19` → `[MISSION_GRAPH] passed=500/500 failed=0 render_overlaps=0 ... nodes_mean=12.92 cycles_mean=1.636 dead_end_mean=0.082`; visually inspected `Saved/QA/DungeonGraphs/mission_graphs_sheet.png` (both Gemini & Claude inspected; fixed non-ASCII em-dash, hidden arrowheads, identical LOCK labels, and non-gating `lever_gate`).
 - `python tools/check_repo.py` → `[CHECK_REPO] OK`
 
 Not checked:
-- 2D/3D spatial room-template embedding (Edgar-style layout) and in-UE Level Instance spawning (Spike D/E); single-use consumable keys (current model treats keys/levers as persistent unlocks).
+- 2D/3D spatial room-template embedding (Edgar-style layout) and in-UE Level Instance spawning (Spike D/E); single-use consumable keys; `test_mission_graph.py` is not yet wired into `run_checks.ps1` / CI.
 
 Known problems / still broken:
-- `lever_gate` cycle currently leaves the upper open loop reaching `merge` directly (lever opens a faster direct return/shortcut passage rather than hard-blocking `merge`, whereas `lock_key` hard-gates forward progress).
+- Pillow (`PIL`) is an optional local dependency used only for PNG rendering (pure-Python generator + validators need stdlib only).
 
 Needs from Hayden:
-- Confirm whether `lever_gate` should open a faster shortcut passage (current) or hard-gate forward progression like `lock_key`, and whether keys are persistent per-lock IDs or consumable counts.
+- Confirm whether `lever_gate` should hard-gate forward progression (current, matching `lock_key`) or stay an optional return shortcut, and whether keys are persistent per-lock IDs or single-use consumable counts.
 
 Next step:
-- Claude visual + cold review on `b1/dungeon-mission-graph`; hold branch unmerged for morning sign-off.
+- Hold `b1/dungeon-mission-graph` unmerged for Hayden's morning sign-off.
 
 ---
 
