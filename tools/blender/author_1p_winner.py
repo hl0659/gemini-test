@@ -178,7 +178,7 @@ def apply_fk_left_leg(
 
     - thigh_pitch_deg: +Z local rotation swings thigh forward/up (+90 = horizontal in front)
     - calf_bend_deg:   anatomical knee flexion (0 = straight leg, 10 = almost straight, 100 = tight chamber)
-    - foot_dorsi_deg:  +Z local rotation dorsiflexes toes up so boot sole presses flat forward
+    - foot_dorsi_deg:  +Z local rotation tilts toes toward shin; negative values counter upward shin tilt so boot sole presses flat forward
     """
     if fk_blend <= 1e-5:
         for b in L_LEG_FK_BONES:
@@ -203,7 +203,7 @@ def apply_fk_left_leg(
     ).normalized()
     # calf_l: pure single-axis knee hinge (-Z bends knee backward; rest angle ~1 deg)
     q_ca = Quaternion((0.0, 0.0, 1.0), math.radians(-max(0.0, calf_bend_deg - 1.0))).normalized()
-    # foot_l: +Z pulls toes UP toward shin (dorsiflexion so sole drives flat forward into enemy)
+    # foot_l: +Z pulls toes toward shin; negative values counter the ~22.5 deg upward shin tilt so boot sole presses flat forward
     q_fo = Quaternion((0.0, 0.0, 1.0), math.radians(foot_dorsi_deg)).normalized()
 
     for b, q_fk in (("thigh_l", q_th), ("calf_l", q_ca), ("foot_l", q_fo)):

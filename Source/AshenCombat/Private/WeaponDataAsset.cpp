@@ -111,9 +111,10 @@ UWeaponDataAsset::UWeaponDataAsset()
 		AddL1Key(EAshenSwingPhase::Windup,   0.60f, FVector(34.f,  29.f,  -8.f), FVector(-2.f, 50.f, -26.f), FVector(-0.14f,  0.48f,  0.86f), FVector(0.84f, -0.38f,  0.39f));
 		AddL1Key(EAshenSwingPhase::Windup,   1.00f, FVector(33.f,  31.f,  -2.f), FVector(-4.f, 54.f, -20.f), FVector(-0.18f,  0.58f,  0.79f), FVector(0.78f, -0.34f,  0.52f));
 		// Active: Explosive upper-right diagonal cleave -> gleaming center crosshair slice -> wide low-left follow-through
-		AddL1Key(EAshenSwingPhase::Active,   0.22f, FVector(44.f,  20.f,  -4.f), FVector( 4.f, 46.f, -24.f), FVector( 0.56f,  0.42f,  0.71f), FVector(0.52f, -0.78f, -0.35f));
-		AddL1Key(EAshenSwingPhase::Active,   0.55f, FVector(48.f,  -2.f, -10.f), FVector( 6.f, 30.f, -32.f), FVector( 0.80f, -0.32f,  0.51f), FVector(0.36f, -0.76f, -0.54f));
-		AddL1Key(EAshenSwingPhase::Active,   1.00f, FVector(42.f, -24.f, -22.f), FVector( 4.f, 10.f, -40.f), FVector( 0.64f, -0.68f, -0.36f), FVector(0.28f, -0.48f, -0.83f));
+		// (X <= 42 cm stays comfortably inside 0.96 * arm_length from shoulder behind the +17 cm camera offset)
+		AddL1Key(EAshenSwingPhase::Active,   0.22f, FVector(40.f,  20.f,  -4.f), FVector( 4.f, 46.f, -24.f), FVector( 0.56f,  0.42f,  0.71f), FVector(0.52f, -0.78f, -0.35f));
+		AddL1Key(EAshenSwingPhase::Active,   0.55f, FVector(42.f,  -2.f, -10.f), FVector( 6.f, 30.f, -32.f), FVector( 0.80f, -0.32f,  0.51f), FVector(0.36f, -0.76f, -0.54f));
+		AddL1Key(EAshenSwingPhase::Active,   1.00f, FVector(38.f, -20.f, -22.f), FVector( 4.f, 10.f, -40.f), FVector( 0.64f, -0.68f, -0.36f), FVector(0.28f, -0.48f, -0.83f));
 		// Recovery: Low-arc return underneath center reticle -> exact GuardIdle
 		AddL1Key(EAshenSwingPhase::Recovery, 0.45f, FVector(36.f,   4.f, -28.f), FVector( 0.f, 30.f, -46.f), FVector( 0.48f,  0.36f, -0.80f), FVector(0.72f, -0.58f,  0.38f));
 		AddL1Key(EAshenSwingPhase::Recovery, 1.00f, FVector(34.f,  24.f, -22.f), FVector(-6.f, 42.f, -34.f), FVector(-0.04f,  0.14f,  0.99f), FVector(0.89f, -0.42f,  0.16f));

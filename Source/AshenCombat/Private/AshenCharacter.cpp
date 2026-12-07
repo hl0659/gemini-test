@@ -157,6 +157,9 @@ void AAshenCharacter::BeginPlay()
 	}
 	if (CombatComponent)
 	{
+		// Ensure CombatComponent advances Phase/PhaseAlpha BEFORE AAshenCharacter::Tick updates 1P SwingPath IK
+		// so the visible 1P sword and the Active hit sweep always evaluate on the exact same frame.
+		AddTickPrerequisiteComponent(CombatComponent);
 		CombatComponent->InitializeCombat(AbilitySystemComponent, AttributeSet);
 		CombatComponent->OnHitImpact.AddUObject(this, &AAshenCharacter::HandleHitImpact);
 		CombatComponent->OnReceivedHit.AddUObject(this, &AAshenCharacter::HandleReceivedHit);
