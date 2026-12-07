@@ -179,33 +179,51 @@ def check_python_syntax(files: list[Path]) -> int:
 
 
 def check_test_list(files: list[Path]) -> int:
-    expected_file = ROOT / "tools" / "expected_tests.txt"
-    if not expected_file.exists():
-        fail("test-list", "tools/expected_tests.txt", "missing")
-        return 0
-    expected, prefixes = [], []
-    for line in read(expected_file).splitlines():
-        line = line.strip()
-        if line.startswith("# filter:"):
-            prefixes = [s.strip() + "." for s in line.split(":", 1)[1].split("+") if s.strip()]
-        elif line and not line.startswith("#"):
-            expected.append(line)
-    if not prefixes:
-        fail("test-list", "tools/expected_tests.txt", "no '# filter: A+B' line")
-        return 0
-    dupes = {t for t in expected if expected.count(t) > 1}
-    if dupes:
-        fail("test-list", "tools/expected_tests.txt", f"duplicate names: {sorted(dupes)}")
+    manifests = [
+        ("tools/expected_tests.txt", ROOT / "tools" / "expected_tests.txt"),
+        ("tools/expected_render_tests.txt", ROOT / "tools" / "expected_render_tests.txt"),
+    ]
     defined = set()
     for p in files:
         if p.suffix == ".cpp" and rel(p).startswith("Source/"):
             defined.update(m.group(1) for m in TEST_DEF_RE.finditer(read(p)))
-    in_filter = {t for t in defined if t.startswith(tuple(prefixes))}
-    for t in sorted(in_filter - set(expected)):
-        fail("test-list", "tools/expected_tests.txt", f"test defined in Source/ but not listed: {t}")
-    for t in sorted(set(expected) - in_filter):
-        fail("test-list", "tools/expected_tests.txt", f"listed but not defined in Source/: {t}")
-    return len(in_filter)
+
+    seen_prefixes: set[str] = set()
+    seen_names: set[str] = set()
+    total = 0
+
+    for label, expected_file in manifests:
+        if not expected_file.exists():
+            fail("test-list", label, "missing")
+            continue
+        expected, prefixes = [], []
+        for line in read(expected_file).splitlines():
+            line = line.strip()
+            if line.startswith("# filter:"):
+                prefixes = [s.strip() + "." for s in line.split(":", 1)[1].split("+") if s.strip()]
+            elif line and not line.startswith("#"):
+                expected.append(line)
+        if not prefixes:
+            fail("test-list", label, "no '# filter: A+B' line")
+            continue
+        for pref in prefixes:
+            if pref in seen_prefixes:
+                fail("test-list", label, f"overlapping filter prefix '{pref}' across manifests")
+            seen_prefixes.add(pref)
+        dupes = {t for t in expected if expected.count(t) > 1}
+        if dupes:
+            fail("test-list", label, f"duplicate names: {sorted(dupes)}")
+        overlap = sorted(set(expected) & seen_names)
+        if overlap:
+            fail("test-list", label, f"listed in multiple manifests: {overlap}")
+        seen_names.update(expected)
+        in_filter = {t for t in defined if t.startswith(tuple(prefixes))}
+        for t in sorted(in_filter - set(expected)):
+            fail("test-list", label, f"test defined in Source/ but not listed: {t}")
+        for t in sorted(set(expected) - in_filter):
+            fail("test-list", label, f"listed but not defined in Source/: {t}")
+        total += len(in_filter)
+    return total
 
 
 def check_doc_links(files: list[Path], tracked: set[str]) -> int:

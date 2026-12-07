@@ -38,30 +38,59 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 
 - **One-handed Sword moveset (VT2-style):** H1 = heavy horizontal sweep (replacing Shield Bash), Push = shove out from the raised sword guard, Push-Attack = blockable lunge stab; `bUnblockable` reserved for spells.
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
-  **Kick (Q, replaces Shield Charge)** — left-leg teep front kick to belly/lower-sternum height (works with anything
-  in the right hand), authored in **FK on the kicking leg** as knee-lift chamber (`0.18 s` windup, knee high, shin
-  tucked) → straighten almost fully at the knee (≤15° bend) → pelvis forward push + weighted hold (`0.12 s` active +
-  `0.45 s` recovery, total `0.75 s`); locks out sword swings until complete.
+  **Kick (Q, replaces Shield Charge)** — left-leg teep front kick to belly/lower-sternum height (`1.18–1.34 m`, works
+  with anything in the right hand), authored in **FK on the kicking leg** as knee-lift chamber (`0.18 s` windup, knee
+  high, shin tucked) → straighten almost fully at the knee (≤15° bend) & pelvis forward push inside the `0.18–0.30 s`
+  Active window (`0.12 s` active + `0.45 s` recovery, total `0.75 s`, weighted hold + retract); locks out sword swings
+  until complete. **1P visibility (Hayden, 2026-12-07):** hybrid — keep leg near top of belly/sternum (`~1.30–1.34 m`)
+  + local-only `~6–8°` 1P camera pitch dip via `CameraPunchPitch` so the boot rises cleanly into lower-center view
+  without kicking over goblins. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the earlier
+  Shield Charge) — low STR guard-breaks weak-enough opponents; high STR delivers ragdoll knockback/launch.
   **Battle surge (E)** — clean damaging melee hits (capped at once per swing, not Push), blocks and parries build a
   server-authoritative meter (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword
   only, not Kick) and no flinching (full posture break and lethal hits still apply).
-- **1P Guard Idle framing (Hayden, 2026-12-07 — "good enough for now"):** right sword hand pulled back so only the
-  first three fingers + thumb and crossguard sit in frame (pommel/pinky below bottom edge, straight wrist); empty left
-  off-hand pulled back slightly less with thumb/index ridge angled up-inward.
+- **Drawn-sword idle fidgets (2026-12-07):** reserved for enemy NPCs / 3P only; 1P `GuardIdle` stays clean and steady.
+- **1P Guard Idle framing (Hayden, 2026-12-07 — "good enough for now", kept untouched):** right sword hand pulled back
+  so only the first three fingers + thumb and crossguard sit in frame (pommel/pinky below bottom edge, straight wrist);
+  empty left off-hand pulled back slightly less with thumb/index ridge angled up-inward. Brief off-hand brace on L1
+  windup is approved before clearing out of frame during the slash.
 - **1P Combat Kinematics & Gate Thresholds (Hayden, 2026-12-07):** Author 1P sword swings (`L1`) and the kicking leg
   in **body-driven FK** (`spine → clavicle → upperarm → lowerarm → hand` so the sword moves purely as a product of the
   arm/hand; `thigh_l → calf_l → foot_l` so the knee straightens cleanly without an IK pole). Approved replacing the two
   legacy IK guardrails (`Kick` `reach <= 0.975` → FK knee bend `<= 15°` at push/hold + planted right-leg reach `< 0.97`;
   `L1` `hand_fwd <= 0.48 m` → elbow-before-wrist whip timing + blade-tip travel `>= 2.5×` hand travel + camera
-  clearance).
+  clearance). Lock L1 + Kick in PIE before scaling to L2/L3/H1/Block/Push.
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.
 - **1P weapon framing reference: Vermintide 2** ("elite framing for all the weapons"). The 1P view layer's per-weapon
   guard poses aim for that look (full body stays; framing is local-viewer only).
-- **Enemy variety matters.** Different enemies need genuinely different, intelligent behaviour. Temporary per-floor
-  baseline: ~3–4 enemy families with variants + 1–2 Rival Climbers + 1 boss (~8–10 distinct behaviours). Rival
-  Climber AI has no fairness cap.
+- **Enemy variety & RPG-party AI vision (2026-12-07):** Different enemies need genuinely different, intelligent
+  behaviour. Encounters coordinate complementary roles like **fighting an actual RPG party** (frontliner/tank holding
+  space & peeling, flanker/skirmisher taking side slots, ranged/support/caster behind frontliners, Rival Climber
+  squads) via one server-only `UAshenCombatDirectorSubsystem` (`docs/research/RPG_PARTY_AI_DESIGN.md`). Temporary
+  per-floor baseline: ~3–4 enemy families with variants + 1–2 Rival Climbers + 1 boss (~8–10 distinct behaviours).
+  - **Rival squads:** start with `SquadBudget` sequencing (tune in PIE; supersedes earlier "no fairness cap" note).
+  - **Off-screen attacks:** allowed (e.g., sneaky goblins flanking/backstabbing) **with** directional audio warning +
+    extra windup (`+0.15 s` placeholder).
+  - **Opening Window (Tank stagger → Flanker punish):** priority in the token queue under `K` (does not bypass `K`).
+  - **Ring anchor yaw:** slow-follows player camera (`20°` deadband, `≤90°/s` cap).
+  - **Co-op pressure scaling:** **shared encounter budget scaled up moderately for 2+ players** (e.g., solo `K=2`,
+    2-player duo `K=3`, not `2×`) — solo feels very hard, while two Chosen Ones feel genuinely powerful together.
+  - **Ownership, barks, morale & placeholders:** `UAshenEnemyArchetype` takes ownership of poise/reaction/cooldown from
+    `FAshenDuelWaveConfig` when Phase 3 wiring lands (deleting legacy copies); audible/subtitled Rival callouts on;
+    broken goblin pack = seeded 50/50 coin flip (flee permanently vs regroup with reinforcements); placeholder caps
+    `K=2, H=1, S=1, gap=0.35 s, lease=3.0 s` approved as starting point.
+- **Dismemberment (2026-12-07):** True decapitation + arm/leg dismemberment on **all** enemies (including bare-headed
+  humanoids — never spawn phantom helmets); **explicit hit bones always win** over `AttackVector == Overhead`.
+- **Dungeon mission graph (2026-12-07):** Seed **both** hard-gating progression lever-gates and optional return-shortcut
+  lever-gates; named per-lock keys (`key_1` → `lock_1`) for now.
+- **A1.5 1P animation & visual harness calls (2026-12-07):** `LightSlash_L1` needs cock-back/brace anticipation and a
+  longer arc; 1P Kick must raise into lower-center 1P camera view; Tier 1 Visual Harness close-up/readability presets
+  should run in a **well-lit test room** alongside real game-lit shots (`0.95` SSIM placeholder; added to
+  `tools/expected_render_tests.txt`); `tools/run_pie_verify.ps1` retired in favor of `tools/run_checks.ps1 -Render`;
+  Kick STR / enemy poise-breakpoint stat tuning deferred until the stats pass; duel AI uses deterministic
+  `FRandomStream` (fixed `1337` in tests; live PIE duelists may use run-time seed when touched).
 - **Goblin asset route:** Meshy (free concept preview first; confirm credits with Hayden before spending).
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 

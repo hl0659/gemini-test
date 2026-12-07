@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Ashen Spire — Automatic CoACD UCX Convex Collision & Mesh Prep CLI
-------------------------------------------------------------------
-Generates watertight, concavity-preserving UE 5.8 `UCX_<Name>_01..NN` collision
-hulls from any static mesh (.glb/.obj/.ply/.stl) in <1s using SIGGRAPH CoACD +
-trimesh, with optional pymeshlab cleanup/decimation and xatlas UV unwrapping.
+Ashen Spire — Automatic UCX Convex Collision & Mesh Prep CLI
+------------------------------------------------------------
+Generates watertight, concavity-preserving UE 5.9 `UCX_*` collision hulls from any
+static mesh (.glb/.obj/.stl):
+  - Default backend (`--backend hullyeah`): pure-Rust/WASM `hullyeah-3d` (~225 ms,
+    preserves part names & MI_Ashen_* materials, imports directly as native UE 5.9
+    convex collision elements).
+  - Fallback backend (`--backend coacd`): Python SIGGRAPH CoACD + trimesh (slower,
+    strips material names, requires `tools/pipeline/.venv`).
 
 Usage:
-  tools/pipeline/.venv/Scripts/python.exe tools/pipeline/make_ucx.py \
-      --input ArtSource/Exports/SM_Gothic_GateArch_01.glb \
-      --out ArtSource/Exports/SM_Gothic_GateArch_01_ucx.glb \
-      --mesh-name SM_Gothic_GateArch_01 \
+  python tools/pipeline/make_ucx.py \
+      --input ArtSource/Exports/CryptKit/SM_Crypt_DoorArch_01.glb \
+      --out ArtSource/Exports/CryptKit/SM_Crypt_DoorArch_01_ucx.glb \
       --threshold 0.05 \
       --max-hulls 16
 """
@@ -19,15 +22,90 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-import coacd
-import numpy as np
-import trimesh
+
+def find_hullyeah_cli() -> str:
+    for candidate in ("hullyeah-3d", "hullyeah"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        for name in ("hullyeah-3d.cmd", "hullyeah.cmd"):
+            p = Path(appdata) / "npm" / name
+            if p.exists():
+                return str(p)
+    raise FileNotFoundError(
+        "hullyeah-3d CLI not found on PATH or %APPDATA%\\npm. Install via: npm install -g hullyeah-3d"
+    )
 
 
-def load_combined_mesh(path: Path) -> trimesh.Trimesh:
+def run_hullyeah_backend(args: argparse.Namespace) -> int:
+    cli = find_hullyeah_cli()
+    if not args.input.exists():
+        raise FileNotFoundError(f"Input mesh not found: {args.input}")
+    if args.out.suffix.lower() != ".glb":
+        raise ValueError(f"Hullyeah UCX backend requires .glb output (got {args.out.suffix})")
+
+    ops = ["weld(eps=1e-4)"]
+    if abs(args.scale - 1.0) > 1e-6:
+        ops.append(f"scale({args.scale})")
+    if args.decimate > 0:
+        ops.append(f"decimate(tris={args.decimate})")
+    if args.xatlas_uv:
+        ops.append("uv_pack(angle=45, margin=0.01)")
+    ops.append(f"decompose(max_hulls={args.max_hulls}, concavity={args.threshold}, max_verts=32)")
+    hull_script = " | ".join(ops) + "\n"
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    if args.out.exists():
+        args.out.unlink()
+
+    with tempfile.NamedTemporaryFile("w", suffix=".hull", encoding="utf-8", delete=False) as tf:
+        tf.write(hull_script)
+        script_path = Path(tf.name)
+
+    try:
+        cmd = [cli, "eval", "--load", str(args.input), "--out", str(args.out), str(script_path)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        script_path.unlink(missing_ok=True)
+
+    if proc.returncode != 0 or not args.out.exists():
+        sys.stderr.write(proc.stdout + "\n" + proc.stderr + "\n")
+        raise RuntimeError(f"hullyeah-3d failed (exit={proc.returncode})")
+
+    data = args.out.read_bytes()
+    jlen = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20 : 20 + jlen].decode("utf-8"))
+    nodes = [n.get("name", "") for n in gltf.get("nodes", [])]
+    ucx_nodes = [n for n in nodes if n.startswith("UCX_")]
+    if not ucx_nodes:
+        raise RuntimeError(f"hullyeah-3d produced 0 UCX_* nodes in {args.out}")
+
+    print(json.dumps({
+        "status": "PASS",
+        "backend": "hullyeah",
+        "input": str(args.input),
+        "output": str(args.out),
+        "mesh_name": args.mesh_name or args.input.stem,
+        "ucx_hull_count": len(ucx_nodes),
+        "ucx_nodes": ucx_nodes,
+        "materials": [m.get("name") for m in gltf.get("materials", [])],
+    }, indent=2))
+    return 0
+
+
+def load_combined_mesh(path: Path):
+    import trimesh
+
     loaded = trimesh.load(path, force="scene")
     if isinstance(loaded, trimesh.Trimesh):
         return loaded
@@ -44,10 +122,11 @@ def load_combined_mesh(path: Path) -> trimesh.Trimesh:
     raise ValueError(f"Unsupported mesh type loaded from {path}: {type(loaded)}")
 
 
-def maybe_clean_mesh(mesh: trimesh.Trimesh, decimate_faces: int) -> trimesh.Trimesh:
+def maybe_clean_mesh(mesh, decimate_faces: int):
     if decimate_faces <= 0:
         return mesh
     import pymeshlab
+    import trimesh
 
     ms = pymeshlab.MeshSet()
     ms.add_mesh(pymeshlab.Mesh(vertex_matrix=mesh.vertices, face_matrix=mesh.faces))
@@ -60,7 +139,9 @@ def maybe_clean_mesh(mesh: trimesh.Trimesh, decimate_faces: int) -> trimesh.Trim
     return trimesh.Trimesh(vertices=m.vertex_matrix(), faces=m.face_matrix(), process=False)
 
 
-def maybe_unwrap_xatlas(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+def maybe_unwrap_xatlas(mesh):
+    import numpy as np
+    import trimesh
     import xatlas
 
     vmapping, indices, uvs = xatlas.parametrize(mesh.vertices.astype(np.float32), mesh.faces.astype(np.uint32))
@@ -74,17 +155,24 @@ def maybe_unwrap_xatlas(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Generate UE 5.8 UCX_* collision hulls via CoACD")
+    ap = argparse.ArgumentParser(description="Generate UE 5.9 UCX_* collision hulls (Hullyeah default, CoACD fallback)")
+    ap.add_argument("--backend", choices=("hullyeah", "coacd"), default="hullyeah", help="Collision decomposition backend (default: hullyeah)")
     ap.add_argument("--input", type=Path, required=True, help="Input mesh (.glb/.obj/.ply/.stl)")
     ap.add_argument("--out", type=Path, required=True, help="Output scene path (.glb or .obj)")
     ap.add_argument("--mesh-name", type=str, help="UE mesh name for UCX_<MeshName>_XX (default: input stem)")
-    ap.add_argument("--threshold", type=float, default=0.05, help="CoACD concavity threshold (0.02 tight .. 0.12 coarse)")
+    ap.add_argument("--threshold", type=float, default=0.05, help="Concavity threshold (0.02 tight .. 0.12 coarse)")
     ap.add_argument("--max-hulls", type=int, default=16, help="Maximum convex hulls")
     ap.add_argument("--include-visual", action="store_true", help="Include visual mesh alongside UCX_* nodes in output")
-    ap.add_argument("--decimate", type=int, default=0, help="Optional pymeshlab target face count for visual mesh")
-    ap.add_argument("--xatlas-uv", action="store_true", help="Optional xatlas UV unwrap on visual mesh")
+    ap.add_argument("--decimate", type=int, default=0, help="Optional target face count for visual mesh")
+    ap.add_argument("--xatlas-uv", action="store_true", help="Optional UV unwrap on visual mesh")
     ap.add_argument("--scale", type=float, default=1.0, help="Optional uniform scale factor (e.g., 100.0 for m->cm)")
     args = ap.parse_args()
+
+    if args.backend == "hullyeah":
+        return run_hullyeah_backend(args)
+
+    import coacd
+    import trimesh
 
     coacd.set_log_level("error")
     mesh_name = args.mesh_name or args.input.stem

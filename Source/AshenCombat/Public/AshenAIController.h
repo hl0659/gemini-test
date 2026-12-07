@@ -40,11 +40,14 @@ class ASHENCOMBAT_API AAshenAIController : public AAIController
 public:
 	AAshenAIController();
 
+	virtual void BeginPlay() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void Tick(float DeltaTime) override;
 
 	void ApplyWaveConfig(const FAshenDuelWaveConfig& Config);
 	void OnDuelRespawned();
+	void SetAISeed(int32 InSeed);
+	int32 GetAISeed() const { return AISeed; }
 	void SetRequireLineOfSightToAggro(bool bRequireLOS) { bRequireLineOfSightToAggro = bRequireLOS; }
 	void AlertAggro(bool bAlertAllies = true);
 	void NotifyBlockedPlayerHit();
@@ -67,9 +70,18 @@ protected:
 	FVector ApplyObstacleAvoidance(const AAshenEnemyCharacter* SelfEnemy, const FVector& DesiredDir) const;
 	void BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAshenCombatComponent* EnemyCombat);
 	void HandlePoiseTriggered(AActor* LastAttacker);
+	void ReinitializeAIRng();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|StateTree")
 	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
+
+	/** Server-owned deterministic seed passed from an encounter/dungeon seed (AI controllers are server-only). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Determinism")
+	int32 AISeed = 1337;
+
+	FRandomStream AIRng;
+	int32 RespawnCount = -1;
+	float CircleCloseBiasCm = -8.f;
 
 	FAshenDuelWaveConfig ActiveWaveConfig;
 	bool bHasWaveConfig = false;

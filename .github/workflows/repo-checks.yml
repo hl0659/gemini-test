@@ -21,6 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Checker self-test (every rule must be able to fail)
         run: python tools/test_check_repo.py
+      - name: Run-checks verifier self-test (fail-closed log/manifest checks)
+        run: pwsh -File tools/test_run_checks.ps1
       - name: Repo invariants
         run: python tools/check_repo.py
 
@@ -48,7 +50,8 @@ jobs:
             BASE="$(git merge-base HEAD origin/main 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"
           fi
           CHANGED="$(git diff --name-only "$BASE" HEAD -- \
-            'tools/expected_tests.txt' 'Source/*/Private/Tests/*' 'tools/run_checks.ps1' 'tools/run_pie_verify.ps1' \
+            'tools/expected_*tests.txt' 'Source/*/Private/Tests/*' 'tools/run_checks.ps1' 'tools/CheckVerify.ps1' \
+            'tools/test_run_checks.ps1' 'tools/visual_harness.py' 'tools/test_visual_harness.py' \
             'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/pipeline/socket_contract.json' \
             'Config/QA/*' '.github/workflows/*')"
           if [ -z "$CHANGED" ]; then

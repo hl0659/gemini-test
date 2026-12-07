@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenDungeonBuilder.h"
+#include "AshenAIController.h"
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "AshenEnemyCharacter.h"
@@ -197,8 +198,9 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 		if (Node.EncounterSpawns.Num() > 0)
 		{
 			int32 SpawnedInRoom = 0;
-			for (const FAshenEncounterSpawnSpec& EnemySpec : Node.EncounterSpawns)
+			for (int32 SpawnIdx = 0; SpawnIdx < Node.EncounterSpawns.Num(); ++SpawnIdx)
 			{
+				const FAshenEncounterSpawnSpec& EnemySpec = Node.EncounterSpawns[SpawnIdx];
 				const FVector WorldPos = Node.WorldTransform.TransformPosition(EnemySpec.LocalOffset + FVector(0.f, 0.f, 96.f));
 				const float WorldYaw = Node.WorldTransform.GetRotation().Rotator().Yaw + EnemySpec.LocalYaw;
 				const FRotator WorldRot(0.f, WorldYaw, 0.f);
@@ -211,6 +213,17 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 				{
 					Enemy->SetAssignedRoomIndex(Node.RoomIndex);
 					Enemy->ApplyEnemyRole(EnemySpec.Role, EnemySpec.DifficultyTier, true);
+					if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
+					{
+						const uint32 MixedSeed = (static_cast<uint32>(Seed) * 2654435761u)
+							^ (static_cast<uint32>(Node.RoomIndex) * 2246822519u)
+							^ (static_cast<uint32>(SpawnIdx) * 3266489917u);
+						EnemyAI->SetAISeed(static_cast<int32>(MixedSeed));
+					}
+					else
+					{
+						UE_LOG(LogTemp, Error, TEXT("AshenDungeonBuilder: Spawned enemy %s in room %d without AAshenAIController; AI seed not applied."), *Enemy->GetName(), Node.RoomIndex);
+					}
 					Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);
 					SpawnedEnemies.Add(Enemy);
 					SpawnedInRoom++;

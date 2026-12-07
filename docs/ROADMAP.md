@@ -38,8 +38,7 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; old `.agents/rules/*` retired, kept in git history).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
-- [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
-      filter split still to do.
+- [x] Infra #2: `run_checks.ps1` Logic (`-Logic`, `-NullRHI`, `tools/expected_tests.txt`, 25/25 exact names) vs Render (`-Render`, real DX12 PIE, `tools/expected_render_tests.txt`, 3/3 exact names incl. `VisualHarnessTier1` + shared PIE telemetry) split + fail-closed self-test (`tools/test_run_checks.ps1`) + `check_repo.py` dual-manifest enforcement; `tools/run_pie_verify.ps1` retired (Hayden-approved & merged 2026-12-07). Also merged: Tier 1 Visual Harness (`tools/visual_harness.py`, pure-numpy SSIM; follow-up: add well-lit test room presets).
 - [x] PIE FPS trend (Checked 2026-12-06 on `main @ 790961a`): no vsync/`t.MaxFPS` cap (`bUseVSync=False`,
       `FrameRateLimit=0`). Standalone 1080p `L_DungeonGym` (`profile_insights.py`, 3s warmup, 1,849 steady frames):
       `avg=7.612 ms (131.4 FPS), med=7.535 ms, p95=8.891 ms` (PASS; faster than prior `124.1 FPS`). Top 5 steady GPU:
@@ -66,7 +65,10 @@ slice (A3.5).
       Parked with the shield: shield grip, the shield 1 cm self-test failure (-0.8 mm baseline).
       **Known bug (Hayden PIE 2026-12-06):** looking down with weapons drawn puts the camera inside the gambeson
       collar/chest. Fix in the 1P view layer: camera near-clip/forward offset or local-viewer-only collar/neck
-      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
+      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body (approved clearance
+      threshold: `>= 2 cm`).
+      **Known bug (Hayden PIE 2026-12-07):** looking down 60°+ leaves John's persistent full-body arms sticking
+      straight forward horizontally (needs AimOffset / camera-pitch follow later).
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
       tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
       `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, per Gemini's A1 review (git history); clip-timestamp timing deferred to A2)* telemetry;
@@ -82,31 +84,32 @@ slice (A3.5).
       Kick = posture-breaking boot (Q); battle surge = meter from clean hits/blocks/parries (~8 to fill → 6 s of +25%
       attack speed and no flinching, E), any one-handed weapon.
       Done so far (`claude/remove-shield`, Checked + Gemini cold-reviewed): shield + Shield Charge removed; combo graph
-      = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`). Battle
-      Surge on E (`gemini/a15-battle-surge`, Checked + landed `5d249f1`): server-authoritative replicated meter + 6 s
-      +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. 3-clip 1P
-      vertical slice (`a15/1p-anim-bakeoff`, Checked, waiting Hayden live PIE): dual-agent Blender bake-off
-      (Avenue A IK vs Avenue B1 mocap hybrid) → rendered & jointly critiqued Hybrid Winner (`A_John_1P_GuardIdle`,
-      `A_John_1P_LightSlash_L1`, `A_John_1P_Kick`) imported to UE 5.9 with `retarget_source_asset` + local-viewer-only
-      1P playback (`3P`/co-op untouched). Remaining for A1.5: Hayden PIE sign-off on the 3-clip slice, then scale
-      winning pipeline to L2/L3/H1/H2/H3/Block/Push.
+      = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick
+      clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
+      +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
+      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique (Hayden
+      2026-12-07 feedback on `a15/1p-anim-bakeoff`: add cock-back anticipation + longer arc to `LightSlash_L1`, raise
+      1P Kick into camera view, tweak left-hand + wider motion).
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
+      *Foundation merged 2026-12-07 (unwired):* `docs/research/RPG_PARTY_AI_DESIGN.md`, `UAshenCombatDirectorSubsystem`,
+      `UAshenEnemyArchetype`, 12-enemy 120 s soak test, deterministic `FRandomStream` on legacy duel AI (`fix/ai-combo-flake`).
 - [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend;
       animation via Meshy rig/animation, mocap retarget or agent-authored, VT2-rough 3P bar), director + attack
       tokens, pack of ~8 vs arming sword + kick + surge, first dismemberment pass on goblins.
 - [ ] **A3.5 — First real playtest (goblin slice):** Hayden plays ~10 min in `L_DungeonGym` with a short "judge only /
       known broken" card → fun yes/no + notes.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
-      Hound), troll (early elite, reuse Highland Troll), one Rival Climber (no fairness cap — Hayden-confirmed: Rival
-      Climber AI is not tuned to be fair). Each gets distinct behaviour, not a reskin.
+      Hound), troll (early elite, reuse Highland Troll), one Rival Climber squad (`SquadBudget` sequencing tuned in PIE,
+      Hayden 2026-12-07). Each gets distinct behaviour, not a reskin.
 - [ ] **A5 — Pacing:** encounter mixing/director so 10 minutes has rhythm (research phase 5).
 - [ ] **A6 — Milestone A playtest → fun? yes/no + notes.**
 
 ## Milestone B — Dungeon Diving & Progression
 - Generated multi-room dungeons that flow (mission graph → room templates; `docs/research/GENERATION_TOOLING_RESEARCH.md`
-  §4), loot, attribute/proficiency/class growth. Dungeon-graph generator + flow metrics can start early in the cloud lane.
+  §4), loot, attribute/proficiency/class growth. *Spike C merged 2026-12-07:* `tools/dungeon/mission_graph.py` + fail-closed
+  validators (`500/500` seeds, `10/10` planted defects caught).
 
 ## Milestone C — Floor 1 Vertical Slice
 - Generated Floor 1 terrain (own heightmap/erosion pipeline + UE Landscape + PCG; free/non-commercial tools for

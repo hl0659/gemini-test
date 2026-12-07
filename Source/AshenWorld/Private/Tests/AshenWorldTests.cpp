@@ -28,6 +28,10 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Rendering/PositionVertexBuffer.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -578,7 +582,7 @@ bool FAshenLookDevRigPresetsTest::RunTest(const FString& Parameters)
 
 // ============================================================================
 // Live PIE Telemetry & Scripted Smoke Test (/Game/Maps/L_DungeonGym)
-// Runs under real DX12 (-RenderOffScreen) via tools/run_pie_verify.ps1 to
+// Runs under real DX12 via tools/run_checks.ps1 -Render to
 // catch headless-vs-PIE drift: real BeginPlay, real movement, real sword
 // combat vs. Chaos destructible crates, live torch flicker, and frame pacing.
 // ============================================================================
@@ -1790,7 +1794,7 @@ namespace AshenPIETestInternal
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLightCharacterAuditTest,
-	"AshenPIE.WhiteLightCharacterAudit",
+	"AshenAudit.WhiteLightCharacterAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLightCharacterAuditTest::RunTest(const FString& Parameters)
@@ -1806,7 +1810,7 @@ bool FAshenWhiteLightCharacterAuditTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLightCloakAuditTest,
-	"AshenPIE.WhiteLightCloakAudit",
+	"AshenAudit.WhiteLightCloakAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLightCloakAuditTest::RunTest(const FString& Parameters)
@@ -1822,7 +1826,7 @@ bool FAshenWhiteLightCloakAuditTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenWhiteLight1PGripAuditTest,
-	"AshenPIE.WhiteLight1PGripAudit",
+	"AshenAudit.WhiteLight1PGripAudit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FAshenWhiteLight1PGripAuditTest::RunTest(const FString& Parameters)
@@ -1980,23 +1984,13 @@ namespace AshenPIETestInternal
 			if (!bSetupDone)
 			{
 				APlayerController* PC = PIEWorld->GetFirstPlayerController();
-				if (PC)
+				if (!PC) { return false; }
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
 				{
-					for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
-					{
-						PlayerChar = *It;
-						break;
-					}
+					PlayerChar = *It;
+					break;
 				}
-				if (!PC || !PlayerChar.IsValid())
-				{
-					if (++WaitTicks > 180)
-					{
-						Test->AddError(TEXT("A15CombatMotionCapture: Timed out waiting for PlayerController/PlayerChar"));
-						return true;
-					}
-					return false;
-				}
+				if (!PlayerChar.IsValid()) { return false; }
 
 				if (!FGripShapeContract::LoadFromSocketContract(Contract))
 				{
@@ -2538,6 +2532,502 @@ bool FAshenA0GripAndReadabilityTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenA0GripAndReadabilityCommand(this));
 	return true;
 }
+
+namespace AshenPIETestInternal
+{
+	struct FVisualHarnessPreset
+	{
+		FString Id;
+		FString Filename;
+		FString CameraMode; // "1p" or "external"
+		float CameraPitchDeg = 0.f;
+		float CameraYawDeg = 0.f;
+		FVector ExtOffset = FVector(165.f, 95.f, 35.f);
+		FVector ExtLookAtOffset = FVector(0.f, 0.f, 10.f);
+		bool bWeaponDrawn = true;
+		FString Lighting; // "game" or "studio"
+	};
+
+	static bool ComputeSignedCameraMeshClearance(
+		USkeletalMeshComponent* Comp,
+		const FVector& CamWorldLoc,
+		float& OutSignedClearanceCm,
+		int32& OutInsideRays)
+	{
+		OutSignedClearanceCm = 999.f;
+		OutInsideRays = 0;
+		if (!Comp)
+		{
+			return false;
+		}
+		const FSkeletalMeshRenderData* RenderData = Comp->GetSkeletalMeshRenderData();
+		if (!RenderData || RenderData->LODRenderData.Num() == 0)
+		{
+			return false;
+		}
+
+		const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
+		const FPositionVertexBuffer& PosBuf = LOD.StaticVertexBuffers.PositionVertexBuffer;
+		const FSkinWeightVertexBuffer* SkinBuf = LOD.GetSkinWeightVertexBuffer();
+		const FRawStaticIndexBuffer16or32Interface* IdxBuf = LOD.MultiSizeIndexContainer.GetIndexBuffer();
+		if (!SkinBuf || !IdxBuf || PosBuf.GetNumVertices() == 0)
+		{
+			return false;
+		}
+
+		TArray<FMatrix44f> RefToLocals;
+		Comp->CacheRefToLocalMatrices(RefToLocals);
+		const int32 NumBones = Comp->GetNumBones();
+		for (int32 B = 0; B < RefToLocals.Num() && B < NumBones; ++B)
+		{
+			if (Comp->IsBoneHidden(B))
+			{
+				const FVector3f PivotCS(Comp->GetBoneTransform(B, FTransform::Identity).GetLocation());
+				FMatrix44f ZeroM = FMatrix44f::Identity;
+				ZeroM.M[0][0] = ZeroM.M[1][1] = ZeroM.M[2][2] = 0.f;
+				ZeroM.M[3][0] = PivotCS.X; ZeroM.M[3][1] = PivotCS.Y; ZeroM.M[3][2] = PivotCS.Z;
+				RefToLocals[B] = ZeroM;
+			}
+		}
+
+		const FTransform CompToWorld = Comp->GetComponentTransform();
+		const FVector CamCS = CompToWorld.InverseTransformPosition(CamWorldLoc);
+		const uint32 NumVerts = PosBuf.GetNumVertices();
+		TArray<FVector> SkinnedCS;
+		SkinnedCS.SetNumUninitialized(NumVerts);
+
+		for (const FSkelMeshRenderSection& Sec : LOD.RenderSections)
+		{
+			const uint32 StartV = Sec.BaseVertexIndex;
+			const uint32 EndV = StartV + Sec.NumVertices;
+			for (uint32 V = StartV; V < EndV && V < NumVerts; ++V)
+			{
+				const FVector3f BasePos = PosBuf.VertexPosition(V);
+				FVector3f Acc = FVector3f::ZeroVector;
+				float WeightSum = 0.f;
+				const uint32 MaxInf = SkinBuf->GetMaxBoneInfluences();
+				for (uint32 Inf = 0; Inf < MaxInf; ++Inf)
+				{
+					const uint16 RawW = SkinBuf->GetBoneWeight(V, Inf);
+					if (RawW == 0)
+					{
+						continue;
+					}
+					const float W = static_cast<float>(RawW) / 65535.f;
+					const uint32 BoneIdxLocal = SkinBuf->GetBoneIndex(V, Inf);
+					if (!Sec.BoneMap.IsValidIndex(BoneIdxLocal))
+					{
+						continue;
+					}
+					const int32 RefBone = Sec.BoneMap[BoneIdxLocal];
+					if (RefToLocals.IsValidIndex(RefBone))
+					{
+						Acc += RefToLocals[RefBone].TransformPosition(BasePos) * W;
+						WeightSum += W;
+					}
+				}
+				SkinnedCS[V] = (WeightSum > KINDA_SMALL_NUMBER) ? FVector(Acc / WeightSum) : FVector(BasePos);
+			}
+		}
+
+		// 26 uniform directions on a unit cube for parity inside-mesh voting
+		TArray<FVector> RayDirs;
+		RayDirs.Reserve(26);
+		for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			for (int32 dy = -1; dy <= 1; ++dy)
+			{
+				for (int32 dz = -1; dz <= 1; ++dz)
+				{
+					if (dx == 0 && dy == 0 && dz == 0) { continue; }
+					RayDirs.Add(FVector(dx, dy, dz).GetSafeNormal());
+				}
+			}
+		}
+		TArray<int32> RayHits;
+		RayHits.Init(0, RayDirs.Num());
+
+		float MinDistSq = TNumericLimits<float>::Max();
+		const int32 NumIndices = IdxBuf->Num();
+		for (int32 i = 0; i + 2 < NumIndices; i += 3)
+		{
+			const uint32 I0 = IdxBuf->Get(i);
+			const uint32 I1 = IdxBuf->Get(i + 1);
+			const uint32 I2 = IdxBuf->Get(i + 2);
+			if (I0 >= NumVerts || I1 >= NumVerts || I2 >= NumVerts) { continue; }
+			const FVector& A = SkinnedCS[I0];
+			const FVector& B = SkinnedCS[I1];
+			const FVector& C = SkinnedCS[I2];
+			const FVector E1 = B - A;
+			const FVector E2 = C - A;
+			if (FVector::CrossProduct(E1, E2).SizeSquared() < 1e-4f) { continue; }
+
+			const FVector Closest = FMath::ClosestPointOnTriangleToPoint(CamCS, A, B, C);
+			MinDistSq = FMath::Min(MinDistSq, static_cast<float>(FVector::DistSquared(CamCS, Closest)));
+
+			// Moller-Trumbore ray-triangle hit count for inside-mesh voting
+			for (int32 r = 0; r < RayDirs.Num(); ++r)
+			{
+				const FVector& D = RayDirs[r];
+				const FVector P = FVector::CrossProduct(D, E2);
+				const double Det = FVector::DotProduct(E1, P);
+				if (FMath::Abs(Det) < 1e-6) { continue; }
+				const double InvDet = 1.0 / Det;
+				const FVector T = CamCS - A;
+				const double U = FVector::DotProduct(T, P) * InvDet;
+				if (U < 0.0 || U > 1.0) { continue; }
+				const FVector Q = FVector::CrossProduct(T, E1);
+				const double V = FVector::DotProduct(D, Q) * InvDet;
+				if (V < 0.0 || U + V > 1.0) { continue; }
+				const double DistT = FVector::DotProduct(E2, Q) * InvDet;
+				if (DistT > 1e-3)
+				{
+					RayHits[r]++;
+				}
+			}
+		}
+
+		for (int32 Cnt : RayHits)
+		{
+			if ((Cnt % 2) == 1)
+			{
+				OutInsideRays++;
+			}
+		}
+		const float MinDistCm = (MinDistSq < TNumericLimits<float>::Max()) ? FMath::Sqrt(MinDistSq) : 999.f;
+		// Majority vote (>=14 of 26 uniform directions odd-parity) flags camera as inside closed mesh -> negative clearance.
+		OutSignedClearanceCm = (OutInsideRays >= 14) ? -MinDistCm : MinDistCm;
+		return (MinDistSq < TNumericLimits<float>::Max());
+	}
+
+	class FAshenVisualHarnessTier1Command : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenVisualHarnessTier1Command(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("VisualHarnessTier1: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+				{
+					PlayerChar = *It;
+					break;
+				}
+				if (!PC || !PlayerChar.IsValid())
+				{
+					if (++SetupWaitTicks > 180)
+					{
+						Test->AddError(TEXT("VisualHarnessTier1: Timed out waiting for PlayerController / AAshenCharacter"));
+						return true;
+					}
+					return false;
+				}
+
+				// Load data-driven presets JSON (fail closed!)
+				const FString PresetPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("QA"), TEXT("visual_harness_presets.json"));
+				FString JsonText;
+				if (!FFileHelper::LoadFileToString(JsonText, *PresetPath))
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Failed to read %s"), *PresetPath));
+					return true;
+				}
+				TSharedPtr<FJsonObject> RootObj;
+				const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
+				if (!FJsonSerializer::Deserialize(Reader, RootObj) || !RootObj.IsValid())
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Malformed JSON in %s"), *PresetPath));
+					return true;
+				}
+
+				const TArray<TSharedPtr<FJsonValue>>* PresetArr = nullptr;
+				if (!RootObj->TryGetArrayField(TEXT("presets"), PresetArr) || !PresetArr || PresetArr->Num() == 0)
+				{
+					Test->AddError(TEXT("VisualHarnessTier1: presets array missing or empty"));
+					return true;
+				}
+
+				for (const TSharedPtr<FJsonValue>& Val : *PresetArr)
+				{
+					const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
+					if (!Obj.IsValid()) { continue; }
+					FVisualHarnessPreset P;
+					P.Id = Obj->GetStringField(TEXT("id"));
+					P.Filename = Obj->GetStringField(TEXT("filename"));
+					P.CameraMode = Obj->GetStringField(TEXT("camera_mode"));
+					P.CameraPitchDeg = static_cast<float>(Obj->GetNumberField(TEXT("camera_pitch_deg")));
+					P.CameraYawDeg = static_cast<float>(Obj->GetNumberField(TEXT("camera_yaw_deg")));
+					P.bWeaponDrawn = Obj->GetBoolField(TEXT("weapon_drawn"));
+					P.Lighting = Obj->GetStringField(TEXT("lighting"));
+					const TArray<TSharedPtr<FJsonValue>>* OffArr = nullptr;
+					if (Obj->TryGetArrayField(TEXT("ext_offset"), OffArr) && OffArr && OffArr->Num() == 3)
+					{
+						P.ExtOffset = FVector((*OffArr)[0]->AsNumber(), (*OffArr)[1]->AsNumber(), (*OffArr)[2]->AsNumber());
+					}
+					const TArray<TSharedPtr<FJsonValue>>* LookArr = nullptr;
+					if (Obj->TryGetArrayField(TEXT("ext_look_at_offset"), LookArr) && LookArr && LookArr->Num() == 3)
+					{
+						P.ExtLookAtOffset = FVector((*LookArr)[0]->AsNumber(), (*LookArr)[1]->AsNumber(), (*LookArr)[2]->AsNumber());
+					}
+					Presets.Add(P);
+				}
+
+				// Harness owns and wipes its output folder before capturing
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("VisualHarness"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				TArray<FString> OldFiles;
+				IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(ShotDir, TEXT("*.*")), true, false);
+				for (const FString& Old : OldFiles)
+				{
+					IFileManager::Get().Delete(*FPaths::Combine(ShotDir, Old), false, true);
+				}
+
+				if (AHUD* Hud = PC->GetHUD())
+				{
+					Hud->bShowHUD = false;
+				}
+				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
+				{
+					if (AAshenEnemyCharacter* E = *It)
+					{
+						E->SetActorHiddenInGame(true);
+						E->SetActorEnableCollision(false);
+					}
+				}
+
+				FActorSpawnParameters SP;
+				SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				InspectCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+				if (InspectCam.IsValid())
+				{
+					StudioFillLight = NewObject<UPointLightComponent>(InspectCam.Get(), TEXT("StudioFillLight"));
+					StudioFillLight->SetupAttachment(InspectCam->GetRootComponent());
+					StudioFillLight->SetIntensity(0.f);
+					StudioFillLight->SetAttenuationRadius(700.f);
+					StudioFillLight->SetCastShadows(false);
+					StudioFillLight->RegisterComponent();
+				}
+
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			USkeletalMeshComponent* BodyM = PlayerChar.IsValid() ? PlayerChar->GetMesh() : nullptr;
+			if (!PC || !BodyM)
+			{
+				Test->AddError(TEXT("VisualHarnessTier1: Missing PlayerController or BodyMesh"));
+				return true;
+			}
+
+			// Warm up 24 ticks for Mutable compile & AnimInstance settle
+			if (WarmupTicks < 24)
+			{
+				++WarmupTicks;
+				return false;
+			}
+			if (!bMutableChecked)
+			{
+				bMutableActive = PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->IsUsingMutableRuntime();
+				Test->TestTrue(TEXT("VisualHarnessTier1: Mutable runtime active"), bMutableActive);
+				bMutableChecked = true;
+			}
+
+			if (PresetIdx >= Presets.Num())
+			{
+				// Finalize JSON & verify every expected shot exists on disk (fail-closed!)
+				int32 Missing = 0;
+				for (const FVisualHarnessPreset& P : Presets)
+				{
+					const FString FullPath = FPaths::Combine(ShotDir, P.Filename);
+					if (!IFileManager::Get().FileExists(*FullPath))
+					{
+						++Missing;
+						Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Missing screenshot %s"), *FullPath));
+					}
+				}
+
+				const FString MeasPath = FPaths::Combine(ShotDir, TEXT("visual_harness_measurements.json"));
+				const FString JsonOut = FString::Printf(
+					TEXT("{\n  \"map\": \"/Game/Maps/L_DungeonGym\",\n  \"mutable_active\": %s,\n  \"shots_expected\": %d,\n  \"shots_missing\": %d,\n  \"presets\": [\n%s\n  ]\n}\n"),
+					bMutableActive ? TEXT("true") : TEXT("false"),
+					Presets.Num(),
+					Missing,
+					*FString::Join(PresetJsonRows, TEXT(",\n")));
+				FFileHelper::SaveStringToFile(JsonOut, *MeasPath);
+				UE_LOG(LogTemp, Display, TEXT("[VISUAL_HARNESS_TIER1] Saved %s (shots=%d/%d mutable=%d)"),
+					*MeasPath, Presets.Num() - Missing, Presets.Num(), bMutableActive ? 1 : 0);
+				return true;
+			}
+
+			const FVisualHarnessPreset& Cur = Presets[PresetIdx];
+			const FString ShotPath = FPaths::Combine(ShotDir, Cur.Filename);
+
+			if (PresetSubTick == 0)
+			{
+				if (Cur.bWeaponDrawn)
+				{
+					PlayerChar->UnsheatheWeaponForCombat();
+				}
+				const float BaseYaw = PlayerChar->GetActorRotation().Yaw;
+				PC->SetControlRotation(FRotator(Cur.CameraPitchDeg, BaseYaw + Cur.CameraYawDeg, 0.f));
+
+				if (Cur.CameraMode.Equals(TEXT("external"), ESearchCase::IgnoreCase))
+				{
+					if (!InspectCam.IsValid())
+					{
+						Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: External InspectCam missing on preset %s"), *Cur.Id));
+						return true;
+					}
+					const FVector CharLoc = PlayerChar->GetActorLocation();
+					const FRotator CharRot = PlayerChar->GetActorRotation();
+					const FVector CamPos = CharLoc + CharRot.RotateVector(Cur.ExtOffset);
+					const FVector LookAt = CharLoc + CharRot.RotateVector(Cur.ExtLookAtOffset);
+					InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+					PC->SetViewTarget(InspectCam.Get());
+					if (StudioFillLight.IsValid())
+					{
+						StudioFillLight->SetIntensity(Cur.Lighting.Equals(TEXT("studio"), ESearchCase::IgnoreCase) ? 4500.f : 0.f);
+					}
+				}
+				else
+				{
+					PC->SetViewTarget(PlayerChar.Get());
+					if (StudioFillLight.IsValid())
+					{
+						StudioFillLight->SetIntensity(0.f);
+					}
+				}
+				++PresetSubTick;
+				return false;
+			}
+
+			// Let AnimInstance + camera settle for 4 ticks before measuring and snapping
+			if (PresetSubTick < 4)
+			{
+				++PresetSubTick;
+				return false;
+			}
+
+			if (PresetSubTick == 4)
+			{
+				FVector CamLoc = FVector::ZeroVector;
+				FRotator CamRot = FRotator::ZeroRotator;
+				PC->GetPlayerViewPoint(CamLoc, CamRot);
+				const float FovDeg = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+
+				float SignedClearanceCm = 999.f;
+				int32 InsideRays = 0;
+				if (!ComputeSignedCameraMeshClearance(BodyM, CamLoc, SignedClearanceCm, InsideRays))
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Failed to compute skinned mesh clearance on preset %s"), *Cur.Id));
+					return true;
+				}
+
+				const int32 UpperIdx = BodyM->GetBoneIndex(TEXT("upperarm_r"));
+				const int32 HandIdx = BodyM->GetBoneIndex(TEXT("hand_r"));
+				if (UpperIdx == INDEX_NONE || HandIdx == INDEX_NONE)
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Missing upperarm_r or hand_r bone on preset %s"), *Cur.Id));
+					return true;
+				}
+				const FVector UpperPos = BodyM->GetBoneLocation(TEXT("upperarm_r"), EBoneSpaces::WorldSpace);
+				const FVector HandPos = BodyM->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace);
+				const FVector ArmDir = (HandPos - UpperPos).GetSafeNormal();
+				const float ArmWorldPitchDeg = FMath::RadiansToDegrees(
+					FMath::Atan2(ArmDir.Z, FMath::Sqrt(ArmDir.X * ArmDir.X + ArmDir.Y * ArmDir.Y)));
+				const FVector LocalArmDir = CamRot.UnrotateVector(ArmDir);
+				const float ArmVsCamPitchDeg = FMath::RadiansToDegrees(FMath::Atan2(LocalArmDir.Z, LocalArmDir.X));
+
+				if (!FMath::IsFinite(SignedClearanceCm) || !FMath::IsFinite(ArmWorldPitchDeg) || !FMath::IsFinite(ArmVsCamPitchDeg))
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Non-finite measurement on preset %s"), *Cur.Id));
+					return true;
+				}
+
+				PresetJsonRows.Add(FString::Printf(
+					TEXT("    {\"id\": \"%s\", \"filename\": \"%s\", \"camera_mode\": \"%s\", \"fov_deg\": %.1f, \"camera_pitch_deg\": %.2f, \"arm_world_pitch_deg\": %.2f, \"arm_vs_cam_pitch_deg\": %.2f, \"camera_clearance_signed_cm\": %.2f, \"inside_mesh_rays\": %d}"),
+					*Cur.Id, *Cur.Filename, *Cur.CameraMode, FovDeg,
+					CamRot.Pitch, ArmWorldPitchDeg, ArmVsCamPitchDeg, SignedClearanceCm, InsideRays));
+
+				FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+				++PresetSubTick;
+				return false;
+			}
+
+			// Poll up to 40 ticks for async PNG write to land on disk
+			if (IFileManager::Get().FileExists(*ShotPath) || PresetSubTick >= 44)
+			{
+				++PresetIdx;
+				PresetSubTick = 0;
+				return false;
+			}
+
+			++PresetSubTick;
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		bool bMutableChecked = false;
+		bool bMutableActive = false;
+		int32 WaitTicks = 0;
+		int32 SetupWaitTicks = 0;
+		int32 WarmupTicks = 0;
+		int32 PresetIdx = 0;
+		int32 PresetSubTick = 0;
+		FString ShotDir;
+		TArray<FVisualHarnessPreset> Presets;
+		TArray<FString> PresetJsonRows;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> InspectCam;
+		TWeakObjectPtr<UPointLightComponent> StudioFillLight;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenVisualHarnessTier1Test,
+	"AshenPIE.VisualHarnessTier1",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenVisualHarnessTier1Test::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_DungeonGym")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_DungeonGym for VisualHarnessTier1"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenVisualHarnessTier1Command(this));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 namespace AshenPIETestInternal
 {
