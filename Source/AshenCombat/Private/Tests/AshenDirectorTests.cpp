@@ -152,7 +152,7 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 
 	FAshenSquadConfig RivalCfg;
 	RivalCfg.Policy = EAshenTokenPolicy::SquadBudget;
-	RivalCfg.MaxConcurrentAttackers = 2;
+	RivalCfg.MaxConcurrentAttackers = 1; // Strictly tighter than per-target K=2 across PlayerA+PlayerB so SquadBudget binds independently!
 	RivalCfg.MaxConcurrentHeavy = 1;
 	RivalCfg.MaxConcurrentSpecial = 1;
 	TestTrue(TEXT("Register RivalParty squad"), Director->RegisterSquad(RivalSquadId, RivalCfg));
@@ -200,11 +200,11 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 	TArray<FSimAgent> Agents;
 	Agents.Reserve(12);
 
-	// 9 Goblins (indices 0..8) + 3 Rivals (indices 9..11), split across PlayerA (6) and PlayerB (6)
+	// 9 Goblins (indices 0..8) + 3 Rivals (indices 9..11, split across PlayerA & PlayerB so SquadBudget=1 binds independently of K=2)
 	for (int32 i = 0; i < 12; ++i)
 	{
 		const bool bIsRival = (i >= 9);
-		AActor* AssignedTarget = (i < 6) ? PlayerA : PlayerB;
+		AActor* AssignedTarget = (i < 6 || i == 9) ? PlayerA : PlayerB;
 		const FName Squad = bIsRival ? RivalSquadId : GoblinSquadId;
 
 		UAshenEnemyArchetype* Arch = ArchSkirm;
@@ -272,11 +272,19 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 			FVector(1600.f + FMath::Sin(AngleB) * 180.f, FMath::Cos(AngleB) * 180.f, 100.f),
 			FRotator(0.f, FMath::Fmod(180.f - static_cast<float>(Now) * 28.f, 360.f), 0.f));
 
-		// Destroy agent 5 mid-run to verify weak-ptr cleanup
+		// Destroy agent 5 mid-run while holding a token (if active) or immediately verify weak-ptr cleanup on next tick
 		if (Tick == 900 && Agents[5].Actor)
 		{
+			const bool bHeldBeforeDestroy = (Agents[5].ActiveHandle != 0);
+			const int32 ActiveBeforeDestroy = Director->GetActiveTokenCountForTarget(Agents[5].Target);
 			Agents[5].Actor->Destroy();
 			Agents[5].Actor = nullptr;
+			WorldWrapper.TickTestWorld(Dt);
+			if (bHeldBeforeDestroy)
+			{
+				TestTrue(TEXT("Destroyed agent's token lease reclaimed immediately (not waiting 3s)"),
+					Director->GetActiveTokenCountForTarget(Agents[5].Target) < ActiveBeforeDestroy);
+			}
 		}
 
 		// Periodically publish Rival squad synergy events (Peel + OpeningWindow)
@@ -297,18 +305,26 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			// Renew/request ring slot and move toward assigned slot position
-			const int32 SlotIdx = Director->RequestSlot(Sim.Actor, Sim.Target);
-			if (SlotIdx != INDEX_NONE)
+			// Agent 3 deliberately pauses slot renewal during ticks 1200..1270 (3.5 s) to exercise SlotLeaseTimeoutSec reclaim
+			const bool bPauseSlotRenew = (i == 3 && Tick >= 1200 && Tick < 1270);
+			if (!bPauseSlotRenew)
+			{
+				const int32 SlotIdx = Director->RequestSlot(Sim.Actor, Sim.Target);
+				if (SlotIdx != INDEX_NONE)
+				{
+					Sim.LastSlotSuccessTime = Now;
+					FVector SlotWorldLoc = FVector::ZeroVector;
+					if (Director->GetSlotWorldLocation(Sim.Target, SlotIdx, SlotWorldLoc))
+					{
+						const FVector CurLoc = Sim.Actor->GetActorLocation();
+						const FVector NextLoc = FMath::VInterpConstantTo(CurLoc, SlotWorldLoc, Dt, 420.f);
+						Sim.Actor->SetActorLocation(NextLoc);
+					}
+				}
+			}
+			else
 			{
 				Sim.LastSlotSuccessTime = Now;
-				FVector SlotWorldLoc = FVector::ZeroVector;
-				if (Director->GetSlotWorldLocation(Sim.Target, SlotIdx, SlotWorldLoc))
-				{
-					const FVector CurLoc = Sim.Actor->GetActorLocation();
-					const FVector NextLoc = FMath::VInterpConstantTo(CurLoc, SlotWorldLoc, Dt, 420.f);
-					Sim.Actor->SetActorLocation(NextLoc);
-				}
 			}
 
 			if ((Now - Sim.LastSlotSuccessTime) > 3.0)
@@ -429,9 +445,56 @@ bool FAshenDirectorTwelveEnemySoak120sTest::RunTest(const FString& Parameters)
 		FString::Printf(TEXT("Deliberate leakers auto-expired (%d >= 2)"), Stats.ExpiredTokenLeases),
 		Stats.ExpiredTokenLeases >= 2);
 	TestTrue(
+		FString::Printf(TEXT("Stale slot leases auto-reclaimed (%d >= 1)"), Stats.ExpiredSlotLeases),
+		Stats.ExpiredSlotLeases >= 1);
+	TestTrue(
 		FString::Printf(TEXT("Off-screen tax enforced (%d OffScreenNoTell denials > 0)"),
 			Stats.DenialsByReason[static_cast<int32>(EAshenTokenDenial::OffScreenNoTell)]),
 		Stats.DenialsByReason[static_cast<int32>(EAshenTokenDenial::OffScreenNoTell)] > 0);
+
+	// Explicit regression check for Blocker 2 (priority OpeningWindow + older non-priority waiter must NOT livelock!)
+	{
+		AActor* LivelockTarget = SpawnPositionedTestActor(World, FVector(3200.f, 0.f, 100.f), FRotator::ZeroRotator);
+		AActor* BlockerHolder1 = SpawnPositionedTestActor(World, FVector(3350.f, 0.f, 100.f), FRotator::ZeroRotator);
+		AActor* BlockerHolder2 = SpawnPositionedTestActor(World, FVector(3350.f, 40.f, 100.f), FRotator::ZeroRotator);
+		AActor* OldWaiter = SpawnPositionedTestActor(World, FVector(3350.f, -40.f, 100.f), FRotator::ZeroRotator);
+		AActor* PrioritySkirm = SpawnPositionedTestActor(World, FVector(3360.f, 20.f, 100.f), FRotator::ZeroRotator);
+		Director->RegisterAgent(BlockerHolder1, ArchFront, GoblinSquadId);
+		Director->RegisterAgent(BlockerHolder2, ArchFront, GoblinSquadId);
+		Director->RegisterAgent(OldWaiter, ArchFront, GoblinSquadId);
+		Director->RegisterAgent(PrioritySkirm, ArchSkirm, RivalSquadId);
+
+		// Drain RivalSquad active leases first by advancing past 3.0s
+		for (int32 T = 0; T < 70; ++T) { WorldWrapper.TickTestWorld(Dt); }
+
+		EAshenTokenDenial D = EAshenTokenDenial::None;
+		const uint32 H1 = Director->RequestToken(BlockerHolder1, LivelockTarget, EAshenTokenKind::Light, true, D);
+		for (int32 T = 0; T < 10; ++T) { WorldWrapper.TickTestWorld(Dt); }
+		const uint32 H2 = Director->RequestToken(BlockerHolder2, LivelockTarget, EAshenTokenKind::Light, true, D);
+		TestTrue(TEXT("Livelock setup: filled K=2 slots"), H1 != 0 && H2 != 0);
+
+		// OldWaiter waits for 1.5 s while pool is full
+		for (int32 T = 0; T < 30; ++T)
+		{
+			WorldWrapper.TickTestWorld(Dt);
+			Director->RequestToken(OldWaiter, LivelockTarget, EAshenTokenKind::Light, true, D);
+		}
+		// Now publish TargetOpened for RivalSquad so PrioritySkirm has priority with only 0.1 s wait
+		Director->PublishSquadEvent(RivalSquadId, EAshenSquadEventKind::TargetOpened, BlockerHolder1, LivelockTarget, 1.2f);
+		WorldWrapper.TickTestWorld(Dt);
+		Director->RequestToken(OldWaiter, LivelockTarget, EAshenTokenKind::Light, true, D);
+		Director->RequestToken(PrioritySkirm, LivelockTarget, EAshenTokenKind::Light, true, D);
+
+		// Free 1 slot (GapSinceLast is already >= 1.5 s >> 0.35 s): PrioritySkirm MUST win immediately (OldWaiter yields, PrioritySkirm does NOT yield!)
+		Director->ReleaseToken(H1);
+		WorldWrapper.TickTestWorld(Dt);
+		const uint32 OldGrant = Director->RequestToken(OldWaiter, LivelockTarget, EAshenTokenKind::Light, true, D);
+		TestEqual(TEXT("OldWaiter yields to PrioritySkirm during OpeningWindow"), OldGrant, 0u);
+		const uint32 PrioGrant = Director->RequestToken(PrioritySkirm, LivelockTarget, EAshenTokenKind::Light, true, D);
+		TestTrue(TEXT("PrioritySkirm granted immediately (zero mutual-yield livelock)"), PrioGrant != 0);
+		Director->ReleaseToken(H2);
+		Director->ReleaseToken(PrioGrant);
+	}
 
 	// Verify no surviving agent was permanently starved over the 120 s soak
 	for (int32 i = 0; i < Agents.Num(); ++i)
