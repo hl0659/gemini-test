@@ -35,11 +35,14 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 ---
 
 ## Process
-- [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; `.agents/rules/*` archived to `docs/archive/agents_v1/`).
+- [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; old `.agents/rules/*` retired, kept in git history).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
 - [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
       filter split still to do.
+- [ ] Infra #3: Git LFS + LFS file locking for binary assets (`*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`,
+      `*.jpg`). Needs Hayden: check the current GitHub LFS quota first; going-forward only unless Hayden wants a
+      history rewrite.
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon, first person, with a one-handed arming sword + kick + battle surge
@@ -58,7 +61,7 @@ slice (A3.5).
       hiding; add a "look down 60°" shot preset + a check that the camera is outside the body.
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
       tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
-      `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, see `docs/proposals/GEMINI_REVIEW_A1.md`; clip-timestamp timing deferred to A2)* telemetry;
+      `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, per Gemini's A1 review (git history); clip-timestamp timing deferred to A2)* telemetry;
       single windup scaling with a readable minimum; strike no longer re-aims every frame; human-like reaction delays;
       per-archetype poise / flinch budget on `UAshenCombatComponent` (fixes light-spam stunlock — Hayden: knight duels
       "way too easy"); hit traces return the real bone

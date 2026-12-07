@@ -1,6 +1,6 @@
 # Dismemberment & Gore Research — Ashen Spire
 
-*2026-12-06, revised after Gemini review (`docs/proposals/GEMINI_REVIEW_SESSION33.md`). Target: goblin packs with Vermintide 2 / Darktide feel. UE 5.9, solo dev, $0 assets, **non-commercial**, **co-op is a firm decision**.*
+*2026-12-06, revised after Gemini's Session 33 review (in git history). Target: goblin packs with Vermintide 2 / Darktide feel. UE 5.9, solo dev, $0 assets, **non-commercial**, **co-op is a firm decision**.*
 *Epic, Fatshark and PC Gamer pages were seen only through search summaries. GitHub repos were cloned and read directly. **[UNVERIFIED]** = check the primary page or run a spike before relying on it.*
 
 ## TL;DR

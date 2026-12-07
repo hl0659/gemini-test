@@ -2,7 +2,7 @@
 
 > Research and audit only; no code changed. 2026-12-06. Scope: `Source/AshenCombat` AI (see `docs/ROADMAP.md`). Line refs re-checked 2026-12-06.
 > Logic tests prove logic only; the owner judges feel in live PIE (`AGENTS.md`). **[UNVERIFIED]** = primary source not fetched (Fatshark, Steam CDN, gamedeveloper.com blocked); claim taken from search summaries.
-> Peer review folded in: `docs/proposals/GEMINI_REVIEW_SESSION33.md` (A1 anim blocker, flinch-lock math, co-op decision).
+> Peer review folded in: Gemini's Session 33 review, in git history (A1 anim blocker, flinch-lock math, co-op decision).
 
 ## 1. Why the current AI feels bad (code audit)
 
@@ -77,7 +77,7 @@
 | **A2 Anim foundation** | Minimal AnimBP (`DefaultSlot`) + `Montage_Play` + `UMotionWarpingComponent` on new goblin/rival rigs; enable MotionWarping; CMC root motion; notify-state phases. | Phases driven by notifies; no `AddActorWorldOffset`/`LaunchCharacter` in attack path. |
 | **A3 Director + slots + tokens + goblin slice** | Director subsystem, goblin StateTree (approach → wait slot → token → attack → release → back off), Detour; goblin with stab, 2-hit flurry, leaping overhead (heavy token), shove; fodder no poise; dodge delay ~250–400 ms low prob. | ≤K token holders; min gap between attack starts; no shared slots; 0 stuck in 5-min soak; fodder light-interrupt ≥95%. |
 | **4 Pacing** | Per-player intensity, off-screen wave/trickle spawns, relax windows. | Peak/relax cycles in trace; no in-frustum spawns. |
-| **5 Rival 1v1** | No token cap; delayed reads, readable feints, punish real recovery only, block-chain lights, read stamina, remember favourite opener (`docs/GAME_SYSTEMS_DESIGN.md:538`). | Delay percentiles match config; feint rate ≤ config; light-spam bot **loses**. |
+| **5 Rival 1v1** | No token cap; delayed reads, readable feints, punish real recovery only, block-chain lights, read stamina, remember favourite opener (`docs/vision/GAME_SYSTEMS_DESIGN.md` "Temperament and reputation"). | Delay percentiles match config; feint rate ≤ config; light-spam bot **loses**. |
 | **6 Replication** | Server-only director/AI, replicated phase + montage, CMC root motion (built server-authoritative from A1 on, verified here). | Listen server + 1 client: montage start within one net update; per-player token invariant. |
 
 ## 5. Headless checks vs. owner judgement
