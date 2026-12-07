@@ -277,6 +277,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimIdleFidget;
 
+	// --- Local-Viewer-Only First-Person Authored Combat Animations (A1.5) ---
+	// Played only when IsLocallyControlled() && !bExternalView; remote co-op observers and external cameras stay on 3P Anim*.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_GuardIdle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_LightSlash_L1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_Kick;
+
 	// --- Data-Driven Branching Combo State Graph ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
 	TArray<FAshenComboNode> ComboNodes;
@@ -387,4 +398,8 @@ public:
 	int32 ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const;
 	int32 FindNodeIndexById(FName NodeId) const;
 	UAnimSequence* ResolveAnimForNode(const FAshenComboNode& Node) const;
+	/** Local-viewer-only 1P resolver: returns the authored 1P clip if one exists for this node, else falls back to ResolveAnimForNode. */
+	UAnimSequence* ResolveFirstPersonAnimForNode(const FAshenComboNode& Node) const;
+	/** True when Sequence is one of this weapon's authored 1P clips (arms/hands are camera-authored, so 1P IK & clearance yield). */
+	bool IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) const;
 };

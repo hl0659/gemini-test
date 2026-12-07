@@ -139,6 +139,9 @@ struct ASHENCOMBAT_API FAshenAnimEvalSnapshot
 
 	/** Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
 	FAshen1PViewLayerState FirstPersonViewLayer;
+
+	/** When true (local 1P authored GuardIdle), locomotion walks the lower body while keeping IdleSeq on spine_02+. */
+	bool bKeepIdleUpperBodyOnMove = false;
 };
 
 USTRUCT()
@@ -204,6 +207,10 @@ public:
 	/** Configures the local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch). */
 	void SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate = false);
 	const FAshen1PViewLayerState& GetFirstPersonViewLayer() const { return FirstPersonViewLayer; }
+
+	/** When true (local 1P authored GuardIdle), keep IdleSeq on the upper body (spine_02+) while lower body walks. */
+	void SetKeepIdleUpperBodyOnMove(bool bInKeep);
+	bool GetKeepIdleUpperBodyOnMove() const { return bKeepIdleUpperBodyOnMove; }
 
 	/**
 	 * One-frame hand-pose animations on SK_Ashen_MetaHuman, posed by eye in Blender (tools/blender/ashen_grip_wrap.py,
@@ -362,6 +369,7 @@ protected:
 
 	FAshen1PViewLayerState FirstPersonViewLayer;
 	FAshen1PViewLayerState TargetFirstPersonViewLayer;
+	bool bKeepIdleUpperBodyOnMove = false;
 
 	FTransform PendingRootMotionDelta = FTransform::Identity;
 	bool bHasPendingRootMotion = false;

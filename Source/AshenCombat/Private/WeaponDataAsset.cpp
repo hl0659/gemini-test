@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "WeaponDataAsset.h"
+#include "AshenCombatModule.h"
 #include "Animation/AnimSequence.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
@@ -21,6 +22,11 @@ UWeaponDataAsset::UWeaponDataAsset()
 	AnimPush       = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_02.A_John_Combat_Attack_02")));
 	AnimInspect    = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04")));
 	AnimIdleFidget = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_02.A_John_Combat_Idle_02")));
+
+	// Local-viewer-only First-Person Authored Combat Clips (/Game/Art/Animations/JohnAshenSpire/FirstPerson/)
+	Anim1P_GuardIdle     = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_GuardIdle.A_John_1P_GuardIdle")));
+	Anim1P_LightSlash_L1 = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1.A_John_1P_LightSlash_L1")));
+	Anim1P_Kick          = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick.A_John_1P_Kick")));
 
 	// Stage 2 MetaSound Combat Foley (/Game/Audio/MetaSounds/)
 	SFX_SwingLight    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingLight.MS_Ashen_SwingLight")));
@@ -394,4 +400,30 @@ UAnimSequence* UWeaponDataAsset::ResolveAnimForNode(const FAshenComboNode& Node)
 	case EAshenAttackVector::Push:       return AnimPush.LoadSynchronous() ? AnimPush.LoadSynchronous() : AnimParrySnap.LoadSynchronous();
 	default:                             return AnimSlashRight.LoadSynchronous();
 	}
+}
+
+UAnimSequence* UWeaponDataAsset::ResolveFirstPersonAnimForNode(const FAshenComboNode& Node) const
+{
+	if (Node.NodeId == TEXT("L1") && !Anim1P_LightSlash_L1.IsNull())
+	{
+		if (UAnimSequence* Seq1P = Anim1P_LightSlash_L1.LoadSynchronous())
+		{
+			return Seq1P;
+		}
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::ResolveFirstPersonAnimForNode: Failed to load Anim1P_LightSlash_L1 (%s)"),
+			*Anim1P_LightSlash_L1.ToString());
+	}
+	return ResolveAnimForNode(Node);
+}
+
+bool UWeaponDataAsset::IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) const
+{
+	if (!Sequence)
+	{
+		return false;
+	}
+	const FSoftObjectPath SeqPath(Sequence);
+	return (Anim1P_GuardIdle.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_LightSlash_L1.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_Kick.ToSoftObjectPath() == SeqPath);
 }

@@ -97,6 +97,8 @@ protected:
 	void RefreshWeaponVisuals();
 	void SetupCanonicalFullBodyMesh();
 	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
+	/** True when this character is viewed through its own local 1P camera (false for remote co-op players or external cameras). */
+	bool IsLocalFirstPersonViewer() const;
 	void UpdateCameraAndFootsteps(float DeltaTime);
 	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
@@ -267,7 +269,6 @@ protected:
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyArmedIdleAnim;
-	bool bLastFullBodyArmedIdle = false;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyWalkAnim;
 	UPROPERTY()

@@ -400,7 +400,7 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	if (bHasIdle && bHasWalk && EvalSnapshot.LocomotionBlendAlpha > 0.001f)
 	{
-		if (EvalSnapshot.LocomotionBlendAlpha >= 0.999f)
+		if (EvalSnapshot.LocomotionBlendAlpha >= 0.999f && !EvalSnapshot.bKeepIdleUpperBodyOnMove)
 		{
 			if (!SampleMovePose(OutputPoseData))
 			{
@@ -430,6 +430,37 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			{
 				const float Alpha = FMath::Clamp(EvalSnapshot.LocomotionBlendAlpha, 0.f, 1.f);
 				FAnimationRuntime::BlendTwoPosesTogether(IdleData, WalkData, 1.f - Alpha, OutputPoseData);
+
+				// Local 1P authored GuardIdle: keep upper body (spine_02 and descendants) on GuardIdle with
+				// 15% walk bob blended through so sword & off-hand framing stay solid while legs walk in 8 directions.
+				if (EvalSnapshot.bKeepIdleUpperBodyOnMove)
+				{
+					const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+					const int32 SpineSplitIdx = RefSkel.FindBoneIndex(TEXT("spine_02"));
+					if (SpineSplitIdx != INDEX_NONE)
+					{
+						constexpr float UpperIdleWeight = 0.85f;
+						for (const FCompactPoseBoneIndex CompactIdx : Output.Pose.ForEachBoneIndex())
+						{
+							const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
+							bool bIsUpper = (MeshIdx == SpineSplitIdx);
+							for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; !bIsUpper && P != INDEX_NONE && Guard < 24; P = RefSkel.GetParentIndex(P), ++Guard)
+							{
+								if (P == SpineSplitIdx)
+								{
+									bIsUpper = true;
+								}
+							}
+							if (bIsUpper)
+							{
+								FTransform& Cur = Output.Pose[CompactIdx];
+								const FTransform& IdleTM = IdlePose[CompactIdx];
+								Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), IdleTM.GetRotation(), UpperIdleWeight).GetNormalized());
+								Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), IdleTM.GetTranslation(), UpperIdleWeight));
+							}
+						}
+					}
+				}
 			}
 			else if (bSampledIdle)
 			{
@@ -712,6 +743,15 @@ void UAshenAnimInstance::SetFirstPersonViewLayer(const FAshen1PViewLayerState& I
 		FirstPersonViewLayer.bApplyLeftHandRot = InState.bApplyLeftHandRot;
 	}
 	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::SetKeepIdleUpperBodyOnMove(bool bInKeep)
+{
+	if (bKeepIdleUpperBodyOnMove != bInKeep)
+	{
+		bKeepIdleUpperBodyOnMove = bInKeep;
+		SyncProxySnapshot();
+	}
 }
 
 void UAshenAnimInstance::PlayCombatAction(UAnimSequence* Sequence, float BlendInSeconds, float BlendOutSeconds, bool bLoop, float PlayRate, bool bAutoBlendOut)
@@ -1049,6 +1089,7 @@ void UAshenAnimInstance::SyncProxySnapshot()
 	Snapshot.WeaponClearanceBulk = WeaponClearanceBulk;
 	Snapshot.bWeaponClearanceArmed = bWeaponClearanceArmed;
 	Snapshot.FirstPersonViewLayer = FirstPersonViewLayer;
+	Snapshot.bKeepIdleUpperBodyOnMove = bKeepIdleUpperBodyOnMove;
 
 	for (const FActionSlotState& Slot : ActionSlots)
 	{

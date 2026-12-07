@@ -368,6 +368,11 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			CameraPunchPitch = -2.6f * WeightScale;
 			CameraPunchRoll = +3.2f * WeightScale;
 		}
+		else if (AttackVector == EAshenAttackVector::Kick)
+		{
+			CameraPunchPitch = +2.2f;
+			CameraPunchRoll = -1.0f;
+		}
 	}
 
 	USkeletalMeshComponent* BodyMesh = GetMesh();
@@ -385,10 +390,11 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 	{
 		UAnimSequence* AnimToPlay = nullptr;
 		float TotalDuration = 0.65f;
+		const bool bLocal1P = IsLocalFirstPersonViewer();
 
 		if (ActiveNode)
 		{
-			AnimToPlay = Weapon->ResolveAnimForNode(*ActiveNode);
+			AnimToPlay = bLocal1P ? Weapon->ResolveFirstPersonAnimForNode(*ActiveNode) : Weapon->ResolveAnimForNode(*ActiveNode);
 			TotalDuration = FMath::Max(0.15f, (ActiveNode->WindupTime + ActiveNode->ActiveTime + ActiveNode->RecoveryTime) / FMath::Max(0.25f, SpeedMult));
 		}
 		else
@@ -400,6 +406,17 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			case EAshenAttackVector::Thrust:     AnimToPlay = Weapon->AnimThrust.LoadSynchronous(); break;
 			case EAshenAttackVector::Overhead:   AnimToPlay = Weapon->AnimOverhead.LoadSynchronous(); break;
 			case EAshenAttackVector::Push:       AnimToPlay = Weapon->AnimPush.LoadSynchronous() ? Weapon->AnimPush.LoadSynchronous() : Weapon->AnimParrySnap.LoadSynchronous(); break;
+			case EAshenAttackVector::Kick:
+				if (bLocal1P && !Weapon->Anim1P_Kick.IsNull())
+				{
+					AnimToPlay = Weapon->Anim1P_Kick.LoadSynchronous();
+					if (!AnimToPlay)
+					{
+						UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::HandleCombatPhaseChanged: Failed to load Anim1P_Kick (%s)"),
+							*Weapon->Anim1P_Kick.ToString());
+					}
+				}
+				break;
 			default: break;
 			}
 			const FAshenAttackProfile& Prof = Weapon->GetAttackProfile(AttackVector);
@@ -1256,6 +1273,23 @@ void AAshenCharacter::UnsheatheWeaponForCombat()
 	}
 }
 
+bool AAshenCharacter::IsLocalFirstPersonViewer() const
+{
+	if (!IsLocallyControlled())
+	{
+		return false;
+	}
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		const AActor* ViewTarget = PC->GetViewTarget();
+		if (ViewTarget != nullptr && ViewTarget != this)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate)
 {
 	if (FirstPersonCamera)
@@ -1392,12 +1426,30 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 
 				BodyMesh->SetRelativeRotation(FRotator(0.f, -90.f + BodyRootYawOffset, 0.f));
 
-				// Switch standing idle between armed sword guard vs unarmed relaxed stand
-				const bool bUseArmedBodyIdle = bArmedNow;
-				if (FullBodyArmedIdleAnim && (bUseArmedBodyIdle != bLastFullBodyArmedIdle))
+				// Switch standing idle: local 1P armed uses authored A1.5 GuardIdle; remote co-op & external views stay on 3P mocap idle.
+				const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
+				const bool bLocal1PViewer = IsLocalFirstPersonViewer();
+				UAnimSequence* DesiredIdle = FullBodyIdleAnim;
+				if (bArmedNow)
 				{
-					bLastFullBodyArmedIdle = bUseArmedBodyIdle;
-					FullBodyLocomotionSet.Idle = bUseArmedBodyIdle ? FullBodyArmedIdleAnim : FullBodyIdleAnim;
+					if (bLocal1PViewer && Weapon && !Weapon->Anim1P_GuardIdle.IsNull())
+					{
+						UAnimSequence* Guard1P = Weapon->Anim1P_GuardIdle.LoadSynchronous();
+						if (!Guard1P)
+						{
+							UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Failed to load Anim1P_GuardIdle (%s)"),
+								*Weapon->Anim1P_GuardIdle.ToString());
+						}
+						DesiredIdle = Guard1P ? Guard1P : FullBodyArmedIdleAnim.Get();
+					}
+					else
+					{
+						DesiredIdle = FullBodyArmedIdleAnim.Get();
+					}
+				}
+				if (DesiredIdle && DesiredIdle != FullBodyLocomotionSet.Idle)
+				{
+					FullBodyLocomotionSet.Idle = DesiredIdle;
 					BodyAnim->SetDirectionalLocomotionSet(FullBodyLocomotionSet);
 				}
 
@@ -1414,21 +1466,28 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					BodyAnim->SetLocomotionState(FullBodyIdleAnim, FullBodyWalkAnim, SpeedNorm, WalkRate);
 				}
 
-				const UWeaponDataAsset* Weapon0 = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
-				const bool bInActiveCombat = CombatComponent && (CombatComponent->GetPhase() != EAshenCombatPhase::Idle || CombatComponent->IsBlocking());
+				const EAshenCombatPhase Phase = CombatComponent ? CombatComponent->GetPhase() : EAshenCombatPhase::Idle;
+				const bool bInActiveCombat = CombatComponent && (Phase != EAshenCombatPhase::Idle || CombatComponent->IsBlocking());
 				const EAshenHandPose LeftPose  = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen)
 					: EAshenHandPose::OffhandReady;
 				const EAshenHandPose RightPose = (!bArmedNow) ? (bInActiveCombat ? EAshenHandPose::FistClosed : EAshenHandPose::RelaxedOpen) : EAshenHandPose::SwordGrip;
 				BodyAnim->SetHandPoses(LeftPose, RightPose, 1.0f);
+
+				const bool bIdleIs1PAuthored = bLocal1PViewer && bArmedNow && Weapon && Weapon->IsFirstPersonAuthoredAnim(FullBodyLocomotionSet.Idle);
+				const bool bActionIs1PAuthored = bLocal1PViewer && Weapon && Weapon->IsFirstPersonAuthoredAnim(BodyAnim->GetActiveActionSequence());
+				const bool bDriving1PAuthored = bActionIs1PAuthored
+					|| (bIdleIs1PAuthored && Phase == EAshenCombatPhase::Idle && !bIsInspectingWeapon && !bIsPlayingIdleFidget && !bTurningInPlace);
+				BodyAnim->SetKeepIdleUpperBodyOnMove(bIdleIs1PAuthored);
+
 				const float ArmorBulk = EquipmentComponent ? EquipmentComponent->GetShoulderClearanceBulk() : 0.f;
-				BodyAnim->SetWeaponClearanceConfig(ArmorBulk, bArmedNow);
+				BodyAnim->SetWeaponClearanceConfig(bDriving1PAuthored ? 0.f : ArmorBulk, bArmedNow);
 
 				// Look-down eye blend (local 1P only): the fixed capsule camera floats above and behind the crouched combat
 				// stance, so looking down showed the inside of the collar. Blend toward the animated eye point as pitch drops.
 				if (FirstPersonCamera)
 				{
 					FVector CamTargetCm = FirstPersonCameraBaseCm;
-					if (IsLocallyControlled() && !bExternalView && BodyMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+					if (bLocal1PViewer && BodyMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE)
 					{
 						const FRotator CtrlRot = GetControlRotation();
 						const float DownDeg = -FRotator::NormalizeAxis(CtrlRot.Pitch);
@@ -1446,14 +1505,14 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 				}
 
 				// Local-viewer-only 1P camera-space view layer (Two-Bone IK + upper-spine pitch).
+				// When an authored A1.5 1P clip is active, Two-Bone IK stays at 0 so the clip drives arms/hands cleanly,
+				// keeping only subtle upper-spine pitch follow (off during Kick so pitch doesn't fight the lean-back).
 				// Remote co-op observers and external inspection cameras always see the untouched 3P pose.
 				FAshen1PViewLayerState ViewLayer;
-				const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
-				const bool bLocalFirstPerson = IsLocallyControlled() && !bExternalView && bArmedNow && FirstPersonCamera != nullptr && Weapon != nullptr;
-				if (bLocalFirstPerson && Weapon->FirstPersonGuardPose.bEnable1PViewLayer)
+				const bool bLocalFirstPerson = bLocal1PViewer && bArmedNow && FirstPersonCamera != nullptr && Weapon != nullptr;
+				if (bLocalFirstPerson && (bDriving1PAuthored || Weapon->FirstPersonGuardPose.bEnable1PViewLayer))
 				{
 					const FAshen1PGuardPose& Guard = Weapon->FirstPersonGuardPose;
-					const EAshenCombatPhase Phase = CombatComponent ? CombatComponent->GetPhase() : EAshenCombatPhase::Idle;
 					const float PhaseAlpha = CombatComponent ? CombatComponent->GetPhaseAlpha() : 0.f;
 
 					float PosW = 0.f;
@@ -1461,7 +1520,7 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					float LRotW = 0.f;
 					const bool bUseBlockPose = (Phase == EAshenCombatPhase::Blocking);
 
-					if (bIsInspectingWeapon || bIsPlayingIdleFidget || Phase == EAshenCombatPhase::Staggered || (CombatComponent && CombatComponent->IsDead()))
+					if (bDriving1PAuthored || bIsInspectingWeapon || bIsPlayingIdleFidget || Phase == EAshenCombatPhase::Staggered || (CombatComponent && CombatComponent->IsDead()))
 					{
 						PosW = 0.f; RRotW = 0.f; LRotW = 0.f;
 					}
@@ -1509,7 +1568,9 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					ViewLayer.CamToCSRot = CamToCS.GetRotation().GetNormalized();
 
 					const float NormPitch = FRotator::NormalizeAxis(CamWorldRot.Pitch);
-					ViewLayer.SpinePitchDeg = FMath::Clamp(NormPitch, -Guard.MaxSpinePitchDeg, Guard.MaxSpinePitchDeg) * 0.65f;
+					const bool bKickingNow = CombatComponent && CombatComponent->IsKicking();
+					const float PitchScale = bDriving1PAuthored ? (bKickingNow ? 0.f : 0.55f) : 0.65f;
+					ViewLayer.SpinePitchDeg = FMath::Clamp(NormPitch, -Guard.MaxSpinePitchDeg, Guard.MaxSpinePitchDeg) * PitchScale;
 
 					ViewLayer.RightTargetCS = CamToCS.TransformPosition(RightTargetCam);
 					ViewLayer.RightPoleCS   = CamToCS.TransformPosition(Guard.RightElbowPoleCamCm);
