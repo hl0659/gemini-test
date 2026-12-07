@@ -7,7 +7,7 @@ ArtSource/Characters/JohnAshenSpire/MHC_JohnAshenSpire_Body.fbx):
 
 Works on a temporary copy of the armature: the posing scene is not changed. Every bone except the saved
 hand bones stays at rest pose, so in UE any non-hand bone that differs from the ref pose means the
-round trip mangled the skeleton (checked by tools/ue5_import_grip_pose.py).
+round trip mangled the skeleton (checked by tools/ue5_import_hand_poses.py).
 """
 import bpy, json, os
 
