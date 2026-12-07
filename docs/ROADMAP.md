@@ -40,9 +40,13 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
 - [ ] Infra #2: `run_checks.ps1` matches test names to `tools/expected_tests.txt` (Checked on PC: 22/22 exact names); Logic/Render
       filter split still to do.
-- [ ] PIE FPS trend (Hayden asked): smoke FPS fell 116.9 → 97.4 → 86.2 → 64.8 → 67.5 → 60.5 across sessions. Check
-      for a 60 Hz cap (vsync / `t.MaxFPS`), then one `tools/pipeline/profile_insights.py` Standalone capture: avg/p95 ms
-      and top 5 costs. (Carried from a trimmed devlog entry.)
+- [x] PIE FPS trend (Checked 2026-12-06 on `main @ 790961a`): no vsync/`t.MaxFPS` cap (`bUseVSync=False`,
+      `FrameRateLimit=0`). Standalone 1080p `L_DungeonGym` (`profile_insights.py`, 3s warmup, 1,849 steady frames):
+      `avg=7.612 ms (131.4 FPS), med=7.535 ms, p95=8.891 ms` (PASS; faster than prior `124.1 FPS`). Top 5 steady GPU:
+      ShadowDepths/VSM `1.45 ms`, Lumen DiffuseIndirectAndAO `1.38 ms`, VRS/CAS `1.16 ms`, Post/TSR `1.07 ms`,
+      Nanite::DrawGeometry `0.78 ms` (`UWorld_Tick` GT `2.89 ms`). PIE smoke trace median is `8.36 ms` (~120 FPS); the
+      `48–54 FPS` smoke avg (`p95=51.55 ms`) comes from averaging 5 `FScreenshotRequest` stalls + 2 Mutable swaps into
+      its 115-tick sample window (`AshenWorldTests.cpp:678-820`).
 - [ ] Infra #3: Git LFS + LFS file locking for binary assets (`*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`,
       `*.jpg`). Needs Hayden: check the current GitHub LFS quota first; going-forward only unless Hayden wants a
       history rewrite.
