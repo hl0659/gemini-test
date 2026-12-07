@@ -29,12 +29,12 @@
     "weapon_r_socket": {
       "archetype": "1H_Primary",
       "bone": "hand_r",
-      "location_cm": [-8.0, 2.8, 0.55],
-      "axis_x": [-0.9272, 0.0, -0.3746],
-      "axis_y": [0.0, -1.0, 0.0],
-      "axis_z": [-0.3746, 0.0, 0.9272],
+      "location_cm": [-6.307, 3.658, -1.991],
+      "axis_x": [-0.9839, -0.014, -0.1783],
+      "axis_y": [0.0453, -0.984, -0.1726],
+      "axis_z": [-0.173, -0.1779, 0.9687],
       "scale": [1.0, 1.0, 1.0],
-      "notes": "22-deg martial handshake cant in hand_r space, seated in curled-palm center (-8.0, +2.8, +0.55) leaving one snug thumb-width (~1.5cm) between gloved index finger and crossguard ferrule."
+      "notes": "Arming sword grip, Hayden-approved in Blender 2026-12-06 (pose step6_four_fingers_pressed). From weapon_matrix_in_hand_space in tools/blender/grip_reference_poses.json; Blender armature -> UE component space flips Y."
     },
     "shield_l_socket": {
       "archetype": "Strapped_Forearm_Shield",
@@ -138,17 +138,17 @@
     "finger_capsule_radius_cm": 1.1,
     "weapon_r_socket": {
       "grip_cylinder": {
-        "start_cm": [0.0, 0.0, -11.5],
-        "end_cm": [0.0, 0.0, 7.5],
-        "radius_cm": 1.7
+        "start_cm": [0.0, 0.0, -3.8],
+        "end_cm": [0.0, 0.0, 7.6],
+        "radius_cm": 1.9
       },
       "crossguard_box": {
-        "min_cm": [-11.4, -1.8, 7.5],
-        "max_cm": [11.4, 1.8, 10.0]
+        "min_cm": [-9.5, -1.55, 7.5],
+        "max_cm": [9.5, 1.55, 9.3]
       },
       "pommel_sphere": {
-        "center_cm": [0.0, 0.0, -14.5],
-        "radius_cm": 3.0
+        "center_cm": [0.0, 0.0, -6.8],
+        "radius_cm": 2.95
       }
     },
     "shield_hand_l_socket": {
