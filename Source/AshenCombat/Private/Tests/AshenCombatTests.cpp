@@ -2236,6 +2236,41 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestTrue(TEXT("Physical scabbard pendulum reacts to sheathe impulse"), PlayerEquip->GetScabbardSwayAngles().Size() > 0.1f);
 		TestFalse(TEXT("ToggleWeaponSheathed -> false (drawn)"), PlayerEquip->ToggleWeaponSheathed());
 		TestFalse(TEXT("Sheathed sword hidden when drawn"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
+
+		// 4b. Split-Rig Arms1P registration & NullRHI fallback slot mirroring (Chest + Gloves follow loadout toggles)
+		USkeletalMeshComponent* TestArms1P = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P"));
+		TestArms1P->SetupAttachment(John->GetRootComponent());
+		TestArms1P->SetOnlyOwnerSee(true);
+		TestArms1P->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		TestArms1P->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+		TestArms1P->RegisterComponent();
+		PlayerEquip->RegisterFirstPersonArmsMesh(TestArms1P);
+		TestEqual(TEXT("Arms1P mesh registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArms1P);
+
+		auto FindFallbackChild = [&](const TCHAR* Name) -> USkeletalMeshComponent*
+		{
+			TInlineComponentArray<USkeletalMeshComponent*> Comps(John);
+			for (USkeletalMeshComponent* C : Comps)
+			{
+				if (C && C->GetName() == Name) { return C; }
+			}
+			return nullptr;
+		};
+		USkeletalMeshComponent* A1PChest = FindFallbackChild(TEXT("GearSlot_Arms1P_Chest"));
+		USkeletalMeshComponent* A1PGloves = FindFallbackChild(TEXT("GearSlot_Arms1P_Gloves"));
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest slot created & visible"), A1PChest && A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves slot created & visible"), A1PGloves && A1PGloves->IsVisible());
+		if (A1PChest)
+		{
+			TestEqual(TEXT("NullRHI Arms1P fallback inherits FirstPersonPrimitiveType"), A1PChest->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestTrue(TEXT("NullRHI Arms1P fallback inherits OnlyOwnerSee"), A1PChest->bOnlyOwnerSee);
+		}
+		PlayerEquip->ToggleFullStarterSet(); // strip
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest hidden on strip"), !A1PChest || !A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves hidden on strip"), !A1PGloves || !A1PGloves->IsVisible());
+		PlayerEquip->ToggleFullStarterSet(); // restore
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest restored"), A1PChest && A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves restored"), A1PGloves && A1PGloves->IsVisible());
 	}
 
 	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance
