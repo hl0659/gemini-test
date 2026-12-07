@@ -56,7 +56,8 @@ struct FAshenMeleeHitInfo
 	float HitstopSeconds = 0.05f;
 	bool bIsHeavy = false;
 	bool bBreaksGuard = false;
-	bool bIgnoresShield = false;
+	/** Ignores a held Block (spells, scripted finishers). No melee combo node sets this. */
+	bool bUnblockable = false;
 	bool bIsMagical = false;
 	bool bCanKnockdownRagdoll = false;
 	FVector HitLocation = FVector::ZeroVector;
@@ -106,7 +107,7 @@ struct FAshenCombatTelemetry
  * - Data-driven Vermintide-style Branching Weapon Combo Graphs (LMB Tap Light, LMB Hold Heavy,
  *   RMB Block / Timed Parry, RMB+LMB Push -> Push-Attack, Block-Cancel, Dodge-Step)
  * - Legacy direct AttackVector calls for Enemy AI wave duelists
- * - Bidirectional Timed Parry, Steel Clash, Shield Block, Guard-Break, Shield-Pierce, Riposte & Lethal Hits
+ * - Bidirectional Timed Parry, Steel Clash, Weapon Block, Guard-Break, Riposte & Lethal Hits
  * - Functional combat foley SFX hooks
  */
 UCLASS(ClassGroup = (AshenCombat), meta = (BlueprintSpawnableComponent))
@@ -123,7 +124,7 @@ public:
 	void InitializeCombat(UAbilitySystemComponent* InASC, UAshenAttributeSet* InAttributes);
 
 	// --- Vermintide Flow Combat Input Actions ---
-	/** Unified LMB Pressed: enters Light combo (promotes to Heavy if held), or fires Shield Push if Blocking. */
+	/** Unified LMB Pressed: enters Light combo (promotes to Heavy if held), or fires a Push if Blocking. */
 	void RequestAttackPressed();
 	/** Unified LMB Released: commits Light tap or releases charged Heavy / stops Push-Attack follow-up. */
 	void RequestAttackReleased();

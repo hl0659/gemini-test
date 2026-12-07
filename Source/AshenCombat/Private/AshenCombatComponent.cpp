@@ -258,7 +258,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		}
 		if (bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex && AttackButtonHoldSeconds >= 0.13f)
 		{
-			// Vermintide 2 RMB + Hold LMB automatically chains Shield Push -> Push-Attack!
+			// Vermintide 2 RMB + Hold LMB automatically chains Push -> Push-Attack!
 			bBufferedPushAttack = true;
 		}
 	}
@@ -427,7 +427,7 @@ void UAshenCombatComponent::RequestAttackPressed()
 	bAttackButtonHeld = true;
 	AttackButtonHoldSeconds = 0.f;
 
-	// 1. RMB + LMB while Blocking -> Shield Push (hold LMB to chain automatically into Push-Attack!)
+	// 1. RMB + LMB while Blocking -> Push from the sword guard (hold LMB to chain automatically into Push-Attack!)
 	if (CurrentPhase == EAshenCombatPhase::Blocking)
 	{
 		if (EquippedWeapon->PushNodeIndex != INDEX_NONE && EquippedWeapon->GetComboNode(EquippedWeapon->PushNodeIndex))
@@ -940,7 +940,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 	const bool bIsGuardBreakMove = HitInfo.bBreaksGuard
 		|| HitInfo.AttackVector == EAshenAttackVector::Kick
-		|| HitInfo.AttackVector == EAshenAttackVector::ShieldBash;
+		|| HitInfo.AttackVector == EAshenAttackVector::Push;
 
 	// 1. TIMED PARRY (Zero damage, stamina reward, shatters attacker into wide-open Riposte stagger!)
 	if (bFacingAttacker && bInParryWindow && !bIsGuardBreakMove && !HitInfo.bIsMagical)
@@ -974,7 +974,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 	}
 
 	// 2. SWORD CLASH / CHAMBER (Both combatants swinging Active blades simultaneously!)
-	const bool bDefenderIsBash = (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::ShieldBash);
+	const bool bDefenderIsBash = (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::Push);
 	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Active && !bIsGuardBreakMove && !bDefenderIsBash && !HitInfo.bIsMagical)
 	{
 		ApplyHitstop(0.075f);
@@ -994,8 +994,8 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		return EAshenHitOutcome::Clashed;
 	}
 
-	// 3. SHIELD BLOCK (or SHIELD BASH / PUSH / KICK GUARD-BREAK — bypassed by bIgnoresShield Push-Attack!)
-	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Blocking && !HitInfo.bIgnoresShield)
+	// 3. WEAPON BLOCK (or PUSH / KICK GUARD-BREAK — bypassed by bUnblockable hits such as spells)
+	if (bFacingAttacker && CurrentPhase == EAshenCombatPhase::Blocking && !HitInfo.bUnblockable)
 	{
 		TimeSincePostureHit = 0.f;
 		TimeSinceStaminaUse = 0.f;
@@ -1021,7 +1021,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			return EAshenHitOutcome::GuardBroken;
 		}
 
-		// Standard steel-on-shield block
+		// Standard steel-on-steel block
 		const float BlockStaminaDrain = HitInfo.PostureDamage * 0.55f;
 		const float BlockPostureDrain = HitInfo.PostureDamage * (HitInfo.bIsHeavy ? 0.95f : 0.65f);
 		if (Attributes)
@@ -1055,7 +1055,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 55.f + FVector(0.f, 0.f, 40.f) : FVector::ZeroVector) : HitInfo.HitLocation;
 			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, -HitInfo.SwingDirection);
 		}
-		RecordCombatEvent(TEXT("SHIELD BLOCK"));
+		RecordCombatEvent(TEXT("BLOCK"));
 		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Blocked);
 		return EAshenHitOutcome::Blocked;
 	}
@@ -1131,7 +1131,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 		if (bIsGuardBreakMove)
 		{
-			PlayWeaponSFX(EquippedWeapon->SFX_ShieldBash, 0.95f, 0.92f, 1.04f);
+			PlayWeaponSFX(EquippedWeapon->SFX_Push, 0.95f, 0.92f, 1.04f);
 			SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, ImpactNorm);
 		}
 		else if (bJustBrokePosture)
@@ -1181,7 +1181,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 	else
 	{
 		// Late-windup swings (>= 50% windup) and Active swings have poise against light pokes so enemies can finish
-		// telegraphed parryable swings; Heavy blows, Shield Bash/Push, and Overheads still interrupt cleanly!
+		// telegraphed parryable swings; Heavy blows, Push/Kick, and Overheads still interrupt cleanly!
 		if ((!bHasSwingPoise || bForcefulHit) && !bAbsorbedByPoise)
 		{
 			const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
@@ -1282,7 +1282,7 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 			}
 
 			// Functional swing / bash air-whoosh SFX on entering Active frames (impact SFX plays only on real contact!)
-			if (CurrentAttack == EAshenAttackVector::ShieldBash)
+			if (CurrentAttack == EAshenAttackVector::Push)
 			{
 				PlayWeaponSFX(EquippedWeapon->SFX_SwingHeavy, 0.78f, 0.76f, 0.84f);
 			}
@@ -1309,7 +1309,7 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 				case EAshenAttackVector::Thrust:     RecordCombatEvent(TEXT("THRUST")); break;
 				case EAshenAttackVector::Overhead:   RecordCombatEvent(TEXT("OVERHEAD CHOP")); break;
 				case EAshenAttackVector::Kick:       RecordCombatEvent(TEXT("GUARD-BREAK KICK")); break;
-				case EAshenAttackVector::ShieldBash: RecordCombatEvent(TEXT("SHIELD BASH")); break;
+				case EAshenAttackVector::Push:       RecordCombatEvent(TEXT("PUSH")); break;
 				default: break;
 				}
 			}
@@ -1354,7 +1354,7 @@ void UAshenCombatComponent::SyncCombatTags()
 	SetTag(AshenGameplayTags::Combat_State_ParryWindow, bInParryWindow);
 	SetTag(AshenGameplayTags::Combat_State_Staggered, CurrentPhase == EAshenCombatPhase::Staggered);
 	SetTag(AshenGameplayTags::Combat_State_Chilled, ChillTimeRemaining > 0.f);
-	SetTag(AshenGameplayTags::Combat_Attack_ShieldBash, bAttacking && CurrentAttack == EAshenAttackVector::ShieldBash);
+	SetTag(AshenGameplayTags::Combat_Attack_Push, bAttacking && CurrentAttack == EAshenAttackVector::Push);
 	SetTag(AshenGameplayTags::Combat_Attack_PushAttack, bAttacking && IsPushAttackActive());
 }
 
@@ -1377,8 +1377,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;
 	const float ArmorPierceRatio = ActiveNode ? ActiveNode->ArmorPierceRatio : 0.70f;
 	const float StaggerImpulse = ActiveNode ? ActiveNode->StaggerImpulse : (bIsHeavyAttack ? 260.f : 145.f);
-	const bool bBreaksGuard = ActiveNode ? ActiveNode->bBreaksGuard : (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::ShieldBash);
-	const bool bIgnoresShield = ActiveNode ? ActiveNode->bIgnoresShield : false;
+	const bool bBreaksGuard = ActiveNode ? ActiveNode->bBreaksGuard : (CurrentAttack == EAshenAttackVector::Kick || CurrentAttack == EAshenAttackVector::Push);
 
 	if (HitActorsThisSwing.Num() >= MaxCleave)
 	{
@@ -1417,7 +1416,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	{
 		LocalDir = FVector::ForwardVector;
 	}
-	else if (CurrentAttack == EAshenAttackVector::ShieldBash)
+	else if (CurrentAttack == EAshenAttackVector::Push)
 	{
 		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
 		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
@@ -1544,7 +1543,6 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 			Info.HitstopSeconds = HitstopSeconds;
 			Info.bIsHeavy = bIsHeavyAttack;
 			Info.bBreaksGuard = bBreaksGuard;
-			Info.bIgnoresShield = bIgnoresShield;
 			Info.HitLocation = Hit.ImpactPoint.IsNearlyZero() ? HitActor->GetActorLocation() : FVector(Hit.ImpactPoint);
 			Info.SwingDirection = SwingVelocityDir;
 			Info.HitBoneName = Hit.BoneName;
@@ -1560,7 +1558,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 				break;
 			case EAshenHitOutcome::Blocked:
 				ApplyHitstop(0.048f);
-				RecordCombatEvent(TEXT("BLOCKED BY SHIELD"));
+				RecordCombatEvent(TEXT("BLOCKED"));
 				break;
 			case EAshenHitOutcome::GuardBroken:
 				ApplyHitstop(0.072f);
@@ -1576,9 +1574,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 				break;
 			default:
 				ApplyHitstop(HitstopSeconds);
-				RecordCombatEvent(bIgnoresShield
-					? FString::Printf(TEXT("SHIELD-PIERCE! (%.0f DMG)"), FinalDamage)
-					: FString::Printf(TEXT("HIT (%.0f DMG)"), FinalDamage));
+				RecordCombatEvent(FString::Printf(TEXT("HIT (%.0f DMG)"), FinalDamage));
 				break;
 			}
 

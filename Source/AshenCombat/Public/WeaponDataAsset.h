@@ -20,7 +20,7 @@ enum class EAshenAttackVector : uint8
 	Thrust     UMETA(DisplayName = "Thrust"),
 	Overhead   UMETA(DisplayName = "Overhead"),
 	Kick       UMETA(DisplayName = "Kick"),
-	ShieldBash UMETA(DisplayName = "Shield Bash")
+	Push       UMETA(DisplayName = "Push")
 };
 
 USTRUCT(BlueprintType)
@@ -123,7 +123,7 @@ struct ASHENCOMBAT_API FAshenComboNode
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
 	float PostureDamage = 22.f;
 
-	/** Multi-target cleave limit per swing (1 = single-target stab, 3-5 = cleave, 8+ = shield bash). */
+	/** Multi-target cleave limit per swing (1 = single-target stab, 3-5 = cleave, 8+ = push). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
 	int32 MaxCleaveTargets = 3;
 
@@ -135,13 +135,9 @@ struct ASHENCOMBAT_API FAshenComboNode
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
 	float StaggerImpulse = 160.f;
 
-	/** True for Shield Bash / Push moves that shatter held shield guards. */
+	/** True for Push moves that bash a held guard open. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
 	bool bBreaksGuard = false;
-
-	/** True for shield-bypassing strikes (e.g., Vermintide 2 Sword & Shield Push-Attack stab). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
-	bool bIgnoresShield = false;
 
 	// --- Reach & Tactile Feel ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Reach")
@@ -164,7 +160,7 @@ struct ASHENCOMBAT_API FAshenComboNode
 /**
  * Data-driven local-viewer-only 1P camera-space guard framing for full-body characters.
  * Keeps third-person / co-op observers on the untouched 3P mocap pose while positioning
- * weapon & shield cleanly in the local player's first-person viewport.
+ * the weapon and the free off-hand cleanly in the local player's first-person viewport.
  */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshen1PGuardPose
@@ -178,7 +174,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
 	FVector RightHandIdleTargetCm = FVector(34.f, 24.f, -15.f);
 
-	/** Camera-space hand_l guard target at Idle (VT2 tucked far-left shield, right edge ~22% screen width). */
+	/** Camera-space hand_l guard target at Idle (free off-hand, loose fist near the chest). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
 	FVector LeftHandIdleTargetCm = FVector(32.f, -45.f, -23.f);
 
@@ -186,7 +182,7 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
 	FVector RightHandBlockTargetCm = FVector(38.f, 32.f, -16.f);
 
-	/** Camera-space hand_l target while holding Block (raises shield front-left without blinding sightline). */
+	/** Camera-space hand_l target while holding Block. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Targets")
 	FVector LeftHandBlockTargetCm = FVector(40.f, -16.f, -24.f);
 
@@ -203,20 +199,6 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
 	FVector RightBladeEdgeCam = FVector(0.45f, 0.88f, -0.16f);
-
-	/** Desired shield_hand_l_socket crown (+Z) and front-face (-Y) directions in camera space (VT2 tucked left-flank angle). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldUpCam = FVector(0.14f, -0.10f, 0.98f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldFrontCam = FVector(0.20f, -0.98f, 0.04f);
-
-	/** Desired shield_hand_l_socket orientation during active Block. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldBlockUpCam = FVector(0.06f, 0.14f, 0.99f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Orientation")
-	FVector LeftShieldBlockFrontCam = FVector(0.92f, -0.38f, 0.06f);
 
 	/** Clamped upper-spine pitch follow toward camera pitch (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|Weights")
@@ -245,10 +227,10 @@ struct ASHENCOMBAT_API FAshen1PGuardPose
 
 /**
  * Per-weapon Branching Combo Graph, animations, functional foley SFX, and viewmodel meshes.
- * Defaults implement the Vermintide 2 Kruber Sword & Shield combo tree:
+ * Defaults follow the Vermintide 2 one-handed Sword moveset (Hayden 2026-12-06):
  *   Light Chain : L1 (Diag Slash) -> L2 (Diag Slash) -> L3 (Horiz Sweep) -> L1
- *   Heavy Chain : H1 (Shield Bash) -> H2 (Armor-Pierce Stab) -> H3 (Heavy Sweep) -> -1 (Reset to H1)
- *   Mixups      : L1 -> H2 -> L3 | L2 -> H3 | Push -> Push-Attack (Shield-Pierce Stab) -> L3 or H2
+ *   Heavy Chain : H1 (Heavy Sweep) -> H2 (Armor-Pierce Stab) -> H3 (Heavy Sweep) -> -1 (Reset to H1)
+ *   Mixups      : L1 -> H2 -> L3 | L2 -> H3 | Push (shove from the sword guard) -> Push-Attack (Stab) -> L3 or H3
  */
 UCLASS(BlueprintType)
 class ASHENCOMBAT_API UWeaponDataAsset : public UPrimaryDataAsset
@@ -263,12 +245,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TSoftObjectPtr<UStaticMesh> WeaponMesh;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TSoftObjectPtr<UStaticMesh> OffhandShieldMesh;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
-	bool bHasOffhandShield = true;
 
 	// --- Unified First-Person Full-Body Skeletal Animations (SK_Ashen_MetaHuman) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
@@ -293,7 +269,7 @@ public:
 	TSoftObjectPtr<UAnimSequence> AnimParrySnap;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
-	TSoftObjectPtr<UAnimSequence> AnimShieldBash;
+	TSoftObjectPtr<UAnimSequence> AnimPush;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimInspect;
@@ -353,7 +329,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
 	float FeintStaminaRefundRatio = 0.5f;
 
-	/** Weapon weight multiplier for procedural FP mouse sway & inertia (1.0 = Longsword+Shield). */
+	/** Weapon weight multiplier for procedural FP mouse sway & inertia (1.0 = baseline one-handed sword). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ProceduralSwayWeight = 1.0f;
 
@@ -381,7 +357,7 @@ public:
 	TSoftObjectPtr<USoundBase> SFX_BlockThud;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
-	TSoftObjectPtr<USoundBase> SFX_ShieldBash;
+	TSoftObjectPtr<USoundBase> SFX_Push;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> SFX_PostureBreak;
