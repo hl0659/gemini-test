@@ -31,7 +31,7 @@
 - **Awakening (~Age 18):** Only a subset of youths awaken Climber abilities around age 18 (underneath: fixed parallel candidate slots / pre-filter; on the surface: returning Sparks / the Spire's Calling). Most people remain ordinary non-climbers (families, smiths, farmers, merchants, caravan drivers), keeping settlements human and grounded.
 - **The Previous-Epoch Victor (Alter Ego):**
   - Across prior epochs, one climber found a forbidden **Multi-Class Relic** and became the first in history to reach Floor 100—only to be **cut in half / defeated by the Floor 100 boss**, triggering a world reset.
-  - **Distorted Religion:** The new epoch's **Spire Church** mythologized their disappearance into a saintly **Demigod ("The First Ascendant")** who remade the world (deliberate reward-shaping myth proving Floor 100 is reachable, with multi-classing scrubbed from scripture).
+  - **Distorted Religion:** The new epoch's **Spire Church** mythologized their disappearance into a saintly **Demigod ("The First Ascendant")** who remade the world (a reward-shaping myth proving Floor 100 is reachable). The church **never knew the First Ascendant multiclassed**; nothing was scrubbed or hidden on purpose.
   - **Base Checkpoint:** The RL system archived that winning run as the base checkpoint for the next epoch's flagship candidate—the player—inadvertently awakening the victor's fractured consciousness inside the player's head at Awakening. Neither the player nor the Alter Ego knows the world is a simulation (the Alter Ego assumes a Floor 100 boss or god reset the world).
 - **Dynamic Conflict & Relationship Arc:**
   - **The Opening Con:** Early on, the Alter Ego plays into the Demigod myth (*"I saved and remade the world—you're the chosen one, let's win your Wish!"*) to push the kid toward Floor 100 so he can **wish himself back to life**.
@@ -53,22 +53,29 @@
 
 ## 5. Core Systemic World Rules
 
-- **No Ubiquitous Fast-Travel Shrines:** Preserves living roads, carriages, caravans, waystations, and an authentic floor economy. True teleportation is player-only and exceedingly rare (e.g., S-Rank spell or extraordinary item).
+- **Fast Travel (Working Direction / Maybe):** Leaning against ubiquitous fast-travel shrines to preserve living roads, carriages, caravans, waystations, and floor economy (with rare player teleportation), though not locked.
 - **Outer-Floor Dungeons & Earned Crystal Shortcuts:**
   - Standard procedural outer dungeons use clean **physical entrance facades** (crypt stairs, sunken bulkheads, ruins, caves) streaming/transitioning into dedicated procedural interiors (avoiding ugly terrain cutouts and immersion-breaking teleport spam).
   - **Crystal Thresholds** are reserved for special anomalous dungeon types and as **dungeon-end links** transporting survivors to another distant dungeon across the floor (earned, dangerous subterranean fast travel).
 - **Death ("Wake Where You Last Slept") — Zero Gear Decay:**
   - No gear durability/decay busywork. Dying wakes the player in **whatever bed they last slept in**—a purchased house in Spire City or a village, a rented inn room, or a pitched **camp bedroll** out in the frontier before a dungeon delve (in-world rationalized via the unique relic/bond; tracked invisibly as a simulation rollback).
-  - **Lived-In Floor Scale & Housing/Builder:** Players should be able to spend days of real playtime living on Floor 1 alone—buying a home in town (or using a lightweight modular snap **camp/home builder** built atop our modular architecture kits), preparing at home, and making genuine physical treks out into the wilds to hunt overworld beasties or delve outer dungeons before ever feeling forced to push upward.
+  - **Lived-In Floor Scale & Housing:** Players should be able to spend days of real playtime living on Floor 1 alone—buying a home in town, preparing at home, and making genuine physical treks out into the wilds to hunt overworld beasties or delve outer dungeons before ever feeling forced to push upward. A modular camp/home builder is a **future nice-to-have**, not needed any time soon; revisit when settlements are worked.
   - **Punishment & Recovery:** Dying inflicts a **temporary loss of physical stats** (lossy rollback). Returning to the death spot reclaims your **fragmented soul**, granting a buff that lets you earn those lost stat points back much faster.
-- **Lethal Soul Class Absorption:**
-  - Classes are **never** gained through friendly sparring or honor bouts. The Multi-Class Relic requires **killing** a rival climber and absorbing the class-bearing shard of their soul—creating a dark, ruthless undercurrent that tempts players toward doing whatever is necessary.
-- **Unified Magic, Spellcrafting & Archetype Casters:**
-  - **Body Wiring:** Pure Martial builds aren't wired for magic; a Caster Subclass cracks the door open; a Caster Main opens it wide; Caster Main + Caster Subclass blows it off the hinges.
-  - **Archetype Split:** Caster classes split by *how* they wield magic (e.g., **Pure Mage** vs. **Battlemage**) atop one unified spell system rather than narrow elemental silos.
-  - **Channel-to-Cast Input:** A magic slot (`Q`/`E`/`R`) channels a prepared school/grimoire through your hands/weapon while `LMB`/`RMB`/gestures cast varied learned or custom-crafted spells—delivering mage versatility without MMO hotbar bloat.
-  - **World-Driven Essence Ranks (`D → S`) & Shapes:** Every Essence (Fire, Frost, Lightning, Force, Space, etc.) scales up to `S-Rank` via teachers, guilds, and **biome breakthroughs** (e.g., harnessing a Volcanic Floor's caldera heart for `A/S-Rank` Fire). **S-Rank pinnacles** are acquired only through deep exploration or extraordinary barter/trade with elite climbers. **Delivery Shapes** unlock via overall Spellcasting proficiency/level.
+- **Classes, Specializations & Magic:** Specializations are additions to the soul (acquisition routes, masters, and the six-essence magic rules: `docs/DECISIONS.md`). Lore-side rules:
+  - **World-Driven Essence Ranks (`D → S`) & Shapes:** Every essence (Fire, Frost, Lightning, Force, Life, Death) scales up to `S-Rank` via teachers, guilds, and **biome breakthroughs** (e.g., harnessing a Volcanic Floor's caldera heart for `A/S-Rank` Fire). **S-Rank pinnacles** are acquired only through deep exploration or extraordinary barter/trade with elite climbers. **Delivery Shapes** unlock via overall Spellcasting proficiency/level.
   - **Systemic Verticality:** Broad Morrowind-style permissiveness for magic mobility (levitation, jump, blink) and martial traversal (climbing, mantling, grappling), with rare diegetic wards only where narratively justified.
 - **Society & Guilds:**
   - Functional civic institutions shape daily life: **Merchant / Caravan Guild(s)**, **Scholarly / Arcane Guilds**, an ***Oblivion*-style Arena Guild** (fame, coin, spectacle—not peaceful class-farming), and **The Spire Church**.
   - Out beyond the Spire City walls, competing **Climber Guilds** are the true power shaping the frontier, pushing Floor 2, claiming camps, and racing for Spire Doors and rare discoveries.
+
+---
+
+## 6. Premise Constraints on Systems
+
+Every system must fit both layers (hidden simulation underneath, fully mythic surface). Systems detail: `docs/vision/GAME_SYSTEMS_DESIGN.md`.
+
+- **Iceberg consequence:** simulation shortcuts (reused NPC templates, floors simulated as numbers, the map artifact's readouts) are acceptable and can later become deliberate "cracks" hinting at the truth. Nothing on the surface uses sci-fi language.
+- **The church is sincere,** not a villain faction. Fanatics (including fanatic and church-aligned climbers) are its sharp edge, not the whole institution.
+- **The Spark and why class absorption is a sin:** common knowledge holds that the Spark that makes a climber is recycled when a climber dies—that is why youths awaken every Cycle. People do **not** believe individual souls reincarnate. When the player kills a climber and absorbs their class through the Multi-Class Relic, they take a shard of that Spark; to the church this is **theft from the cycle** (a future child may never awaken). By the world's honest standards the player is a bit of a monster, and "the saint did it too" is true but sounds like heresy. Whether the theft is literally true under the hood is optional; the Alter Ego can rationalize it ("Would you rather bear the burden of that Spark yourself, or place it on the shoulders of the next unlucky child?").
+- **Respawn is a game convention:** the world does not react to the player coming back; no system tracks or explains it to NPCs.
+- **Player uniqueness:** only the player can hold two classes. The player's map artifact (a parent's gift at 18) is the in-world reason the player outpaces a world that otherwise takes decades to advance.

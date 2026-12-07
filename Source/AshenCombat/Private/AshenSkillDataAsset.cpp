@@ -20,7 +20,7 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 	AvailableSubclassSkills.Reset();
 	AvailableComboSkills.Reset();
 
-	// 1. [Q] Base warrior skill: KICK (docs/SCOPE_DECISIONS.md). Damage, posture, timing and stamina live on the
+	// 1. [Q] Base warrior skill: KICK (docs/DECISIONS.md). Damage, posture, timing and stamina live on the
 	//    weapon's KickProfile (the combat component runs the kick), so this asset only sets slot and cooldown.
 	UAshenSkillDataAsset* Kick = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Warrior_Kick"));
 	Kick->SkillId = TEXT("Warrior_Kick");

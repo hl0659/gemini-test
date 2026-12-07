@@ -1087,7 +1087,7 @@ const UAnimSequence* UAshenAnimInstance::ResolveHandPoseAnim(EAshenHandPose Pose
 	const TSoftObjectPtr<UAnimSequence>* Soft = HandPoseAnims.Find(Pose);
 	if (!Soft || Soft->IsNull())
 	{
-		// Deliberately unposed (shield / spell hands are parked, docs/SCOPE_DECISIONS.md): fingers stay animation-driven.
+		// Deliberately unposed (shield / spell hands are parked, docs/DECISIONS.md): fingers stay animation-driven.
 		// An intended state, not a broken asset, so it is logged once per process at Log level.
 		ReportedHandPoseProblems.Add(Pose);
 		static TSet<EAshenHandPose> LoggedUnposed;

@@ -306,7 +306,7 @@ void UAshenGameplayAbility::PlaySkillSFX(const TSoftObjectPtr<USoundBase>& Sound
 }
 
 // ============================================================================
-// [Q] UAshenGA_Kick — Base warrior posture-breaking boot (docs/SCOPE_DECISIONS.md)
+// [Q] UAshenGA_Kick — Base warrior posture-breaking boot (docs/DECISIONS.md)
 // ============================================================================
 
 UAshenGA_Kick::UAshenGA_Kick()

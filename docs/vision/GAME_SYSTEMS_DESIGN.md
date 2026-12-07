@@ -1,16 +1,15 @@
-# Ashen Spire — Game Systems Design
+# Ashen Spire — Game Systems Design (Long-Term Vision)
 
-Dec 5, 2026 · @Hayden Logan
+Dec 5, 2026 · Hayden Logan · Frozen as long-term vision on 2026-12-06
 
 ## About this document
 
-This is the running record of Ashen Spire's game and mechanical systems design. It grows as design sessions settle each system.
+This is the long-term vision for Ashen Spire's game and mechanical systems. It is **frozen**: nothing here is built until an earlier milestone shows it is needed (`docs/DECISIONS.md`), and it is not the backlog (`docs/ROADMAP.md` is). When a system here is scheduled, its design is re-checked with Hayden first.
 
-- **Decided** means Hayden confirmed it in a design session. It is still open to change after playtesting.
+- **Decided** means Hayden confirmed it in a design session. Every decision is recorded in `docs/DECISIONS.md`, which also holds the open questions. It is still open to change after playtesting.
 - **Proposed** means it was suggested and not yet confirmed. Proposed items are marked as such.
-- **Open questions** are collected in the last section with the decision log.
 
-The world premise, story spine and opening arc live in `docs/WORLD_BIBLE.md`. Combat inputs, the 10-stat model and class progression live in `docs/DESIGN_BIBLE.md`. This document covers the systems that make the world run: simulation, factions, guilds, rivals, crime, economy and discovery. Where this document conflicts with the bibles, the newer decision here wins until the bibles are updated.
+The world premise, story spine and opening arc live in `docs/WORLD_BIBLE.md`. Active combat direction lives in `docs/DESIGN_BIBLE.md`. This document covers the systems that make the world run: simulation, factions, guilds, rivals, crime, economy and discovery, plus the long-term attribute and progression model.
 
 The document runs in four parts, followed by the build order and open questions:
 
@@ -40,43 +39,13 @@ A living-world system earns its place only if it produces moments the player can
 3. **Cheap when nobody is looking.** Detail scales with distance from the player. Far-away floors run as numbers in a table.
 4. **One information system serves everything.** Crime news, prices, rumors and guild news all travel the same way: carried by people, at the speed of people.
 5. **Same rules for the player and NPCs wherever possible.** A player-led guild runs on the same simulation as an NPC guild. Reputation, succession and influence use the same formulas for everyone.
-6. **No fast travel across a floor.** This is load-bearing. It is why information, trade and crime have geography.
+6. **Fast travel across a floor (working direction / maybe):** Leaning against ubiquitous fast-travel across a floor so information, trade, and crime have geography — not locked as a hard constraint.
 7. **Neutral by default.** Guilds, factions and rivals start neutral. Hostility comes from something that happened in the world, not from a faction label.
 8. **Tunable by running the world without the player.** The simulation stays separable from rendering so it can be run headless for years of game time and tuned on distributions (see Living world simulation architecture).
 
 ## World premise constraints
 
-Every system must fit the world's two layers: a hidden training simulation underneath and a fully mythic fantasy on the surface. Full lore is in `docs/WORLD_BIBLE.md`; these are the rules that shape mechanics.
-
-### The iceberg rule
-
-- **Underneath:** the tower is a reinforcement-learning crucible run by unseen overseers to produce an optimal super-soldier. Floors are practice worlds. Player deaths are checkpoint rollbacks, and the death count is tracked for the ending.
-- **On the surface:** pure myth. People speak of stone, blood, oaths, Ash, Cycles and faith. They believe an Architect built the Spire and that a Sovereign Wish waits at Floor 100.
-- **Design consequence:** shortcuts in the simulation (reused NPC templates, floors simulated as numbers, the map artifact's readouts) are acceptable and can later become deliberate "cracks" that hint at the truth. Nothing on the surface uses sci-fi language.
-
-### The church
-
-- The Spire Church is sincere, not a villain faction. It mythologized the previous epoch's victor as the First Ascendant, a saint. **It never knew the First Ascendant was a multi-classer.** Nothing was scrubbed or hidden on purpose.
-- `docs/WORLD_BIBLE.md` and `docs/DESIGN_BIBLE.md` currently say multi-classing was "scrubbed from scripture." That line should be updated to match this decision.
-- Fanatics exist, including fanatic climbers and church-aligned climbers, but they are the sharp edge of the church, not the whole institution.
-
-### The Spark and why class absorption is a sin
-
-- Common knowledge: whatever turns a person into a climber (the Spark) is recycled when a climber dies. That is why new youths awaken every Cycle.
-- People do **not** believe individual souls reincarnate. It is not mass reincarnation.
-- When the player kills a climber and absorbs their class through the Multi-Class Relic, they take a shard of that Spark. To the church this is **theft from the cycle**: a future child may never awaken because the player holds what should have passed on.
-- This makes the player a bit of a monster by the world's honest standards. Claiming "the saint did it too" is true but sounds like heresy.
-- Whether the theft is literally true under the hood is optional. The Alter Ego can rationalize it, for example: "Would you rather bear the burden of that Spark yourself, or place it on the shoulders of the next unlucky child?"
-
-### Respawn is a game convention
-
-- Dying wakes the player in the last bed they slept in, with temporary physical stat loss and a soul fragment to reclaim at the death site (see `docs/DESIGN_BIBLE.md`).
-- **The world does not react to the player coming back.** No system tracks or explains it to NPCs. The design deliberately avoids over-explaining a core game convention.
-
-### Player uniqueness
-
-- Only the player can absorb classes, and only the player can hold two classes (Main + Subclass).
-- The player's map artifact (see Dungeons, discovery and the map artifact) is the in-world reason the player outpaces a world that otherwise takes decades to advance.
+Every system must fit the world's two layers: a hidden training simulation underneath and a fully mythic fantasy on the surface. The constraints this places on mechanics (iceberg rule, the sincere church that never knew the First Ascendant multiclassed, the Spark and why class absorption is a sin, respawn as a game convention, player uniqueness) live in `docs/WORLD_BIBLE.md` §6.
 
 ## Time, calendar and pacing
 
@@ -231,10 +200,10 @@ Other climbers are persistent, fully fleshed named people who live, climb, feud 
 - Form and act on feuds, alliances and grudges with each other and with the player.
 - Show up in the player's path through schedules, contracts, dungeons and guild business, not only scripted encounters.
 
-### Class absorption
+### Class & specialization acquisition
 
-- Only the player absorbs classes, by killing a climber who holds one (see World premise constraints).
-- Every absorption permanently removes a named person from the world.
+- Specializations/classes are acquired via three routes: **killing a carrier** (absorbing their piece), being **granted a copy by a master**, or **finding a piece in rare dungeons** (see `docs/DECISIONS.md`).
+- When the player uses the kill route, that absorption permanently removes a named person from the world.
 - New Awakening cohorts each Cycle refill the pool.
 
 ## Factions, influence and reputation
@@ -537,7 +506,7 @@ This keeps the hard AI problem to one case: a climber fighting near or against t
 - Temperament values (aggression, patience, caution) adjust the tactic scores, so two Knights fight differently.
 - Light memory: a rival who has fought the player before can remember the player's favorite opener or habit and bias their guard against it.
 - Reputation can change behavior before the fight: a feared player may make weaker climbers flee or surrender.
-- Skill tier per NPC sets reaction speed and how well they read the player, in line with the no-fake-level-scaling rule in `docs/DESIGN_BIBLE.md`.
+- Skill tier per NPC sets reaction speed and how well they read the player, in line with the deleveled-world rule (see Core attributes and progression).
 
 ### Team fighting (proposed)
 
@@ -720,10 +689,10 @@ The player gathers materials but does not do full crafting: gear comes from dung
 
 ## Housing
 
-Living on Floor 1 for a long stretch is an option, never a requirement. Players buy houses; there is no home builder.
+Living on Floor 1 for a long stretch is an option, never a requirement. Players buy houses; a home/camp builder is a future nice-to-have.
 
 - **Buying houses** is the housing system (decided).
-- **No home or camp builder.** `docs/WORLD_BIBLE.md` mentions a modular snap camp/home builder; that should be removed to match this decision.
+- **Home/camp builder: future nice-to-have** (Hayden, 2026-12-06). Not needed any time soon; revisit when settlements are worked. If built, it would sit on the modular architecture kits.
 - **Inn rooms and camp bedrolls stay**, because death wakes the player in the last bed they slept in.
 - **Guild housing** comes with membership (see Guilds).
 
@@ -980,6 +949,36 @@ First-person melee games rarely have truly huge bosses, because melee needs reac
 
 **Prototype first:** build one giant-class boss in the Combat Gauntlet before committing to great or long bosses.
 
+## Core attributes and progression
+
+Moved from `docs/DESIGN_BIBLE.md` on 2026-12-06 (Hayden). Long-term direction; exact formulas, breakpoints and sensory mechanics stay playtest-driven.
+
+### 10-stat model (flexible)
+
+All 10 attributes live in `UAshenAttributeSet`. **Deleveled world** (Hayden-confirmed): specialization is allowed to feel genuinely strong; no artificial enemy level-scaling.
+
+| Domain | Stat | Mechanical role (working direction) |
+| --- | --- | --- |
+| Physical | `Strength` | Physical force, heavy weapon impact, stagger/poise damage, carry weight. |
+| | `Agility` | Whole-body footwork: sprint, dodge-step distance/recovery, jump/evasion. |
+| | `Dexterity` | Fine hand speed: swing fluidity, flurry cadence, bow/cast hand-weaving. |
+| | `Vitality` | Health pool, injury/bleed resistance, poise resilience, HP regen scaling. |
+| | `Endurance` | Stamina pool, stamina regen, armor encumbrance, sustained blocking/bashing. |
+| Mental | `Intelligence` | Spell complexity, arcane power, mana capacity. |
+| | `Willpower` | Concentration under pressure, cast-poise, resistance to mental disruption. |
+| Sensory | `Sight` | Optical zoom, toggleable darkvision, subtle diegetic weak-point/concealed-foe cues. |
+| | `Hearing` | Driven by real sound emission: acoustic echo cues / proximity awareness. |
+| | `Perception` | Extended parry windows, unseen-threat danger sense, counterplay (RNG dodge rolls: maybe / TBD). |
+
+### Three-track progression (working direction)
+
+1. **Core attributes + milestones + capstones:** earned via deeds, milestones, kills and training (dummy training is allowed); exact breakpoints and capstones stay flexible until playtested.
+2. **Main class + subclass + combo fusions and unified magic:**
+   - **Acquisition:** the three routes in `docs/DECISIONS.md` (kill a carrier, master grant, rare dungeons); active loadouts swap for free at safe rest points.
+   - Main class drives slots 1–2 (`Q`/`E`) and the core framework; the subclass supplies slot 3 (`R`) and passives; specific pairings unlock slot 4 (`F`) combo/fusion skills (and fused archetypes over time).
+   - **Unified magic and multiclassing:** mages cast open-handed through six essences (no mage specializations); martial + mage multiclassing channels one essence on `R` and fuses it on `F` (`docs/DECISIONS.md` "Magic"). Every essence scales `D → S` through teachers, guilds and biome breakthroughs; delivery shapes scale with overall spellcasting proficiency.
+3. **Shared weapon and action proficiencies:** competence with weapon types carries across class switches.
+
 ## Build order
 
 Build the simulation foundations first, because almost every other system reads from or writes to them. Stage 1 (the playable combat and dungeon loop) is complete; the current Stage 2 vertical slice work (hero and armor, monsters, magic, Floor 1 assembly per `docs/ROADMAP.md`) runs alongside the foundations. Status: proposed.
@@ -1023,62 +1022,5 @@ These carry the most weight and deserve their own detailed design passes, not ju
 
 ## Open questions and decision log
 
-### Open questions
+Both live in `docs/DECISIONS.md` ("World and systems decisions" and "Open questions for Hayden").
 
-- [ ] Overflow tuning: pressure rate, per-floor limit on active overflows, overflow cap.
-- [ ] Encounter template list and how many concurrent NPC parties a dungeon allows.
-- [ ] Confirm the two-tier currency: Floor 1 coin plus monster cores.
-- [ ] Confirm the proposed calendar: a 180-day Cycle (4 seasons of 45 days) at about 1–1.25 real hours per in-game day.
-- [ ] Punishment tiers: confirm penal conscription, jail and exile.
-- [ ] Can the Rogue Climber player register with the city later, and what does registering change? To be worked out alongside the overall story.
-- [ ] Guild dues: loot cut or something else?
-- [ ] Who controls Spire transit between floors, and is it tolled?
-- [ ] How deep cooking goes and what food does.
-- [ ] Update `docs/WORLD_BIBLE.md` and `docs/DESIGN_BIBLE.md`: the church never knew the First Ascendant multi-classed (remove "scrubbed from scripture"), and remove the home/camp builder from the world bible.
-- [ ] Third-person camera: Hayden is seriously considering it. Decide which version (none, an exploration camera with first-person combat, or full third-person combat) before investing more in player third-person armor and animation.
-
-### Decision log (2026-12-05 session)
-
-| Area | Decision |
-| --- | --- |
-| Rivals | Called the Rival system. Persistent named climbers, neutral until in-game actions make them otherwise. Strong guilds hold more named slots. |
-| Classes | Only the player absorbs classes and holds two. |
-| Church | Sincere, not a villain faction. Never knew the saint multi-classed. Class absorption is seen as stealing from the Spark cycle. |
-| Respawn | A game convention; the world does not react to it. |
-| Factions | Every faction, not just the church, gains and loses influence per settlement. |
-| Guilds | Neutral to each other by default. Tier set by frontier floor. Housing ranges from slum barracks to multi-floor halls. Members can be summoned to the front. |
-| Succession | Most guilds reject open murder for the seat; only murderous guilds accept it. Covert killings are possible. |
-| Player guilds | Same simulation as NPC guilds, plus promote, demote and dungeon assignments. |
-| Reputation | Faction numbers plus personal memories for named NPCs; spillover to allies and rivals. |
-| Crime | Fully villainous play allowed; criminals lose normal services and use black markets. Planned murder and cleanup must be possible. Assault, theft and murder are core crimes. No smuggling. |
-| World advance | The world advances without the player; clearing the tower alone takes decades or centuries. Rates are tuned by simulation. |
-| Spire Doors | The player's artifact seals the door behind them, so curated content is always theirs to clear. |
-| Pacing | About 200 hours from Floor 1 to 100 with perfect knowledge. 3–5 Awakening cohorts per typical playthrough. Starting village to Spire City is 12 in-game hours. |
-| Economy | Simulated in the background, spawning visible caravans and commerce. Building quality, bandits and goods are all connected. |
-| Prices | Buyers have individual demand; selling in bulk works only across many buyers. Merchant couriers carry price news. |
-| Wealth | The player may become very wealthy; currency is limited or backed so wealth has real effects. |
-| Building magic | Expensive one-use items let towns improve over weeks or months. |
-| Named merchants | A few key service NPCs per town, all in the merchant guild. |
-| Crafting | No full crafting; commissions with named craftspeople; bandages and cooking only; no potion crafting. |
-| Map | Given by a parent at 18; grows from recording to sensing to heatmap to full map with power. Map and dungeons start hidden. |
-| Dungeons | Every dungeon has a heart: destroy it for a permanent resource site, or leave it alive as a repopulating core source. Living dungeons overflow in limited numbers, growing to a cap. |
-| Shared dungeons | Open-world entry; anyone can be inside a dungeon at the same time as the player. |
-| Dungeon rewards | Gear, materials, cores and claims. Best rewards come after the boss or from hidden rooms. |
-| Sensory stats and map | Sight, Hearing and Perception reveal hidden dungeon rooms. The map artifact scales with overall level. |
-| Quests and content | Side content comes from simulation contracts. Authored work: Alter Ego arc, Spire Door mysteries, and storylets for strong named guild leaders and childhood friends. No per-guild storylines, since guilds are generated. LLM at development time only. |
-| Childhood friends | Two or three awaken in the player's cohort as climbers; a couple stay ordinary villagers back home. |
-| Alter Ego commentary | Talks often, reacting to events; bond level sets how much and how he talks. |
-| Housing | Living on Floor 1 is an option, not a requirement. Players buy houses; no home builder. |
-| Wilderness ecology | Living monster populations outside dungeons: seasonal migration, growth when unhunted, and named beasts with bounties. |
-| Town life and weather | Townsfolk keep schedules. Weather added as a simulated system. |
-| Weather danger | Atmosphere and modifiers only, no survival mechanics. Floor-specific hazards like roving blizzards on an ice floor are allowed. |
-| Spire Door mysteries | Reusable mystery types with floor theming. Every 10th floor is fully hand-authored, among the strongest floors, and introduces a new major floor or biome type. |
-| Biome bands | Floors come in bands of ten; procedural floors build on the biome their authored 10th floor introduces. |
-| Class-training guilds | Arena, mages' and thieves' guilds let early players develop their class without climbing. |
-| Home and family | The village stays mostly the same, changing slowly. Enemies can deliberately reach the family. |
-| Climber AI | Light temperament- and reputation-based behaviors. Every class needs AI able to fight the player, hunt and clear dungeons. |
-| Party size and floor bosses | Parties capped at 3 for players and NPCs. Floor bosses vary heavily in size, are massively difficult, need an overpowered player to solo, and are the main cause of guild wipes. The simulation knows the odds; the guild leader decides whether to attempt. |
-| Boss size | Capped around Skyrim-dragon size; truly huge bosses are long rather than tall, such as giant centipedes. |
-| Goods model | Goods tracked as category × tier; 10 tiers, one per biome band. Staples are untiered. |
-| Materials per tier | One new material per category per tier, e.g. a volcanic band's ashen wood, volcanic steel and rubies. |
-| Production | Food is tiered (staples vs. ingredients). Raw materials need extraction camps; guilds can run their own camp-to-gear supply chains if they have the personnel. |

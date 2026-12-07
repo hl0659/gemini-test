@@ -75,7 +75,7 @@ enum class EAshenSpellDeliveryShape : uint8
 };
 
 /**
- * Unified Magic & Spellcrafting data seam (docs/WORLD_BIBLE.md):
+ * Unified Magic & Spellcrafting data seam (docs/DECISIONS.md "Magic"; essence ranks in docs/WORLD_BIBLE.md):
  * Essences scale D -> S via teachers, guilds, and biome breakthroughs;
  * Delivery Shapes unlock via overall Spellcasting proficiency.
  */

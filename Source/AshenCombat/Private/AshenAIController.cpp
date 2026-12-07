@@ -90,7 +90,7 @@ bool AAshenAIController::HasLowObstacleBetween(const AAshenEnemyCharacter* SelfE
 		return false;
 	}
 
-	// Stage 2 Pillar 3 fix (ROADMAP Visual Parking Lot):
+	// Stage 2 Pillar 3 fix:
 	// Trace at BOTH shin height (+24 cm above floor) AND waist height (+54 cm above floor) so 56 cm Atrium
 	// balustrades & waist-high cover parapets are ALWAYS detected and routed cleanly via UE 5.8 Recast NavMesh!
 	const float HalfH = SelfEnemy->GetCapsuleComponent() ? SelfEnemy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 92.f;

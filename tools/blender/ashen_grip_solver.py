@@ -13,7 +13,7 @@ How it works
   The thumb instead minimises its gap to the grip (it rests on the weapon rather than wrapping it).
 - MetaHuman "_half" helper bones are counter-rotated to half the joint rotation so knuckle creases look right
   in Blender. Unreal drives the helpers itself, so only the main finger bones matter for export.
-- Ring and pinky metacarpals cup slightly before solving (palm cupping, docs/SCOPE_DECISIONS.md).
+- Ring and pinky metacarpals cup slightly before solving (palm cupping, docs/DECISIONS.md).
 """
 import bpy
 from mathutils import Vector, Matrix, Quaternion

@@ -26,6 +26,11 @@ CLEAN = {
     "Config/Equipment/GearCatalog.json": '{"items": [{"m": "/Game/Art/SM_Rock.SM_Rock", "f": "ArtSource/A/x.fbx"}]}',
     "tools/pipeline/socket_contract.json": '{"body": "/Game/Art/SM_Rock"}',
     "docs/ASSET_SOURCES.md": "| `ArtSource/A/x.fbx` | source |\n",
+    # doc-link: a real ref, a git-history ref (<rev>:path), a placeholder, a nested docs/ folder of another project,
+    # and the devlog (history record) naming a deleted doc must all pass.
+    "README.md": "Index: `docs/ASSET_SOURCES.md`. Old: `git show abc123:docs/GONE.md`. Template: `docs/<name>.md`.\n"
+                 "Vendored: `Plugins/Foo/docs/README.md`.\n",
+    "docs/DEVLOG.md": "- Deleted `docs/OLD_SPEC.md` (git history keeps it).\n",
 }
 
 # rule label -> (file, content) that must make exactly that rule fire
@@ -36,6 +41,7 @@ VIOLATIONS = {
     "catalog-ref": ("Config/Equipment/GearCatalog.json", '{"items": [{"f": "ArtSource/A/unlisted.fbx"}]}'),
     "python-syntax": ("tools/bad.py", 'P = "C\\d"\n'),  # invalid escape -> SyntaxWarning
     "test-list": ("Source/Game/Private/Tests/T2.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT2, "AshenWorld.New", F)\n'),
+    "doc-link": ("docs/bad.md", "Scope lives in `docs/GONE.md`.\n"),
 }
 
 

@@ -208,7 +208,7 @@ public:
 	/**
 	 * One-frame hand-pose animations on SK_Ashen_MetaHuman, posed by eye in Blender (tools/blender/ashen_grip_wrap.py,
 	 * exported by tools/blender/export_grip_pose_fbx.py). Authored on the right hand; the left hand mirrors by bone name.
-	 * A pose with no entry leaves the fingers animation-driven (ShieldGrip / CastOpen are parked, docs/SCOPE_DECISIONS.md).
+	 * A pose with no entry leaves the fingers animation-driven (ShieldGrip / CastOpen are parked, docs/DECISIONS.md).
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Ashen|Hand Pose")
 	TMap<EAshenHandPose, TSoftObjectPtr<UAnimSequence>> HandPoseAnims;

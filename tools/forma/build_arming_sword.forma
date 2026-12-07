@@ -1,6 +1,6 @@
 units("cm")
 
-# Arming sword (Oakeshott Type XII-ish), one-handed. Milestone A test weapon (docs/SCOPE_DECISIONS.md).
+# Arming sword (Oakeshott Type XII-ish), one-handed. Milestone A test weapon (docs/DECISIONS.md).
 # Socket contract (weapon_r_socket): origin = primary grip centre, +Z = blade tip, +X = striking edge,
 # crossguard base at Z = +7.5 cm. Overall ~95.8 cm: blade 77 cm, grip 11.4 cm, wheel pommel.
 # Grip is oversized on purpose (~4.2 x 3.5 cm): John is 193 cm, and a real-world 3.3 cm grip let his fingertips

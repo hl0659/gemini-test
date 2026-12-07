@@ -278,7 +278,7 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 
 void AAshenCharacter::ConfigurePlayerWeapon()
 {
-	// Milestone A player loadout: arming sword, free off-hand (docs/SCOPE_DECISIONS.md).
+	// Milestone A player loadout: arming sword, free off-hand (docs/DECISIONS.md).
 	// Enemies keep the UWeaponDataAsset defaults (longsword).
 	UWeaponDataAsset* Weapon = CombatComponent ? const_cast<UWeaponDataAsset*>(CombatComponent->GetEquippedWeapon()) : nullptr;
 	if (!Weapon)

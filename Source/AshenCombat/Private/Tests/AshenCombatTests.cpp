@@ -1354,7 +1354,7 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 	}
 
 	// 1. Unified 1P Full-Body: John's single body mesh holds the arming sword on weapon_r_socket at 1:1 scale;
-	//    Milestone A player has a free off-hand, so no shield mesh (docs/SCOPE_DECISIONS.md).
+	//    Milestone A player has a free off-hand, so no shield mesh (docs/DECISIONS.md).
 	TestNotNull(TEXT("Player body mesh loaded"), Knight->GetMesh() ? Knight->GetMesh()->GetSkeletalMeshAsset() : nullptr);
 	TestNotNull(TEXT("Unified WeaponMeshComp valid"), Knight->GetWeaponMeshComp());
 	if (Knight->GetWeaponMeshComp())

@@ -1,6 +1,6 @@
 # Generation Tooling Research — Ashen Spire
 
-*Researched 2026-12-06 for a solo dev + AI agents (Claude, Gemini). UE 5.9 on Windows / RTX 4080 16 GB, $0 tooling budget. Revised after Gemini's PC-lane review (`docs/proposals/GEMINI_REVIEW_SESSION33.md` §1).*
+*Researched 2026-12-06 for a solo dev + AI agents (Claude, Gemini). UE 5.9 on Windows / RTX 4080 16 GB, $0 tooling budget. Revised after Gemini's PC-lane review (Session 33 review §1, in git history).*
 
 - **Project context:** a personal, **non-commercial** game. It is never sold and at most shared with friends (`docs/ROADMAP.md`). Non-commercial tool licences are acceptable. Tools below are judged on **technical** limits only: resolution caps, export limits, headless scriptability, watermarks and Houdini Engine limits.
 - **Licence caveat (the only one kept):** check each EULA's terms on **sharing builds/outputs with friends**, and any territory clauses, before you share.
@@ -75,7 +75,7 @@
 
 ## 5. Procedural / generative asset tools
 - **Code-CAD:**
-  - **Forma** stays the default (`docs/ASSET_SPEC.md`).
+  - **Forma** stays the default (`docs/ART_DIRECTION.md`).
   - **build123d** is Apache-2.0, OpenCascade-based and exports STEP/STL/glTF with a Z-up→Y-up conversion ([repo](https://github.com/gumyr/build123d), [docs](https://build123d.readthedocs.io/en/latest/import_export.html)). Its output is CAD-dense, so decimate it or use Nanite.
   - **CadQuery** is the older alternative (licence [UNVERIFIED]; [intro](https://build123d.readthedocs.io/en/latest/introduction.html)).
 - **Houdini:**
