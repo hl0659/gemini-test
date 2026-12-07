@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-12-07 — Gemini — Sculta/Hullyeah spike & OpenCode goblin wrapper   (branch: infra/wrong-systems-goblin-tooling, commits: 81bad28..HEAD)
+
+Status: Checked (all CLI/repo/Sculta/Hullyeah checks passed; temporary UE showcase `/Game/Maps/L_WrongSystemsSpike` & `/Game/Test/WrongSystemsSpike/` cleaned up after Hayden's look)
+
+Changed:
+- `tools/goblin_opencode.ps1`: added headless OpenCode free-tier "work goblin" wrapper (`-Mode scout|draft`, UTF-8 stdin-piped to avoid non-TTY EOF hang, dynamic `%APPDATA%\npm` PATH lookup, default `opencode/deepseek-v4.1-flash-free`, fail-closed exit codes).
+- `tools/pipeline/make_ucx.py`: added pure-Rust/WASM `hullyeah-3d` as default `--backend hullyeah` (`225 ms` vs `58.7 s` CoACD on `SM_Crypt_DoorArch_01.glb`, preserves part names & `MI_Ashen_*` materials, verified `convex_elems=16` in UE 5.9 Interchange); kept `--backend coacd` fallback.
+- `tools/forma/build_kit_wallbay_400.forma`: nudged keystone box `at=(21, 0, 367)` / width `26` to fix non-manifold seam caught by `sculta 0.4.6` (`carved_stone_trim`, line 99).
+- `docs/research/GENERATION_TOOLING_RESEARCH.md` & `docs/CODEBASE_MAP.md`: logged `Rootcause` watch-list (Milestone C/D), `Sculta 0.4.6`, `Hullyeah 0.4.0` UCX adoption (keeping Cycles `ashen-lookdev-bake` for hero/monster sculpts), and `tools/goblin_opencode.ps1`.
+
+Checked (command → result):
+- `sculta eval --strict --scene` sweep over `tools/forma/*.forma` → `SCULTA_SWEEP: PASS=23 FAIL=0`
+- `python tools/pipeline/make_ucx.py --input ArtSource/Exports/CryptKit/SM_Crypt_DoorArch_01.glb --out <scratch>/test_make_ucx_hullyeah.glb` → `status: PASS`, `backend: hullyeah`, `ucx_hull_count: 16` (`MAKE_UCX_EXIT=0`)
+- `.\tools\goblin_opencode.ps1 -Mode scout -Model opencode/big-pickle -Prompt "Reply with just the word PONG"` → `PONG` (`exit 0`); missing prompt → `ERROR: Provide either -Prompt or -PromptFile.` (`exit 1`)
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 605 game-path refs, 33 catalog refs, 72 python files, 28 listed tests, 97 doc links, 0 problems`
+- `python tools/test_check_repo.py` → `[CHECK_REPO_SELFTEST] OK - clean repo passes, 9/9 planted violations caught by exactly their rule`
+
+Not checked:
+- Re-importing updated `build_kit_wallbay_400.forma` into UE 5.9 (`SM_Kit_WallBay_400`); `--backend coacd` regression run after lazy-import refactor; full `run_checks.ps1` (no C++/UE gameplay files modified).
+
+Known problems / still broken:
+- `build_crypt_portcullis.forma` takes ~36.8 s in `sculta 0.4.6` WASM (`WT=ok`); Hullyeah `voxel_remesh(res=96)` melts fine organic detail (do not use for monsters).
+
+Needs from Hayden:
+- Merge `infra/wrong-systems-goblin-tooling` when ready (or start next chat on Milestone A `A1.5` / live PIE sign-off).
+
+Next step:
+- Return to Milestone A (`A1.5` 1P animation pass + `a0/lookdown-collar` / `a3/gore-hitbone` PIE sign-off).
+
+---
+
 ## 2026-12-07 — Gemini + Claude — Overnight queue merges & Hayden design calls   (branch: main, merges: 6 branches)
 
 Status: Checked (all 6 Hayden-approved branches merged to `main`, `tools/run_pie_verify.ps1` retired, `AshenPIE.VisualHarnessTier1` added to `tools/expected_render_tests.txt`, full integrated `-All` + Python/PowerShell self-tests green; visual branches `a0/lookdown-collar`, `a3/gore-hitbone`, `a15/1p-anim-bakeoff`, `a15/review-followups` held unmerged for live PIE / 1P anim pass)
@@ -63,35 +94,3 @@ Needs from Hayden:
 
 Next step:
 - Merged to `main` (`5d249f1`).
-
----
-
-## 2026-12-06 — Claude — Remove the shield (Milestone A)   (branch: claude/remove-shield, commits: bd600ec..bdf3d86 + merge main)
-
-Status: Checked (build + logic tests + PIE smoke + Gemini cold review cleared); feel of H1 sweep / Push / Kick batched for Hayden PIE after Battle Surge
-
-Changed:
-- `WeaponDataAsset.*`, `AshenCombatComponent.*`: VT2 Sword moveset (Hayden): H1 heavy sweep; Push = shove from the
-  sword guard (`ShieldBash` vector → `Push`); Push-Attack a blockable stab; `bIgnoresShield` → `bUnblockable` (spells only).
-- `AshenGameplayAbility.*`, `AshenSkillDataAsset.cpp`, HUD: `UAshenGA_Kick` on Q runs `KickProfile`; Shield Charge deleted.
-- `AshenCharacter.*`, `AshenEnemyCharacter.*`: shield mesh comps, `bEquipShield`, 1P shield-orientation code deleted.
-- Tests (commit `bdf3d86`, Hayden-approved 2026-12-06): new asserts for H1/Push/Kick; shield asserts removed; `WhiteLightShieldGlovesAudit` deleted.
-- Merged `origin/main` (`dc795d8`): reconciled consolidated docs (`DECISIONS.md`, `ROADMAP.md`, `AGENTS.md` v2.4), removed resurrected `SCOPE_DECISIONS.md` / `DEVLOG_ARCHIVE.md` / `CLAUDE_NOTE_1P_GRIP_PRESENTATION.md`, updated 8 stale `SCOPE_DECISIONS.md` refs.
-
-Checked (command → result):
-- `tools/run_checks.ps1` → `[TESTS] PASS (22/22 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`
-- `Automation RunTests AshenPIE.A0GripAndReadability` → `Result={Success}`, `shots=8/8`
-- `python tools/check_repo.py` → `OK - 601 game-path refs, 33 catalog refs, 68 python files, 22 listed tests, 0 problems`
-
-Not checked:
-- Kick/Push/H1 feel in live PIE (deferred per Hayden until Battle Surge lands); `WhiteLightCharacterAudit` (edited, not run); commits not built one by one.
-
-Known problems / still broken:
-- Kick has no animation (player plays nothing; A1.5 needs one leg clip). Push uses the old shield-bash clip (Attack_02).
-- Kept per Hayden: shield mesh, `build_knight_shield.py`, `shield_*` sockets, `ShieldGrip` pose, `MS_Ashen_ShieldBash`.
-
-Needs from Hayden:
-- Flagged commits `bdf3d86`, `5d97419`, and `07c20f4` all Hayden-approved 2026-12-06. Live PIE check batched after Battle Surge.
-
-Next step:
-- Landed on `main` (`790961a`).

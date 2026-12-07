@@ -14,7 +14,7 @@
 | Agent ↔ Blender | **Headless `blender -b -P script.py`** is canonical. Blender MCP is **not installed** and is optional later | CLI scripts in git, using the central `BLENDER_EXE` setting |
 | Overworld terrain | **UE Landscape + PCG**, fed by **own Python heightmap + erosion**. Gaea 2 Community / World Machine Basic are fine for look-dev, within their caps (§3.1) | Python → 16-bit PNG/RAW → UE import; PCG via MCP |
 | Dungeons with "flow" | **Mission graph (cyclic) → Edgar-style room-template embedding → UE C++/PCG assembly of Forma room kits** (Remnant-style) | Python/C++ generator emits JSON → UE spawns |
-| Hard-surface props | **Forma (existing)**, with **build123d** (Apache-2.0) as a second code-CAD backend | scripts → `.glb` → `import_forma_to_ue5.py` |
+| Hard-surface props & UCX | **Sculta 0.4.6** (ex-Forma, `tools/forma/`) + **Hullyeah 0.4.0** (`tools/pipeline/make_ucx.py`, 260× faster UCX); **build123d** optional | scripts → `.glb` → `import_forma_to_ue5.py` |
 | Organic-ish props | **TRELLIS.2 (MIT)** locally, or **Hunyuan3D 2.1** (§5.4), then Blender cleanup | ComfyUI/Python CLI, batched from a manifest |
 
 ## 1. LLM ↔ Blender
@@ -49,6 +49,7 @@
 | **World Machine Basic** | Output capped at **1025×1025** ([download](https://world-machine.com/download.php)) | CLI build mode on Basic is [UNVERIFIED] | Usable for small tiles / masks |
 | **World Creator 2026.4 Community** | **Export disabled** ([CG Channel](https://www.cgchannel.com/tag/world-creator-2026-4/), [Skinbase](https://skinbase.org/news/world-creator-2026-4-released-free-community-edition)) | n/a | Learning only |
 | **Houdini Apprentice** | Watermarks and format limits; its HDAs **cannot run in Houdini Engine** in UE ([SideFX compare](https://sidefx.com/games/compare/)) | hython, within Apprentice limits | Offline only, no in-UE HDAs |
+| **Rootcause (`wrong.systems`)** | v0.1.0, MIT/Apache-2.0; analytical erosion, hydrology/flowmaps, graded pads for Sculta, Pivot Painter 2.0 trees, UE5 shader kits ([docs](https://wrong.systems/rootcause/)) | Pure-Rust CLI + WASM + stdio MCP (`rootcause mcp`) | **Watch-list for Milestone C/D** — no standalone public GitHub repo yet (2026-12-07) |
 | **UE Landscape + PCG** | None beyond the engine | Python + MCP + PCG graphs | **Primary** |
 
 - **Conclusion:** none of these is excluded on licence grounds any more. The main path is still **own scripts + UE**, because those give deterministic seeds, no 1024² cap, no HDA/Engine limit and full headless control.
@@ -74,8 +75,9 @@
   5. A **metrics gate** (path length, cycles, dead-end ratio). The user walks it in PIE as the visual gate.
 
 ## 5. Procedural / generative asset tools
-- **Code-CAD:**
-  - **Forma** stays the default (`docs/ART_DIRECTION.md`).
+- **Code-CAD & Mesh Conditioning:**
+  - **Sculta 0.4.6** (renamed successor to Forma, GPL-3.0 offline CLI) stays the default (`docs/ART_DIRECTION.md`, `tools/forma/`); adds `sculta lint` and multi-part `--scene --render`.
+  - **Hullyeah 0.4.0** (MIT/Apache-2.0, pure-Rust/WASM) is the default `UCX_*` backend in `tools/pipeline/make_ucx.py` (225 ms vs 58.7 s CoACD, preserves `MI_Ashen_*` materials, imports as native UE 5.9 convex elems). Keep **Blender Cycles** (`ashen-lookdev-bake`) for hero/monster organic sculpts (`voxel_remesh(res=96)` melts fine facial/fur detail).
   - **build123d** is Apache-2.0, OpenCascade-based and exports STEP/STL/glTF with a Z-up→Y-up conversion ([repo](https://github.com/gumyr/build123d), [docs](https://build123d.readthedocs.io/en/latest/import_export.html)). Its output is CAD-dense, so decimate it or use Nanite.
   - **CadQuery** is the older alternative (licence [UNVERIFIED]; [intro](https://build123d.readthedocs.io/en/latest/introduction.html)).
 - **Houdini:**
