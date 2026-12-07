@@ -38,7 +38,7 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; old `.agents/rules/*` retired, kept in git history).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
-- [x] Infra #2: `run_checks.ps1` Logic (`-Logic`, `-NullRHI`, `tools/expected_tests.txt`, 23/23 exact names) vs Render (`-Render`, real DX12 PIE, `tools/expected_render_tests.txt`, 2/2 exact names + PIE telemetry) split + fail-closed self-test (`tools/test_run_checks.ps1`) + `check_repo.py` dual-manifest enforcement (Checked on `infra/logic-render-split`, flagged Rule-5 test-expectation commit awaiting Hayden sign-off).
+- [ ] Infra #2: `run_checks.ps1` Logic (`-Logic`, `-NullRHI`, `tools/expected_tests.txt`, 23/23 exact names) vs Render (`-Render`, real DX12 PIE, `tools/expected_render_tests.txt`, 2/2 exact names + shared PIE telemetry) split + fail-closed self-test (`tools/test_run_checks.ps1`) + `check_repo.py` dual-manifest enforcement (Checked on `infra/logic-render-split`, awaiting Hayden Rule-5 sign-off to tick).
 - [x] PIE FPS trend (Checked 2026-12-06 on `main @ 790961a`): no vsync/`t.MaxFPS` cap (`bUseVSync=False`,
       `FrameRateLimit=0`). Standalone 1080p `L_DungeonGym` (`profile_insights.py`, 3s warmup, 1,849 steady frames):
       `avg=7.612 ms (131.4 FPS), med=7.535 ms, p95=8.891 ms` (PASS; faster than prior `124.1 FPS`). Top 5 steady GPU:

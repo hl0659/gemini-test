@@ -21,6 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Checker self-test (every rule must be able to fail)
         run: python tools/test_check_repo.py
+      - name: Run-checks verifier self-test (fail-closed log/manifest checks)
+        run: pwsh -File tools/test_run_checks.ps1
       - name: Repo invariants
         run: python tools/check_repo.py
 

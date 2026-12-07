@@ -4,9 +4,9 @@
 
 ---
 
-## 2026-12-07 — Gemini — Infra #2 Logic/Render test split   (branch: infra/logic-render-split)
+## 2026-12-07 — Gemini — Infra #2 Logic/Render test split   (branch: infra/logic-render-split, commits: 0579ce5..HEAD)
 
-Status: Checked (build + `-Logic` 23/23 + `-Render` 2/2 DX12 PIE + fail-closed self-tests + `check_repo.py`; Rule-5 test-expectation commit flagged for Reviewer + Hayden sign-off)
+Status: Checked (build + `-Logic` 23/23 + `-Render` 2/2 DX12 PIE + fail-closed self-tests + `check_repo.py` + Claude cold review addressed; commits `0579ce5`, `6f72ffb`, and review follow-up flagged for Hayden Rule-5 sign-off)
 
 Changed:
 - `tools/CheckVerify.ps1`, `tools/run_checks.ps1`, `tools/test_run_checks.ps1`: extracted shared manifest/log grader; added `-Logic` (default, `-NullRHI`), `-Render` (DX12 PIE + timeout + `pie_telemetry.json` thresholds + 2 named pre-existing `L_DungeonGym` startup warnings allowlisted), `-All`, and 6-case fail-closed self-test.

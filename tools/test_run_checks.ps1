@@ -69,6 +69,17 @@ if ($rRender.Passed -or $rRender.LogErrors.Count -ne 1) {
     $problems += "Non-allowlisted AutomationController Warning did not fail under AllowKnownRenderStartupWarnings"
 }
 
+# 7b. Allowlisted PIE startup warning MUST fail in -Logic (no flag) and pass ONLY when -AllowKnownRenderStartupWarnings is set
+$allowedWarnLog = $cleanLog + @("LogAutomationController: Warning: LogCrowdFollowing: Unable to find RecastNavMesh instance while trying to create UCrowdManager instance [log]")
+$rLogic = Test-AshenAutomationLog -LogLines $allowedWarnLog -ExpectedNames $expected
+if ($rLogic.Passed -or $rLogic.LogErrors.Count -ne 1) {
+    $problems += "Allowlisted render warning did not fail in strict -Logic mode"
+}
+$rRenderAllowed = Test-AshenAutomationLog -LogLines $allowedWarnLog -ExpectedNames $expected -AllowKnownRenderStartupWarnings
+if (-not $rRenderAllowed.Passed -or $rRenderAllowed.AllowlistedWarnings.Count -ne 1) {
+    $problems += "Allowlisted render warning did not pass when -AllowKnownRenderStartupWarnings was set"
+}
+
 # 8. Real manifest files parse cleanly
 foreach ($mf in @("expected_tests.txt", "expected_render_tests.txt")) {
     $p = Join-Path $PSScriptRoot $mf

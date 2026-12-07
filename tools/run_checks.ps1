@@ -94,10 +94,11 @@ function Invoke-AshenLogicSuite {
     }
     Write-Host "[TESTS][LOGIC] Running UE 5.9 Automation (-NullRHI): $Filter..."
     & $EditorCmd $Project "-ExecCmds=Automation RunTests $Filter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog
+    $ueExit = $LASTEXITCODE
     $lines = if (Test-Path $testLog) { Get-Content -LiteralPath $testLog } else { @() }
     $verdict = Test-AshenAutomationLog -LogLines $lines -ExpectedNames $ExpectedNames -ExpectedCount $Count
-    if (-not $verdict.Passed) {
-        Write-Host "[TESTS][LOGIC] FAIL (Passed=$($verdict.PassedCount), Expected=$($verdict.ExpectedCount), Failed=$($verdict.FailedCount), NameMismatches=$($verdict.NameProblems.Count), LogErrors/Warnings=$($verdict.LogErrors.Count)) — log: $testLog" -ForegroundColor Red
+    if (-not $verdict.Passed -or $ueExit -ne 0) {
+        Write-Host "[TESTS][LOGIC] FAIL (ExitCode=$ueExit, Passed=$($verdict.PassedCount), Expected=$($verdict.ExpectedCount), Failed=$($verdict.FailedCount), NameMismatches=$($verdict.NameProblems.Count), LogErrors/Warnings=$($verdict.LogErrors.Count)) — log: $testLog" -ForegroundColor Red
         $verdict.NameProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
         $verdict.ResultLines | ForEach-Object { Write-Host "  $($_.Trim())" }
         if ($verdict.LogErrors.Count -gt 0) {
@@ -133,20 +134,23 @@ function Invoke-AshenRenderSuite {
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
     $proc = Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow
+    $null = $proc.Handle  # Required in Windows PowerShell 5.1 so $proc.ExitCode populates after WaitForExit
     $finished = $proc.WaitForExit($RenderTimeoutSeconds * 1000)
     if (-not $finished) {
         try { $proc.Kill() } catch {}
         Write-Host "[TESTS][RENDER] FAIL — timed out after ${RenderTimeoutSeconds}s (process killed). Log: $renderLog" -ForegroundColor Red
         return $false
     }
+    $proc.Refresh()
+    $ueExit = $proc.ExitCode
 
     $lines = if (Test-Path $renderLog) { Get-Content -LiteralPath $renderLog } else { @() }
     $verdict = Test-AshenAutomationLog -LogLines $lines -ExpectedNames $ExpectedNames -AllowKnownRenderStartupWarnings
     if ($verdict.AllowlistedWarnings.Count -gt 0) {
         Write-Host "[TESTS][RENDER] Note: $($verdict.AllowlistedWarnings.Count) known UE PIE startup warning(s) allowlisted in CheckVerify.ps1." -ForegroundColor Yellow
     }
-    if (-not $verdict.Passed) {
-        Write-Host "[TESTS][RENDER] FAIL (Passed=$($verdict.PassedCount), Expected=$($verdict.ExpectedCount), Failed=$($verdict.FailedCount), NameMismatches=$($verdict.NameProblems.Count), LogErrors/Warnings=$($verdict.LogErrors.Count)) — log: $renderLog" -ForegroundColor Red
+    if (-not $verdict.Passed -or $ueExit -ne 0) {
+        Write-Host "[TESTS][RENDER] FAIL (ExitCode=$ueExit, Passed=$($verdict.PassedCount), Expected=$($verdict.ExpectedCount), Failed=$($verdict.FailedCount), NameMismatches=$($verdict.NameProblems.Count), LogErrors/Warnings=$($verdict.LogErrors.Count)) — log: $renderLog" -ForegroundColor Red
         $verdict.NameProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
         $verdict.ResultLines | ForEach-Object { Write-Host "  $($_.Trim())" }
         if ($verdict.LogErrors.Count -gt 0) {
@@ -156,26 +160,16 @@ function Invoke-AshenRenderSuite {
         return $false
     }
 
-    # If LiveDungeonGymSmoke ran, enforce the same PIE telemetry thresholds as tools/run_pie_verify.ps1.
+    # If LiveDungeonGymSmoke ran, enforce the shared PIE telemetry thresholds from tools/CheckVerify.ps1.
     if ($ExpectedNames -contains "AshenPIE.LiveDungeonGymSmoke") {
         $jsonPath = Join-Path $qaVerifyDir "pie_telemetry.json"
-        if (-not (Test-Path $jsonPath)) {
-            Write-Host "[TESTS][RENDER] FAIL — PIE telemetry JSON missing: $jsonPath" -ForegroundColor Red
-            return $false
-        }
-        $t = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
-        $tFail = @()
-        if ($t.pass -ne $true) { $tFail += "telemetry pass != true" }
-        if ($t.mutable_active -ne $true) { $tFail += "mutable_active != true" }
-        if ([double]$t.avg_fps -lt $MinAvgFps) { $tFail += "avg_fps ($($t.avg_fps)) < $MinAvgFps" }
-        if ([double]$t.player_moved_cm -le 25.0) { $tFail += "player_moved_cm ($($t.player_moved_cm)) <= 25" }
-        if (([int]$t.crates_damaged + [int]$t.crates_shattered) -lt 1) { $tFail += "no crates damaged/shattered" }
-        if ([int]$t.lit_torches -lt 2) { $tFail += "lit_torches ($($t.lit_torches)) < 2" }
-        if ($tFail.Count -gt 0) {
+        $tele = Test-AshenPieTelemetry -JsonPath $jsonPath -MinAvgFps $MinAvgFps
+        if (-not $tele.Passed) {
             Write-Host "[TESTS][RENDER] FAIL — PIE telemetry threshold failure(s):" -ForegroundColor Red
-            $tFail | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+            $tele.Failures | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
             return $false
         }
+        $t = $tele.Telemetry
         Write-Host "[TESTS][RENDER] PIE telemetry OK (FPS=$($t.avg_fps), Moved=$($t.player_moved_cm)cm, Mutable=$($t.mutable_active))" -ForegroundColor Green
     }
 
@@ -185,6 +179,10 @@ function Invoke-AshenRenderSuite {
 }
 
 if ($hasCustomFilter) {
+    if ($TestFilter -match "^AshenPIE(\.|$)") {
+        Write-Host "[CHECKS] FAIL — -TestFilter '$TestFilter' is a render/PIE suite; use -Render instead of -NullRHI." -ForegroundColor Red
+        exit 1
+    }
     $expectedFile = Join-Path $PSScriptRoot "expected_tests.txt"
     $manifest = Read-AshenTestManifest -ManifestPath $expectedFile
     $names = if ($TestFilter -eq $manifest.Filter) { $manifest.Names } else { @() }

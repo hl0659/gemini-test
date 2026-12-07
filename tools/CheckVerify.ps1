@@ -96,3 +96,31 @@ function Test-AshenAutomationLog {
         ResultLines         = $results
     }
 }
+
+function Test-AshenPieTelemetry {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$JsonPath,
+        [double]$MinAvgFps = 45.0
+    )
+    if (-not (Test-Path -LiteralPath $JsonPath)) {
+        return [PSCustomObject]@{
+            Passed    = $false
+            Failures  = @("PIE telemetry JSON missing: $JsonPath")
+            Telemetry = $null
+        }
+    }
+    $t = Get-Content -LiteralPath $JsonPath -Raw | ConvertFrom-Json
+    $failures = @()
+    if ($t.pass -ne $true) { $failures += "telemetry pass != true" }
+    if ($t.mutable_active -ne $true) { $failures += "mutable_active != true" }
+    if ([double]$t.avg_fps -lt $MinAvgFps) { $failures += "avg_fps ($($t.avg_fps)) < $MinAvgFps" }
+    if ([double]$t.player_moved_cm -le 25.0) { $failures += "player_moved_cm ($($t.player_moved_cm)) <= 25" }
+    if (([int]$t.crates_damaged + [int]$t.crates_shattered) -lt 1) { $failures += "no crates damaged/shattered" }
+    if ([int]$t.lit_torches -lt 2) { $failures += "lit_torches ($($t.lit_torches)) < 2" }
+    return [PSCustomObject]@{
+        Passed    = ($failures.Count -eq 0)
+        Failures  = $failures
+        Telemetry = $t
+    }
+}

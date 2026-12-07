@@ -44,7 +44,7 @@ VIOLATIONS = {
     "python-syntax": ("tools/bad.py", 'P = "C\\d"\n'),  # invalid escape -> SyntaxWarning
     "test-list": ("Source/Game/Private/Tests/T2.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT2, "AshenWorld.New", F)\n'),
     "test-list-render": ("Source/Game/Private/Tests/T3.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT3, "AshenPIE.New", F)\n'),
-    "test-list-overlap": ("tools/expected_render_tests.txt", "# filter: AshenPIE\nAshenPIE.Smoke\nAshenCombat.A.B\n"),
+    "test-list-prefix-overlap": ("tools/expected_render_tests.txt", "# filter: AshenCombat\nAshenCombat.A.B\n"),
     "doc-link": ("docs/bad.md", "Scope lives in `docs/GONE.md`.\n"),
 }
 
@@ -76,6 +76,8 @@ def main() -> int:
         fired.discard("CHECK_REPO")
         if code == 0 or fired != {expected_rule}:
             problems.append(f"planted '{rule}': exit {code}, rules fired {sorted(fired)}:\n{out}")
+        if rule == "test-list-prefix-overlap" and ("overlapping filter prefix" not in out or "listed in multiple manifests" not in out):
+            problems.append(f"planted '{rule}' did not trigger overlap checks:\n{out}")
     if problems:
         print("[CHECK_REPO_SELFTEST] FAIL")
         for p in problems:
