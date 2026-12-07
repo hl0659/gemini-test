@@ -103,56 +103,101 @@ def compute_ssim_files(candidate_path: Path, reference_path: Path) -> float:
 # Contact Sheet + One-Page Morning Report Generator
 # ---------------------------------------------------------------------------
 
+def _fit_preserve_aspect(im: Image.Image, box_w: int, box_h: int) -> Image.Image:
+    src = im.convert("RGB")
+    scale = min(box_w / max(1, src.width), box_h / max(1, src.height))
+    nw = max(1, int(round(src.width * scale)))
+    nh = max(1, int(round(src.height * scale)))
+    resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (box_w, box_h), (10, 12, 16))
+    canvas.paste(resized, ((box_w - nw) // 2, (box_h - nh) // 2))
+    return canvas
+
+
 def build_contact_sheet(
     presets: Sequence[dict],
     output_dir: Path,
     measurements_by_id: Dict[str, dict],
     ssim_by_id: Dict[str, Optional[float]],
     sheet_path: Path,
+    ref_dir: Optional[Path] = None,
 ) -> Path:
     tile_w, tile_h = 640, 360
     header_h = 34
-    cols = 2
-    rows = max(1, math.ceil(len(presets) / cols))
     gap = 12
-    canvas_w = cols * tile_w + (cols + 1) * gap
-    canvas_h = rows * (tile_h + header_h) + (rows + 1) * gap + 40
-
-    sheet = Image.new("RGB", (canvas_w, canvas_h), (16, 20, 26))
-    draw = ImageDraw.Draw(sheet)
     font_title = ImageFont.load_default(size=18)
     font_label = ImageFont.load_default(size=13)
 
-    draw.text((gap, 10), "Ashen Spire - Tier 1 Visual Harness Contact Sheet (Real PIE)", fill=(235, 240, 248), font=font_title)
+    if ref_dir is not None:
+        # AGENTS.md format: before (Reference) | after (Candidate) per preset row
+        rows = max(1, len(presets))
+        canvas_w = 2 * tile_w + 3 * gap
+        canvas_h = rows * (tile_h + header_h) + (rows + 1) * gap + 40
+        sheet = Image.new("RGB", (canvas_w, canvas_h), (16, 20, 26))
+        draw = ImageDraw.Draw(sheet)
+        draw.text((gap, 10), "Ashen Spire - Tier 1 Visual Harness (BEFORE Reference | AFTER Candidate)", fill=(235, 240, 248), font=font_title)
 
-    for idx, preset in enumerate(presets):
-        pid = preset["id"]
-        shot_path = output_dir / preset["filename"]
-        col = idx % cols
-        row = idx // cols
-        x0 = gap + col * (tile_w + gap)
-        y0 = 40 + gap + row * (tile_h + header_h + gap)
+        for idx, preset in enumerate(presets):
+            pid = preset["id"]
+            shot_path = output_dir / preset["filename"]
+            ref_path = ref_dir / preset["filename"]
+            y0 = 40 + gap + idx * (tile_h + header_h + gap)
+            meas = measurements_by_id.get(pid, {})
+            clr = meas.get("camera_clearance_signed_cm")
+            arm_d = meas.get("arm_vs_cam_pitch_deg")
+            ssim_v = ssim_by_id.get(pid)
 
-        meas = measurements_by_id.get(pid, {})
-        clr = meas.get("camera_clearance_signed_cm")
-        arm_d = meas.get("arm_vs_cam_pitch_deg")
-        ssim_v = ssim_by_id.get(pid)
+            left_x = gap
+            right_x = gap * 2 + tile_w
+            draw.rectangle([left_x, y0, left_x + tile_w, y0 + header_h], fill=(28, 34, 44))
+            draw.text((left_x + 8, y0 + 9), f"BEFORE (Ref): {pid}", fill=(190, 205, 220), font=font_label)
+            if ref_path.is_file():
+                with Image.open(ref_path) as im_ref:
+                    sheet.paste(_fit_preserve_aspect(im_ref, tile_w, tile_h), (left_x, y0 + header_h))
+            else:
+                draw.rectangle([left_x, y0 + header_h, left_x + tile_w, y0 + header_h + tile_h], fill=(24, 24, 30))
+                draw.text((left_x + 20, y0 + header_h + 20), "NO REFERENCE PROMOTED", fill=(240, 180, 80), font=font_label)
 
-        parts = [pid]
-        if clr is not None:
-            parts.append(f"clr={clr:.1f}cm")
-        if arm_d is not None and preset.get("camera_mode") == "1p":
-            parts.append(f"arm-cam={arm_d:+.1f}deg")
-        if ssim_v is not None:
-            parts.append(f"SSIM={ssim_v:.4f}")
-        label = " | ".join(parts)
+            parts = [f"AFTER: {pid}"]
+            if clr is not None:
+                parts.append(f"clr={clr:.1f}cm")
+            if arm_d is not None and preset.get("camera_mode") == "1p":
+                parts.append(f"arm_cam={arm_d:+.1f}deg")
+            if ssim_v is not None:
+                parts.append(f"SSIM={ssim_v:.4f}")
+            draw.rectangle([right_x, y0, right_x + tile_w, y0 + header_h], fill=(28, 34, 44))
+            draw.text((right_x + 8, y0 + 9), " | ".join(parts), fill=(225, 232, 242), font=font_label)
+            with Image.open(shot_path) as im_cand:
+                sheet.paste(_fit_preserve_aspect(im_cand, tile_w, tile_h), (right_x, y0 + header_h))
+    else:
+        cols = 2
+        rows = max(1, math.ceil(len(presets) / cols))
+        canvas_w = cols * tile_w + (cols + 1) * gap
+        canvas_h = rows * (tile_h + header_h) + (rows + 1) * gap + 40
+        sheet = Image.new("RGB", (canvas_w, canvas_h), (16, 20, 26))
+        draw = ImageDraw.Draw(sheet)
+        draw.text((gap, 10), "Ashen Spire - Tier 1 Visual Harness Contact Sheet (Real PIE)", fill=(235, 240, 248), font=font_title)
 
-        draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h], fill=(28, 34, 44))
-        draw.text((x0 + 8, y0 + 9), label, fill=(225, 232, 242), font=font_label)
+        for idx, preset in enumerate(presets):
+            pid = preset["id"]
+            shot_path = output_dir / preset["filename"]
+            col = idx % cols
+            row = idx // cols
+            x0 = gap + col * (tile_w + gap)
+            y0 = 40 + gap + row * (tile_h + header_h + gap)
+            meas = measurements_by_id.get(pid, {})
+            clr = meas.get("camera_clearance_signed_cm")
+            arm_d = meas.get("arm_vs_cam_pitch_deg")
 
-        with Image.open(shot_path) as im:
-            resized = im.convert("RGB").resize((tile_w, tile_h), Image.Resampling.LANCZOS)
-            sheet.paste(resized, (x0, y0 + header_h))
+            parts = [pid]
+            if clr is not None:
+                parts.append(f"clr={clr:.1f}cm")
+            if arm_d is not None and preset.get("camera_mode") == "1p":
+                parts.append(f"arm_cam={arm_d:+.1f}deg")
+            draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h], fill=(28, 34, 44))
+            draw.text((x0 + 8, y0 + 9), " | ".join(parts), fill=(225, 232, 242), font=font_label)
+            with Image.open(shot_path) as im:
+                sheet.paste(_fit_preserve_aspect(im, tile_w, tile_h), (x0, y0 + header_h))
 
     sheet_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(sheet_path)
@@ -180,6 +225,13 @@ def grade_visual_harness(
 
     threshold = ssim_threshold if ssim_threshold is not None else float(cfg.get("ssim_flag_threshold_placeholder", 0.95))
 
+    # 0. Validate optional reference directory fail-closed (never silently accept typo or output_dir == ref_dir)
+    if ref_dir is not None:
+        if not ref_dir.is_dir():
+            errors.append(f"Reference directory does not exist: {ref_dir}")
+        elif output_dir.exists() and ref_dir.resolve() == output_dir.resolve():
+            errors.append(f"Reference directory must be distinct from output_dir (ref={ref_dir})")
+
     # 1. Verify EVERY preset screenshot exists and is a readable non-empty image (fail closed!)
     for p in presets:
         shot = output_dir / p["filename"]
@@ -202,6 +254,10 @@ def grade_visual_harness(
     else:
         try:
             meas_doc = json.loads(meas_path.read_text(encoding="utf-8"))
+            if meas_doc.get("mutable_active") is not True:
+                errors.append(f"Mutable runtime was not active (mutable_active={meas_doc.get('mutable_active')})")
+            if meas_doc.get("shots_missing", 0) != 0:
+                errors.append(f"Measurements JSON reports shots_missing={meas_doc.get('shots_missing')}")
             for row in meas_doc.get("presets", []):
                 pid = row.get("id")
                 if pid:
@@ -217,7 +273,7 @@ def grade_visual_harness(
         row = measurements_by_id[pid]
         for key in ("camera_clearance_signed_cm", "camera_pitch_deg", "arm_world_pitch_deg", "arm_vs_cam_pitch_deg"):
             val = row.get(key)
-            if val is None or not isinstance(val, (int, float)) or not math.isfinite(val):
+            if val is None or isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
                 errors.append(f"Invalid/NaN measurement '{key}' on preset '{pid}': {val}")
 
     # 3. Compute perceptual SSIM diffs against optional read-only reference directory
@@ -249,7 +305,7 @@ def grade_visual_harness(
 
     # 4. Stitch contact sheet & write one-page Markdown report
     sheet_path = output_dir / "visual_harness_contact_sheet.png"
-    build_contact_sheet(presets, output_dir, measurements_by_id, ssim_by_id, sheet_path)
+    build_contact_sheet(presets, output_dir, measurements_by_id, ssim_by_id, sheet_path, ref_dir=ref_dir)
 
     report_path = output_dir / "visual_harness_report.md"
     lines = [
@@ -304,11 +360,28 @@ def grade_visual_harness(
     }
 
 
-def run_ue_harness() -> int:
-    """Invokes UnrealEditor-Cmd to run AshenPIE.VisualHarnessTier1 using central UE5_ROOT config."""
+def verify_ue_harness_log(log_path: Path) -> Tuple[bool, str]:
+    """Fail-closed UE automation log verification (UnrealEditor-Cmd can exit 0 even on test failure)."""
+    if not log_path.is_file():
+        return False, f"UE automation log missing: {log_path}"
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if "Result={Fail}" in text:
+        return False, f"AshenPIE.VisualHarnessTier1 reported Result={{Fail}} in {log_path}"
+    if "Result={Success}" not in text or "Path={AshenPIE.VisualHarnessTier1}" not in text:
+        return False, f"AshenPIE.VisualHarnessTier1 did not report Result={{Success}} in {log_path}"
+    return True, "Result={Success}"
+
+
+def run_ue_harness(output_dir: Path) -> int:
+    """Wipes output_dir BEFORE launch, runs AshenPIE.VisualHarnessTier1, and verifies Result={Success} in the log."""
+    # Wipe stale outputs BEFORE launching UE so an early UE failure can NEVER be graded against old files!
+    if output_dir.is_dir():
+        for old in output_dir.iterdir():
+            if old.is_file():
+                old.unlink()
+
     ue5_root = os.environ.get("UE5_ROOT")
     if not ue5_root:
-        # Resolve from tools/AshenEnv.ps1 via PowerShell if not already exported
         probe = subprocess.run(
             ["powershell", "-NoProfile", "-Command", ". ./tools/AshenEnv.ps1; Get-AshenEditorCmd"],
             cwd=REPO_ROOT,
@@ -343,9 +416,10 @@ def run_ue_harness() -> int:
         f"-AbsLog={log_path}",
     ]
     proc = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
-    if proc.returncode != 0:
-        print(f"[VISUAL_HARNESS] FAIL: UnrealEditor-Cmd exited {proc.returncode} (see {log_path})", file=sys.stderr)
-        return proc.returncode
+    ok_log, reason = verify_ue_harness_log(log_path)
+    if proc.returncode != 0 or not ok_log:
+        print(f"[VISUAL_HARNESS] FAIL: UE run failed (rc={proc.returncode}, log={reason})", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -359,7 +433,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.run_ue:
-        rc = run_ue_harness()
+        rc = run_ue_harness(args.output_dir)
         if rc != 0:
             return rc
 

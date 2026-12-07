@@ -49,9 +49,15 @@ def _write_fake_presets(path: Path) -> None:
     path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 
-def _write_fake_measurements(path: Path, bad_nan: bool = False) -> None:
+def _write_fake_measurements(
+    path: Path,
+    bad_nan: bool = False,
+    mutable_active: bool = True,
+    shots_missing: int = 0,
+) -> None:
     doc = {
-        "mutable_active": True,
+        "mutable_active": mutable_active,
+        "shots_missing": shots_missing,
         "presets": [
             {
                 "id": "p1",
@@ -144,9 +150,40 @@ def main() -> int:
         assert Path(data["contact_sheet"]).is_file() and Path(data["report_md"]).is_file()
         caught += 1
 
+        # 6. mutable_active=False fails closed
+        _write_fake_measurements(out_ok / "visual_harness_measurements.json", mutable_active=False)
+        ok, errs, _ = vh.grade_visual_harness(presets_path, out_ok)
+        assert not ok and any("Mutable runtime" in e for e in errs), f"Failed to catch mutable_active=False: {errs}"
+        caught += 1
+
+        # 7. shots_missing > 0 fails closed even if stale PNGs exist
+        _write_fake_measurements(out_ok / "visual_harness_measurements.json", shots_missing=2)
+        ok, errs, _ = vh.grade_visual_harness(presets_path, out_ok)
+        assert not ok and any("shots_missing" in e for e in errs), f"Failed to catch shots_missing>0: {errs}"
+        caught += 1
+
+        # 8. Non-existent --ref-dir & ref_dir == output_dir both fail closed
+        _write_fake_measurements(out_ok / "visual_harness_measurements.json")
+        ok, errs, _ = vh.grade_visual_harness(presets_path, out_ok, ref_dir=tmp / "does_not_exist")
+        assert not ok and any("Reference directory does not exist" in e for e in errs), f"Failed to catch bad ref_dir: {errs}"
+        ok, errs, _ = vh.grade_visual_harness(presets_path, out_ok, ref_dir=out_ok)
+        assert not ok and any("must be distinct" in e for e in errs), f"Failed to catch ref_dir == output_dir: {errs}"
+        caught += 1
+
+        # 9. UE automation log verifier fails closed on Result={Fail} or missing Result={Success}
+        bad_log = tmp / "fail.log"
+        bad_log.write_text("LogAutomationController: Error: Test Completed. Result={Fail} Path={AshenPIE.VisualHarnessTier1}\n", encoding="utf-8")
+        ok_l, _ = vh.verify_ue_harness_log(bad_log)
+        assert not ok_l, "verify_ue_harness_log passed on Result={Fail}"
+        good_log = tmp / "ok.log"
+        good_log.write_text("LogAutomationController: Display: Test Completed. Result={Success} Path={AshenPIE.VisualHarnessTier1}\n", encoding="utf-8")
+        ok_l, _ = vh.verify_ue_harness_log(good_log)
+        assert ok_l, "verify_ue_harness_log failed on Result={Success}"
+        caught += 1
+
     print(
-        f"[VISUAL_HARNESS_TESTS] OK - {caught}/5 checks passed "
-        f"(ssim_same={ssim_same:.4f}, ssim_noisy={ssim_diff:.4f}, missing-shot & NaN & dim-mismatch all failed closed)"
+        f"[VISUAL_HARNESS_TESTS] OK - {caught}/9 checks passed "
+        f"(ssim_same={ssim_same:.4f}, ssim_noisy={ssim_diff:.4f}, all fail-closed traps caught)"
     )
     return 0
 

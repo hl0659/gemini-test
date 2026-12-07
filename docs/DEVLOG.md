@@ -4,33 +4,32 @@
 
 ---
 
-## 2026-12-07 — Gemini — Tier 1 Unattended Visual Harness (presets, raw metrics, pure-numpy SSIM)   (branch: infra/visual-harness-tier1)
+## 2026-12-07 — Gemini — Tier 1 Unattended Visual Harness (presets, raw metrics, pure-numpy SSIM)   (branch: infra/visual-harness-tier1, commits: 7225e1a..HEAD)
 
-Status: Checked (5/5 self-tests + end-to-end DX12 real PIE capture + live missing-shot fail-closed probe + 23/23 logic tests + repo checks; visual sign-off & golden-ref promotion require Hayden)
+Status: Checked (9/9 self-tests + end-to-end DX12 real PIE capture + log `Result={Success}` verification + live missing-shot fail-closed probe + 23/23 logic tests + repo checks + Claude cold-review Blockers fixed; visual sign-off & golden-ref promotion require Hayden)
 
 Changed:
 - `Config/QA/visual_harness_presets.json`: data-driven shot manifest (`01_1P_Level_Drawn`, `02_1P_LookDown60_Drawn`, `03_1P_LookDown80_Drawn`, `04_Ext_Quarter_Studio`) for `/Game/Maps/L_DungeonGym`.
-- `Source/AshenWorld/Private/Tests/AshenWorldTests.cpp` (flagged Rule-5 commit): added `AshenPIE.VisualHarnessTier1` real-PIE latent test that wipes `Saved/QA/VisualHarness`, loads `visual_harness_presets.json`, waits for Mutable warm-up, captures each preset via `FScreenshotRequest`, measures live skinned signed camera-in-body clearance (negative if inside >=14/26 rays) and `upperarm_r -> hand_r` world + camera-relative pitch delta (no invented arm threshold), and fails closed on missing bones/NaN/missing PNGs.
-- `tools/visual_harness.py` & `tools/test_visual_harness.py`: pure-numpy separable 11×11 Gaussian (`sigma=1.5`) perceptual SSIM diff engine (zero external packages beyond existing numpy + Pillow; read-only ref dir; fails closed on missing PNGs, NaN measurements, or dimension mismatch), contact sheet stitcher (`visual_harness_contact_sheet.png`), and one-page morning report generator (`visual_harness_report.md`).
+- `Source/AshenWorld/Private/Tests/AshenWorldTests.cpp` (flagged Rule-5 commit): added `AshenPIE.VisualHarnessTier1` real-PIE latent test (with controller/player timeout, non-null `InspectCam` guard, fail-closed `ComputeSignedCameraMeshClearance` return, 14/26 majority-ray inside-mesh signed clearance, and `upperarm_r -> hand_r` world + camera-local `atan2(Z,X)` angle with no invented arm threshold).
+- `tools/visual_harness.py` & `tools/test_visual_harness.py`: wipes `output_dir` BEFORE UE launch AND verifies `Result={Success}` (0 `Result={Fail}`) in `visual_harness_tier1.log`; enforces `mutable_active == True`, `shots_missing == 0`, valid distinct `--ref-dir`, finite non-bool metrics, pure-numpy separable 11×11 Gaussian (`sigma=1.5`) perceptual SSIM, aspect-preserving before|after contact sheet, and one-page Markdown report.
 
 Checked (command → result):
-- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 5/5 checks passed (ssim_same=1.0000, ssim_noisy=0.2831, missing-shot & NaN & dim-mismatch all failed closed)`
-- `python tools/visual_harness.py --run-ue` → `[VISUAL_HARNESS] Checked - 4 presets graded, flags=0` (`Mutable=True`; `LookDown80` raw `arm-cam=+53.9 deg`, `clearance=21.20 cm`; visually inspected `Saved/QA/VisualHarness/visual_harness_contact_sheet.png`)
+- `python tools/test_visual_harness.py` → `[VISUAL_HARNESS_TESTS] OK - 9/9 checks passed (ssim_same=1.0000, ssim_noisy=0.2831, all fail-closed traps caught)`
+- `python tools/visual_harness.py --run-ue` → `[VISUAL_HARNESS] Checked - 4 presets graded, flags=0` (`Mutable=True`, inner client viewport `1274x682`; `LookDown80` raw `arm_vs_cam=+53.9 deg`, `clearance=21.20 cm`; visually inspected by Gemini & Claude)
 - Live missing-shot probe (deleted `03_1P_LookDown80_Drawn.png` in temp copy) → `MISSING_SHOT_RC=1` (`[VISUAL_HARNESS] FAIL (1 error(s)): Missing or empty preset shot`)
-- Real 1280×720 SSIM self-check (`--ref-dir Saved/QA/VisualHarness`) → `1.0000` on all 4 shots (`SELF_SSIM_RC=0`)
 - `.\tools\run_checks.ps1` → `[TESTS] PASS (23/23)` & `python tools/check_repo.py` → `[CHECK_REPO] OK`
 
 Not checked:
-- Hayden-approved golden reference baseline comparison (no references promoted yet); fixed-exposure/pause lock against Lumen/TSR torch flicker across two separate PIE runs; widening `expected_tests.txt` to include `AshenPIE.*` (held for Hayden sign-off / Task 2 `expected_render_tests.txt`).
+- Hayden-approved golden reference baseline comparison (no references promoted yet); fixed-exposure/pause lock against Lumen/TSR torch flicker across two separate PIE runs; widening `expected_tests.txt` to include `AshenPIE.*`; `test_visual_harness.py` is not yet wired into `run_checks.ps1`.
 
 Known problems / still broken:
-- `AshenPIE.VisualHarnessTier1` is outside `tools/expected_tests.txt` (`AshenCombat+AshenWorld` filter) until Task 2 (`infra/logic-render-split`) lands and Hayden approves adding it to `tools/expected_render_tests.txt`.
+- Inner PIE window client area captures at `1274x682` (varies by DPI/window chrome vs requested `1280x720`); `04_Ext_Quarter_Studio` fill light is dim and sword/guard pose needs Hayden's PIE look; `AshenPIE.VisualHarnessTier1` sits outside `expected_tests.txt` until Task 2 lands.
 
 Needs from Hayden:
-- Approve flagged test commit (`AshenWorldTests.cpp`), choose golden-diff SSIM tolerance (placeholder `0.95`), and confirm adding `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` after Task 2 merges.
+- Approve flagged test commits (`AshenWorldTests.cpp`), choose golden-diff SSIM tolerance (placeholder `0.95`), and confirm adding `AshenPIE.VisualHarnessTier1` to `tools/expected_render_tests.txt` after Task 2 merges.
 
 Next step:
-- Claude cold + visual review on `infra/visual-harness-tier1`; hold branch unmerged for morning sign-off.
+- Hold `infra/visual-harness-tier1` unmerged for Hayden's morning sign-off.
 
 ---
 
