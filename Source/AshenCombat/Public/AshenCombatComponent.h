@@ -236,8 +236,14 @@ public:
 	FAshenCombatActionEvent OnCombatPhaseChanged;
 	FAshenReceivedHitEvent OnReceivedHit;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Loadout")
+	TSoftObjectPtr<UWeaponDataAsset> DefaultWeaponAsset;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Loadout")
 	TObjectPtr<UWeaponDataAsset> EquippedWeapon;
+
+	/** Equips a weapon asset and preloads its audio/VFX caches in world subsystems (zero runtime LoadSynchronous hitches). */
+	void SetEquippedWeapon(UWeaponDataAsset* NewWeapon);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
@@ -253,8 +259,8 @@ protected:
 	void SyncCombatTags();
 	void PerformActiveBladeSweep();
 	void TickRegeneration(float DeltaTime);
-	void PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.85f, float PitchMin = 0.94f, float PitchMax = 1.06f) const;
-	void SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal, float AutoDeactivateSeconds = 0.f) const;
+	void DispatchPendingSwingWhoosh();
+	USceneComponent* ResolveAudioAttachComponent() const;
 
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> ASC;
@@ -298,6 +304,11 @@ protected:
 
 	FVector PrevSweepTipWorld = FVector::ZeroVector;
 	bool bHasPrevSweepTip = false;
+
+	// Peak-blade-speed synced swing whoosh state (per-attack)
+	bool bSwingSfxPlayedThisAttack = false;
+	float SwingSfxTriggerActiveTime = 0.f;
+	uint32 ImpactSeedCounter = 1337u;
 
 	// Strike aim is locked when Active begins so a sidestep during the swing actually dodges it.
 	FRotator LockedSweepAim = FRotator::ZeroRotator;

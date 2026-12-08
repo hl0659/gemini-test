@@ -13,6 +13,7 @@
 class UAbilitySystemComponent;
 class UAnimSequence;
 class UAshenAttributeSet;
+class UAshenBladeTrailComponent;
 class UAshenCombatComponent;
 class UAshenEquipmentComponent;
 class UAshenSkillComponent;
@@ -79,6 +80,7 @@ public:
 	UStaticMeshComponent* GetFirstPersonWeaponMeshComp() const { return FirstPersonWeaponMeshComp; }
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
+	UAshenBladeTrailComponent* GetFirstPersonBladeTrail() const { return FirstPersonBladeTrail; }
 
 	/** True when possessed by a local PlayerController (false for remote co-op proxies and unpossessed pawns). */
 	bool IsLocallyOwnedCharacter() const;
@@ -173,6 +175,14 @@ protected:
 	/** Owner-only Split-Rig 1P weapon mesh attached to FirstPersonArmsMesh's weapon_r_socket (EFirstPersonPrimitiveType::FirstPerson). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
 	TObjectPtr<UStaticMeshComponent> FirstPersonWeaponMeshComp;
+
+	/** Owner-only 1P blade swing trail (UProceduralMeshComponent with FirstPerson primitive type for zero FOV/scale drift). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<UAshenBladeTrailComponent> FirstPersonBladeTrail;
+
+	/** Remote/3P world-space blade swing trail attached to GetMesh() (OwnerNoSee in local 1P). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	TObjectPtr<UAshenBladeTrailComponent> ThirdPersonBladeTrail;
 
 	/** Synchronized MetaHuman Head mesh (head bone hidden when FirstPersonCamera is active; unhidden for external cameras). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")

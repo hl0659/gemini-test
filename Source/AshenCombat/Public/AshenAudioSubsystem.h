@@ -1,0 +1,100 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AshenCombatAudioConfig.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "AshenAudioSubsystem.generated.h"
+
+class USceneComponent;
+class USoundAttenuation;
+class USoundBase;
+class USoundConcurrency;
+class USoundMix;
+class UWeaponDataAsset;
+
+/**
+ * World-scoped combat audio router.
+ * - Preloads DA_CombatAudioConfig + weapon sound overrides on init/equip (zero runtime LoadSynchronous during combat).
+ * - Applies SoundMix, CombatAttenuation3D (NonSpatializedRadiusStart for unified 1P/3P swing playback), and per-owner/global Concurrency.
+ * - Fails loudly (UE_LOG Error) on missing assets (AGENTS.md Honesty rule 6 — never silently drops broken audio).
+ */
+UCLASS()
+class ASHENCOMBAT_API UAshenAudioSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static const TCHAR* DefaultAudioConfigPath;
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
+
+	/** Preloads a weapon's SFX_* soft references into the strong cache (call on BeginPlay / weapon equip). */
+	void PreloadWeaponAudio(const UWeaponDataAsset* Weapon);
+
+	/** Plays a combat sound attached to AttachComp (weapon or owner root) using unified 1P/3P attenuation + swing concurrency. */
+	bool PlayAttachedCombatSound(
+		const UWeaponDataAsset* Weapon,
+		EAshenCombatSoundEvent Event,
+		USceneComponent* AttachComp,
+		float Volume = 1.0f,
+		float PitchMin = 0.94f,
+		float PitchMax = 1.06f,
+		int32 RandomSeed = 0,
+		bool bUseSwingConcurrency = true);
+
+	/** Plays a spatialized combat sound at WorldLocation with attenuation + concurrency. */
+	bool PlayCombatSoundAtLocation(
+		const UWeaponDataAsset* Weapon,
+		EAshenCombatSoundEvent Event,
+		const FVector& WorldLocation,
+		float Volume = 1.0f,
+		float PitchMin = 0.94f,
+		float PitchMax = 1.06f,
+		int32 RandomSeed = 0,
+		bool bUseSwingConcurrency = false);
+
+	/** Plays a replicable impact cue (ready for NetMulticast callers). */
+	bool PlayImpactCue(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue);
+
+	/** Resolves sound event from hit physical material when available, falling back cleanly to armor/flesh. */
+	static EAshenCombatSoundEvent ResolveSurfaceImpactEvent(const FHitResult& Hit, bool bPreferArmor);
+
+	/** Deterministic pitch helper using RandomSeed when > 0, else runtime FMath::FRandRange. */
+	static float ComputeSeededPitch(float PitchMin, float PitchMax, int32 RandomSeed);
+
+	const UAshenCombatAudioConfig* GetAudioConfig() const { return AudioConfig; }
+	USoundBase* ResolveSound(const UWeaponDataAsset* Weapon, EAshenCombatSoundEvent Event) const;
+
+private:
+	void LoadAndCacheConfig();
+	USoundBase* CacheSoftSound(const TSoftObjectPtr<USoundBase>& SoundPtr, const TCHAR* ContextLabel);
+	const TSoftObjectPtr<USoundBase>* FindWeaponOverride(const UWeaponDataAsset* Weapon, EAshenCombatSoundEvent Event) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAshenCombatAudioConfig> AudioConfig = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> CachedDefaultMix = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundAttenuation> CachedAttenuation3D = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundConcurrency> CachedSwingConcurrency = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundConcurrency> CachedImpactConcurrency = nullptr;
+
+	UPROPERTY(Transient)
+	TMap<EAshenCombatSoundEvent, TObjectPtr<USoundBase>> CachedDefaultEventSounds;
+
+	UPROPERTY(Transient)
+	TMap<FSoftObjectPath, TObjectPtr<USoundBase>> CachedSoftSounds;
+
+	bool bConfigLoaded = false;
+	bool bSoundMixPushed = false;
+};

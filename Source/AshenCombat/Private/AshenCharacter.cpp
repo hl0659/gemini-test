@@ -6,6 +6,9 @@
 #include "AshenAnimInstance.h"
 #include "AshenHeadAnimInstance.h"
 #include "AshenAttributeSet.h"
+#include "AshenAudioSubsystem.h"
+#include "AshenBladeTrailComponent.h"
+#include "AshenCombatAudioConfig.h"
 #include "AshenCombatComponent.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyCharacter.h"
@@ -82,6 +85,7 @@ AAshenCharacter::AAshenCharacter()
 	FirstPersonArmsMesh->SetOnlyOwnerSee(true);
 	FirstPersonArmsMesh->SetOwnerNoSee(false);
 	FirstPersonArmsMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	FirstPersonArmsMesh->bReceivesDecals = false;
 	// Default to OnlyTickPoseWhenRendered so remote co-op proxies / server copies pay zero 1P anim cost;
 	// upgraded to AlwaysTickPoseAndRefreshBones only while locally viewed in 1P (UpdateFirstPersonBodyState).
 	FirstPersonArmsMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
@@ -94,7 +98,12 @@ AAshenCharacter::AAshenCharacter()
 	FirstPersonWeaponMeshComp->SetOnlyOwnerSee(true);
 	FirstPersonWeaponMeshComp->SetOwnerNoSee(false);
 	FirstPersonWeaponMeshComp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	FirstPersonWeaponMeshComp->bReceivesDecals = false;
 	FirstPersonWeaponMeshComp->SetVisibility(false);
+
+	// Owner-only 1P blade trail (same FirstPerson LocalVertexFactory path as FirstPersonWeaponMeshComp)
+	FirstPersonBladeTrail = CreateDefaultSubobject<UAshenBladeTrailComponent>(TEXT("FirstPersonBladeTrail"));
+	FirstPersonBladeTrail->SetupAttachment(Arms1PRigPivot);
 
 	// Canonical 3P Full-Body Mesh (John AshenSpire MetaHuman Body + live Mutable "Body" gear; hides head + arms for local 1P look-down)
 	if (GetMesh())
@@ -104,6 +113,7 @@ AAshenCharacter::AAshenCharacter()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		GetMesh()->SetCastShadow(true);
 		GetMesh()->bCastHiddenShadow = true;
+		GetMesh()->bReceivesDecals = false;
 		GetMesh()->SetOwnerNoSee(false);
 	}
 
@@ -112,6 +122,7 @@ AAshenCharacter::AAshenCharacter()
 	FullBodyHeadMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FullBodyHeadMeshComp->SetCastShadow(true);
 	FullBodyHeadMeshComp->bCastHiddenShadow = true;
+	FullBodyHeadMeshComp->bReceivesDecals = false;
 	FullBodyHeadMeshComp->SetOwnerNoSee(false);
 	FullBodyHeadMeshComp->SetVisibility(false);
 
@@ -121,7 +132,11 @@ AAshenCharacter::AAshenCharacter()
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComp->SetCastShadow(true);
 	WeaponMeshComp->bCastHiddenShadow = true;
+	WeaponMeshComp->bReceivesDecals = false;
 	WeaponMeshComp->SetVisibility(false);
+
+	ThirdPersonBladeTrail = CreateDefaultSubobject<UAshenBladeTrailComponent>(TEXT("ThirdPersonBladeTrail"));
+	ThirdPersonBladeTrail->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
 
 	// GAS AbilitySystemComponent + 10-Stat AttributeSet
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -371,7 +386,10 @@ bool AAshenCharacter::TriggerWeaponInspect()
 
 	bIsInspectingWeapon = true;
 	InspectRemainingSeconds = InspectLen;
-	PlayMovementSFX(Weapon->SFX_WeaponInspect, 0.85f, 0.96f, 1.04f);
+	if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+	{
+		AudioSub->PlayAttachedCombatSound(Weapon, EAshenCombatSoundEvent::WeaponInspect, FirstPersonWeaponMeshComp ? FirstPersonWeaponMeshComp.Get() : GetRootComponent(), 0.85f, 0.96f, 1.04f, 0, true);
+	}
 	CombatComponent->RecordCombatEvent(TEXT("WEAPON INSPECT"));
 	return true;
 }
@@ -475,6 +493,14 @@ void AAshenCharacter::RefreshWeaponVisuals()
 	}
 	AttachWeaponToMesh(WeaponMeshComp, BodyMesh, TEXT("BodyMesh"));
 	AttachWeaponToMesh(FirstPersonWeaponMeshComp, FirstPersonArmsMesh, TEXT("FirstPersonArmsMesh"));
+	if (FirstPersonBladeTrail)
+	{
+		FirstPersonBladeTrail->ConfigureForWeaponMesh(FirstPersonWeaponMeshComp, true, Weapon->BladeLengthCm);
+	}
+	if (ThirdPersonBladeTrail)
+	{
+		ThirdPersonBladeTrail->ConfigureForWeaponMesh(WeaponMeshComp, false, Weapon->BladeLengthCm);
+	}
 }
 
 void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector)
@@ -493,7 +519,7 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 	const FAshenComboNode* ActiveNode = CombatComponent->GetActiveComboNode();
 	const float WeightScale = ActiveNode ? ActiveNode->ProceduralWeightScale : 1.0f;
 
-	// Directional camera torque & push punch work even if skeletal arms aren't present
+	// Directional camera torque, push punch, and VT2 blade trails work even if skeletal arms aren't present
 	if (NewPhase == EAshenCombatPhase::Active)
 	{
 		if (AttackVector == EAshenAttackVector::SlashRight)      { CameraPunchRoll = +2.8f * WeightScale; CameraPunchPitch = -0.8f * WeightScale; }
@@ -512,6 +538,32 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 			// not via CameraPunchPitch, so wiring CameraPunchPitch later cannot double-apply the dip.
 			CameraPunchRoll = -1.0f;
 		}
+
+		const bool bBladeSwing = (AttackVector != EAshenAttackVector::Kick && AttackVector != EAshenAttackVector::Push);
+		const float TrailScale = ActiveNode ? ActiveNode->TrailWidthScale : (bBladeSwing ? 1.0f : 0.f);
+		const bool bHeavyTrail = CombatComponent->IsHeavyAttack();
+		const float TrailLife = bHeavyTrail ? 0.19f : 0.13f;
+		if (bBladeSwing && TrailScale > KINDA_SMALL_NUMBER)
+		{
+			if (FirstPersonBladeTrail && IsLocalFirstPersonViewer())
+			{
+				FirstPersonBladeTrail->BeginSwingTrail(TrailScale, TrailLife, bHeavyTrail);
+			}
+			if (ThirdPersonBladeTrail)
+			{
+				ThirdPersonBladeTrail->BeginSwingTrail(TrailScale, TrailLife, bHeavyTrail);
+			}
+		}
+	}
+	else if (NewPhase == EAshenCombatPhase::Recovery)
+	{
+		if (FirstPersonBladeTrail) { FirstPersonBladeTrail->StopSwingTrail(); }
+		if (ThirdPersonBladeTrail) { ThirdPersonBladeTrail->StopSwingTrail(); }
+	}
+	else if (NewPhase == EAshenCombatPhase::Idle || NewPhase == EAshenCombatPhase::Blocking || NewPhase == EAshenCombatPhase::Staggered)
+	{
+		if (FirstPersonBladeTrail) { FirstPersonBladeTrail->ClearTrailImmediate(); }
+		if (ThirdPersonBladeTrail) { ThirdPersonBladeTrail->ClearTrailImmediate(); }
 	}
 
 	USkeletalMeshComponent* BodyMesh = GetMesh();
@@ -1096,7 +1148,10 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 						{
 							bIsPlayingIdleFidget = true;
 							IdleFidgetRemainingSeconds = FMath::Max(0.4f, FidgetAnim->GetPlayLength());
-							PlayMovementSFX(Weapon->SFX_IdleFidget, 0.42f, 0.94f, 1.06f);
+							if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+							{
+								AudioSub->PlayAttachedCombatSound(Weapon, EAshenCombatSoundEvent::IdleFidget, GetRootComponent(), 0.42f, 0.94f, 1.06f, 0, true);
+							}
 						}
 					}
 				}
@@ -1995,7 +2050,10 @@ void AAshenCharacter::OnJumpPressed()
 	if (GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround())
 	{
 		LandingDipVelZ -= 18.f;
-		PlayMovementSFX(SFX_DodgeWhoosh, 0.36f, 1.12f, 1.22f);
+		if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+		{
+			AudioSub->PlayAttachedCombatSound(nullptr, EAshenCombatSoundEvent::DodgeWhoosh, GetRootComponent(), 0.36f, 1.12f, 1.22f, 0, true);
+		}
 	}
 	Jump();
 }
@@ -2104,6 +2162,9 @@ void AAshenCharacter::OnDodgePressed()
 	{
 		DodgeBankRoll = (FMath::Abs(LastMoveInput.X) > 0.1f) ? (-LastMoveInput.X * 6.5f) : 0.f;
 		DodgeFOVImpulse = 3.5f;
-		PlayMovementSFX(SFX_DodgeWhoosh, 0.72f, 0.94f, 1.08f);
+		if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+		{
+			AudioSub->PlayAttachedCombatSound(nullptr, EAshenCombatSoundEvent::DodgeWhoosh, GetRootComponent(), 0.72f, 0.94f, 1.08f, 0, true);
+		}
 	}
 }

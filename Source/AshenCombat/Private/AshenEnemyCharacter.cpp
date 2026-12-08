@@ -51,6 +51,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetMesh()->SetCastShadow(true);
+	GetMesh()->bReceivesDecals = false;
 
 	auto MakeModularSlot = [this](const TCHAR* SlotName) -> TObjectPtr<USkeletalMeshComponent>
 	{
@@ -58,6 +59,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 		Comp->SetupAttachment(GetMesh());
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Comp->SetCastShadow(true);
+		Comp->bReceivesDecals = false;
 		Comp->SetVisibility(false);
 		return Comp;
 	};
@@ -72,11 +74,13 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	WeaponMeshComp->SetupAttachment(GetMesh());
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComp->SetCastShadow(true);
+	WeaponMeshComp->bReceivesDecals = false;
 
 	HeadAccessoryMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadAccessoryMeshComp"));
 	HeadAccessoryMeshComp->SetupAttachment(GetMesh());
 	HeadAccessoryMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeadAccessoryMeshComp->SetCastShadow(true);
+	HeadAccessoryMeshComp->bReceivesDecals = false;
 	HeadAccessoryMeshComp->SetVisibility(false);
 
 	PyroCastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PyroCastLight"));

@@ -25,6 +25,8 @@ public class AshenCombat : ModuleRules
 			"Niagara",
 			"AnimGraphRuntime",
 			"CustomizableObject",
+			"PhysicsCore",
+			"ProceduralMeshComponent",
 			"AshenCore"
 		});
 
