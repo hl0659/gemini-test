@@ -3,10 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
 #include "AshenAnimInstance.h"
+#include "AshenAnimNotifies.h"
+#include "AshenEnemyAnimInstance.h"
 #include "AshenHeadAnimInstance.h"
+#include "MotionWarpingComponent.h"
 #include "AshenAttributeSet.h"
 #include "AshenAudioSubsystem.h"
 #include "AshenBladeTrailComponent.h"
@@ -347,7 +351,8 @@ bool FAshenDeathRagdollAndRespawnTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Enemy has skeletal mesh assigned"), Enemy->GetMesh()->GetSkeletalMeshAsset());
 	if (Enemy->GetMesh()->GetSkeletalMeshAsset())
 	{
-		TestNotNull(TEXT("Enemy uses UAshenAnimInstance"), Cast<UAshenAnimInstance>(Enemy->GetMesh()->GetAnimInstance()));
+		TestTrue(TEXT("Enemy uses native ABP_Ashen_Enemy3P"), Enemy->IsUsingEnemyAnimBP());
+		TestNotNull(TEXT("Enemy uses UAshenEnemyAnimInstance"), Cast<UAshenEnemyAnimInstance>(Enemy->GetMesh()->GetAnimInstance()));
 	}
 
 	// 1. Trigger lethal hit -> clean full-body ragdoll (legacy static-chunk dismemberment removed until A3 real gore system)
@@ -1872,19 +1877,19 @@ bool FAshenPillar3MonstersAndRivalsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Pillar 3 Forma mesh exists: %s"), Pkg), FPackageName::DoesPackageExist(Pkg));
 	}
 
-	// 3. Verify Pillar 3 Parry-Window Glint Tell activates cleanly during enemy Windup hold
+	// 3. Verify honest parry-tell timing window activates cleanly during enemy Windup (parry glint VFX removed in A2)
 	RivalKnight->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::Overhead);
 	bool bSawParryTell = false;
 	for (int32 i = 0; i < 30; ++i)
 	{
 		WorldWrapper.TickTestWorld(0.03f);
-		if (RivalKnight->IsParryTellActive())
+		if (RivalKnight->GetCombatComponent()->IsInParryableTell())
 		{
 			bSawParryTell = true;
 			break;
 		}
 	}
-	TestTrue(TEXT("Enemy Windup triggers readable Pillar 3 Parry Glint Tell"), bSawParryTell);
+	TestTrue(TEXT("Enemy Windup triggers honest IsInParryableTell() timing window"), bSawParryTell);
 
 	// 4. Verify Rival Pyromancer telegraphed Ember Bolt cast launches & completes cleanly
 	TestTrue(TEXT("Rival Pyromancer initiates telegraphed Ember Cast"), RivalPyro->TriggerRivalEmberCast(Knight));
@@ -1901,10 +1906,10 @@ bool FAshenPillar3MonstersAndRivalsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Rival Pyromancer finishes Ember Cast cleanly"), bFinishedCast);
 
-	// 5. Verify all 7 new Pillar 3 MetaSounds & 2 new Niagara systems exist and load
+	// 5. Verify remaining Pillar 3 MetaSounds & Niagara systems exist (ParryGlint assets deleted in A2)
 	const TCHAR* Pillar3MS[] = {
 		TEXT("MS_Ashen_HoundSnarl"), TEXT("MS_Ashen_HoundBite"), TEXT("MS_Ashen_TrollRoar"),
-		TEXT("MS_Ashen_TrollSlam"), TEXT("MS_Ashen_GuardianToll"), TEXT("MS_Ashen_ParryGlint"),
+		TEXT("MS_Ashen_TrollSlam"), TEXT("MS_Ashen_GuardianToll"),
 		TEXT("MS_Ashen_SoulShardAbsorb")
 	};
 	for (const TCHAR* Name : Pillar3MS)
@@ -1912,12 +1917,11 @@ bool FAshenPillar3MonstersAndRivalsTest::RunTest(const FString& Parameters)
 		const FString Pkg = FString::Printf(TEXT("/Game/Audio/MetaSounds/%s"), Name);
 		TestTrue(FString::Printf(TEXT("Pillar 3 MetaSound exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
 	}
-	const TCHAR* Pillar3NS[] = { TEXT("NS_Ashen_ParryTell_Glint"), TEXT("NS_Ashen_SoulShard_Burst") };
-	for (const TCHAR* Name : Pillar3NS)
-	{
-		const FString Pkg = FString::Printf(TEXT("/Game/Art/VFX/%s"), Name);
-		TestTrue(FString::Printf(TEXT("Pillar 3 Niagara exists: %s"), *Pkg), FPackageName::DoesPackageExist(Pkg));
-	}
+	TestTrue(TEXT("Pillar 3 Niagara exists: NS_Ashen_SoulShard_Burst"), FPackageName::DoesPackageExist(TEXT("/Game/Art/VFX/NS_Ashen_SoulShard_Burst")));
+	const FString DeletedGlintVfx = FString(TEXT("/Game/Art/VFX/")) + TEXT("NS_Ashen_ParryTell_Glint");
+	const FString DeletedGlintSfx = FString(TEXT("/Game/Audio/MetaSounds/")) + TEXT("MS_Ashen_ParryGlint");
+	TestFalse(TEXT("Obsolete NS_Ashen_ParryTell_Glint deleted in A2"), FPackageName::DoesPackageExist(DeletedGlintVfx));
+	TestFalse(TEXT("Obsolete MS_Ashen_ParryGlint deleted in A2"), FPackageName::DoesPackageExist(DeletedGlintSfx));
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -2307,16 +2311,12 @@ bool FAshenJohnStep2LocomotionAndHandPosesTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("1P sharp yaw rotation triggers Turn-In-Place footwork"), John->IsTurningInPlace());
 	TestTrue(TEXT("BodyRootYawOffset resists instant turntable spin"), FMath::Abs(John->GetBodyRootYawOffset()) > 20.f);
 
-	// Verify Rival Knight has its sword visible + free off-hand (shield removed 2026-12-06) + retargeted SK_Ashen_MetaHuman clips
+	// Verify Rival Knight has its sword visible + native A2 ABP_Ashen_Enemy3P AnimBP on SK_Ashen_MetaHuman
 	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
 	TestTrue(TEXT("Rival Knight weapon visible in Step 2"), Rival->GetWeaponMeshComp() && Rival->GetWeaponMeshComp()->IsVisible());
-	UAshenAnimInstance* RivalAnim = Cast<UAshenAnimInstance>(Rival->GetMesh() ? Rival->GetMesh()->GetAnimInstance() : nullptr);
-	TestNotNull(TEXT("Rival has UAshenAnimInstance"), RivalAnim);
-	if (RivalAnim)
-	{
-		TestEqual(TEXT("Rival left hand uses OffhandReady"), RivalAnim->GetLeftHandPose(), EAshenHandPose::OffhandReady);
-		TestEqual(TEXT("Rival right hand uses SwordGrip"), RivalAnim->GetRightHandPose(), EAshenHandPose::SwordGrip);
-	}
+	TestTrue(TEXT("Rival Knight uses native ABP_Ashen_Enemy3P"), Rival->IsUsingEnemyAnimBP());
+	UAshenEnemyAnimInstance* RivalAnim = Rival->GetEnemy3PAnimInstance();
+	TestNotNull(TEXT("Rival has UAshenEnemyAnimInstance"), RivalAnim);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -3041,6 +3041,156 @@ bool FAshenFoundationsAudioVFXDataAssetAndTrailTest::RunTest(const FString& Para
 				Player->GetFirstPersonBladeTrail()->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
 		}
 	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenEnemyAnimFoundationTest,
+	"AshenCombat.EnemyAnim.MontageNotifiesWarpAndReplication",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Created test world"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(FVector(0.f, 0.f, 96.f), FRotator::ZeroRotator);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(FVector(260.f, 0.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	AAshenTrainingDummy* Dummy = World->SpawnActor<AAshenTrainingDummy>(FVector(0.f, 400.f, 96.f), FRotator(0.f, -90.f, 0.f));
+	WorldWrapper.BeginPlayInTestWorld();
+	WorldWrapper.TickTestWorld(0.05f);
+
+	TestNotNull(TEXT("Player spawned"), Player);
+	TestNotNull(TEXT("Enemy spawned"), Enemy);
+	TestNotNull(TEXT("TrainingDummy spawned"), Dummy);
+	if (!Player || !Enemy || !Dummy)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 1. Verify native AnimBP + UAshenEnemyAnimInstance + RootMotionMode split (enemies warp/RM, dummies stay rooted)
+	TestTrue(TEXT("Humanoid enemy runs native ABP_Ashen_Enemy3P"), Enemy->IsUsingEnemyAnimBP());
+	UAshenEnemyAnimInstance* EnemyAnim = Enemy->GetEnemy3PAnimInstance();
+	TestNotNull(TEXT("Enemy has live UAshenEnemyAnimInstance"), EnemyAnim);
+	if (EnemyAnim)
+	{
+		TestEqual(TEXT("Enemy uses RootMotionFromMontagesOnly"), EnemyAnim->RootMotionMode.GetValue(), ERootMotionMode::RootMotionFromMontagesOnly);
+	}
+	TestTrue(TEXT("Enemy CombatComponent disables LaunchCharacter lunge in favor of montage root motion"),
+		Enemy->GetCombatComponent()->IsUsingMontageRootMotion());
+
+	// Grounded idle pose sanity check (prevents pelvis-at-Z=0 floor-sink retarget regressions!)
+	if (USkeletalMeshComponent* EMesh = Enemy->GetMesh())
+	{
+		const float MeshBaseZ = EMesh->GetComponentLocation().Z;
+		const float PelvisRelZ = EMesh->GetBoneLocation(TEXT("pelvis")).Z - MeshBaseZ;
+		const float HeadRelZ = EMesh->GetBoneLocation(TEXT("head")).Z - MeshBaseZ;
+		TestTrue(FString::Printf(TEXT("Enemy idle pelvis stands grounded above floor (PelvisRelZ=%.1f cm >= 55.0)"), PelvisRelZ), PelvisRelZ >= 55.f);
+		TestTrue(FString::Printf(TEXT("Enemy idle head stands at full human height (HeadRelZ=%.1f cm >= 120.0)"), HeadRelZ), HeadRelZ >= 120.f);
+	}
+
+	TestTrue(TEXT("TrainingDummy runs native ABP_Ashen_Enemy3P"), Dummy->IsUsingEnemyAnimBP());
+	UAshenEnemyAnimInstance* DummyAnim = Dummy->GetEnemy3PAnimInstance();
+	TestNotNull(TEXT("TrainingDummy has live UAshenEnemyAnimInstance"), DummyAnim);
+	if (DummyAnim)
+	{
+		TestEqual(TEXT("TrainingDummy ignores root motion so it stays rooted on station pad"),
+			DummyAnim->RootMotionMode.GetValue(), ERootMotionMode::IgnoreRootMotion);
+	}
+
+	// 2. Verify all 4 core attack montages carry valid UAshenANS_AttackPhaseWindow + Windup MotionWarping
+	//    and serve as the single source of truth for enemy weapon Active/Recovery timings
+	const UWeaponDataAsset* EnemyWeapon = Enemy->GetCombatComponent()->GetEquippedWeapon();
+	TestNotNull(TEXT("Enemy has duplicated weapon profile"), EnemyWeapon);
+	const EAshenAttackVector Vectors[] = {
+		EAshenAttackVector::SlashRight,
+		EAshenAttackVector::SlashLeft,
+		EAshenAttackVector::Overhead,
+		EAshenAttackVector::Thrust
+	};
+	const float WaveSpeedScale = Enemy->HasWaveConfig() ? FMath::Clamp(Enemy->GetWaveConfig().AttackSpeedScale, 0.5f, 2.0f) : 1.0f;
+	for (EAshenAttackVector Vec : Vectors)
+	{
+		UAnimMontage* M = Enemy->GetAttackMontageForVector(Vec);
+		TestNotNull(FString::Printf(TEXT("Attack montage loaded for vector %d"), static_cast<int32>(Vec)), M);
+		const FAshenMontagePhaseTimings* T = Enemy->GetAttackMontageTimings(Vec);
+		TestNotNull(FString::Printf(TEXT("Extracted phase timings exist for vector %d"), static_cast<int32>(Vec)), T);
+		if (T && EnemyWeapon)
+		{
+			TestTrue(TEXT("Montage phase timings valid"), T->bValid);
+			TestTrue(TEXT("Attack montage carries Windup-only MotionWarping notify"), T->bHasMotionWarpWindup);
+			const FAshenAttackProfile& Prof = EnemyWeapon->GetAttackProfile(Vec);
+			const float ExpectedActive = FMath::Max(0.08f, T->GetActiveDuration() / WaveSpeedScale);
+			const float ExpectedRecovery = FMath::Max(0.12f, T->GetRecoveryDuration() / WaveSpeedScale);
+			TestTrue(FString::Printf(TEXT("Weapon ActiveTime (%.3f) matches montage authored Active window / scale (%.3f)"), Prof.ActiveTime, ExpectedActive),
+				FMath::IsNearlyEqual(Prof.ActiveTime, ExpectedActive, 0.002f));
+			TestTrue(FString::Printf(TEXT("Weapon RecoveryTime (%.3f) matches montage authored Recovery window / scale (%.3f)"), Prof.RecoveryTime, ExpectedRecovery),
+				FMath::IsNearlyEqual(Prof.RecoveryTime, ExpectedRecovery, 0.002f));
+		}
+	}
+
+	// 3. Verify montage-to-phase-clock sync (<= 1 frame = 16.7ms drift at Windup->Active boundary),
+	//    Windup-only MotionWarping target (cleared at Active), and replicated attack state updates
+	Enemy->GetCombatComponent()->CombatTargetActor = Player;
+	const uint8 SeqBefore = Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId;
+	Enemy->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
+
+	const FAshenMontagePhaseTimings* SlashTimings = Enemy->GetAttackMontageTimings(EAshenAttackVector::SlashRight);
+	UAnimMontage* SlashMontage = Enemy->GetAttackMontageForVector(EAshenAttackVector::SlashRight);
+	TestEqual(TEXT("ReplicatedAttackState enters Windup"), Enemy->GetCombatComponent()->GetReplicatedAttackState().Phase, EAshenCombatPhase::Windup);
+	TestEqual(TEXT("ReplicatedAttackState records SlashRight"), Enemy->GetCombatComponent()->GetReplicatedAttackState().AttackVector, EAshenAttackVector::SlashRight);
+	TestNotEqual(TEXT("ReplicatedAttackState increments SequenceId on Windup"), Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId, SeqBefore);
+
+	bool bSawWarpInWindup = false;
+	bool bReachedActive = false;
+	bool bWarpClearedAtActive = false;
+	float ActiveBoundaryDriftSec = 999.f;
+	const uint8 SeqAtWindup = Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId;
+	bool bSawActiveSeqIncrement = false;
+
+	const float StepDt = 1.0f / 60.0f;
+	for (int32 TickIdx = 0; TickIdx < 120; ++TickIdx)
+	{
+		if (Enemy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup && Enemy->GetMotionWarpingComponent())
+		{
+			if (Enemy->GetMotionWarpingComponent()->FindWarpTarget(FName(TEXT("AttackTarget"))) != nullptr)
+			{
+				bSawWarpInWindup = true;
+			}
+		}
+
+		WorldWrapper.TickTestWorld(StepDt);
+
+		if (!bReachedActive && Enemy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Active)
+		{
+			bReachedActive = true;
+			bWarpClearedAtActive = (Enemy->GetMotionWarpingComponent() == nullptr)
+				|| (Enemy->GetMotionWarpingComponent()->FindWarpTarget(FName(TEXT("AttackTarget"))) == nullptr);
+			bSawActiveSeqIncrement = (Enemy->GetCombatComponent()->GetReplicatedAttackState().Phase == EAshenCombatPhase::Active)
+				&& (Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId != SeqAtWindup);
+
+			if (EnemyAnim && SlashMontage && SlashTimings)
+			{
+				const float MontagePos = EnemyAnim->GetEnemyMontagePosition(SlashMontage);
+				ActiveBoundaryDriftSec = FMath::Abs(MontagePos - SlashTimings->ActiveStartSec);
+			}
+			break;
+		}
+	}
+
+	TestTrue(TEXT("MotionWarping sets AttackTarget warp target during Windup"), bSawWarpInWindup);
+	TestTrue(TEXT("Enemy attack transitions cleanly from Windup to Active"), bReachedActive);
+	TestTrue(TEXT("MotionWarping removes AttackTarget at Active start so sidesteps stay honest"), bWarpClearedAtActive);
+	TestTrue(TEXT("ReplicatedAttackState transitions to Active with new SequenceId"), bSawActiveSeqIncrement);
+	TestTrue(FString::Printf(TEXT("Montage cursor matches ActiveStartSec within <= 1 frame (drift=%.4fs)"), ActiveBoundaryDriftSec),
+		ActiveBoundaryDriftSec <= 0.0175f);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
