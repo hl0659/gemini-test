@@ -51,6 +51,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetMesh()->SetCastShadow(true);
+	GetMesh()->bReceivesDecals = false;
 
 	auto MakeModularSlot = [this](const TCHAR* SlotName) -> TObjectPtr<USkeletalMeshComponent>
 	{
@@ -58,6 +59,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 		Comp->SetupAttachment(GetMesh());
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Comp->SetCastShadow(true);
+		Comp->bReceivesDecals = false;
 		Comp->SetVisibility(false);
 		return Comp;
 	};
@@ -72,11 +74,13 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	WeaponMeshComp->SetupAttachment(GetMesh());
 	WeaponMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComp->SetCastShadow(true);
+	WeaponMeshComp->bReceivesDecals = false;
 
 	HeadAccessoryMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadAccessoryMeshComp"));
 	HeadAccessoryMeshComp->SetupAttachment(GetMesh());
 	HeadAccessoryMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeadAccessoryMeshComp->SetCastShadow(true);
+	HeadAccessoryMeshComp->bReceivesDecals = false;
 	HeadAccessoryMeshComp->SetVisibility(false);
 
 	PyroCastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PyroCastLight"));
@@ -162,13 +166,32 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		return;
 	}
 
-	UWeaponDataAsset* EnemyWeapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon);
-	if (!EnemyWeapon)
+	UWeaponDataAsset* SrcWeapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon);
+	if (!SrcWeapon)
 	{
-		EnemyWeapon = NewObject<UWeaponDataAsset>(this, TEXT("EnemySwordsmanWeapon"));
+		SrcWeapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	}
+	UWeaponDataAsset* EnemyWeapon = nullptr;
+	if (SrcWeapon && SrcWeapon->GetOuter() == this)
+	{
+		// Already an enemy-owned runtime copy — safe to re-tune in place.
+		EnemyWeapon = SrcWeapon;
+	}
+	else if (SrcWeapon)
+	{
+		// Never mutate a shared on-disk WeaponDataAsset (e.g. DA_Weapon_ArmingSword) in place!
+		EnemyWeapon = DuplicateObject<UWeaponDataAsset>(SrcWeapon, this, MakeUniqueObjectName(this, UWeaponDataAsset::StaticClass(), TEXT("EnemySwordsmanWeapon")));
+	}
+	else
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::SetupEnemyWeaponProfiles: Failed to load base weapon DataAsset '%s'."),
+			UWeaponDataAsset::DefaultArmingSwordAssetPath);
+		return;
 	}
 
 	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword"));
+	EnemyWeapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")));
+	EnemyWeapon->BladeLengthCm = 92.f;
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
 	// Reset to canonical 60 FPS exact-length Pillar 3 baseline profiles (deliberate parry-readable windup holds!)
@@ -229,7 +252,7 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		EnemyWeapon->ThrustProfile.ReachCm = 170.f;
 	}
 
-	CombatComponent->EquippedWeapon = EnemyWeapon;
+	CombatComponent->SetEquippedWeapon(EnemyWeapon);
 }
 
 bool AAshenEnemyCharacter::SetupModularSlot(USkeletalMeshComponent* SlotComp, const TCHAR* PackagePath, const TCHAR* ObjectPath)
@@ -370,6 +393,12 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		HelmMeshComp->SetVisibility(ActiveWaveConfig.bShowHelm);
 	}
+	if (CombatComponent)
+	{
+		// Training dummies wear cloth starter gambeson (flesh/cloth impacts, NOT metal clang!); armored knights/helms trigger metal HitArmor!
+		CombatComponent->bHasMetalHelm = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
+		CombatComponent->bHasMetalArmor = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
+	}
 
 	if (WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
 	{
@@ -459,15 +488,6 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	else if (FPackageName::DoesPackageExist(TEXT("/Game/Audio/Combat/SFX_Combat_ParryGlint")))
 	{
 		ParryGlintSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Combat_ParryGlint.SFX_Combat_ParryGlint"));
-	}
-
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Dismemberment/SM_Enemy_SeveredHelm_01")))
-	{
-		SeveredHelmMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Dismemberment/SM_Enemy_SeveredHelm_01.SM_Enemy_SeveredHelm_01"));
-	}
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Dismemberment/SM_Enemy_SeveredArmR_01")))
-	{
-		SeveredArmRMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Dismemberment/SM_Enemy_SeveredArmR_01.SM_Enemy_SeveredArmR_01"));
 	}
 }
 
@@ -1597,7 +1617,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 
 	if (Outcome == EAshenHitOutcome::LethalHit)
 	{
-		TriggerLethalRagdollAndDismember(HitInfo);
+		TriggerLethalRagdoll(HitInfo);
 		return;
 	}
 
@@ -1661,7 +1681,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 	}
 }
 
-void AAshenEnemyCharacter::TriggerLethalRagdollAndDismember(const FAshenMeleeHitInfo& HitInfo)
+void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)
 {
 	if (bIsDefeated)
 	{
@@ -1672,7 +1692,6 @@ void AAshenEnemyCharacter::TriggerLethalRagdollAndDismember(const FAshenMeleeHit
 	KnockdownElapsed = 0.f;
 	RecoveryElapsed = 0.f;
 
-	// Step 1: Stop AI movement, disable movement & capsule collision, and capture transforms BEFORE altering bones/physics
 	if (AController* Ctrl = GetController())
 	{
 		Ctrl->StopMovement();
@@ -1680,140 +1699,16 @@ void AAshenEnemyCharacter::TriggerLethalRagdollAndDismember(const FAshenMeleeHit
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	const bool bEligibleDismember = HitInfo.bIsHeavy
-		|| HitInfo.AttackVector == EAshenAttackVector::Overhead
-		|| HitInfo.BaseDamage >= 36.f;
-
 	const FVector KillImpulseDir = (HitInfo.SwingDirection.GetSafeNormal() + FVector(0.f, 0.f, 0.32f)).GetSafeNormal();
-
-	FName SeveredBone = NAME_None;
-	FTransform SeveredXform = GetActorTransform();
-	UStaticMesh* ChunkMesh = nullptr;
-	FVector ChunkImpulse = FVector::ZeroVector;
-	bool bDidDecapitate = false;
-
-	if (bEligibleDismember && GetMesh())
-	{
-		const bool bPreferHead = (HitInfo.AttackVector == EAshenAttackVector::Overhead)
-			|| (HitInfo.HitBoneName == TEXT("head"))
-			|| (HitInfo.HitBoneName == TEXT("mixamorig:Head"))
-			|| (HitInfo.HitLocation.Z >= GetActorLocation().Z + 38.f)
-			|| (HitInfo.HitBoneName != TEXT("lowerarm_r") && HitInfo.HitBoneName != TEXT("mixamorig:RightForeArm") && FMath::RandBool());
-
-		auto LoadChunk = [](const TCHAR* Pkg, const TCHAR* Obj) -> UStaticMesh*
-		{
-			return FPackageName::DoesPackageExist(Pkg) ? LoadObject<UStaticMesh>(nullptr, Obj) : nullptr;
-		};
-
-		if (EnemyRole == EAshenEnemyRole::HeavyBrute)
-		{
-			if (bPreferHead && GetMesh()->GetBoneIndex(TEXT("mixamorig:Head")) != INDEX_NONE)
-			{
-				bDidDecapitate = true;
-				SeveredBone = TEXT("mixamorig:Head");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = LoadChunk(TEXT("/Game/Art/Meshes/Dismemberment/SM_HighlandTroll_SeveredHead"),
-					TEXT("/Game/Art/Meshes/Dismemberment/SM_HighlandTroll_SeveredHead.SM_HighlandTroll_SeveredHead"));
-				ChunkImpulse = KillImpulseDir * 440.f + FVector(0.f, 0.f, 260.f);
-			}
-			else if (GetMesh()->GetBoneIndex(TEXT("mixamorig:RightForeArm")) != INDEX_NONE)
-			{
-				SeveredBone = TEXT("mixamorig:RightForeArm");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = LoadChunk(TEXT("/Game/Art/Meshes/Dismemberment/SM_HighlandTroll_SeveredArmR"),
-					TEXT("/Game/Art/Meshes/Dismemberment/SM_HighlandTroll_SeveredArmR.SM_HighlandTroll_SeveredArmR"));
-				ChunkImpulse = KillImpulseDir * 390.f + FVector(0.f, 0.f, 210.f);
-			}
-		}
-		else if (EnemyRole == EAshenEnemyRole::PackSwarmer)
-		{
-			if (bPreferHead && GetMesh()->GetBoneIndex(TEXT("neck2")) != INDEX_NONE)
-			{
-				bDidDecapitate = true;
-				SeveredBone = TEXT("neck2");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = LoadChunk(TEXT("/Game/Art/Meshes/Dismemberment/SM_AshHound_SeveredHead"),
-					TEXT("/Game/Art/Meshes/Dismemberment/SM_AshHound_SeveredHead.SM_AshHound_SeveredHead"));
-				ChunkImpulse = KillImpulseDir * 420.f + FVector(0.f, 0.f, 240.f);
-			}
-			else if (GetMesh()->GetBoneIndex(TEXT("tail2")) != INDEX_NONE)
-			{
-				SeveredBone = TEXT("tail2");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = LoadChunk(TEXT("/Game/Art/Meshes/Dismemberment/SM_AshHound_SeveredTail"),
-					TEXT("/Game/Art/Meshes/Dismemberment/SM_AshHound_SeveredTail.SM_AshHound_SeveredTail"));
-				ChunkImpulse = KillImpulseDir * 360.f + FVector(0.f, 0.f, 190.f);
-			}
-		}
-
-		// Humanoid Rival / fallback bone severing
-		if (SeveredBone == NAME_None)
-		{
-			if (bPreferHead && GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
-			{
-				bDidDecapitate = true;
-				SeveredBone = TEXT("head");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = SeveredHelmMesh;
-				ChunkImpulse = KillImpulseDir * 440.f + FVector(0.f, 0.f, 260.f);
-			}
-			else if (GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-			{
-				SeveredBone = TEXT("lowerarm_r");
-				SeveredXform = GetMesh()->GetBoneTransform(SeveredBone);
-				ChunkMesh = SeveredArmRMesh;
-				ChunkImpulse = KillImpulseDir * 390.f + FVector(0.f, 0.f, 210.f);
-			}
-		}
-	}
-
-	// Step 2: Drop the sword as a physical clattering steel props
-	if (WeaponMeshComp && WeaponMeshComp->GetStaticMesh())
-	{
-		const FTransform SwordXform = WeaponMeshComp->GetComponentTransform();
-		WeaponMeshComp->SetVisibility(false);
-		SpawnSeveredPhysicsChunk(WeaponMeshComp->GetStaticMesh(), SwordXform, KillImpulseDir * 240.f + FVector(0.f, 0.f, 160.f));
-	}
 
 	if (GetMesh())
 	{
-		// Step 3: Activate ragdoll physics FIRST before terminating/breaking severed bone physics
 		GetMesh()->bPauseAnims = false;
 		GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		GetMesh()->SetAllBodiesSimulatePhysics(true);
 		GetMesh()->SetSimulatePhysics(true);
 		GetMesh()->WakeAllRigidBodies();
-
-		// Step 4: Sever constraint, terminate bodies below severed bone, hide bone (PBO_None), hide helm slot on decapitation, spawn single chunk
-		if (SeveredBone != NAME_None)
-		{
-			LastSeveredBone = SeveredBone;
-			GetMesh()->BreakConstraint(FVector::ZeroVector, SeveredXform.GetLocation(), SeveredBone);
-			GetMesh()->TermBodiesBelow(SeveredBone);
-			GetMesh()->UpdateMeshForBrokenConstraints();
-			GetMesh()->HideBoneByName(SeveredBone, PBO_None);
-
-			if (bDidDecapitate && HelmMeshComp && HelmMeshComp->GetSkeletalMeshAsset())
-			{
-				HelmMeshComp->SetVisibility(false);
-			}
-			if (ChunkMesh)
-			{
-				SpawnSeveredPhysicsChunk(ChunkMesh, SeveredXform, ChunkImpulse);
-			}
-		}
-
-		// Step 5: Flush bone visibility immediately to render buffers & apply torso impulse
-		GetMesh()->RefreshBoneTransforms(nullptr);
-		GetMesh()->MarkRenderDynamicDataDirty();
-		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
-		{
-			if (Slot && Slot->GetSkeletalMeshAsset())
-			{
-				Slot->MarkRenderDynamicDataDirty();
-			}
-		}
 
 		const FName TargetBone = (GetMesh()->GetBoneIndex(TEXT("spine_02")) != INDEX_NONE) ? FName(TEXT("spine_02")) : NAME_None;
 		GetMesh()->AddImpulse(KillImpulseDir * 520.f, TargetBone, true);
@@ -1822,66 +1717,14 @@ void AAshenEnemyCharacter::TriggerLethalRagdollAndDismember(const FAshenMeleeHit
 	OnEnemyDefeated.Broadcast(this);
 }
 
-void AAshenEnemyCharacter::SpawnSeveredPhysicsChunk(UStaticMesh* ChunkMesh, const FTransform& WorldXform, const FVector& Impulse)
-{
-	if (!ChunkMesh || !GetWorld())
-	{
-		return;
-	}
-
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AStaticMeshActor* Chunk = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), WorldXform, Params);
-	if (!Chunk)
-	{
-		return;
-	}
-
-	Chunk->SetMobility(EComponentMobility::Movable);
-	if (UStaticMeshComponent* SMC = Chunk->GetStaticMeshComponent())
-	{
-		SMC->SetStaticMesh(ChunkMesh);
-		SMC->SetCollisionProfileName(TEXT("PhysicsActor"));
-		SMC->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		SMC->SetSimulatePhysics(true);
-		SMC->AddImpulse(Impulse, NAME_None, true);
-		SMC->AddAngularImpulseInDegrees(FVector(FMath::RandRange(-420.f, 420.f), FMath::RandRange(-420.f, 420.f), FMath::RandRange(-360.f, 360.f)), NAME_None, true);
-	}
-	Chunk->SetLifeSpan(25.f);
-	SpawnedDebrisActors.Add(Chunk);
-}
-
-int32 AAshenEnemyCharacter::GetSpawnedDebrisCount() const
-{
-	int32 Count = 0;
-	for (const TWeakObjectPtr<AActor>& Debris : SpawnedDebrisActors)
-	{
-		if (Debris.IsValid())
-		{
-			Count++;
-		}
-	}
-	return Count;
-}
-
 void AAshenEnemyCharacter::RespawnForNewDuel()
 {
-	for (TWeakObjectPtr<AActor>& Debris : SpawnedDebrisActors)
-	{
-		if (Debris.IsValid())
-		{
-			Debris->Destroy();
-		}
-	}
-	SpawnedDebrisActors.Reset();
-
 	bIsDefeated = false;
 	bPlayingLocomotionWalk = false;
 	KnockdownState = EAshenKnockdownState::Standing;
 	KnockdownElapsed = 0.f;
 	RecoveryElapsed = 0.f;
 	FlinchTimer = 0.f;
-	LastSeveredBone = NAME_None;
 
 	if (GetMesh())
 	{
@@ -1894,13 +1737,6 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, RoleMeshBaseZ), FRotator(0.f, RoleMeshBaseYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-		for (const TCHAR* BName : { TEXT("head"), TEXT("lowerarm_r"), TEXT("mixamorig:Head"), TEXT("mixamorig:RightForeArm"), TEXT("neck2"), TEXT("tail2") })
-		{
-			if (GetMesh()->GetBoneIndex(BName) != INDEX_NONE)
-			{
-				GetMesh()->UnHideBoneByName(BName);
-			}
-		}
 		GetMesh()->RecreatePhysicsState();
 		GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
 	}

@@ -1,21 +1,26 @@
 """
 Ashen Spire — Build Watertight Closed Clip Hulls for UE 5.9 Mutable ClipWithMesh
 --------------------------------------------------------------------------------
-Generates 4 guaranteed-closed, zero-hole, watertight manifold meshes in exact
+Generates guaranteed-closed, zero-hole, watertight manifold meshes in exact
 1:1 cm space matching 6'4" John (MHC_JohnAshenSpire_Body.fbx):
-  - SM_ClipHull_Chest.fbx   (torso below collar + upperarm/elbow/forearm -> zero arm/chest poke-through!)
-  - SM_ClipHull_Pants.fbx   (pelvis + thighs + calves -> zero leg poke-through!)
-  - SM_ClipHull_Boots.fbx   (feet + toes + ankles + lower calf -> clips BaseSkin toes AND LowerLegs trouser tuck!)
-  - SM_ClipHull_Gloves.fbx  (hands + fingers + wrists -> zero hand/wrist poke-through!)
+  - SM_ClipHull_Chest.fbx      (torso below collar + upperarm/elbow/forearm -> zero arm/chest poke-through!)
+  - SM_ClipHull_Pants.fbx      (pelvis + thighs + calves -> zero leg poke-through!)
+  - SM_ClipHull_Boots.fbx      (feet + toes + ankles + lower calf -> clips BaseSkin toes AND LowerLegs trouser tuck!)
+  - SM_ClipHull_Gloves.fbx     (hands + fingers + wrists -> zero hand/wrist poke-through!)
+  - SM_ClipHull_1PBodyMask.fbx (head + neck + clavicle + torso + pelvis + legs + feet -> clips everything off Arms1P except arms/sleeves/hands!)
 """
 import os
+import sys
 import bpy
 import bmesh
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
-BODY_FBX = os.path.join(_REPO, "ArtSource", "Characters", "JohnAshenSpire", "MHC_JohnAshenSpire_Body.fbx")
-OUT_DIR  = os.path.join(_REPO, "ArtSource", "Mutable", "ClipHulls")
+BODY_FBX     = os.path.join(_REPO, "ArtSource", "Characters", "JohnAshenSpire", "MHC_JohnAshenSpire_Body.fbx")
+GAMBESON_FBX = os.path.join(_REPO, "ArtSource", "Meshy", "starter_gambeson_v1", "SKM_Gear_Meshy_Gambeson_John.fbx")
+GLOVES_FBX   = os.path.join(_REPO, "ArtSource", "Gear", "Starter", "SKM_Gear_Starter_Gloves_John.fbx")
+OUT_DIR      = os.path.join(_REPO, "ArtSource", "Mutable", "ClipHulls")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
@@ -35,6 +40,81 @@ def build_watertight_hull_from_verts(name, points_cm, voxel_cm=1.6, inflate_cm=2
     # Create point-cloud metamesh via small icospheres at sampled points, then voxel-remesh!
     # Wait: even cleaner and faster — build a mesh of spheres (1 per ~4th vert) or copy source faces!
     pass
+
+
+def build_1p_body_mask_hull(name, arm_obj, arm_inv):
+    """
+    Build a clean, ultra-lightweight, 100% watertight solid stepped prism in John's 1:1 cm space that
+    encloses Head + Neck + Collar + Torso + Skirt + Pelvis + Legs + Feet (including bulky chest armor)
+    while leaving A-pose upper-arm sleeves below deltoid, forearms, wrists, and hands 100% outside.
+    """
+    ua_l_m = bone_world_pos(arm_obj, "upperarm_l")
+    ua_r_m = bone_world_pos(arm_obj, "upperarm_r")
+    if ua_l_m is None or ua_r_m is None:
+        raise RuntimeError("SM_ClipHull_1PBodyMask: missing required upperarm_l/upperarm_r bone on John armature")
+    ua_l_cm = arm_inv @ ua_l_m
+    ua_r_cm = arm_inv @ ua_r_m
+    shoulder_x_cm = 0.5 * (abs(ua_l_cm.x) + abs(ua_r_cm.x))
+    shoulder_z_cm = 0.5 * (ua_l_cm.z + ua_r_cm.z)
+
+    # Cut cleanly ~7.5 cm lateral of the shoulder joint (upper deltoid) so even coarse Gambeson triangles straddling
+    # the cut plane stay outside |x| >= 25 cm (zero floating shoulder-cap hooks), while leaving elbows (|x| ~ 42 cm),
+    # forearms, wrists, gauntlets, and hands 100% untouched.
+    x_upper = shoulder_x_cm + 7.5   # ~31.2 cm half-width across deltoid/head/collar
+    x_lower = 31.5                  # ~31.5 cm half-width for chest/skirt/pelvis/legs
+    y_half  = 34.0                  # +/-34 cm front/back swallows any bulky gambeson/breastplate/collar/feet
+    z_bot   = -15.0                 # below soles
+    z_armpit = shoulder_z_cm - 18.0 # ~130 cm, cleanly below armpit seam
+    z_sh_lo  = shoulder_z_cm - 10.0 # ~138 cm, smooth bevel up to shoulder cut width
+    z_top    = 215.0                # well above 6'4" head + any raised collar/hood
+
+    rings = [
+        (z_bot,    x_lower, y_half),
+        (z_armpit, x_lower, y_half),
+        (z_sh_lo,  x_upper, y_half),
+        (z_top,    x_upper, y_half),
+    ]
+
+    bm = bmesh.new()
+    ring_verts = []
+    for z, hx, hy in rings:
+        v0 = bm.verts.new(Vector((-hx, -hy, z)))
+        v1 = bm.verts.new(Vector((+hx, -hy, z)))
+        v2 = bm.verts.new(Vector((+hx, +hy, z)))
+        v3 = bm.verts.new(Vector((-hx, +hy, z)))
+        ring_verts.append((v0, v1, v2, v3))
+
+    # Bottom cap (outward normal -Z)
+    bm.faces.new((ring_verts[0][0], ring_verts[0][3], ring_verts[0][2], ring_verts[0][1]))
+    # Side walls
+    for r in range(len(ring_verts) - 1):
+        a = ring_verts[r]
+        b = ring_verts[r + 1]
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    # Top cap (outward normal +Z)
+    bm.faces.new((ring_verts[-1][0], ring_verts[-1][1], ring_verts[-1][2], ring_verts[-1][3]))
+
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+
+    open_edges = sum(1 for e in bm.edges if len(e.link_faces) != 2)
+    tri_count = len(bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    print(
+        f"CLIP_HULL {name}: tris={tri_count} non_manifold_edges={open_edges} "
+        f"x_upper=+/-{x_upper:.1f} x_lower=+/-{x_lower:.1f} y=+/-{y_half:.1f} z=[{z_bot:.1f}, {z_top:.1f}]cm",
+        flush=True,
+    )
+    return obj
 
 
 def build_hull_from_source_faces(name, src_mesh_obj, arm_inv, keep_vert_fn, inflate_cm=1.8, voxel_cm=1.6):
@@ -234,9 +314,111 @@ def main():
         ("SM_ClipHull_Gloves",          is_gloves,           0.9, 1.0),
     ]
 
+    only_arg = None
+    if "--only" in sys.argv:
+        idx = sys.argv.index("--only")
+        if idx + 1 < len(sys.argv):
+            only_arg = sys.argv[idx + 1]
+
+    built_objs = {}
     for name, fn, infl, vox in specs:
+        if only_arg and name != only_arg:
+            continue
         hull = build_hull_from_source_faces(name, mesh_obj, arm_inv, fn, inflate_cm=infl, voxel_cm=vox)
         export_hull_fbx(hull, os.path.join(OUT_DIR, f"{name}.fbx"))
+        built_objs[name] = hull
+
+    if not only_arg or only_arg == "SM_ClipHull_1PBodyMask":
+        hull = build_1p_body_mask_hull("SM_ClipHull_1PBodyMask", arm_obj, arm_inv)
+        export_hull_fbx(hull, os.path.join(OUT_DIR, "SM_ClipHull_1PBodyMask.fbx"))
+        built_objs["SM_ClipHull_1PBodyMask"] = hull
+
+    if only_arg and only_arg not in built_objs:
+        valid = [s[0] for s in specs] + ["SM_ClipHull_1PBodyMask"]
+        raise RuntimeError(f"--only '{only_arg}' matched no clip hull spec (valid: {valid})")
+
+    # Strict geometric verification for SM_ClipHull_1PBodyMask against BaseBody + Gambeson + Gloves
+    if "SM_ClipHull_1PBodyMask" in built_objs:
+        hull_obj = built_objs["SM_ClipHull_1PBodyMask"]
+        chk_bm = bmesh.new()
+        chk_bm.from_mesh(hull_obj.data)
+        open_e = sum(1 for e in chk_bm.edges if len(e.link_faces) != 2)
+        bvh = BVHTree.FromBMesh(chk_bm)
+        chk_bm.free()
+        if open_e != 0:
+            raise RuntimeError(f"SM_ClipHull_1PBodyMask is NOT watertight: non_manifold_edges={open_e}")
+
+        def is_inside_hull(pt_cm):
+            # Odd-parity raycast along +X with slight irrational offset to avoid exact edge hits
+            ray_dir = Vector((1.0, 0.00137, 0.00291)).normalized()
+            hits = 0
+            origin = pt_cm.copy()
+            for _ in range(16):
+                loc, _norm, _idx, _dist = bvh.ray_cast(origin, ray_dir)
+                if loc is None:
+                    break
+                hits += 1
+                origin = loc + ray_dir * 0.05
+            return (hits % 2) == 1
+
+        def audit_mesh(label, mobj, m_to_cm):
+            vg_names = {vg.index: vg.name for vg in mobj.vertex_groups}
+            torso_total = torso_clipped = 0
+            forearm_hand_total = forearm_hand_kept = 0
+            for v in mobj.data.vertices:
+                w = {vg_names.get(g.group, ""): g.weight for g in v.groups if g.weight > 0.15}
+                dom = max(w.items(), key=lambda kv: kv[1])[0] if w else ""
+                p_cm = m_to_cm @ v.co
+                inside = is_inside_hull(p_cm)
+                if dom.startswith(("lowerarm_", "hand_", "thumb_", "index_", "middle_", "ring_", "pinky_", "metacarpal")):
+                    forearm_hand_total += 1
+                    if not inside:
+                        forearm_hand_kept += 1
+                elif dom.startswith(("head", "neck_", "spine_", "pelvis", "thigh_", "calf_", "foot_", "ball_", "toe")):
+                    torso_total += 1
+                    if inside:
+                        torso_clipped += 1
+            t_str = f"{torso_clipped}/{torso_total} ({100.0 * torso_clipped / torso_total:.1f}%)" if torso_total else "N/A (0/0)"
+            f_str = f"{forearm_hand_kept}/{forearm_hand_total} ({100.0 * forearm_hand_kept / forearm_hand_total:.1f}%)" if forearm_hand_total else "N/A (0/0)"
+            print(
+                f"AUDIT_1P_BODY_MASK {label}: torso_clipped={t_str} forearm_hand_kept={f_str}",
+                flush=True,
+            )
+            if torso_total > 0 and torso_clipped < torso_total:
+                missed = []
+                for v in mobj.data.vertices:
+                    w = {vg_names.get(g.group, ""): g.weight for g in v.groups if g.weight > 0.15}
+                    dom = max(w.items(), key=lambda kv: kv[1])[0] if w else ""
+                    if dom.startswith(("head", "neck_", "spine_", "pelvis", "thigh_", "calf_", "foot_", "ball_", "toe")):
+                        p_cm = m_to_cm @ v.co
+                        if not is_inside_hull(p_cm):
+                            missed.append((dom, p_cm))
+                if missed:
+                    xs = [p.x for _, p in missed]
+                    ys = [p.y for _, p in missed]
+                    zs = [p.z for _, p in missed]
+                    bones = sorted({b for b, _ in missed})
+                    print(
+                        f"  MISSED_TORSO {label}: n={len(missed)} bones={bones} "
+                        f"x=[{min(xs):.1f},{max(xs):.1f}] y=[{min(ys):.1f},{max(ys):.1f}] z=[{min(zs):.1f},{max(zs):.1f}]cm",
+                        flush=True,
+                    )
+            if torso_total > 0 and (100.0 * torso_clipped / torso_total) < 99.5:
+                raise RuntimeError(f"SM_ClipHull_1PBodyMask failed torso clip audit on {label}: {t_str} < 99.5%")
+            if forearm_hand_total > 0 and (100.0 * forearm_hand_kept / forearm_hand_total) < 99.5:
+                raise RuntimeError(f"SM_ClipHull_1PBodyMask clipped forearm/hand verts on {label}: {f_str} < 99.5%")
+
+        audit_mesh("BaseBody", mesh_obj, arm_inv @ mesh_obj.matrix_world)
+
+        for lbl, fbx_p in (("Gambeson", GAMBESON_FBX), ("Gloves", GLOVES_FBX)):
+            if not os.path.exists(fbx_p):
+                raise FileNotFoundError(f"SM_ClipHull_1PBodyMask audit requires {lbl} FBX at {fbx_p} (fail-closed)")
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.fbx(filepath=fbx_p)
+            added = [o for o in bpy.data.objects if o not in before]
+            m_added = [o for o in added if o.type == 'MESH']
+            for mo in m_added:
+                audit_mesh(f"{lbl}:{mo.name}", mo, arm_inv @ mo.matrix_world)
 
     print("MUTABLE_CLIP_HULLS_DONE", flush=True)
 

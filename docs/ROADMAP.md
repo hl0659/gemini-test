@@ -77,7 +77,7 @@ slice (A3.5).
       "way too easy"); hit traces return the real bone
       (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
       motion, so montage work and per-clip timestamp timing wait for A2.)*
-- [ ] **A1.5 — First-person combat set + base warrior kit:** a 1P set authored for the camera (VT2 clarity; replaces
+- [x] **A1.5 — First-person combat set + base warrior kit:** *(Hayden-approved 2026-12-08 in live PIE on `a16/remove-legacy-dismemberment`: "Sparks are fixed! The +35% feels pretty good, sasuke push is good... this is the best it has ever looked"; ready to begin **A2**)* a 1P set authored for the camera (VT2 clarity; replaces
       the hip-level Mixamo clips + IK in first person): guard idle, light combo, heavy, block, push, kick. Both agents
       try different authoring avenues, render footage, and visually critique motion quality before presenting to Hayden
       in PIE (`docs/DECISIONS.md` "Animation strategy"). Mocap stays for third person (enemy knights, player 3P).
@@ -87,10 +87,40 @@ slice (A3.5).
       = VT2 Sword moveset (H1 heavy sweep, Push from the guard, Push-Attack stab); Kick on Q (`UAshenGA_Kick`, no kick
       clip yet). Battle Surge on E (`gemini/a15-battle-surge`, Checked): server-authoritative replicated meter + 6 s
       +25% melee speed + no flinching + HUD meter/countdown + `AshenCombat.Skills.BattleSurge` test. Remaining for
-      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique (Hayden
-      2026-12-07 feedback on `a15/1p-anim-bakeoff`: add cock-back anticipation + longer arc to `LightSlash_L1`, raise
-      1P Kick into camera view, tweak left-hand + wider motion).
-- [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
+      A1.5: 1P combat animation set (guard, light, heavy, block, push, kick) via dual-agent render & critique.
+      Updated 2026-12-07 on `a15/1p-motion-pass` (Checked; Hayden PIE found L1 wrist snap/off-screen recovery & stiff
+      look-down arms, Kick movement functional but robotic): Hayden committed to **Split-Rig** (`Arms1P` on camera +
+      UE 5.9 `FirstPerson` rendering + arm/head-hidden 3P look-down body + 3P Kick leg) and opened a **$25 Fab budget**
+      (evaluating free + paid packs alongside GEM-X). Branch 1 (`a16/mutable-arms1p`, Checked): two-component Mutable
+      `CO_Ashen_Hero_Base` (`Body` + `Arms1P`, `0/0/0` leaks armored & bare). Branch 2 (`a16/split-rig`, Checked):
+      camera-attached `FirstPersonArmsMesh` + `FirstPersonWeaponMeshComp` (`FirstPerson` FOV `84°` / scale `0.45`),
+      deleted runtime arm IK/spine-pitch (`FAshen1PViewLayerState`), gated 3P `upperarm_l/r`+`head` hiding & split-head
+      `OwnerNoSee` strictly on `IsLocalFirstPersonViewer()` (uncontrolled NullRHI pawn stays unhidden, look-down clearance
+      `20.81/21.09/22.85 cm`, `inside_mesh_rays=0`), exported `L1.SwingPath` via `tools/ue5_export_1p_swing_path.py`, and
+      phase-locked `Arms1P` combo playback (`l1_live_sweep_align_max_deg <= 6.0°`, socket-space). Branch 3
+      (`a15/fab-1p-and-testroom`, Checked 2026-12-07): retargeted Exouch 1P Sword onto `Arms1P` for all 8 Arming Sword
+      nodes (`L1–L3`, `H1–H3`, Block-based `Push`, `PushAttack`) + `GuardIdle` + `Block`/`ParrySnap`/`BlockHit_01/02`,
+      swapped 1P Kick to Motifect `front_kick.fbx`, exported all 8 `SwingPath`s (`l1_live_sweep_align_max_deg=2.03°`, S2
+      active sway cut enabled), wired `cplomedia` SFX + CGHOW `NS_Sparks08` + floor-projected Vefects blood splat, and
+      built well-lit `/Game/Maps/L_CombatTestRoom` (`AAshenTrainingDummy` Strike + 240 cm Parry Sparring stations). Branch 4
+      (`a16/combat-foundations-and-kruber-1p`, Checked 2026-12-08): adopted Hayden's Real UE5 Foundations Standard
+      (`UAshenAudioSubsystem` + SoundMix/Attenuation/Concurrency + 14 curated `cplomedia` SoundCues + `DA_CombatAudioConfig`,
+      `UAshenCombatVFXSubsystem` + outward blood spray + bounded persistent Fab `BloodDecals`, `UAshenBladeTrailComponent`,
+      on-disk `DA_Weapon_ArmingSword` with `FName` NodeIds & AssetManager registration, enemy weapon `DuplicateObject`
+      isolation), mapped Arming Sword to Kruber's 7-node 1H Sword (`L1/L2/L3 Overhead AP`, `H1<->H2` sweeps, Sasuke
+      open-palm blade-brace `Push`, `PushAttack`), and centered Motifect `A_John_1P_Kick` (`peak_x=-0.033 m`, Kick aim
+      Hayden-approved 2026-12-08). Branch 5 (`a16/combat-polish-and-trail-bisect`, Checked 2026-12-08): ran Claude's
+      4-variant blade trail bisect (proved pale ~10% opacity + edge-on horizontal angle), upgraded `M_Ashen_BladeTrail`
+      (high-contrast dual-band charcoal wake + silver edge) + crossed perpendicular strip + frozen-frame pixel-delta gate
+      (`3,610` px, `max_diff=89.7`); added reusable per-node `FAshenComboCameraFeel` across all 7 Kruber nodes;
+      re-authored true high-overhead `L3` (`+98.3 cm` above viewport) & zero-clipping Sasuke `Push` (`min_signed_clear=4.05 cm`);
+      fixed `HitArmor` clang-on-flesh with target armor checks + dual-layered meaty `HitFlesh`/`HitFleshHeavy` + ear-safe
+      `90 ms` `PropShatter` throttle; upgraded floor blood decals to 60 s damage-scaled multi-splat clusters (wall-only
+      `MI_Blood_Trail`, lethal-only pools — **Blood & Sasuke Push Hayden-approved 2026-12-08**). Branch 6
+      (`a16/remove-legacy-dismemberment`, **Hayden-approved 2026-12-08**): deleted legacy static-chunk dismemberment (`Content/Art/Meshes/Dismemberment/*`,
+      `SpawnSeveredPhysicsChunk`, phantom-helm bone hiding) leaving clean full-body ragdoll on death; fixed unblocking Push/Kick
+      and heavy flesh hits from spawning bogus guard-break/metal sparks. Next active task (Hayden Option A): **A2 — AI architecture rebuild (Enemy 3P Fab Anims + StateTree AI + Combat Director)**, then **A3 Goblin slice + real live Dismemberment + in-hand physical drops / Skyrim-style body looting**.
+- [ ] **A2 — AI architecture rebuild (ACTIVE)** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
       *Foundation merged 2026-12-07 (unwired):* `docs/research/RPG_PARTY_AI_DESIGN.md`, `UAshenCombatDirectorSubsystem`,
@@ -121,7 +151,10 @@ slice (A3.5).
 
 ## Polish list (not scheduled)
 - Gear mm-fit items from DEVLOG Session 31 (shield rear handle, crossguard seam/UVs, belt/scabbard, cuff flare),
-  replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`).
+  replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`),
+  `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07),
+  enemy ragdoll physics-asset joint/damping tuning (Hayden PIE 2026-12-08: falls stiff / "rigor mortis", low priority),
+  and optional pre-final 1P `CameraFeel` + SFX mix fine-tuning.
 
 ## Open questions for Hayden
 - None blocking Milestone A right now (flag commits `5d97419`/`07c20f4`, Battle Surge tuning, and A1.5 render-and-critique workflow approved 2026-12-06).

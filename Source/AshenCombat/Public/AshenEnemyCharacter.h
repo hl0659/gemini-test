@@ -74,6 +74,9 @@ public:
 	/** True when currently in a lethal ragdoll / defeated state. */
 	bool IsDefeated() const { return bIsDefeated; }
 
+	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of Gauntlet/AI loops). */
+	virtual bool IsTrainingDummy() const { return false; }
+
 	/** Live knockdown ragdoll & get-up recovery state queries. */
 	bool IsKnockedDown() const { return KnockdownState != EAshenKnockdownState::Standing; }
 	bool IsRagdolling() const { return KnockdownState == EAshenKnockdownState::Ragdolling; }
@@ -119,8 +122,6 @@ public:
 	USkeletalMeshComponent* GetGreavesMeshComp() const { return GreavesMeshComp; }
 	USkeletalMeshComponent* GetRivalHeadMeshComp() const { return RivalHeadMeshComp; }
 	bool IsUsingModularArmor() const { return bUsingModularArmor; }
-	int32 GetSpawnedDebrisCount() const;
-	FName GetLastSeveredBone() const { return LastSeveredBone; }
 
 protected:
 	void SetupEnemyWeaponProfiles();
@@ -138,8 +139,7 @@ protected:
 	void BeginKnockdownRecovery();
 	void FinishKnockdownRecovery();
 	FVector GetRagdollPelvisLocation() const;
-	void TriggerLethalRagdollAndDismember(const FAshenMeleeHitInfo& HitInfo);
-	void SpawnSeveredPhysicsChunk(UStaticMesh* ChunkMesh, const FTransform& WorldXform, const FVector& Impulse);
+	void TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -199,12 +199,6 @@ protected:
 	UPROPERTY() TObjectPtr<USoundBase> RoleImpactSFX;
 	UPROPERTY() TObjectPtr<USoundBase> ParryGlintSFX;
 
-	UPROPERTY() TObjectPtr<UStaticMesh> SeveredHelmMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> SeveredArmRMesh;
-
-	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<AActor>> SpawnedDebrisActors;
-
 	FTransform BaseSpawnTransform;
 	FTransform InitialSpawnTransform;
 	FAshenDuelWaveConfig ActiveWaveConfig;
@@ -214,7 +208,6 @@ protected:
 	bool bIsDefeated = false;
 	bool bPlayingLocomotionWalk = false;
 	float FlinchTimer = 0.f;
-	FName LastSeveredBone = NAME_None;
 
 	// --- Stage 1 Enemy Role & Live Knockdown Ragdoll Tuning ---
 	EAshenEnemyRole EnemyRole = EAshenEnemyRole::RivalSwordsman;

@@ -12,7 +12,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "TwoBoneIK.h"
 
 bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, float Time, bool bLoop, FAnimationPoseData& OutPoseData)
 {
@@ -75,10 +74,102 @@ bool FAshenAnimInstanceProxy::SampleSequencePose(const UAnimSequence* Sequence, 
 	return true;
 }
 
+void FAshenAnimInstanceProxy::EnsureHandPoseBoneCache(const FBoneContainer& BoneContainer) const
+{
+	const uint16 CurSerial = BoneContainer.GetSerialNumber();
+	if (bHandPoseCacheBuilt && CachedHandPoseSerial == CurSerial)
+	{
+		return;
+	}
+
+	bHandPoseCacheBuilt = true;
+	CachedHandPoseSerial = CurSerial;
+	CachedMetacarpals[0].Reset();
+	CachedMetacarpals[1].Reset();
+	CachedHandBones[0].Reset();
+	CachedHandBones[1].Reset();
+
+	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+	const int32 NumCompact = BoneContainer.GetCompactPoseNumBones();
+	static const TCHAR* MetacarpalPrefixes[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bIsLeft = (Side == 0);
+		const TCHAR* Suffix = bIsLeft ? TEXT("_l") : TEXT("_r");
+		const int32 HandMeshIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("hand%s"), Suffix)));
+		if (HandMeshIdx == INDEX_NONE)
+		{
+			continue;
+		}
+
+		for (const TCHAR* Pref : MetacarpalPrefixes)
+		{
+			for (const TCHAR* Kind : { TEXT("metacarpal"), TEXT("metacarpal_slide") })
+			{
+				const int32 MeshBoneIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s%s"), Pref, Kind, Suffix)));
+				if (MeshBoneIdx != INDEX_NONE)
+				{
+					const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
+					if (CompactIdx != INDEX_NONE)
+					{
+						CachedMetacarpals[Side].Add({ CompactIdx, MeshBoneIdx });
+					}
+				}
+			}
+		}
+
+		for (int32 C = 0; C < NumCompact; ++C)
+		{
+			const FCompactPoseBoneIndex CompactIdx(C);
+			const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
+			bool bUnderHand = false;
+			for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; P != INDEX_NONE && Guard < 12; P = RefSkel.GetParentIndex(P), ++Guard)
+			{
+				if (P == HandMeshIdx)
+				{
+					bUnderHand = true;
+					break;
+				}
+			}
+			if (!bUnderHand)
+			{
+				continue;
+			}
+
+			FCompactPoseBoneIndex SrcIdx = CompactIdx;
+			if (bIsLeft)
+			{
+				FString Name = RefSkel.GetBoneName(MeshIdx).ToString();
+				if (!Name.EndsWith(TEXT("_l")))
+				{
+					continue;
+				}
+				Name.LeftChopInline(2);
+				const int32 SrcMeshIdx = RefSkel.FindBoneIndex(FName(*(Name + TEXT("_r"))));
+				SrcIdx = (SrcMeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(SrcMeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
+				if (SrcIdx == INDEX_NONE)
+				{
+					continue;
+				}
+			}
+
+			CachedHandBones[Side].Add({ CompactIdx, SrcIdx, MeshIdx });
+		}
+	}
+}
+
 void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const FBlendedCurve& CurveTemplate, const FBoneContainer& BoneContainer,
-	bool bIsLeftHand, const UAnimSequence* PoseSeq, float Weight)
+	bool bIsLeftHand, const UAnimSequence* PoseSeq, float Weight) const
 {
 	if (!PoseSeq || Weight <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	EnsureHandPoseBoneCache(BoneContainer);
+	const int32 Side = bIsLeftHand ? 0 : 1;
+	if (CachedMetacarpals[Side].IsEmpty() && CachedHandBones[Side].IsEmpty())
 	{
 		return;
 	}
@@ -96,75 +187,25 @@ void FAshenAnimInstanceProxy::ApplyHandPoseLayer(FCompactPose& InOutPose, const 
 	}
 
 	const float ClampedW = FMath::Clamp(Weight, 0.f, 1.f);
-	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
-	const TArray<FTransform>& RefBonePose = RefSkel.GetRefBonePose();
-	const TCHAR* Suffix = bIsLeftHand ? TEXT("_l") : TEXT("_r");
-	const int32 HandMeshIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("hand%s"), Suffix)));
-	if (HandMeshIdx == INDEX_NONE)
-	{
-		return;
-	}
+	const TArray<FTransform>& RefBonePose = BoneContainer.GetReferenceSkeleton().GetRefBonePose();
 
-	// Metacarpal reset: retargeted non-MetaHuman clips (Mixamo/Manny) lack metacarpal tracks and can fold the MetaHuman
-	// metacarpals 100+ deg backward into the wrist. Lock metacarpals + slide bones to ref before the pose is layered on.
-	static const TCHAR* MetacarpalPrefixes[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
-	for (const TCHAR* Pref : MetacarpalPrefixes)
+	// Metacarpal reset: lock metacarpals + slide bones to ref before the pose is layered on.
+	for (const FCachedMetacarpalEntry& Entry : CachedMetacarpals[Side])
 	{
-		for (const TCHAR* Kind : { TEXT("metacarpal"), TEXT("metacarpal_slide") })
+		if (RefBonePose.IsValidIndex(Entry.MeshIdx))
 		{
-			const int32 MeshBoneIdx = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s%s"), Pref, Kind, Suffix)));
-			if (MeshBoneIdx != INDEX_NONE && RefBonePose.IsValidIndex(MeshBoneIdx))
-			{
-				const FCompactPoseBoneIndex CompactIdx = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIdx));
-				if (CompactIdx != INDEX_NONE)
-				{
-					InOutPose[CompactIdx] = RefBonePose[MeshBoneIdx];
-				}
-			}
+			InOutPose[Entry.CompactIdx] = RefBonePose[Entry.MeshIdx];
 		}
 	}
 
-	// Every bone under the hand takes the pose's local rotation (left hand: the matching _r bone; MetaHuman left/right
-	// bone frames are mirrored so equal local rotations give a mirrored hand). Translations stay at ref so no finger stretches.
-	for (const FCompactPoseBoneIndex CompactIdx : InOutPose.ForEachBoneIndex())
+	// Every bone under the hand takes the pose's local rotation; translations stay at ref so no finger stretches.
+	for (const FCachedHandBoneEntry& Entry : CachedHandBones[Side])
 	{
-		const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
-		bool bUnderHand = false;
-		for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; P != INDEX_NONE && Guard < 12; P = RefSkel.GetParentIndex(P), ++Guard)
+		FTransform& Cur = InOutPose[Entry.DstCompactIdx];
+		Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), HandPose[Entry.SrcCompactIdx].GetRotation(), ClampedW).GetNormalized());
+		if (RefBonePose.IsValidIndex(Entry.DstMeshIdx))
 		{
-			if (P == HandMeshIdx)
-			{
-				bUnderHand = true;
-				break;
-			}
-		}
-		if (!bUnderHand)
-		{
-			continue;
-		}
-
-		FCompactPoseBoneIndex SrcIdx = CompactIdx;
-		if (bIsLeftHand)
-		{
-			FString Name = RefSkel.GetBoneName(MeshIdx).ToString();
-			if (!Name.EndsWith(TEXT("_l")))
-			{
-				continue;
-			}
-			Name.LeftChopInline(2);
-			const int32 SrcMeshIdx = RefSkel.FindBoneIndex(FName(*(Name + TEXT("_r"))));
-			SrcIdx = (SrcMeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(SrcMeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
-			if (SrcIdx == INDEX_NONE)
-			{
-				continue;
-			}
-		}
-
-		FTransform& Cur = InOutPose[CompactIdx];
-		Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), HandPose[SrcIdx].GetRotation(), ClampedW).GetNormalized());
-		if (RefBonePose.IsValidIndex(MeshIdx))
-		{
-			Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), RefBonePose[MeshIdx].GetTranslation(), ClampedW));
+			Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), RefBonePose[Entry.DstMeshIdx].GetTranslation(), ClampedW));
 		}
 	}
 }
@@ -207,108 +248,6 @@ void FAshenAnimInstanceProxy::ApplyWeaponClearanceControl(FCompactPose& InOutPos
 		ApplyBoneDelta(TEXT("hand_r"),     FRotator(+4.0f * Bulk, 0.f, -5.0f * Bulk));
 		ApplyBoneDelta(TEXT("lowerarm_l"), FRotator(0.f, +4.5f * Bulk, 0.f));
 	}
-}
-
-void FAshenAnimInstanceProxy::ApplyFirstPersonViewLayer(FCompactPose& InOutPose, const FBoneContainer& BoneContainer, const FAshen1PViewLayerState& ViewLayer)
-{
-	if (!ViewLayer.bActive || (ViewLayer.PosWeight <= KINDA_SMALL_NUMBER && FMath::Abs(ViewLayer.SpinePitchDeg) <= KINDA_SMALL_NUMBER))
-	{
-		return;
-	}
-
-	const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
-	auto FindCompactIdx = [&](const FName BoneName) -> FCompactPoseBoneIndex
-	{
-		const int32 MeshIdx = RefSkel.FindBoneIndex(BoneName);
-		return (MeshIdx != INDEX_NONE) ? BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
-	};
-
-	// 1. Clamped upper-spine pitch follow toward camera pitch (distributed across spine_03..05 before arm IK)
-	if (FMath::Abs(ViewLayer.SpinePitchDeg) > KINDA_SMALL_NUMBER)
-	{
-		static const FName SpineBones[3] = { TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") };
-		static const float SpineFracs[3] = { 0.30f, 0.35f, 0.35f };
-		FCSPose<FCompactPose> SpineCS;
-		SpineCS.InitPose(InOutPose);
-
-		for (int32 i = 0; i < 3; ++i)
-		{
-			const FCompactPoseBoneIndex BoneIdx = FindCompactIdx(SpineBones[i]);
-			if (BoneIdx == INDEX_NONE)
-			{
-				continue;
-			}
-			const FCompactPoseBoneIndex ParentIdx = BoneContainer.GetParentBoneIndex(BoneIdx);
-			if (ParentIdx == INDEX_NONE)
-			{
-				continue;
-			}
-			const float SliceDeg = ViewLayer.SpinePitchDeg * SpineFracs[i];
-			const FQuat DeltaCam(FRotator(SliceDeg, 0.f, 0.f));
-			const FQuat DeltaCS = (ViewLayer.CamToCSRot * DeltaCam * ViewLayer.CamToCSRot.Inverse()).GetNormalized();
-
-			const FQuat BoneCSRot = SpineCS.GetComponentSpaceTransform(BoneIdx).GetRotation();
-			const FQuat ParentCSRot = SpineCS.GetComponentSpaceTransform(ParentIdx).GetRotation();
-			const FQuat NewBoneCSRot = (DeltaCS * BoneCSRot).GetNormalized();
-			InOutPose[BoneIdx].SetRotation((ParentCSRot.Inverse() * NewBoneCSRot).GetNormalized());
-		}
-	}
-
-	// 2. Two-Bone IK per arm in Component Space; write back ONLY upperarm/lowerarm/hand local transforms so
-	//    all 30 finger phalanges and metacarpals stay rigidly locked to the hand grip.
-	const float PosW = FMath::Clamp(ViewLayer.PosWeight, 0.f, 1.f);
-	if (PosW <= KINDA_SMALL_NUMBER)
-	{
-		return;
-	}
-
-	FCSPose<FCompactPose> CSPose;
-	CSPose.InitPose(InOutPose);
-
-	auto SolveArmIK = [&](const FName UpperName, const FName LowerName, const FName HandName,
-		const FVector& TargetCS, const FVector& PoleCS,
-		bool bApplyRot, const FQuat& DesiredHandCSRot, float RotWeight)
-	{
-		const FCompactPoseBoneIndex UpperIdx = FindCompactIdx(UpperName);
-		const FCompactPoseBoneIndex LowerIdx = FindCompactIdx(LowerName);
-		const FCompactPoseBoneIndex HandIdx  = FindCompactIdx(HandName);
-		if (UpperIdx == INDEX_NONE || LowerIdx == INDEX_NONE || HandIdx == INDEX_NONE)
-		{
-			return;
-		}
-		const FCompactPoseBoneIndex UpperParentIdx = BoneContainer.GetParentBoneIndex(UpperIdx);
-		if (UpperParentIdx == INDEX_NONE)
-		{
-			return;
-		}
-
-		FTransform UpperCS = CSPose.GetComponentSpaceTransform(UpperIdx);
-		FTransform LowerCS = CSPose.GetComponentSpaceTransform(LowerIdx);
-		FTransform HandCS  = CSPose.GetComponentSpaceTransform(HandIdx);
-		const FTransform UpperParentCS = CSPose.GetComponentSpaceTransform(UpperParentIdx);
-		const FQuat OrigHandCSRot = HandCS.GetRotation();
-
-		const FVector BlendedEffector = FMath::Lerp(HandCS.GetLocation(), TargetCS, PosW);
-		AnimationCore::SolveTwoBoneIK(UpperCS, LowerCS, HandCS, PoleCS, BlendedEffector, /*bAllowStretching=*/false, 1.0, 1.0);
-
-		const float ClampedRotW = FMath::Clamp(RotWeight, 0.f, 1.f);
-		if (bApplyRot && ClampedRotW > KINDA_SMALL_NUMBER)
-		{
-			HandCS.SetRotation(FQuat::Slerp(OrigHandCSRot, DesiredHandCSRot, ClampedRotW).GetNormalized());
-		}
-
-		InOutPose[UpperIdx] = UpperCS.GetRelativeTransform(UpperParentCS);
-		InOutPose[LowerIdx] = LowerCS.GetRelativeTransform(UpperCS);
-		InOutPose[HandIdx]  = HandCS.GetRelativeTransform(LowerCS);
-	};
-
-	SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"),
-		ViewLayer.RightTargetCS, ViewLayer.RightPoleCS,
-		ViewLayer.bApplyRightHandRot, ViewLayer.DesiredRightHandCSRot, ViewLayer.RightRotWeight);
-
-	SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"),
-		ViewLayer.LeftTargetCS, ViewLayer.LeftPoleCS,
-		ViewLayer.bApplyLeftHandRot, ViewLayer.DesiredLeftHandCSRot, ViewLayer.LeftRotWeight);
 }
 
 void FAshenAnimInstanceProxy::ApplyForearmTwistDistribution(FCompactPose& InOutPose, const FBoneContainer& BoneContainer)
@@ -400,7 +339,7 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	if (bHasIdle && bHasWalk && EvalSnapshot.LocomotionBlendAlpha > 0.001f)
 	{
-		if (EvalSnapshot.LocomotionBlendAlpha >= 0.999f)
+		if (EvalSnapshot.LocomotionBlendAlpha >= 0.999f && !EvalSnapshot.bKeepIdleUpperBodyOnMove)
 		{
 			if (!SampleMovePose(OutputPoseData))
 			{
@@ -430,6 +369,48 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 			{
 				const float Alpha = FMath::Clamp(EvalSnapshot.LocomotionBlendAlpha, 0.f, 1.f);
 				FAnimationRuntime::BlendTwoPosesTogether(IdleData, WalkData, 1.f - Alpha, OutputPoseData);
+
+				// Local 1P authored GuardIdle: keep upper body (spine_02 and descendants) on GuardIdle with
+				// 15% walk bob blended through so sword & off-hand framing stay solid while legs walk in 8 directions.
+				if (EvalSnapshot.bKeepIdleUpperBodyOnMove)
+				{
+					const uint16 ContainerSerial = BoneContainer.GetSerialNumber();
+					if (CachedUpperBodySerial != ContainerSerial || CachedUpperBodyBones.IsEmpty())
+					{
+						CachedUpperBodySerial = ContainerSerial;
+						CachedUpperBodyBones.Reset();
+						const FReferenceSkeleton& RefSkel = BoneContainer.GetReferenceSkeleton();
+						const int32 SpineSplitIdx = RefSkel.FindBoneIndex(TEXT("spine_02"));
+						if (SpineSplitIdx != INDEX_NONE)
+						{
+							for (const FCompactPoseBoneIndex CompactIdx : Output.Pose.ForEachBoneIndex())
+							{
+								const int32 MeshIdx = BoneContainer.MakeMeshPoseIndex(CompactIdx).GetInt();
+								bool bIsUpper = (MeshIdx == SpineSplitIdx);
+								for (int32 P = RefSkel.GetParentIndex(MeshIdx), Guard = 0; !bIsUpper && P != INDEX_NONE && Guard < 24; P = RefSkel.GetParentIndex(P), ++Guard)
+								{
+									if (P == SpineSplitIdx)
+									{
+										bIsUpper = true;
+									}
+								}
+								if (bIsUpper)
+								{
+									CachedUpperBodyBones.Add(CompactIdx);
+								}
+							}
+						}
+					}
+
+					constexpr float UpperIdleWeight = 0.85f;
+					for (const FCompactPoseBoneIndex CompactIdx : CachedUpperBodyBones)
+					{
+						FTransform& Cur = Output.Pose[CompactIdx];
+						const FTransform& IdleTM = IdlePose[CompactIdx];
+						Cur.SetRotation(FQuat::Slerp(Cur.GetRotation(), IdleTM.GetRotation(), UpperIdleWeight).GetNormalized());
+						Cur.SetTranslation(FMath::Lerp(Cur.GetTranslation(), IdleTM.GetTranslation(), UpperIdleWeight));
+					}
+				}
 			}
 			else if (bSampledIdle)
 			{
@@ -527,13 +508,7 @@ bool FAshenAnimInstanceProxy::Evaluate(FPoseContext& Output)
 		}
 	}
 
-	// 6. Local-viewer-only 1P camera-space view layer (before forearm twist so twist follows IK'd wrists)
-	if (EvalSnapshot.FirstPersonViewLayer.bActive)
-	{
-		ApplyFirstPersonViewLayer(Output.Pose, BoneContainer, EvalSnapshot.FirstPersonViewLayer);
-	}
-
-	// 7. Analytical forearm swing-twist distribution (prevents wrist candy-wrapping on retargeted clips with zero twist tracks)
+	// 6. Analytical forearm swing-twist distribution (prevents wrist candy-wrapping on retargeted clips with zero twist tracks)
 	ApplyForearmTwistDistribution(Output.Pose, BoneContainer);
 
 	Output.Pose.NormalizeRotations();
@@ -689,29 +664,13 @@ void UAshenAnimInstance::SetWeaponClearanceConfig(float InShoulderBulk, bool bIn
 	SyncProxySnapshot();
 }
 
-void UAshenAnimInstance::SetFirstPersonViewLayer(const FAshen1PViewLayerState& InState, bool bSnapImmediate)
+void UAshenAnimInstance::SetKeepIdleUpperBodyOnMove(bool bInKeep)
 {
-	TargetFirstPersonViewLayer = InState;
-	if (bSnapImmediate || !FirstPersonViewLayer.bActive || !InState.bActive)
+	if (bKeepIdleUpperBodyOnMove != bInKeep)
 	{
-		FirstPersonViewLayer = InState;
+		bKeepIdleUpperBodyOnMove = bInKeep;
+		SyncProxySnapshot();
 	}
-	else
-	{
-		// Keep camera-space targets & rotations locked to current frame (zero lag on mouse look); smooth only blend weights
-		FirstPersonViewLayer.bActive = InState.bActive;
-		FirstPersonViewLayer.SpinePitchDeg = InState.SpinePitchDeg;
-		FirstPersonViewLayer.CamToCSRot = InState.CamToCSRot;
-		FirstPersonViewLayer.RightTargetCS = InState.RightTargetCS;
-		FirstPersonViewLayer.RightPoleCS = InState.RightPoleCS;
-		FirstPersonViewLayer.DesiredRightHandCSRot = InState.DesiredRightHandCSRot;
-		FirstPersonViewLayer.bApplyRightHandRot = InState.bApplyRightHandRot;
-		FirstPersonViewLayer.LeftTargetCS = InState.LeftTargetCS;
-		FirstPersonViewLayer.LeftPoleCS = InState.LeftPoleCS;
-		FirstPersonViewLayer.DesiredLeftHandCSRot = InState.DesiredLeftHandCSRot;
-		FirstPersonViewLayer.bApplyLeftHandRot = InState.bApplyLeftHandRot;
-	}
-	SyncProxySnapshot();
 }
 
 void UAshenAnimInstance::PlayCombatAction(UAnimSequence* Sequence, float BlendInSeconds, float BlendOutSeconds, bool bLoop, float PlayRate, bool bAutoBlendOut)
@@ -744,12 +703,14 @@ void UAshenAnimInstance::PlayCombatAction(UAnimSequence* Sequence, float BlendIn
 	ActionSlots.Add(MoveTemp(NewSlot));
 
 	bHoldAtApex = false;
+	bLockPrimaryActionTime = false;
 	SyncProxySnapshot();
 }
 
 void UAshenAnimInstance::ReturnToLocomotion(float BlendOutSeconds)
 {
 	bHoldAtApex = false;
+	bLockPrimaryActionTime = false;
 	const float Fade = FMath::Max(0.02f, BlendOutSeconds);
 	for (FActionSlotState& Slot : ActionSlots)
 	{
@@ -763,6 +724,26 @@ void UAshenAnimInstance::ReturnToLocomotion(float BlendOutSeconds)
 void UAshenAnimInstance::SetHoldAtApex(bool bHold)
 {
 	bHoldAtApex = bHold;
+}
+
+void UAshenAnimInstance::SetPrimaryActionTimeLocked(float TimeSeconds)
+{
+	bLockPrimaryActionTime = true;
+	for (int32 Idx = ActionSlots.Num() - 1; Idx >= 0; --Idx)
+	{
+		if (ActionSlots[Idx].bIsPrimary && ActionSlots[Idx].Sequence)
+		{
+			const float PlayLen = FMath::Max(0.01f, ActionSlots[Idx].Sequence->GetPlayLength());
+			ActionSlots[Idx].Time = FMath::Clamp(TimeSeconds, 0.f, PlayLen);
+			break;
+		}
+	}
+	SyncProxySnapshot();
+}
+
+void UAshenAnimInstance::UnlockPrimaryActionTime()
+{
+	bLockPrimaryActionTime = false;
 }
 
 void UAshenAnimInstance::SetActiveActionPlayRate(float PlayRate)
@@ -837,6 +818,7 @@ void UAshenAnimInstance::CaptureRagdollRecoveryPose(float BlendSeconds)
 	RecoveryBlendAlpha = SavedRecoveryPose.bIsValid ? 1.f : 0.f;
 	ActionSlots.Reset();
 	bHoldAtApex = false;
+	bLockPrimaryActionTime = false;
 	SyncProxySnapshot();
 }
 
@@ -867,6 +849,7 @@ FTransform UAshenAnimInstance::ConsumeRootMotionDelta()
 void UAshenAnimInstance::ResetAnimState()
 {
 	bHoldAtApex = false;
+	bLockPrimaryActionTime = false;
 	IdleTime = 0.f;
 	WalkTime = 0.f;
 	PrevWalkTime = 0.f;
@@ -904,12 +887,6 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	MoveSpeedAlpha = FMath::FInterpTo(MoveSpeedAlpha, TargetMoveSpeedNorm, DeltaSeconds, 10.f);
 	HandPoseBlendWeight = FMath::FInterpTo(HandPoseBlendWeight, TargetHandPoseBlendWeight, DeltaSeconds, 14.f);
-	if (TargetFirstPersonViewLayer.bActive)
-	{
-		FirstPersonViewLayer.PosWeight      = FMath::FInterpTo(FirstPersonViewLayer.PosWeight,      TargetFirstPersonViewLayer.PosWeight,      DeltaSeconds, 14.f);
-		FirstPersonViewLayer.RightRotWeight = FMath::FInterpTo(FirstPersonViewLayer.RightRotWeight, TargetFirstPersonViewLayer.RightRotWeight, DeltaSeconds, 14.f);
-		FirstPersonViewLayer.LeftRotWeight  = FMath::FInterpTo(FirstPersonViewLayer.LeftRotWeight,  TargetFirstPersonViewLayer.LeftRotWeight,  DeltaSeconds, 14.f);
-	}
 
 	if (PrevWalkBlendOutAlpha > 0.f)
 	{
@@ -961,7 +938,7 @@ void UAshenAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 			Slot.Weight = FMath::Max(Slot.TargetWeight, Slot.Weight - Step);
 		}
 
-		if (Slot.Sequence && !(Slot.bIsPrimary && bHoldAtApex))
+		if (Slot.Sequence && !(Slot.bIsPrimary && (bHoldAtApex || bLockPrimaryActionTime)))
 		{
 			const float PlayLen = FMath::Max(0.01f, Slot.Sequence->GetPlayLength());
 			const float PrevTime = Slot.Time;
@@ -1048,7 +1025,7 @@ void UAshenAnimInstance::SyncProxySnapshot()
 		: FAshenGripContact();
 	Snapshot.WeaponClearanceBulk = WeaponClearanceBulk;
 	Snapshot.bWeaponClearanceArmed = bWeaponClearanceArmed;
-	Snapshot.FirstPersonViewLayer = FirstPersonViewLayer;
+	Snapshot.bKeepIdleUpperBodyOnMove = bKeepIdleUpperBodyOnMove;
 
 	for (const FActionSlotState& Slot : ActionSlots)
 	{

@@ -29,7 +29,8 @@ public class AshenWorld : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"AIModule",
-			"ClothingSystemRuntimeInterface"
+			"ClothingSystemRuntimeInterface",
+			"ImageWrapper"
 		});
 	}
 }

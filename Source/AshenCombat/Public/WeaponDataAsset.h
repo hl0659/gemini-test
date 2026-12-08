@@ -63,12 +63,185 @@ struct ASHENCOMBAT_API FAshenAttackProfile
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ForwardLungeImpulse = 160.f;
+
+	/** Optional knockback shove impulse (0 = legacy default 145 light / 260 heavy). Applied only to Kick (not Push). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float StaggerImpulse = 0.f;
+
+	/** Additional shove impulse per point of attacker Strength above 10 (Kick only). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
+	float StaggerImpulsePerStrength = 0.f;
+
+	/** True when this legacy profile (e.g. Kick) can trigger STR-scaled knockdown ragdoll (docs/DECISIONS.md). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	bool bCanKnockdownRagdoll = false;
+
+	/** Base knockdown force at Strength 10 (compared against target EffectiveThreshold in CanBeKnockedDownBy). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	float BaseKnockdownForce = 0.f;
+
+	/** Additional knockdown force per point of attacker Strength above 10. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Knockdown")
+	float KnockdownForcePerStrength = 0.f;
+};
+
+UENUM(BlueprintType)
+enum class EAshenSwingPhase : uint8
+{
+	Windup   UMETA(DisplayName = "Windup"),
+	Active   UMETA(DisplayName = "Active"),
+	Recovery UMETA(DisplayName = "Recovery")
+};
+
+/**
+ * One camera-space keyframe along a 1P weapon swing recipe (`FAshen1PSwingPath`).
+ * Coordinates use UE camera space (+X forward, +Y right, +Z up) in cm, matching `FAshen1PGuardPose`.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshen1PSwingKey
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	EAshenSwingPhase Phase = EAshenSwingPhase::Windup;
+
+	/** Normalized progress [0..1] within Phase so retiming Windup/Active/Recovery keeps keys aligned to impact. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 0.f;
+
+	/** Camera-space hand_r target (cm: +X forward, +Y right, +Z up). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector HandCam = FVector(34.f, 24.f, -22.f);
+
+	/** Camera-space right elbow pole hint (cm) to keep elbow bend natural across wide swings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector ElbowPoleCam = FVector(-6.f, 42.f, -34.f);
+
+	/** Desired weapon_r_socket blade (+Z tip) direction in camera space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector BladeUpCam = FVector(-0.04f, 0.14f, 0.99f);
+
+	/** Desired weapon_r_socket cutting-edge (+X) direction in camera space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FVector BladeEdgeCam = FVector(0.89f, -0.42f, 0.16f);
+};
+
+/** Evaluated sample from `FAshen1PSwingPath::Sample` in UE camera space. */
+struct ASHENCOMBAT_API FAshen1PSwingSample
+{
+	FVector HandCam = FVector::ZeroVector;
+	FVector ElbowPoleCam = FVector::ZeroVector;
+	FQuat WeaponCamRot = FQuat::Identity;
+	FVector BladeUpCam = FVector::UpVector;
+	FVector BladeEdgeCam = FVector::ForwardVector;
+};
+
+/**
+ * Data-driven camera-space 1P sword swing recipe evaluated via centripetal Catmull-Rom + shortest-arc Slerp.
+ * Drives both the local-viewer 1P arm IK (T1) and the server-safe Active hit sweep ray (T2).
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshen1PSwingPath
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	bool bEnabled = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	TArray<FAshen1PSwingKey> Keys;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PosWeight = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RotWeight = 1.f;
+
+	/** Per-phase power easing (>1 eases in slowly, <1 whips fast early). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float WindupEase = 1.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float ActiveEase = 0.80f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float RecoveryEase = 1.45f;
+
+	/** Fraction of Windup over which right-arm IK ramps in from 0 -> 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float EntryBlendAlpha = 0.14f;
+
+	/** Fraction of Recovery after which right-arm IK ramps back out 1 -> 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath", meta = (ClampMin = "0.5", ClampMax = "1.0"))
+	float ExitBlendAlpha = 0.84f;
+
+	/** Maps (Phase, PhaseAlpha) onto continuous timeline [0..3] with per-phase easing. */
+	float EvalTimelineT(EAshenSwingPhase Phase, float PhaseAlpha) const;
+
+	/** Smooth [0..1] entry/exit blend envelope so transitions to/from GuardIdle have zero pop. */
+	float ComputeBlendFactor(EAshenSwingPhase Phase, float PhaseAlpha) const;
+
+	/** Evaluates centripetal Catmull-Rom HandCam/ElbowPoleCam + shortest-arc Slerp weapon rotation. Returns false if Keys is empty. */
+	bool Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1PSwingSample& OutSample) const;
+
+	/**
+	 * Finds the Active-phase normalized alpha [0..1] where blade-tip speed in camera space peaks.
+	 * Returns 0.25f if the path is disabled or has fewer than 2 keys.
+	 */
+	float ComputePeakTipSpeedActiveAlpha(float BladeLengthCm = 76.f) const;
+};
+
+/**
+ * Reusable per-attack 1P combat camera feel profile ("special sauce") authored per combo node on any UWeaponDataAsset.
+ * Local-viewer-only additive motion in CalcCamera (windup anticipation -> active whip/lunge/FOV release -> hit-confirm kick).
+ * Strictly zeroed at Idle and for remote co-op / external cameras.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenComboCameraFeel
+{
+	GENERATED_BODY()
+
+	/** Windup pitch anticipation in degrees (e.g., +2.8 deg glance up on L3 Overhead). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupPitchDeg = 0.f;
+
+	/** Windup counter-roll anticipation in degrees (+ leans right, - leans left before whipping across). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupRollDeg = 0.f;
+
+	/** Subtle FOV pull during windup/charge (negative tightens focus before explosive release). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupFOVDelta = 0.f;
+
+	/** Active swing pitch impulse in degrees (negative = crisp downward cleave punch). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActivePitchDeg = -0.6f;
+
+	/** Active swing roll impulse in degrees (whips camera subtly into slash direction). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveRollDeg = 0.f;
+
+	/** Brief additive FOV kick on Active release (positive = speed/weight snap). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveFOVImpulse = 0.8f;
+
+	/** Brief local-only forward camera body-commitment lunge (cm) during Active. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveLungeCm = 1.0f;
+
+	/** Clean melee hit-confirm downward pitch kick (degrees, negative = impact thump). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float HitConfirmPitchDeg = -1.6f;
+
+	/** Clean melee hit-confirm max roll rattle amplitude (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float HitConfirmRollDeg = 1.2f;
 };
 
 /**
  * Single node in a weapon's Vermintide-style Branching Combo Graph.
- * NextLightIndex / NextHeavyIndex define explicit transition edges;
- * INDEX_NONE (-1) intentionally resets back to neutral Light/Heavy opener.
+ * NextLightNodeId / NextHeavyNodeId define order-independent transition edges by FName NodeId;
+ * NAME_None intentionally resets back to the weapon's neutral Light/Heavy opener.
  */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenComboNode
@@ -91,13 +264,17 @@ struct ASHENCOMBAT_API FAshenComboNode
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation")
 	TSoftObjectPtr<UAnimSequence> AnimOverride;
 
-	/** Next node on LMB Tap (-1 resets to DefaultLightNodeIndex). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
-	int32 NextLightIndex = INDEX_NONE;
+	/** Optional local-viewer-only 1P Arms1P AnimSequence override for this combo node (Exouch 1P sword set). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> AnimOverride1P;
 
-	/** Next node on LMB Hold (-1 resets to DefaultHeavyNodeIndex). */
+	/** Next node ID on LMB Tap (NAME_None resets to DefaultLightNodeId). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
-	int32 NextHeavyIndex = INDEX_NONE;
+	FName NextLightNodeId = NAME_None;
+
+	/** Next node ID on LMB Hold (NAME_None resets to DefaultHeavyNodeId). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
+	FName NextHeavyNodeId = NAME_None;
 
 	// --- Timing & Cadence ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
@@ -155,6 +332,26 @@ struct ASHENCOMBAT_API FAshenComboNode
 	/** Scales procedural FP camera torque & sway weight for this attack node. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Feel")
 	float ProceduralWeightScale = 1.0f;
+
+	/** Clip time (seconds) at which a held heavy attack freezes at peak Windup apex. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
+	float HeavyApexHoldSeconds = 0.30f;
+
+	/** Lead time (seconds) before peak blade-tip speed when this node's swing whoosh SFX fires (0 = exact peak). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	float SwingSfxLeadSeconds = 0.035f;
+
+	/** Scale multiplier for the VT2-style blade swing trail ribbon during Active (0 = disabled, e.g. Push). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	float TrailWidthScale = 1.0f;
+
+	/** Per-node 1P combat camera anticipation, whip/roll, FOV kick, lunge, and hit-confirm feel (reusable across all weapons). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	FAshenComboCameraFeel CameraFeel;
+
+	/** Optional data-driven 1P camera-space swing recipe (T1 visuals + T2 unified server-safe hit sweep). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
+	FAshen1PSwingPath SwingPath;
 };
 
 /**
@@ -240,11 +437,22 @@ class ASHENCOMBAT_API UWeaponDataAsset : public UPrimaryDataAsset
 public:
 	UWeaponDataAsset();
 
+	static const TCHAR* DefaultArmingSwordAssetPath;
+
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
+	/** Fail-closed editor/test validator: verifies every configured mesh, 3P/1P anim, SFX, VFX, and ComboNode soft ref resolves. */
+	bool ValidateAssetReferences(TArray<FString>& OutErrors) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
 	FText WeaponDisplayName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TSoftObjectPtr<UStaticMesh> WeaponMesh;
+
+	/** Canonical grip-origin to blade-tip length (cm) along weapon_r_socket +Z (SM_Weapon_ArmingSword_01 = 76 cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Visuals")
+	float BladeLengthCm = 76.f;
 
 	// --- Unified First-Person Full-Body Skeletal Animations (SK_Ashen_MetaHuman) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
@@ -277,21 +485,47 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimIdleFidget;
 
-	// --- Data-Driven Branching Combo State Graph ---
+	// --- Local-Viewer-Only First-Person Authored Combat Animations (A1.5 / Fab Exouch) ---
+	// Played only when AAshenCharacter::IsLocalFirstPersonViewer() is true; remote co-op observers and external cameras stay on 3P Anim*.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_GuardIdle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_LightSlash_L1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_Kick;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockStart;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockLoop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_ParrySnap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockHit_01;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockHit_02;
+
+	// --- Data-Driven Branching Combo State Graph (order-independent FName NodeIds) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
 	TArray<FAshenComboNode> ComboNodes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 DefaultLightNodeIndex = 0;
+	FName DefaultLightNodeId = TEXT("L1");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 DefaultHeavyNodeIndex = 3;
+	FName DefaultHeavyNodeId = TEXT("H1");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 PushNodeIndex = 6;
+	FName PushNodeId = TEXT("Push");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 PushAttackNodeIndex = 7;
+	FName PushAttackNodeId = TEXT("PushAttack");
 
 	/** Grace window after returning to Idle where follow-up clicks still chain cleanly (0 = instant reset). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
@@ -384,7 +618,21 @@ public:
 	// --- Graph Helpers ---
 	const FAshenAttackProfile& GetAttackProfile(EAshenAttackVector Vector) const;
 	const FAshenComboNode* GetComboNode(int32 NodeIndex) const;
+	int32 GetDefaultLightNodeIndex() const;
+	int32 GetDefaultHeavyNodeIndex() const;
+	int32 GetPushNodeIndex() const;
+	int32 GetPushAttackNodeIndex() const;
 	int32 ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const;
 	int32 FindNodeIndexById(FName NodeId) const;
 	UAnimSequence* ResolveAnimForNode(const FAshenComboNode& Node) const;
+	/** Local-viewer-only 1P resolver: returns the authored 1P clip if one exists for this node, else falls back to ResolveAnimForNode. */
+	UAnimSequence* ResolveFirstPersonAnimForNode(const FAshenComboNode& Node) const;
+	/** True when Sequence is one of this weapon's authored 1P clips (arms/hands are camera-authored, so 1P IK & clearance yield). */
+	bool IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) const;
+
+	/**
+	 * Server-safe T2 sweep helper: evaluates Node.SwingPath at ActiveAlpha and returns camera-space hilt & blade-tip
+	 * positions using BladeLengthCm. Returns false if Node.SwingPath is disabled or empty.
+	 */
+	bool ComputeBladeSweepSampleCam(const FAshenComboNode& Node, float ActiveAlpha, FVector& OutHiltCam, FVector& OutTipCam) const;
 };

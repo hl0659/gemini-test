@@ -200,7 +200,7 @@ FVector AAshenAIController::ComputeAllyFlankSeparation(const AAshenEnemyCharacte
 	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
 	{
 		const AAshenEnemyCharacter* Ally = *It;
-		if (!Ally || Ally == SelfEnemy || Ally->IsDefeated() || Ally->IsKnockedDown())
+		if (!Ally || Ally == SelfEnemy || Ally->IsDefeated() || Ally->IsKnockedDown() || Ally->IsTrainingDummy())
 		{
 			continue;
 		}
@@ -267,7 +267,7 @@ void AAshenAIController::AlertAggro(bool bAlertAllies)
 	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
 	{
 		AAshenEnemyCharacter* Ally = *It;
-		if (!Ally || Ally == GetPawn() || Ally->IsDefeated())
+		if (!Ally || Ally == GetPawn() || Ally->IsDefeated() || Ally->IsTrainingDummy())
 		{
 			continue;
 		}

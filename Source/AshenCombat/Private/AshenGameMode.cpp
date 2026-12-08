@@ -37,6 +37,10 @@ AAshenEnemyCharacter* AAshenGameMode::FindOrSpawnDuelist()
 
 	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
 	{
+		if (It->IsTrainingDummy())
+		{
+			continue;
+		}
 		ActiveDuelist = *It;
 		return ActiveDuelist.Get();
 	}

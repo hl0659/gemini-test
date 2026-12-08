@@ -41,7 +41,7 @@ void UAshenEquipmentComponent::BeginPlay()
 	}
 }
 
-void UAshenEquipmentComponent::InitializeForBodyMesh(USkeletalMeshComponent* InBodyMesh, const FAshenEquipmentLoadout& InitialLoadout)
+void UAshenEquipmentComponent::InitializeForBodyMesh(USkeletalMeshComponent* InBodyMesh, const FAshenEquipmentLoadout& InitialLoadout, USkeletalMeshComponent* InArms1PMesh)
 {
 	if (!InBodyMesh)
 	{
@@ -49,7 +49,9 @@ void UAshenEquipmentComponent::InitializeForBodyMesh(USkeletalMeshComponent* InB
 	}
 
 	BodyMeshRef = InBodyMesh;
+	Arms1PMeshRef = InArms1PMesh;
 	LastObservedBodyMesh = InBodyMesh->GetSkeletalMeshAsset();
+	LastObservedArms1PMesh = InArms1PMesh ? InArms1PMesh->GetSkeletalMeshAsset() : nullptr;
 	BasePostProcessAnimBP = LastObservedBodyMesh.IsValid() ? LastObservedBodyMesh->GetPostProcessAnimBlueprint().Get() : nullptr;
 	bMutableDroppedPostProcessAnimBP = false;
 	ActiveLoadout = InitialLoadout;
@@ -61,6 +63,79 @@ void UAshenEquipmentComponent::InitializeForBodyMesh(USkeletalMeshComponent* InB
 	bInitialized = true;
 	bMutableActive = TrySetupMutable();
 	ApplyLoadout(ActiveLoadout);
+}
+
+void UAshenEquipmentComponent::RegisterFirstPersonArmsMesh(USkeletalMeshComponent* InArms1PMesh)
+{
+	if (Arms1PMeshRef.Get() != InArms1PMesh)
+	{
+		TeardownArms1PBindings();
+	}
+	Arms1PMeshRef = InArms1PMesh;
+	LastObservedArms1PMesh = InArms1PMesh ? InArms1PMesh->GetSkeletalMeshAsset() : nullptr;
+	if (!bInitialized || !InArms1PMesh)
+	{
+		return;
+	}
+	if (bMutableActive)
+	{
+		SetupArms1PMutableBinding();
+		RefreshMutableInstance();
+	}
+	else
+	{
+		RefreshArms1PFallbackSlots();
+	}
+}
+
+void UAshenEquipmentComponent::TeardownArms1PBindings()
+{
+	if (MutableArms1PComp)
+	{
+		MutableArms1PComp->SetCustomizableObjectInstance(nullptr);
+		MutableArms1PComp->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+		MutableArms1PComp->DestroyComponent();
+		MutableArms1PComp = nullptr;
+	}
+	for (USkeletalMeshComponent* FallbackComp : { FallbackArms1PChestComp.Get(), FallbackArms1PGlovesComp.Get(), FallbackArms1PShouldersComp.Get() })
+	{
+		if (FallbackComp)
+		{
+			FallbackComp->SetVisibility(false);
+		}
+	}
+}
+
+void UAshenEquipmentComponent::SetupArms1PMutableBinding()
+{
+	USkeletalMeshComponent* ArmsMesh = Arms1PMeshRef.Get();
+	AActor* Owner = GetOwner();
+	if (!ArmsMesh || !Owner || !MutableInstance)
+	{
+		return;
+	}
+	if (!MutableArms1PComp)
+	{
+		const FName UniqueName = MakeUniqueObjectName(Owner, UCustomizableSkeletalComponent::StaticClass(), TEXT("AshenMutableArms1PComp"));
+		MutableArms1PComp = NewObject<UCustomizableSkeletalComponent>(Owner, UniqueName);
+		if (MutableArms1PComp)
+		{
+			MutableArms1PComp->SetupAttachment(ArmsMesh);
+			MutableArms1PComp->SetComponentName(TEXT("Arms1P"));
+			MutableArms1PComp->SetSkipSetReferenceSkeletalMesh(true);
+			MutableArms1PComp->SetCustomizableObjectInstance(MutableInstance);
+			MutableArms1PComp->RegisterComponent();
+		}
+	}
+	else
+	{
+		if (MutableArms1PComp->GetAttachParent() != ArmsMesh)
+		{
+			MutableArms1PComp->AttachToComponent(ArmsMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+		MutableArms1PComp->SetComponentName(TEXT("Arms1P"));
+		MutableArms1PComp->SetCustomizableObjectInstance(MutableInstance);
+	}
 }
 
 bool UAshenEquipmentComponent::TrySetupMutable()
@@ -124,6 +199,11 @@ bool UAshenEquipmentComponent::TrySetupMutable()
 		MutableSkeletalComp->SetCustomizableObjectInstance(MutableInstance);
 	}
 
+	if (Arms1PMeshRef.IsValid())
+	{
+		SetupArms1PMutableBinding();
+	}
+
 	return MutableSkeletalComp != nullptr;
 }
 
@@ -147,6 +227,7 @@ void UAshenEquipmentComponent::ApplyLoadout(const FAshenEquipmentLoadout& NewLoa
 	else
 	{
 		RefreshFallbackModularSlots();
+		RefreshArms1PFallbackSlots();
 	}
 
 	RefreshCloakAndScabbard();
@@ -220,11 +301,11 @@ void UAshenEquipmentComponent::RefreshMutableInstance()
 	MutableSkeletalComp->UpdateSkeletalMeshAsync(true);
 }
 
-USkeletalMeshComponent* UAshenEquipmentComponent::EnsureFallbackSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName)
+USkeletalMeshComponent* UAshenEquipmentComponent::EnsureFallbackSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* TargetLeaderMesh)
 {
-	USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get();
+	USkeletalMeshComponent* LeaderMesh = TargetLeaderMesh ? TargetLeaderMesh : BodyMeshRef.Get();
 	AActor* Owner = GetOwner();
-	if (!BodyMesh || !Owner)
+	if (!LeaderMesh || !Owner)
 	{
 		return nullptr;
 	}
@@ -232,84 +313,109 @@ USkeletalMeshComponent* UAshenEquipmentComponent::EnsureFallbackSlot(TObjectPtr<
 	if (!SlotComp)
 	{
 		SlotComp = NewObject<USkeletalMeshComponent>(Owner, CompName);
-		SlotComp->SetupAttachment(BodyMesh);
+		SlotComp->SetupAttachment(LeaderMesh);
 		SlotComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		SlotComp->SetCastShadow(true);
+		SlotComp->SetCastShadow(LeaderMesh->CastShadow);
+		SlotComp->SetOnlyOwnerSee(LeaderMesh->bOnlyOwnerSee);
+		SlotComp->SetOwnerNoSee(LeaderMesh->bOwnerNoSee);
+		SlotComp->SetFirstPersonPrimitiveType(LeaderMesh->FirstPersonPrimitiveType);
 		SlotComp->bUseAttachParentBound = true;
 		SlotComp->RegisterComponent();
-		SlotComp->SetLeaderPoseComponent(BodyMesh);
+		SlotComp->SetLeaderPoseComponent(LeaderMesh);
+	}
+	else if (SlotComp->GetAttachParent() != LeaderMesh)
+	{
+		SlotComp->AttachToComponent(LeaderMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		SlotComp->SetCastShadow(LeaderMesh->CastShadow);
+		SlotComp->SetOnlyOwnerSee(LeaderMesh->bOnlyOwnerSee);
+		SlotComp->SetOwnerNoSee(LeaderMesh->bOwnerNoSee);
+		SlotComp->SetFirstPersonPrimitiveType(LeaderMesh->FirstPersonPrimitiveType);
+		SlotComp->SetLeaderPoseComponent(LeaderMesh, true);
 	}
 	return SlotComp;
 }
 
-void UAshenEquipmentComponent::RefreshFallbackModularSlots()
+USkeletalMesh* UAshenEquipmentComponent::ResolveGearRowMesh(const FName RowName)
 {
 	if (!GearDataTable)
 	{
 		GearDataTable = LoadObject<UDataTable>(nullptr, AshenEquipmentPaths::GearDataTable);
 	}
-
-	auto ResolveRowMesh = [this](const FName RowName) -> USkeletalMesh*
+	if (GearDataTable && !RowName.IsNone())
 	{
-		if (GearDataTable && !RowName.IsNone())
+		if (const FAshenGearTableRow* Row = GearDataTable->FindRow<FAshenGearTableRow>(RowName, TEXT("AshenEquipmentFallback")))
 		{
-			if (const FAshenGearTableRow* Row = GearDataTable->FindRow<FAshenGearTableRow>(RowName, TEXT("AshenEquipmentFallback")))
-			{
-				return Row->EquippedMesh.LoadSynchronous();
-			}
+			return Row->EquippedMesh.LoadSynchronous();
 		}
-		return nullptr;
-	};
-
-	auto ApplySlot = [this, &ResolveRowMesh](TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName Name, const FName RowName, bool bEnable)
-	{
-		if (bEnable && !RowName.IsNone())
-		{
-			if (USkeletalMesh* Mesh = ResolveRowMesh(RowName))
-			{
-				if (USkeletalMeshComponent* Comp = EnsureFallbackSlot(SlotComp, Name))
-				{
-					Comp->SetSkeletalMeshAsset(Mesh);
-					Comp->SetLeaderPoseComponent(BodyMeshRef.Get());
-					Comp->SetVisibility(true);
-					return;
-				}
-			}
-		}
-		if (SlotComp)
-		{
-			SlotComp->SetVisibility(false);
-		}
-	};
-
-	FName ChestRow = NAME_None;
-	if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
-	{
-		ChestRow = TEXT("Meshy_Gambeson");
 	}
+	return nullptr;
+}
 
-	auto DefaultRowForGroup = [this](const FString& GroupName, const FName FallbackRow) -> FName
+FName UAshenEquipmentComponent::ResolveDefaultGearRowForGroup(const FString& GroupName, const FName FallbackRow)
+{
+	if (!GearDataTable)
 	{
-		if (GearDataTable)
+		GearDataTable = LoadObject<UDataTable>(nullptr, AshenEquipmentPaths::GearDataTable);
+	}
+	if (GearDataTable)
+	{
+		for (const TPair<FName, uint8*>& Pair : GearDataTable->GetRowMap())
 		{
-			for (const TPair<FName, uint8*>& Pair : GearDataTable->GetRowMap())
+			const FAshenGearTableRow* Row = reinterpret_cast<const FAshenGearTableRow*>(Pair.Value);
+			if (Row && Row->MutableGroupName == GroupName && Row->bDefaultOption)
 			{
-				const FAshenGearTableRow* Row = reinterpret_cast<const FAshenGearTableRow*>(Pair.Value);
-				if (Row && Row->MutableGroupName == GroupName && Row->bDefaultOption)
-				{
-					return Pair.Key;
-				}
+				return Pair.Key;
 			}
 		}
-		return FallbackRow;
-	};
+	}
+	return FallbackRow;
+}
 
-	ApplySlot(FallbackChestComp,     TEXT("GearSlot_Chest"),     ChestRow,                                              ActiveLoadout.Chest != EAshenChestGear::None);
-	ApplySlot(FallbackPantsComp,     TEXT("GearSlot_Pants"),     DefaultRowForGroup(TEXT("Legs"),  TEXT("Starter_Trousers")), ActiveLoadout.bPants);
-	ApplySlot(FallbackBootsComp,     TEXT("GearSlot_Boots"),     DefaultRowForGroup(TEXT("Feet"),  TEXT("Starter_Boots")),    ActiveLoadout.bBoots);
-	ApplySlot(FallbackGlovesComp,    TEXT("GearSlot_Gloves"),    DefaultRowForGroup(TEXT("Hands"), TEXT("Starter_Gloves")),   ActiveLoadout.bGloves);
-	ApplySlot(FallbackBeltComp,      TEXT("GearSlot_Belt"),      DefaultRowForGroup(TEXT("Waist"), TEXT("Starter_Belt")),     ActiveLoadout.bBelt);
-	ApplySlot(FallbackShouldersComp, TEXT("GearSlot_Shoulders"), DefaultRowForGroup(TEXT("Shoulders"), NAME_None),            ActiveLoadout.bShoulders);
+void UAshenEquipmentComponent::ApplyFallbackModularSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* LeaderMesh, const FName RowName, bool bEnable)
+{
+	if (bEnable && LeaderMesh && !RowName.IsNone())
+	{
+		if (USkeletalMesh* Mesh = ResolveGearRowMesh(RowName))
+		{
+			if (USkeletalMeshComponent* Comp = EnsureFallbackSlot(SlotComp, CompName, LeaderMesh))
+			{
+				Comp->SetSkeletalMeshAsset(Mesh);
+				Comp->SetLeaderPoseComponent(LeaderMesh);
+				Comp->SetVisibility(true);
+				return;
+			}
+		}
+	}
+	if (SlotComp)
+	{
+		SlotComp->SetVisibility(false);
+	}
+}
+
+void UAshenEquipmentComponent::RefreshFallbackModularSlots()
+{
+	USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get();
+	const FName ChestRow = (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson) ? FName(TEXT("Meshy_Gambeson")) : NAME_None;
+
+	ApplyFallbackModularSlot(FallbackChestComp,     TEXT("GearSlot_Chest"),     BodyMesh, ChestRow,                                              ActiveLoadout.Chest != EAshenChestGear::None);
+	ApplyFallbackModularSlot(FallbackPantsComp,     TEXT("GearSlot_Pants"),     BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Legs"),  TEXT("Starter_Trousers")), ActiveLoadout.bPants);
+	ApplyFallbackModularSlot(FallbackBootsComp,     TEXT("GearSlot_Boots"),     BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Feet"),  TEXT("Starter_Boots")),    ActiveLoadout.bBoots);
+	ApplyFallbackModularSlot(FallbackGlovesComp,    TEXT("GearSlot_Gloves"),    BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Hands"), TEXT("Starter_Gloves")),   ActiveLoadout.bGloves);
+	ApplyFallbackModularSlot(FallbackBeltComp,      TEXT("GearSlot_Belt"),      BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Waist"), TEXT("Starter_Belt")),     ActiveLoadout.bBelt);
+	ApplyFallbackModularSlot(FallbackShouldersComp, TEXT("GearSlot_Shoulders"), BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Shoulders"), NAME_None),            ActiveLoadout.bShoulders);
+}
+
+void UAshenEquipmentComponent::RefreshArms1PFallbackSlots()
+{
+	USkeletalMeshComponent* ArmsMesh = Arms1PMeshRef.Get();
+	if (!ArmsMesh)
+	{
+		return;
+	}
+	const FName ChestRow = (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson) ? FName(TEXT("Meshy_Gambeson")) : NAME_None;
+	ApplyFallbackModularSlot(FallbackArms1PChestComp,     TEXT("GearSlot_Arms1P_Chest"),     ArmsMesh, ChestRow,                                               ActiveLoadout.Chest != EAshenChestGear::None);
+	ApplyFallbackModularSlot(FallbackArms1PGlovesComp,    TEXT("GearSlot_Arms1P_Gloves"),    ArmsMesh, ResolveDefaultGearRowForGroup(TEXT("Hands"), TEXT("Starter_Gloves")), ActiveLoadout.bGloves);
+	ApplyFallbackModularSlot(FallbackArms1PShouldersComp, TEXT("GearSlot_Arms1P_Shoulders"), ArmsMesh, ResolveDefaultGearRowForGroup(TEXT("Shoulders"), NAME_None), ActiveLoadout.bShoulders);
 }
 
 void UAshenEquipmentComponent::RefreshCloakAndScabbard()
@@ -479,13 +585,13 @@ float UAshenEquipmentComponent::GetShoulderClearanceBulk() const
 	return Bulk;
 }
 
-void UAshenEquipmentComponent::EnsurePostProcessAnimBP(USkeletalMeshComponent* BodyMesh)
+void UAshenEquipmentComponent::EnsurePostProcessAnimBP(USkeletalMeshComponent* TargetMesh, bool bRecordDroppedOnBody)
 {
-	if (!BodyMesh)
+	if (!TargetMesh)
 	{
 		return;
 	}
-	USkeletalMesh* CurrentMesh = BodyMesh->GetSkeletalMeshAsset();
+	USkeletalMesh* CurrentMesh = TargetMesh->GetSkeletalMeshAsset();
 	if (!CurrentMesh || !BasePostProcessAnimBP)
 	{
 		return;
@@ -493,16 +599,19 @@ void UAshenEquipmentComponent::EnsurePostProcessAnimBP(USkeletalMeshComponent* B
 
 	UClass* MeshPP = CurrentMesh->GetPostProcessAnimBlueprint().Get();
 	const bool bMissingOnGeneratedMesh = (MeshPP == nullptr);
-	const bool bMissingInstance = (BodyMesh->GetPostProcessInstance() == nullptr);
+	const bool bMissingInstance = (TargetMesh->GetPostProcessInstance() == nullptr);
 	if (bMissingOnGeneratedMesh || bMissingInstance)
 	{
-		bMutableDroppedPostProcessAnimBP = bMissingOnGeneratedMesh;
+		if (bRecordDroppedOnBody)
+		{
+			bMutableDroppedPostProcessAnimBP = bMissingOnGeneratedMesh;
+		}
 		UE_LOG(LogTemp, Display, TEXT("[MUTABLE_POSTPROCESS] Generated mesh '%s' post_process_abp=%s instance=%s -> applying override '%s' so forearm/arm twist bones remain active."),
 			*GetNameSafe(CurrentMesh),
 			*GetNameSafe(MeshPP),
-			*GetNameSafe(BodyMesh->GetPostProcessInstance()),
+			*GetNameSafe(TargetMesh->GetPostProcessInstance()),
 			*GetNameSafe(BasePostProcessAnimBP));
-		BodyMesh->SetOverridePostProcessAnimBP(BasePostProcessAnimBP, /*bReinitAnimInstances=*/true);
+		TargetMesh->SetOverridePostProcessAnimBP(BasePostProcessAnimBP, /*bReinitAnimInstances=*/true);
 	}
 	else
 	{
@@ -526,13 +635,14 @@ void UAshenEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	// When UE 5.9 Mutable finishes async mesh generation and swaps BodyMesh's SkeletalMeshAsset,
 	// ensure ABP_Body_PostProcess (forearm/arm twist solver) survives the swap, re-sync LeaderPose followers, and notify listeners!
+	bool bAnyMeshSwapped = false;
 	if (USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get())
 	{
 		USkeletalMesh* CurrentMesh = BodyMesh->GetSkeletalMeshAsset();
 		if (CurrentMesh && CurrentMesh != LastObservedBodyMesh.Get())
 		{
 			LastObservedBodyMesh = CurrentMesh;
-			EnsurePostProcessAnimBP(BodyMesh);
+			EnsurePostProcessAnimBP(BodyMesh, /*bRecordDroppedOnBody=*/true);
 			if (AActor* Owner = GetOwner())
 			{
 				TInlineComponentArray<USkeletalMeshComponent*> OwnerSkels(Owner);
@@ -544,8 +654,35 @@ void UAshenEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 					}
 				}
 			}
-			OnEquipmentChanged.Broadcast(ActiveLoadout);
+			bAnyMeshSwapped = true;
 		}
+	}
+
+	if (USkeletalMeshComponent* ArmsMesh = Arms1PMeshRef.Get())
+	{
+		USkeletalMesh* CurrentArmsMesh = ArmsMesh->GetSkeletalMeshAsset();
+		if (CurrentArmsMesh && CurrentArmsMesh != LastObservedArms1PMesh.Get())
+		{
+			LastObservedArms1PMesh = CurrentArmsMesh;
+			EnsurePostProcessAnimBP(ArmsMesh, /*bRecordDroppedOnBody=*/false);
+			if (AActor* Owner = GetOwner())
+			{
+				TInlineComponentArray<USkeletalMeshComponent*> OwnerSkels(Owner);
+				for (USkeletalMeshComponent* Skel : OwnerSkels)
+				{
+					if (Skel && Skel != ArmsMesh && Skel->LeaderPoseComponent.Get() == ArmsMesh)
+					{
+						Skel->SetLeaderPoseComponent(ArmsMesh, true);
+					}
+				}
+			}
+			bAnyMeshSwapped = true;
+		}
+	}
+
+	if (bAnyMeshSwapped)
+	{
+		OnEquipmentChanged.Broadcast(ActiveLoadout);
 	}
 
 	if (DeltaTime > KINDA_SMALL_NUMBER && HipScabbardComp && HipScabbardComp->IsVisible())

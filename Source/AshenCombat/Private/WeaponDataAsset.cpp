@@ -1,330 +1,141 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "WeaponDataAsset.h"
+#include "AshenCombatModule.h"
 #include "Animation/AnimSequence.h"
+#include "Engine/StaticMesh.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 
+const TCHAR* UWeaponDataAsset::DefaultArmingSwordAssetPath = TEXT("/Game/Data/Weapons/DA_Weapon_ArmingSword.DA_Weapon_ArmingSword");
+
 UWeaponDataAsset::UWeaponDataAsset()
 {
-	WeaponDisplayName = FText::FromString(TEXT("Knight's Longsword"));
-	WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")));
+	// Engine-neutral schema defaults only.
+	// Single source of truth for gameplay weapon data lives in on-disk DataAssets (/Game/Data/Weapons/DA_Weapon_*).
+	WeaponDisplayName = FText::FromString(TEXT("Unnamed Weapon"));
+	BladeLengthCm = 76.f;
+	ProceduralSwayWeight = 1.0f;
+	DefaultLightNodeId = TEXT("L1");
+	DefaultHeavyNodeId = TEXT("H1");
+	PushNodeId = TEXT("Push");
+	PushAttackNodeId = TEXT("PushAttack");
+}
 
-	// Unified John AshenSpire SK_Ashen_MetaHuman Combat Animations (/Game/Art/Animations/JohnAshenSpire/Combat/)
-	AnimIdle       = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01.A_John_Combat_Idle_01")));
-	AnimSlashLeft  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05.A_John_Combat_Slash_05")));
-	AnimSlashRight = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03.A_John_Combat_Slash_03")));
-	AnimThrust     = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04.A_John_Combat_Attack_04")));
-	AnimOverhead   = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01.A_John_Combat_Slash_01")));
-	AnimBlock      = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle.A_John_Combat_BlockIdle")));
-	AnimParrySnap  = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Block_01.A_John_Combat_Block_01")));
-	AnimPush       = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_02.A_John_Combat_Attack_02")));
-	AnimInspect    = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04")));
-	AnimIdleFidget = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_02.A_John_Combat_Idle_02")));
+FPrimaryAssetId UWeaponDataAsset::GetPrimaryAssetId() const
+{
+	return FPrimaryAssetId(TEXT("Weapon"), GetFName());
+}
 
-	// Stage 2 MetaSound Combat Foley (/Game/Audio/MetaSounds/)
-	SFX_SwingLight    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingLight.MS_Ashen_SwingLight")));
-	SFX_SwingHeavy    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_SwingHeavy.MS_Ashen_SwingHeavy")));
-	SFX_HitFlesh      = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HitFlesh.MS_Ashen_HitFlesh")));
-	SFX_HitArmor      = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HitArmor.MS_Ashen_HitArmor")));
-	SFX_ParryRing     = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_ParryRing.MS_Ashen_ParryRing")));
-	SFX_BlockThud     = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_BlockThud.MS_Ashen_BlockThud")));
-	SFX_Push          = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_ShieldBash.MS_Ashen_ShieldBash")));
-	SFX_PostureBreak  = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_PostureBreak.MS_Ashen_PostureBreak")));
-	SFX_WeaponInspect = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_WeaponInspect.MS_Ashen_WeaponInspect")));
-	SFX_IdleFidget    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_IdleFidget.MS_Ashen_IdleFidget")));
-
-	// Stage 2 Niagara Combat Impact VFX (/Game/Art/VFX/)
-	VFX_SparksMetal = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Sparks_Metal.NS_Ashen_Sparks_Metal")));
-	VFX_SparksParry = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Sparks_Parry.NS_Ashen_Sparks_Parry")));
-	VFX_BloodHit    = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Blood_Hit.NS_Ashen_Blood_Hit")));
-	VFX_GuardBreak  = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_GuardBreak_Shock.NS_Ashen_GuardBreak_Shock")));
-
-	ProceduralSwayWeight = 1.05f;
-
-	// =========================================================================
-	// VERMINTIDE 2 ONE-HANDED SWORD BRANCHING COMBO GRAPH (Hayden 2026-12-06: Sword moveset, no shield)
-	//   [0] L1         : Diagonal Slash (R->L)  | Light->L2 (1), Heavy->H2 (4)
-	//   [1] L2         : Diagonal Slash (L->R)  | Light->L3 (2), Heavy->H3 (5)
-	//   [2] L3         : Horizontal Sweep       | Light->L1 (0), Heavy->H1 (3)
-	//   [3] H1         : Heavy Sweep (Cleave)   | Light->L2 (1), Heavy->H2 (4)
-	//   [4] H2         : Armor-Piercing Stab    | Light->L3 (2), Heavy->H3 (5)
-	//   [5] H3         : Heavy Cleaving Sweep   | Light->L1 (0), Heavy->-1 (Reset to H1!)
-	//   [6] Push       : RMB+LMB guard shove    | Light->PushAttack (7), Heavy->PushAttack (7)
-	//   [7] PushAttack : Push-Stab              | Light->L3 (2), Heavy->H3 (5)
-	// =========================================================================
-	ComboNodes.Reserve(8);
-
-	// [0] L1 — Downward-Diagonal Slash R->L
+bool UWeaponDataAsset::ValidateAssetReferences(TArray<FString>& OutErrors) const
+{
+	bool bAllOk = true;
+	auto CheckRef = [&](const TCHAR* FieldName, const FSoftObjectPath& Path, UObject* Loaded)
 	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("L1");
-		N.DisplayName = TEXT("L1: DIAGONAL SLASH");
-		N.bIsHeavyNode = false;
-		N.SwingVector = EAshenAttackVector::SlashLeft;
-		N.NextLightIndex = 1; // L2
-		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab) — iconic L1 -> H2 -> L3!
-		N.WindupTime = 0.21f;
-		N.ActiveTime = 0.16f;
-		N.RecoveryTime = 0.24f;
-		N.ChainCancelFraction = 0.40f;
-		N.StaminaCost = 10.f;
-		N.BaseDamage = 18.f;
-		N.PostureDamage = 18.f;
-		N.MaxCleaveTargets = 3;
-		N.ArmorPierceRatio = 0.60f;
-		N.StaggerImpulse = 155.f;
-		N.ReachCm = 165.f;
-		N.SweepRadiusCm = 28.f;
-		N.HitstopSeconds = 0.044f;
-		N.ForwardLungeImpulse = 135.f;
-		N.ProceduralWeightScale = 0.95f;
-		ComboNodes.Add(MoveTemp(N));
+		if (Path.IsNull())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s is unset"), *GetName(), FieldName));
+			bAllOk = false;
+		}
+		else if (!Loaded)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s failed to load: %s"), *GetName(), FieldName, *Path.ToString()));
+			bAllOk = false;
+		}
+	};
+
+	CheckRef(TEXT("WeaponMesh"), WeaponMesh.ToSoftObjectPath(), WeaponMesh.LoadSynchronous());
+	CheckRef(TEXT("AnimIdle"), AnimIdle.ToSoftObjectPath(), AnimIdle.LoadSynchronous());
+	CheckRef(TEXT("AnimSlashLeft"), AnimSlashLeft.ToSoftObjectPath(), AnimSlashLeft.LoadSynchronous());
+	CheckRef(TEXT("AnimSlashRight"), AnimSlashRight.ToSoftObjectPath(), AnimSlashRight.LoadSynchronous());
+	CheckRef(TEXT("AnimThrust"), AnimThrust.ToSoftObjectPath(), AnimThrust.LoadSynchronous());
+	CheckRef(TEXT("AnimOverhead"), AnimOverhead.ToSoftObjectPath(), AnimOverhead.LoadSynchronous());
+	CheckRef(TEXT("AnimBlock"), AnimBlock.ToSoftObjectPath(), AnimBlock.LoadSynchronous());
+	CheckRef(TEXT("AnimParrySnap"), AnimParrySnap.ToSoftObjectPath(), AnimParrySnap.LoadSynchronous());
+	CheckRef(TEXT("AnimPush"), AnimPush.ToSoftObjectPath(), AnimPush.LoadSynchronous());
+	CheckRef(TEXT("AnimInspect"), AnimInspect.ToSoftObjectPath(), AnimInspect.LoadSynchronous());
+	CheckRef(TEXT("AnimIdleFidget"), AnimIdleFidget.ToSoftObjectPath(), AnimIdleFidget.LoadSynchronous());
+
+	CheckRef(TEXT("Anim1P_GuardIdle"), Anim1P_GuardIdle.ToSoftObjectPath(), Anim1P_GuardIdle.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_LightSlash_L1"), Anim1P_LightSlash_L1.ToSoftObjectPath(), Anim1P_LightSlash_L1.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_Kick"), Anim1P_Kick.ToSoftObjectPath(), Anim1P_Kick.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_BlockStart"), Anim1P_BlockStart.ToSoftObjectPath(), Anim1P_BlockStart.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_BlockLoop"), Anim1P_BlockLoop.ToSoftObjectPath(), Anim1P_BlockLoop.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_ParrySnap"), Anim1P_ParrySnap.ToSoftObjectPath(), Anim1P_ParrySnap.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_BlockHit_01"), Anim1P_BlockHit_01.ToSoftObjectPath(), Anim1P_BlockHit_01.LoadSynchronous());
+	CheckRef(TEXT("Anim1P_BlockHit_02"), Anim1P_BlockHit_02.ToSoftObjectPath(), Anim1P_BlockHit_02.LoadSynchronous());
+
+	CheckRef(TEXT("SFX_SwingLight"), SFX_SwingLight.ToSoftObjectPath(), SFX_SwingLight.LoadSynchronous());
+	CheckRef(TEXT("SFX_SwingHeavy"), SFX_SwingHeavy.ToSoftObjectPath(), SFX_SwingHeavy.LoadSynchronous());
+	CheckRef(TEXT("SFX_HitFlesh"), SFX_HitFlesh.ToSoftObjectPath(), SFX_HitFlesh.LoadSynchronous());
+	CheckRef(TEXT("SFX_HitArmor"), SFX_HitArmor.ToSoftObjectPath(), SFX_HitArmor.LoadSynchronous());
+	CheckRef(TEXT("SFX_ParryRing"), SFX_ParryRing.ToSoftObjectPath(), SFX_ParryRing.LoadSynchronous());
+	CheckRef(TEXT("SFX_BlockThud"), SFX_BlockThud.ToSoftObjectPath(), SFX_BlockThud.LoadSynchronous());
+	CheckRef(TEXT("SFX_Push"), SFX_Push.ToSoftObjectPath(), SFX_Push.LoadSynchronous());
+	CheckRef(TEXT("SFX_PostureBreak"), SFX_PostureBreak.ToSoftObjectPath(), SFX_PostureBreak.LoadSynchronous());
+	CheckRef(TEXT("SFX_WeaponInspect"), SFX_WeaponInspect.ToSoftObjectPath(), SFX_WeaponInspect.LoadSynchronous());
+	CheckRef(TEXT("SFX_IdleFidget"), SFX_IdleFidget.ToSoftObjectPath(), SFX_IdleFidget.LoadSynchronous());
+
+	CheckRef(TEXT("VFX_SparksMetal"), VFX_SparksMetal.ToSoftObjectPath(), VFX_SparksMetal.LoadSynchronous());
+	CheckRef(TEXT("VFX_SparksParry"), VFX_SparksParry.ToSoftObjectPath(), VFX_SparksParry.LoadSynchronous());
+	CheckRef(TEXT("VFX_BloodHit"), VFX_BloodHit.ToSoftObjectPath(), VFX_BloodHit.LoadSynchronous());
+	CheckRef(TEXT("VFX_GuardBreak"), VFX_GuardBreak.ToSoftObjectPath(), VFX_GuardBreak.LoadSynchronous());
+
+	if (ComboNodes.Num() == 0)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s.ComboNodes is empty"), *GetName()));
+		bAllOk = false;
+	}
+	auto CheckEntryId = [&](const TCHAR* SlotName, FName TargetId)
+	{
+		if (TargetId.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s is None"), *GetName(), SlotName));
+			bAllOk = false;
+		}
+		else if (FindNodeIndexById(TargetId) == INDEX_NONE)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s '%s' does not match any ComboNode"), *GetName(), SlotName, *TargetId.ToString()));
+			bAllOk = false;
+		}
+	};
+	CheckEntryId(TEXT("DefaultLightNodeId"), DefaultLightNodeId);
+	CheckEntryId(TEXT("DefaultHeavyNodeId"), DefaultHeavyNodeId);
+	CheckEntryId(TEXT("PushNodeId"), PushNodeId);
+	CheckEntryId(TEXT("PushAttackNodeId"), PushAttackNodeId);
+
+	TSet<FName> SeenNodeIds;
+	for (const FAshenComboNode& Node : ComboNodes)
+	{
+		if (Node.NodeId.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s contains a ComboNode with None NodeId"), *GetName()));
+			bAllOk = false;
+		}
+		else if (SeenNodeIds.Contains(Node.NodeId))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s contains duplicate ComboNode NodeId '%s'"), *GetName(), *Node.NodeId.ToString()));
+			bAllOk = false;
+		}
+		else
+		{
+			SeenNodeIds.Add(Node.NodeId);
+		}
+		const FString NLabel = FString::Printf(TEXT("ComboNode[%s].AnimOverride1P"), *Node.NodeId.ToString());
+		CheckRef(*NLabel, Node.AnimOverride1P.ToSoftObjectPath(), Node.AnimOverride1P.LoadSynchronous());
+		if (!Node.NextLightNodeId.IsNone() && FindNodeIndexById(Node.NextLightNodeId) == INDEX_NONE)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.ComboNode[%s].NextLightNodeId '%s' does not match any node"), *GetName(), *Node.NodeId.ToString(), *Node.NextLightNodeId.ToString()));
+			bAllOk = false;
+		}
+		if (!Node.NextHeavyNodeId.IsNone() && FindNodeIndexById(Node.NextHeavyNodeId) == INDEX_NONE)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.ComboNode[%s].NextHeavyNodeId '%s' does not match any node"), *GetName(), *Node.NodeId.ToString(), *Node.NextHeavyNodeId.ToString()));
+			bAllOk = false;
+		}
 	}
 
-	// [1] L2 — Downward-Diagonal Slash L->R
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("L2");
-		N.DisplayName = TEXT("L2: REVERSE SLASH");
-		N.bIsHeavyNode = false;
-		N.SwingVector = EAshenAttackVector::SlashRight;
-		N.NextLightIndex = 2; // L3
-		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
-		N.WindupTime = 0.20f;
-		N.ActiveTime = 0.16f;
-		N.RecoveryTime = 0.24f;
-		N.ChainCancelFraction = 0.40f;
-		N.StaminaCost = 10.f;
-		N.BaseDamage = 20.f;
-		N.PostureDamage = 20.f;
-		N.MaxCleaveTargets = 3;
-		N.ArmorPierceRatio = 0.60f;
-		N.StaggerImpulse = 165.f;
-		N.ReachCm = 165.f;
-		N.SweepRadiusCm = 28.f;
-		N.HitstopSeconds = 0.046f;
-		N.ForwardLungeImpulse = 140.f;
-		N.ProceduralWeightScale = 1.00f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [2] L3 — Wide Horizontal Sweep
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("L3");
-		N.DisplayName = TEXT("L3: HORIZONTAL SWEEP");
-		N.bIsHeavyNode = false;
-		N.SwingVector = EAshenAttackVector::SlashLeft;
-		N.NextLightIndex = 0; // L1 loop
-		N.NextHeavyIndex = 3; // H1 (Heavy Sweep)
-		N.WindupTime = 0.23f;
-		N.ActiveTime = 0.18f;
-		N.RecoveryTime = 0.28f;
-		N.ChainCancelFraction = 0.45f;
-		N.StaminaCost = 12.f;
-		N.BaseDamage = 24.f;
-		N.PostureDamage = 24.f;
-		N.MaxCleaveTargets = 5;
-		N.ArmorPierceRatio = 0.65f;
-		N.StaggerImpulse = 200.f;
-		N.ReachCm = 172.f;
-		N.SweepRadiusCm = 34.f;
-		N.HitstopSeconds = 0.052f;
-		N.ForwardLungeImpulse = 155.f;
-		N.ProceduralWeightScale = 1.15f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [3] H1 — Heavy Horizontal Sweep (VT2 Sword heavy 1: wide cleave, alternates direction with H3)
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("H1");
-		N.DisplayName = TEXT("H1: HEAVY SWEEP");
-		N.bIsHeavyNode = true;
-		N.SwingVector = EAshenAttackVector::SlashLeft;
-		N.NextLightIndex = 1; // L2
-		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab)
-		N.WindupTime = 0.30f;
-		N.ActiveTime = 0.20f;
-		N.RecoveryTime = 0.32f;
-		N.ChainCancelFraction = 0.46f;
-		N.StaminaCost = 16.f;
-		N.BaseDamage = 30.f;
-		N.PostureDamage = 32.f;
-		N.MaxCleaveTargets = 5;
-		N.ArmorPierceRatio = 0.80f;
-		N.StaggerImpulse = 260.f;
-		N.ReachCm = 176.f;
-		N.SweepRadiusCm = 36.f;
-		N.HitstopSeconds = 0.066f;
-		N.ForwardLungeImpulse = 180.f;
-		N.ProceduralWeightScale = 1.35f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [4] H2 — Heavy Armor-Piercing Stab (Elite Killer)
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("H2");
-		N.DisplayName = TEXT("H2: ARMOR-PIERCE STAB");
-		N.bIsHeavyNode = true;
-		N.SwingVector = EAshenAttackVector::Thrust;
-		N.NextLightIndex = 2; // L3 (Horizontal Sweep) — iconic L1 -> H2 -> L3!
-		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
-		N.WindupTime = 0.28f;
-		N.ActiveTime = 0.18f;
-		N.RecoveryTime = 0.30f;
-		N.ChainCancelFraction = 0.42f;
-		N.StaminaCost = 16.f;
-		N.BaseDamage = 36.f;
-		N.PostureDamage = 34.f;
-		N.MaxCleaveTargets = 1;
-		N.ArmorPierceRatio = 1.45f;
-		N.StaggerImpulse = 230.f;
-		N.ReachCm = 202.f;
-		N.SweepRadiusCm = 20.f;
-		N.HitstopSeconds = 0.068f;
-		N.ForwardLungeImpulse = 250.f;
-		N.ProceduralWeightScale = 1.35f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [5] H3 — Heavy Cleaving Sweep (Intentional -1 Heavy Reset back to H1!)
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("H3");
-		N.DisplayName = TEXT("H3: HEAVY CLEAVE SWEEP");
-		N.bIsHeavyNode = true;
-		N.SwingVector = EAshenAttackVector::SlashRight;
-		N.NextLightIndex = 0;          // L1
-		N.NextHeavyIndex = INDEX_NONE; // -1 intentional reset -> neutral H1!
-		N.WindupTime = 0.32f;
-		N.ActiveTime = 0.20f;
-		N.RecoveryTime = 0.34f;
-		N.ChainCancelFraction = 0.48f;
-		N.StaminaCost = 18.f;
-		N.BaseDamage = 32.f;
-		N.PostureDamage = 36.f;
-		N.MaxCleaveTargets = 6;
-		N.ArmorPierceRatio = 0.90f;
-		N.StaggerImpulse = 290.f;
-		N.ReachCm = 178.f;
-		N.SweepRadiusCm = 36.f;
-		N.HitstopSeconds = 0.072f;
-		N.ForwardLungeImpulse = 185.f;
-		N.ProceduralWeightScale = 1.40f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [6] Push — Shove out from the raised sword guard (RMB + LMB Tap while Blocking; scales faster with Dexterity!)
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("Push");
-		N.DisplayName = TEXT("PUSH");
-		N.bIsHeavyNode = false;
-		N.SwingVector = EAshenAttackVector::Push;
-		N.AnimOverride = AnimPush;
-		N.NextLightIndex = 7; // PushAttack
-		N.NextHeavyIndex = 7; // PushAttack
-		N.WindupTime = 0.17f;
-		N.ActiveTime = 0.14f;
-		N.RecoveryTime = 0.30f;
-		N.ChainCancelFraction = 0.45f;
-		N.StaminaCost = 14.f;
-		N.BaseDamage = 6.f;
-		N.PostureDamage = 55.f;
-		N.MaxCleaveTargets = 8;
-		N.ArmorPierceRatio = 0.35f;
-		N.StaggerImpulse = 340.f;
-		N.bBreaksGuard = true;
-		N.ReachCm = 138.f;
-		N.SweepRadiusCm = 60.f;
-		N.HitstopSeconds = 0.050f;
-		N.ForwardLungeImpulse = 120.f;
-		N.ProceduralWeightScale = 1.30f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	// [7] PushAttack — Lunge Stab out of the Push (RMB + Hold LMB -> chains to L3 Light Slash or H3 Heavy Slash!)
-	{
-		FAshenComboNode N;
-		N.NodeId = TEXT("PushAttack");
-		N.DisplayName = TEXT("PUSH-ATTACK: STAB");
-		N.bIsHeavyNode = false;
-		N.SwingVector = EAshenAttackVector::Thrust;
-		N.NextLightIndex = 2; // L3 (Light Horizontal Slash)
-		N.NextHeavyIndex = 5; // H3 (Heavy Cleaving Slash)
-		N.WindupTime = 0.25f;
-		N.ActiveTime = 0.18f;
-		N.RecoveryTime = 0.32f;
-		N.ChainCancelFraction = 0.48f;
-		N.StaminaCost = 10.f;
-		N.BaseDamage = 38.f;
-		N.PostureDamage = 30.f;
-		N.MaxCleaveTargets = 1;
-		N.ArmorPierceRatio = 1.35f;
-		N.StaggerImpulse = 210.f;
-		N.ReachCm = 196.f;
-		N.SweepRadiusCm = 20.f;
-		N.HitstopSeconds = 0.058f;
-		N.ForwardLungeImpulse = 225.f; // Deliberate forward step-in lunge at base stats
-		N.ProceduralWeightScale = 1.25f;
-		ComboNodes.Add(MoveTemp(N));
-	}
-
-	DefaultLightNodeIndex = 0; // L1
-	DefaultHeavyNodeIndex = 3; // H1
-	PushNodeIndex = 6;         // Push
-	PushAttackNodeIndex = 7;   // PushAttack
-
-	// --- Legacy / AI Vector Profiles (preserved cleanly for Enemy Swordsman waves) ---
-	SlashLeftProfile.WindupTime = 0.35f;
-	SlashLeftProfile.ActiveTime = 0.23f;
-	SlashLeftProfile.RecoveryTime = 0.35f;
-	SlashLeftProfile.StaminaCost = 16.f;
-	SlashLeftProfile.BaseDamage = 32.f;
-	SlashLeftProfile.PostureDamage = 24.f;
-	SlashLeftProfile.HitstopSeconds = 0.055f;
-	SlashLeftProfile.ReachCm = 158.f;
-	SlashLeftProfile.SweepRadiusCm = 26.f;
-	SlashLeftProfile.ForwardLungeImpulse = 150.f;
-
-	SlashRightProfile = SlashLeftProfile;
-
-	ThrustProfile.WindupTime = 0.23f;
-	ThrustProfile.ActiveTime = 0.23f;
-	ThrustProfile.RecoveryTime = 0.37f;
-	ThrustProfile.StaminaCost = 14.f;
-	ThrustProfile.BaseDamage = 28.f;
-	ThrustProfile.PostureDamage = 20.f;
-	ThrustProfile.HitstopSeconds = 0.048f;
-	ThrustProfile.ReachCm = 186.f;
-	ThrustProfile.SweepRadiusCm = 16.f;
-	ThrustProfile.ForwardLungeImpulse = 220.f;
-
-	OverheadProfile.WindupTime = 0.45f;
-	OverheadProfile.ActiveTime = 0.22f;
-	OverheadProfile.RecoveryTime = 0.40f;
-	OverheadProfile.StaminaCost = 24.f;
-	OverheadProfile.BaseDamage = 46.f;
-	OverheadProfile.PostureDamage = 42.f;
-	OverheadProfile.HitstopSeconds = 0.075f;
-	OverheadProfile.ReachCm = 162.f;
-	OverheadProfile.SweepRadiusCm = 22.f;
-	OverheadProfile.ForwardLungeImpulse = 180.f;
-
-	// Fast launch, committed front-kick extension & recovery (Hayden 2026-12-06; swings locked out until complete).
-	KickProfile.WindupTime = 0.14f;
-	KickProfile.ActiveTime = 0.14f;
-	KickProfile.RecoveryTime = 0.40f;
-	KickProfile.StaminaCost = 12.f;
-	KickProfile.BaseDamage = 8.f;
-	KickProfile.PostureDamage = 48.f;
-	KickProfile.HitstopSeconds = 0.050f;
-	KickProfile.ReachCm = 115.f;
-	KickProfile.SweepRadiusCm = 28.f;
-	KickProfile.ForwardLungeImpulse = 120.f;
+	return bAllOk;
 }
 
 const FAshenAttackProfile& UWeaponDataAsset::GetAttackProfile(EAshenAttackVector Vector) const
@@ -346,18 +157,45 @@ const FAshenComboNode* UWeaponDataAsset::GetComboNode(int32 NodeIndex) const
 	return ComboNodes.IsValidIndex(NodeIndex) ? &ComboNodes[NodeIndex] : nullptr;
 }
 
+int32 UWeaponDataAsset::GetDefaultLightNodeIndex() const
+{
+	return FindNodeIndexById(DefaultLightNodeId);
+}
+
+int32 UWeaponDataAsset::GetDefaultHeavyNodeIndex() const
+{
+	return FindNodeIndexById(DefaultHeavyNodeId);
+}
+
+int32 UWeaponDataAsset::GetPushNodeIndex() const
+{
+	return FindNodeIndexById(PushNodeId);
+}
+
+int32 UWeaponDataAsset::GetPushAttackNodeIndex() const
+{
+	return FindNodeIndexById(PushAttackNodeId);
+}
+
 int32 UWeaponDataAsset::ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const
 {
-	const int32 NeutralFallback = bHeavy ? DefaultHeavyNodeIndex : DefaultLightNodeIndex;
+	const int32 NeutralFallback = bHeavy ? GetDefaultHeavyNodeIndex() : GetDefaultLightNodeIndex();
 	if (!ComboNodes.IsValidIndex(FromNodeIndex))
 	{
 		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
 	}
 
 	const FAshenComboNode& Node = ComboNodes[FromNodeIndex];
-	const int32 EdgeTarget = bHeavy ? Node.NextHeavyIndex : Node.NextLightIndex;
+	const FName EdgeNodeId = bHeavy ? Node.NextHeavyNodeId : Node.NextLightNodeId;
+	if (EdgeNodeId.IsNone())
+	{
+		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
+	}
+	const int32 EdgeTarget = FindNodeIndexById(EdgeNodeId);
 	if (EdgeTarget == INDEX_NONE || !ComboNodes.IsValidIndex(EdgeTarget))
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::ResolveNextNodeIndex(%s): Dangling %s edge '%s' from node '%s' (no matching ComboNode)."),
+			*GetName(), bHeavy ? TEXT("NextHeavyNodeId") : TEXT("NextLightNodeId"), *EdgeNodeId.ToString(), *Node.NodeId.ToString());
 		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
 	}
 	return EdgeTarget;
@@ -394,4 +232,281 @@ UAnimSequence* UWeaponDataAsset::ResolveAnimForNode(const FAshenComboNode& Node)
 	case EAshenAttackVector::Push:       return AnimPush.LoadSynchronous() ? AnimPush.LoadSynchronous() : AnimParrySnap.LoadSynchronous();
 	default:                             return AnimSlashRight.LoadSynchronous();
 	}
+}
+
+UAnimSequence* UWeaponDataAsset::ResolveFirstPersonAnimForNode(const FAshenComboNode& Node) const
+{
+	if (!Node.AnimOverride1P.IsNull())
+	{
+		if (UAnimSequence* Seq1P = Node.AnimOverride1P.LoadSynchronous())
+		{
+			return Seq1P;
+		}
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::ResolveFirstPersonAnimForNode: Failed to load AnimOverride1P (%s) for node %s"),
+			*Node.AnimOverride1P.ToString(), *Node.NodeId.ToString());
+	}
+	if (Node.NodeId == TEXT("L1") && !Anim1P_LightSlash_L1.IsNull())
+	{
+		if (UAnimSequence* Seq1P = Anim1P_LightSlash_L1.LoadSynchronous())
+		{
+			return Seq1P;
+		}
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::ResolveFirstPersonAnimForNode: Failed to load Anim1P_LightSlash_L1 (%s)"),
+			*Anim1P_LightSlash_L1.ToString());
+	}
+	return ResolveAnimForNode(Node);
+}
+
+bool UWeaponDataAsset::IsFirstPersonAuthoredAnim(const UAnimSequence* Sequence) const
+{
+	if (!Sequence)
+	{
+		return false;
+	}
+	const FSoftObjectPath SeqPath(Sequence);
+	if ((Anim1P_GuardIdle.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_LightSlash_L1.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_Kick.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_BlockStart.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_BlockLoop.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_ParrySnap.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_BlockHit_01.ToSoftObjectPath() == SeqPath)
+		|| (Anim1P_BlockHit_02.ToSoftObjectPath() == SeqPath))
+	{
+		return true;
+	}
+	for (const FAshenComboNode& Node : ComboNodes)
+	{
+		if (!Node.AnimOverride1P.IsNull() && Node.AnimOverride1P.ToSoftObjectPath() == SeqPath)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+namespace AshenSwingPathInternal
+{
+	static float PhaseBaseT(EAshenSwingPhase Phase)
+	{
+		switch (Phase)
+		{
+		case EAshenSwingPhase::Windup:   return 0.f;
+		case EAshenSwingPhase::Active:   return 1.f;
+		case EAshenSwingPhase::Recovery: return 2.f;
+		default:                         return 0.f;
+		}
+	}
+
+	static FQuat MakeWeaponQuatFromKey(const FAshen1PSwingKey& K)
+	{
+		const FVector Z = K.BladeUpCam.GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
+		FVector X = K.BladeEdgeCam.GetSafeNormal(SMALL_NUMBER, FVector::ForwardVector);
+		if (FMath::Abs(FVector::DotProduct(Z, X)) > 0.999f)
+		{
+			X = (FMath::Abs(Z.X) < 0.9f) ? FVector::ForwardVector : FVector::RightVector;
+		}
+		return FRotationMatrix::MakeFromZX(Z, X).ToQuat().GetNormalized();
+	}
+
+	static FVector EvalCentripetalCatmullRom(const FVector& P0, const FVector& P1, const FVector& P2, const FVector& P3, float U)
+	{
+		auto Step = [](float PrevT, const FVector& A, const FVector& B) -> float
+		{
+			const float Dist = FVector::Dist(A, B);
+			return PrevT + FMath::Max(1e-3f, FMath::Sqrt(Dist));
+		};
+		const float T0 = 0.f;
+		const float T1 = Step(T0, P0, P1);
+		const float T2 = Step(T1, P1, P2);
+		const float T3 = Step(T2, P2, P3);
+		const float T = FMath::Lerp(T1, T2, FMath::Clamp(U, 0.f, 1.f));
+
+		auto LerpKnot = [](const FVector& A, const FVector& B, float Ta, float Tb, float TCur) -> FVector
+		{
+			const float Denom = Tb - Ta;
+			return (Denom > KINDA_SMALL_NUMBER) ? (((Tb - TCur) / Denom) * A + ((TCur - Ta) / Denom) * B) : A;
+		};
+
+		const FVector A1 = LerpKnot(P0, P1, T0, T1, T);
+		const FVector A2 = LerpKnot(P1, P2, T1, T2, T);
+		const FVector A3 = LerpKnot(P2, P3, T2, T3, T);
+		const FVector B1 = LerpKnot(A1, A2, T0, T2, T);
+		const FVector B2 = LerpKnot(A2, A3, T1, T3, T);
+		return LerpKnot(B1, B2, T1, T2, T);
+	}
+}
+
+float FAshen1PSwingPath::EvalTimelineT(EAshenSwingPhase Phase, float PhaseAlpha) const
+{
+	const float ClampedA = FMath::Clamp(PhaseAlpha, 0.f, 1.f);
+	float Exp = 1.f;
+	switch (Phase)
+	{
+	case EAshenSwingPhase::Windup:   Exp = FMath::Clamp(WindupEase,   0.1f, 4.f); break;
+	case EAshenSwingPhase::Active:   Exp = FMath::Clamp(ActiveEase,   0.1f, 4.f); break;
+	case EAshenSwingPhase::Recovery: Exp = FMath::Clamp(RecoveryEase, 0.1f, 4.f); break;
+	default: return 0.f;
+	}
+	return AshenSwingPathInternal::PhaseBaseT(Phase) + FMath::Pow(ClampedA, Exp);
+}
+
+float FAshen1PSwingPath::ComputeBlendFactor(EAshenSwingPhase Phase, float PhaseAlpha) const
+{
+	const float ClampedA = FMath::Clamp(PhaseAlpha, 0.f, 1.f);
+	if (Phase == EAshenSwingPhase::Windup)
+	{
+		if (EntryBlendAlpha <= KINDA_SMALL_NUMBER) { return 1.f; }
+		return FMath::SmoothStep(0.f, EntryBlendAlpha, ClampedA);
+	}
+	if (Phase == EAshenSwingPhase::Active)
+	{
+		return 1.f;
+	}
+	if (Phase == EAshenSwingPhase::Recovery)
+	{
+		if (ExitBlendAlpha >= 1.f - KINDA_SMALL_NUMBER) { return 1.f; }
+		return 1.f - FMath::SmoothStep(ExitBlendAlpha, 1.f, ClampedA);
+	}
+	return 0.f;
+}
+
+bool FAshen1PSwingPath::Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1PSwingSample& OutSample) const
+{
+	if (Keys.Num() == 0)
+	{
+		return false;
+	}
+
+	struct FOrderedKey
+	{
+		float KeyT;
+		const FAshen1PSwingKey* Key;
+	};
+	TArray<FOrderedKey, TInlineAllocator<12>> Ordered;
+	Ordered.Reserve(Keys.Num());
+	for (const FAshen1PSwingKey& K : Keys)
+	{
+		const float KT = AshenSwingPathInternal::PhaseBaseT(K.Phase) + FMath::Clamp(K.Alpha, 0.f, 1.f);
+		Ordered.Add({ KT, &K });
+	}
+	Ordered.Sort([](const FOrderedKey& A, const FOrderedKey& B) { return A.KeyT < B.KeyT; });
+
+	auto FillFromSingle = [&](const FAshen1PSwingKey& K)
+	{
+		OutSample.HandCam = K.HandCam;
+		OutSample.ElbowPoleCam = K.ElbowPoleCam;
+		OutSample.WeaponCamRot = AshenSwingPathInternal::MakeWeaponQuatFromKey(K);
+		OutSample.BladeUpCam = OutSample.WeaponCamRot.GetAxisZ().GetSafeNormal();
+		OutSample.BladeEdgeCam = OutSample.WeaponCamRot.GetAxisX().GetSafeNormal();
+	};
+
+	if (Ordered.Num() == 1)
+	{
+		FillFromSingle(*Ordered[0].Key);
+		return true;
+	}
+
+	const float QueryT = EvalTimelineT(Phase, PhaseAlpha);
+	if (QueryT <= Ordered[0].KeyT)
+	{
+		FillFromSingle(*Ordered[0].Key);
+		return true;
+	}
+	if (QueryT >= Ordered.Last().KeyT)
+	{
+		FillFromSingle(*Ordered.Last().Key);
+		return true;
+	}
+
+	int32 Seg = 0;
+	for (int32 i = 0; i < Ordered.Num() - 1; ++i)
+	{
+		if (QueryT <= Ordered[i + 1].KeyT)
+		{
+			Seg = i;
+			break;
+		}
+	}
+
+	const float T1 = Ordered[Seg].KeyT;
+	const float T2 = Ordered[Seg + 1].KeyT;
+	const float Span = T2 - T1;
+	const float U = (Span > KINDA_SMALL_NUMBER) ? FMath::Clamp((QueryT - T1) / Span, 0.f, 1.f) : 0.f;
+
+	const FAshen1PSwingKey& K1 = *Ordered[Seg].Key;
+	const FAshen1PSwingKey& K2 = *Ordered[Seg + 1].Key;
+
+	const FVector P1 = K1.HandCam;
+	const FVector P2 = K2.HandCam;
+	const FVector P0 = (Seg > 0) ? Ordered[Seg - 1].Key->HandCam : (P1 - (P2 - P1));
+	const FVector P3 = (Seg + 2 < Ordered.Num()) ? Ordered[Seg + 2].Key->HandCam : (P2 + (P2 - P1));
+
+	const FVector E1 = K1.ElbowPoleCam;
+	const FVector E2 = K2.ElbowPoleCam;
+	const FVector E0 = (Seg > 0) ? Ordered[Seg - 1].Key->ElbowPoleCam : (E1 - (E2 - E1));
+	const FVector E3 = (Seg + 2 < Ordered.Num()) ? Ordered[Seg + 2].Key->ElbowPoleCam : (E2 + (E2 - E1));
+
+	OutSample.HandCam = AshenSwingPathInternal::EvalCentripetalCatmullRom(P0, P1, P2, P3, U);
+	OutSample.ElbowPoleCam = AshenSwingPathInternal::EvalCentripetalCatmullRom(E0, E1, E2, E3, U);
+
+	const FQuat Q1 = AshenSwingPathInternal::MakeWeaponQuatFromKey(K1);
+	FQuat Q2 = AshenSwingPathInternal::MakeWeaponQuatFromKey(K2);
+	Q2.EnforceShortestArcWith(Q1);
+	OutSample.WeaponCamRot = FQuat::Slerp(Q1, Q2, U).GetNormalized();
+	OutSample.BladeUpCam = OutSample.WeaponCamRot.GetAxisZ().GetSafeNormal();
+	OutSample.BladeEdgeCam = OutSample.WeaponCamRot.GetAxisX().GetSafeNormal();
+	return true;
+}
+
+float FAshen1PSwingPath::ComputePeakTipSpeedActiveAlpha(float BladeLengthCm) const
+{
+	if (!bEnabled || Keys.Num() < 2)
+	{
+		return 0.25f;
+	}
+	const float SafeLen = FMath::Max(10.f, BladeLengthCm);
+	constexpr int32 Steps = 20;
+	FAshen1PSwingSample PrevSample;
+	if (!Sample(EAshenSwingPhase::Active, 0.f, PrevSample))
+	{
+		return 0.25f;
+	}
+	FVector PrevTip = PrevSample.HandCam + PrevSample.BladeUpCam * SafeLen;
+	float BestSpeedSq = -1.f;
+	float BestAlpha = 0.25f;
+	for (int32 Step = 1; Step <= Steps; ++Step)
+	{
+		const float A = static_cast<float>(Step) / static_cast<float>(Steps);
+		FAshen1PSwingSample CurSample;
+		if (!Sample(EAshenSwingPhase::Active, A, CurSample))
+		{
+			continue;
+		}
+		const FVector CurTip = CurSample.HandCam + CurSample.BladeUpCam * SafeLen;
+		const float SpeedSq = (CurTip - PrevTip).SizeSquared();
+		if (SpeedSq > BestSpeedSq)
+		{
+			BestSpeedSq = SpeedSq;
+			BestAlpha = (static_cast<float>(Step) - 0.5f) / static_cast<float>(Steps);
+		}
+		PrevTip = CurTip;
+	}
+	return FMath::Clamp(BestAlpha, 0.f, 0.85f);
+}
+
+bool UWeaponDataAsset::ComputeBladeSweepSampleCam(const FAshenComboNode& Node, float ActiveAlpha, FVector& OutHiltCam, FVector& OutTipCam) const
+{
+	if (!Node.SwingPath.bEnabled)
+	{
+		return false;
+	}
+	FAshen1PSwingSample Sample;
+	if (!Node.SwingPath.Sample(EAshenSwingPhase::Active, ActiveAlpha, Sample))
+	{
+		return false;
+	}
+	OutHiltCam = Sample.HandCam;
+	OutTipCam = Sample.HandCam + Sample.BladeUpCam * FMath::Max(10.f, BladeLengthCm);
+	return true;
 }

@@ -63,18 +63,11 @@ public:
 	TArray<TSoftObjectPtr<UStaticMesh>> DebrisMeshAssets;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|Destructible")
-	TSoftObjectPtr<USoundBase> HitSoundAsset;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|Destructible")
-	TSoftObjectPtr<USoundBase> ShatterSoundAsset;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|Destructible")
 	TSoftObjectPtr<UNiagaraSystem> ShatterVfxAsset;
 
 protected:
 	void EnsureDefaultAssets();
 	void ShatterProp(const FVector& HitLocation, const FVector& ImpulseDirection, float ImpulseStrength);
-	void PlaySoftSound(const TSoftObjectPtr<USoundBase>& SoundRef, const FVector& Location, float Volume, float PitchMin, float PitchMax);
 
 	float CurrentHealth = 42.f;
 	bool bIsDestroyed = false;

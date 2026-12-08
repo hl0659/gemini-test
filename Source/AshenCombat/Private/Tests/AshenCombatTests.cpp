@@ -8,22 +8,32 @@
 #include "AshenAnimInstance.h"
 #include "AshenHeadAnimInstance.h"
 #include "AshenAttributeSet.h"
+#include "AshenAudioSubsystem.h"
+#include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
+#include "AshenCombatAudioConfig.h"
+#include "Sound/SoundAttenuation.h"
 #include "AshenCombatComponent.h"
+#include "AshenCombatVFXSubsystem.h"
 #include "AshenDestructibleProp.h"
 #include "AshenDuelWaveDataAsset.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "AshenGameMode.h"
+#include "AshenTestRoomGameMode.h"
+#include "AshenTrainingDummy.h"
 #include "AshenGameplayAbility.h"
 #include "AshenGameplayTags.h"
 #include "AshenSkillComponent.h"
 #include "AshenSkillDataAsset.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/InputSettings.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraSystem.h"
@@ -309,11 +319,11 @@ bool FAshenAnimInstanceBlendAndHitstopTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAshenDismembermentBodyTermAndRespawnTest,
-	"AshenCombat.Dismemberment.BodyTermAndRespawn",
+	FAshenDeathRagdollAndRespawnTest,
+	"AshenCombat.Death.RagdollAndRespawn",
 	AshenCombatTestHelpers::TestFlags)
 
-bool FAshenDismembermentBodyTermAndRespawnTest::RunTest(const FString& Parameters)
+bool FAshenDeathRagdollAndRespawnTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper WorldWrapper;
 	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
@@ -334,95 +344,37 @@ bool FAshenDismembermentBodyTermAndRespawnTest::RunTest(const FString& Parameter
 		return false;
 	}
 
-	// Verify modular slot components exist
-	TestNotNull(TEXT("HelmMeshComp exists"), Enemy->GetHelmMeshComp());
-	TestNotNull(TEXT("CuirassMeshComp exists"), Enemy->GetCuirassMeshComp());
-	TestNotNull(TEXT("ArmsMeshComp exists"), Enemy->GetArmsMeshComp());
-	TestNotNull(TEXT("GreavesMeshComp exists"), Enemy->GetGreavesMeshComp());
-
 	TestNotNull(TEXT("Enemy has skeletal mesh assigned"), Enemy->GetMesh()->GetSkeletalMeshAsset());
 	if (Enemy->GetMesh()->GetSkeletalMeshAsset())
 	{
 		TestNotNull(TEXT("Enemy uses UAshenAnimInstance"), Cast<UAshenAnimInstance>(Enemy->GetMesh()->GetAnimInstance()));
-		TestTrue(TEXT("head bone exists on Enemy SKM"), Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE);
-		TestTrue(TEXT("lowerarm_r bone exists on Enemy SKM"), Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE);
 	}
 
-	// 1. Trigger lethal decapitation
-	FAshenMeleeHitInfo DecapHit;
-	DecapHit.AttackVector = EAshenAttackVector::Overhead;
-	DecapHit.BaseDamage = 999.f;
-	DecapHit.PostureDamage = 50.f;
-	DecapHit.bIsHeavy = true;
-	DecapHit.HitBoneName = TEXT("head");
-	DecapHit.HitLocation = Enemy->GetActorLocation() + FVector(0.f, 0.f, 70.f);
-	DecapHit.SwingDirection = FVector::ForwardVector;
+	// 1. Trigger lethal hit -> clean full-body ragdoll (legacy static-chunk dismemberment removed until A3 real gore system)
+	FAshenMeleeHitInfo LethalHit;
+	LethalHit.AttackVector = EAshenAttackVector::Overhead;
+	LethalHit.BaseDamage = 999.f;
+	LethalHit.PostureDamage = 50.f;
+	LethalHit.bIsHeavy = true;
+	LethalHit.HitBoneName = TEXT("head");
+	LethalHit.HitLocation = Enemy->GetActorLocation() + FVector(0.f, 0.f, 70.f);
+	LethalHit.SwingDirection = FVector::ForwardVector;
 
-	const EAshenHitOutcome Outcome1 = Enemy->GetCombatComponent()->ReceiveMeleeHit(DecapHit);
-	TestEqual(TEXT("Decapitation registers LethalHit"), Outcome1, EAshenHitOutcome::LethalHit);
+	const EAshenHitOutcome Outcome = Enemy->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+	TestEqual(TEXT("Lethal overhead registers LethalHit"), Outcome, EAshenHitOutcome::LethalHit);
 	TestTrue(TEXT("Enemy marked defeated"), Enemy->IsDefeated());
-	TestTrue(TEXT("Ragdoll physics active on torso"), Enemy->GetMesh()->IsSimulatingPhysics());
-
+	TestTrue(TEXT("Ragdoll physics active on lethal death"), Enemy->GetMesh()->IsSimulatingPhysics());
 	if (Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
 	{
-		TestEqual(TEXT("Last severed bone is head"), Enemy->GetLastSeveredBone(), FName(TEXT("head")));
-		TestTrue(TEXT("head bone is hidden after decapitation"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
-		if (Enemy->GetHelmMeshComp() && Enemy->GetHelmMeshComp()->GetSkeletalMeshAsset())
-		{
-			TestFalse(TEXT("HelmMeshComp hidden on decapitation"), Enemy->GetHelmMeshComp()->IsVisible());
-		}
-
-		// Verify any physics body bound to head was terminated by TermBodiesBelow
-		if (UPhysicsAsset* PhysAsset = Enemy->GetMesh()->GetPhysicsAsset())
-		{
-			for (int32 Idx = 0; Idx < Enemy->GetMesh()->Bodies.Num(); ++Idx)
-			{
-				const FBodyInstance* BI = Enemy->GetMesh()->Bodies[Idx];
-				if (BI && PhysAsset->SkeletalBodySetups.IsValidIndex(Idx) && PhysAsset->SkeletalBodySetups[Idx]->BoneName == TEXT("head"))
-				{
-					TestFalse(TEXT("head physics body terminated via TermBodiesBelow"), BI->IsValidBodyInstance());
-				}
-			}
-		}
+		TestFalse(TEXT("head bone stays intact (no legacy phantom-helm bone hiding)"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
 	}
-	TestTrue(TEXT("Debris chunks spawned"), Enemy->GetSpawnedDebrisCount() >= 1);
 
-	// 2. Respawn cleanly and verify full physics + bone restoration
+	// 2. Respawn cleanly and verify full physics + health restoration
 	Enemy->RespawnForNewDuel();
 	TestFalse(TEXT("Respawn clears bIsDefeated"), Enemy->IsDefeated());
 	TestFalse(TEXT("Respawn disables ragdoll simulation"), Enemy->GetMesh()->IsSimulatingPhysics());
-	TestEqual(TEXT("Respawn destroys previous debris"), Enemy->GetSpawnedDebrisCount(), 0);
 	TestTrue(TEXT("Respawn recreates valid physics state"), Enemy->GetMesh()->HasValidPhysicsState());
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("head bone unhidden on respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
-	}
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("lowerarm_r bone unhidden on respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
 	TestEqual(TEXT("Health restored to MaxHealth on respawn"), Enemy->GetAttributeSet()->GetHealth(), Enemy->GetAttributeSet()->GetMaxHealth());
-
-	// 3. Trigger right-arm sever and verify clean restoration on second respawn
-	FAshenMeleeHitInfo ArmSeverHit;
-	ArmSeverHit.AttackVector = EAshenAttackVector::SlashRight;
-	ArmSeverHit.BaseDamage = 999.f;
-	ArmSeverHit.bIsHeavy = true;
-	ArmSeverHit.HitBoneName = TEXT("lowerarm_r");
-	ArmSeverHit.HitLocation = Enemy->GetActorLocation();
-	ArmSeverHit.SwingDirection = FVector::ForwardVector;
-
-	Enemy->GetCombatComponent()->ReceiveMeleeHit(ArmSeverHit);
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestEqual(TEXT("Last severed bone is lowerarm_r"), Enemy->GetLastSeveredBone(), FName(TEXT("lowerarm_r")));
-		TestTrue(TEXT("lowerarm_r bone hidden after arm sever"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
-	Enemy->RespawnForNewDuel();
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("lowerarm_r bone restored on second respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -754,39 +706,49 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 		return false;
 	}
 
-	// 1. Verify Vermintide 2 one-handed Sword combo graph static edges (including intentional -1 reset on H3->Heavy)
+	// 1. Verify Vermintide 2 Kruber 1H Sword 7-node combo graph static edges (FName NodeId transitions)
 	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
 	const int32 L2Idx = Weapon->FindNodeIndexById(TEXT("L2"));
 	const int32 L3Idx = Weapon->FindNodeIndexById(TEXT("L3"));
 	const int32 H1Idx = Weapon->FindNodeIndexById(TEXT("H1"));
 	const int32 H2Idx = Weapon->FindNodeIndexById(TEXT("H2"));
-	const int32 H3Idx = Weapon->FindNodeIndexById(TEXT("H3"));
 	const int32 PushIdx = Weapon->FindNodeIndexById(TEXT("Push"));
 	const int32 PushAtkIdx = Weapon->FindNodeIndexById(TEXT("PushAttack"));
 
-	TestTrue(TEXT("All 8 V2 Sword combo nodes exist"),
+	TestTrue(TEXT("All 7 VT2 Kruber 1H Sword combo nodes exist"),
 		L1Idx != INDEX_NONE && L2Idx != INDEX_NONE && L3Idx != INDEX_NONE &&
-		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE && H3Idx != INDEX_NONE &&
+		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE &&
 		PushIdx != INDEX_NONE && PushAtkIdx != INDEX_NONE);
+	TestEqual(TEXT("H3 retired in 7-node Kruber graph"), Weapon->FindNodeIndexById(TEXT("H3")), INDEX_NONE);
 
-	TestEqual(TEXT("L1 -> Light == L2"), Weapon->ResolveNextNodeIndex(L1Idx, false), L2Idx);
-	TestEqual(TEXT("L1 -> Heavy == H2 (Armor-Pierce Stab)"), Weapon->ResolveNextNodeIndex(L1Idx, true), H2Idx);
-	TestEqual(TEXT("H2 -> Light == L3 (Horizontal Sweep)"), Weapon->ResolveNextNodeIndex(H2Idx, false), L3Idx);
-	TestEqual(TEXT("L2 -> Heavy == H3 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(L2Idx, true), H3Idx);
-	TestEqual(TEXT("H3 -> Heavy (-1 intentional reset) == H1"), Weapon->ResolveNextNodeIndex(H3Idx, true), H1Idx);
-	TestEqual(TEXT("PushAttack -> Light == L3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
-	TestEqual(TEXT("PushAttack -> Heavy == H3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H3Idx);
+	TestEqual(TEXT("L1 -> Light == L2 (Diagonal Cross)"), Weapon->ResolveNextNodeIndex(L1Idx, false), L2Idx);
+	TestEqual(TEXT("L1 -> Heavy == H2 (Heavy Sweep L->R)"), Weapon->ResolveNextNodeIndex(L1Idx, true), H2Idx);
+	TestEqual(TEXT("L2 -> Light == L3 (Overhead AP Chop)"), Weapon->ResolveNextNodeIndex(L2Idx, false), L3Idx);
+	TestEqual(TEXT("L2 -> Heavy == H1 (Heavy Sweep R->L)"), Weapon->ResolveNextNodeIndex(L2Idx, true), H1Idx);
+	TestEqual(TEXT("L3 -> Light == L1"), Weapon->ResolveNextNodeIndex(L3Idx, false), L1Idx);
+	TestEqual(TEXT("H1 -> Heavy == H2"), Weapon->ResolveNextNodeIndex(H1Idx, true), H2Idx);
+	TestEqual(TEXT("H2 -> Heavy == H1 (2-hit heavy sweep loop)"), Weapon->ResolveNextNodeIndex(H2Idx, true), H1Idx);
+	TestEqual(TEXT("H2 -> Light == L3 (Kruber H1->H2->L3 AP elite combo)"), Weapon->ResolveNextNodeIndex(H2Idx, false), L3Idx);
+	TestEqual(TEXT("PushAttack -> Light == L3 (Overhead AP snipe)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
+	TestEqual(TEXT("PushAttack -> Heavy == H1 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H1Idx);
 
-	// 1b. Shield removed 2026-12-06: no node uses the Push vector except Push itself, and H1 is a heavy sweep.
+	// 1b. Kruber profile sanity: H1 & H2 are wide horizontal sweeps, L3 is single-target AP overhead, Push breaks guard.
 	if (const FAshenComboNode* H1Node = Weapon->GetComboNode(H1Idx))
 	{
 		TestEqual(TEXT("H1 is the heavy sweep (SlashLeft), not a bash"), H1Node->SwingVector, EAshenAttackVector::SlashLeft);
-		TestTrue(TEXT("H1 cleaves several targets"), H1Node->MaxCleaveTargets >= 3);
+		TestTrue(TEXT("H1 cleaves several targets"), H1Node->MaxCleaveTargets >= 4);
 		TestFalse(TEXT("H1 does not break guard (the Kick and Push do)"), H1Node->bBreaksGuard);
 	}
 	else
 	{
 		AddError(TEXT("H1 node missing"));
+	}
+	if (const FAshenComboNode* L3Node = Weapon->GetComboNode(L3Idx))
+	{
+		TestEqual(TEXT("L3 is Kruber Overhead chop"), L3Node->SwingVector, EAshenAttackVector::Overhead);
+		TestFalse(TEXT("L3 is a Light node (must play Light whoosh, not Heavy)"), L3Node->bIsHeavyNode);
+		TestEqual(TEXT("L3 is single-target (MaxCleaveTargets==1)"), L3Node->MaxCleaveTargets, 1);
+		TestTrue(TEXT("L3 has armor-piercing ratio >= 1.2"), L3Node->ArmorPierceRatio >= 1.2f);
 	}
 	for (int32 i = 0; i < Weapon->ComboNodes.Num(); ++i)
 	{
@@ -810,7 +772,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 		return Combat->GetPhase() == TargetPhase;
 	};
 
-	// 2. Runtime Branching Combo Execution: L1 -> H2 -> L3
+	// 2. Runtime Branching Combo Execution: L1 -> H2 -> L1 (and L1 -> L2 -> L3)
 	Combat->ResetCombatState();
 	TestTrue(TEXT("Start L1 light attack"), Combat->RequestLightAttack());
 	TestEqual(TEXT("Active node is L1"), Combat->GetCurrentComboNodeId(), FName(TEXT("L1")));
@@ -820,9 +782,9 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Branched cleanly to H2"), Combat->GetCurrentComboNodeId(), FName(TEXT("H2")));
 	TestTrue(TEXT("H2 is Heavy"), Combat->IsHeavyAttack());
 	TestTrue(TEXT("H2 reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
-	TestTrue(TEXT("Buffer Light follow-up (L3) during H2 Active"), Combat->RequestLightAttack());
-	TestTrue(TEXT("H2 chains into L3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
-	TestEqual(TEXT("Branched cleanly to L3"), Combat->GetCurrentComboNodeId(), FName(TEXT("L3")));
+	TestTrue(TEXT("Buffer Heavy follow-up (H1) during H2 Active"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("H2 loops cleanly into H1 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("Branched cleanly back to H1"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
 
 	// 3. Runtime LMB Hold Promotion from Neutral (L1 -> promotes to H1 Heavy Sweep when held past threshold!)
 	Combat->ResetCombatState();
@@ -841,7 +803,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("Block-cancel enters Blocking"), Combat->IsBlocking());
 	TestTrue(TEXT("Block-cancel opens Timed Parry window"), Combat->IsInParryWindow());
 
-	// 5. RMB + Hold LMB -> Push from the guard auto-chains into PushAttack -> chains into H3!
+	// 5. RMB + Hold LMB -> Push from the guard auto-chains into PushAttack -> chains into L3 Overhead or H1 Heavy Sweep!
 	Combat->RequestAttackPressed();
 	TestEqual(TEXT("RMB + LMB enters Push node"), Combat->GetCurrentComboNodeId(), FName(TEXT("Push")));
 	bool bEnteredPushAttack = false;
@@ -857,9 +819,9 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	Combat->RequestAttackReleased();
 	TestTrue(TEXT("Holding LMB during Push auto-chains into PushAttack"), bEnteredPushAttack);
 	TestTrue(TEXT("PushAttack reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
-	TestTrue(TEXT("Buffer Heavy after PushAttack (PushAttack -> H3 Heavy Slash)"), Combat->RequestHeavyAttack());
-	TestTrue(TEXT("PushAttack chains into H3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
-	TestEqual(TEXT("PushAttack -> Heavy resolves to H3"), Combat->GetCurrentComboNodeId(), FName(TEXT("H3")));
+	TestTrue(TEXT("Buffer Heavy after PushAttack (PushAttack -> H1 Heavy Sweep)"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("PushAttack chains into H1 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("PushAttack -> Heavy resolves to H1"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
 
 	// 6. Against a held guard (no shields any more): the PushAttack stab is a normal blockable hit, the Push bashes the guard open.
 	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
@@ -982,6 +944,20 @@ bool FAshenFourSlotSkillFrameworkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enemy holds a Block before the kick"), EnemyCombat->IsBlocking());
 
 	UAshenCombatComponent* KnightCombat = Knight->GetCombatComponent();
+	// Cold-review regression guard: pressing Q during Windup or low stamina must NOT commit cooldown!
+	{
+		KnightCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+		TestEqual(TEXT("Knight entered Windup before Windup-Kick guard check"), KnightCombat->GetPhase(), EAshenCombatPhase::Windup);
+		TestFalse(TEXT("Kick rejected during Windup"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+		TestEqual(TEXT("Rejected Windup Kick did not burn GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1), 0.f);
+		KnightCombat->ResetCombatState();
+
+		Attrs->SetStamina(2.f);
+		TestFalse(TEXT("Kick rejected below minimum stamina floor"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
+		TestEqual(TEXT("Rejected low-stamina Kick did not burn GAS cooldown"), Skills->GetSlotCooldownRemaining(EAshenSkillSlot::MainSkill1), 0.f);
+		Attrs->SetStamina(Attrs->GetMaxStamina());
+	}
+
 	const float PreKickSta = Attrs->GetStamina();
 	TestTrue(TEXT("Press Q activates Kick"), Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1));
 	TestEqual(TEXT("Kick starts the combat component's Kick attack"), KnightCombat ? KnightCombat->GetCurrentAttack() : EAshenAttackVector::None, EAshenAttackVector::Kick);
@@ -1449,6 +1425,54 @@ bool FAshenKnockdownRagdollRolesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Swarmer cleanly recovered back to Standing"), Swarmer->GetKnockdownState(), EAshenKnockdownState::Standing);
 	TestFalse(TEXT("Recovered Swarmer is still alive"), Swarmer->IsDefeated());
 
+	// 6. Live STR-scaled Kick sweep (docs/DECISIONS.md): low STR guard-breaks/shoves healthy Swordsman without ragdoll;
+	//    high STR (19) ragdoll-throws healthy Swordsman; Push never triggers knockdown.
+	{
+		UAshenCombatComponent* KnightCombat = Knight->GetCombatComponent();
+		UAshenAttributeSet* KnightAttrs = Knight->GetAttributeSet();
+		TestNotNull(TEXT("Knight combat & attrs valid for live Kick STR test"), KnightCombat);
+		if (KnightCombat && KnightAttrs)
+		{
+			Knight->GetCharacterMovement()->GravityScale = 0.f;
+			Swordsman->GetCharacterMovement()->GravityScale = 0.f;
+
+			auto ResetKickDuel = [&]()
+			{
+				Swordsman->RespawnForNewDuel();
+				Swordsman->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, true);
+				Swordsman->GetCharacterMovement()->StopMovementImmediately();
+				Swordsman->SetActorLocation(FVector(95.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Knight->GetCharacterMovement()->StopMovementImmediately();
+				Knight->SetActorLocationAndRotation(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+				KnightCombat->ResetCombatState();
+				KnightAttrs->SetStamina(KnightAttrs->GetMaxStamina());
+			};
+
+			// Low STR (10): force = 200 < Swordsman guard-broken threshold (223) -> guard-break/shove, NO ragdoll
+			ResetKickDuel();
+			KnightAttrs->SetStrength(10.f);
+			Swordsman->GetCombatComponent()->StartBlock();
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Kick);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestFalse(TEXT("Low-STR (10) live Kick does NOT ragdoll healthy Swordsman"), Swordsman->IsRagdolling());
+			TestTrue(TEXT("Low-STR (10) live Kick guard-breaks blocking Swordsman"), Swordsman->GetCombatComponent()->IsStaggered());
+
+			// Push at high STR (19) must NEVER ragdoll even though Push shares KickProfile
+			ResetKickDuel();
+			KnightAttrs->SetStrength(19.f);
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Push);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestFalse(TEXT("High-STR (19) Push never triggers Kick knockdown ragdoll"), Swordsman->IsRagdolling());
+
+			// High STR (19): force = 524 >= Swordsman effective threshold (496) -> ragdoll throw!
+			ResetKickDuel();
+			KnightAttrs->SetStrength(19.f);
+			KnightCombat->RequestAttackVector(EAshenAttackVector::Kick);
+			for (int32 i = 0; i < 35; ++i) { WorldWrapper.TickTestWorld(0.02f); }
+			TestTrue(TEXT("High-STR (19) live Kick ragdoll-launches healthy Swordsman"), Swordsman->IsRagdolling());
+		}
+	}
+
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
 	return !HasAnyErrors();
@@ -1648,8 +1672,8 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("AnimIdleFidget loads"), Weapon->AnimIdleFidget.LoadSynchronous());
 		UAnimSequence* PushAnim = Weapon->AnimPush.LoadSynchronous();
 		TestNotNull(TEXT("AnimPush loads"), PushAnim);
-		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->DefaultHeavyNodeIndex);
-		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->PushNodeIndex);
+		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->GetDefaultHeavyNodeIndex());
+		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->GetPushNodeIndex());
 		TestNotNull(TEXT("H1 node valid"), H1);
 		TestNotNull(TEXT("Push node valid"), Push);
 		if (H1 && Push)
@@ -1995,20 +2019,196 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("John socket exists: %s"), Sock), BodyMesh->DoesSocketExist(FName(Sock)));
 		}
 
-		// 100% First-Person Unified Full Body: head bone hidden in 1P; arms, torso, pelvis & legs stay visible!
+		// Split-Rig First-Person: owner-only camera-attached Arms1P (EFirstPersonPrimitiveType::FirstPerson) +
+		// canonical 3P BodyMesh hiding head + upperarm_l/r for local 1P look-down while keeping torso/pelvis/legs visible!
 		TestTrue(TEXT("First-Person camera active"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->IsActive());
+		TestTrue(TEXT("First-Person camera enables native UE 5.9 FirstPerson FOV"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->bEnableFirstPersonFieldOfView);
+		TestTrue(TEXT("First-Person camera enables native UE 5.9 FirstPerson Scale"), John->GetFirstPersonCamera() && John->GetFirstPersonCamera()->bEnableFirstPersonScale);
 		TestTrue(TEXT("Controller yaw locked in 1P"), John->bUseControllerRotationYaw);
+
+		USkeletalMeshComponent* Arms1P = John->GetFirstPersonArmsMesh();
+		UStaticMeshComponent* FPWeapon = John->GetFirstPersonWeaponMeshComp();
+		TestNotNull(TEXT("Split-Rig FirstPersonArmsMesh exists"), Arms1P);
+		TestNotNull(TEXT("Split-Rig FirstPersonWeaponMeshComp exists"), FPWeapon);
+		if (Arms1P)
+		{
+			TestTrue(TEXT("FirstPersonArmsMesh is OnlyOwnerSee"), Arms1P->bOnlyOwnerSee);
+			TestEqual(TEXT("FirstPersonArmsMesh uses EFirstPersonPrimitiveType::FirstPerson"), Arms1P->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestTrue(TEXT("FirstPersonArmsMesh has weapon_r_socket"), Arms1P->DoesSocketExist(TEXT("weapon_r_socket")));
+		}
+		if (FPWeapon)
+		{
+			TestTrue(TEXT("FirstPersonWeaponMeshComp is OnlyOwnerSee"), FPWeapon->bOnlyOwnerSee);
+			TestEqual(TEXT("FirstPersonWeaponMeshComp uses EFirstPersonPrimitiveType::FirstPerson"), FPWeapon->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestEqual(TEXT("FirstPersonWeaponMeshComp attached to FirstPersonArmsMesh"), FPWeapon->GetAttachParent(), static_cast<USceneComponent*>(Arms1P));
+		}
+
 		TestFalse(TEXT("Full body mesh visible to owner in 1P look-down"), BodyMesh->bOwnerNoSee);
-		TestTrue(TEXT("Head bone hidden in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 		if (bHasSplitHead)
 		{
-			TestFalse(TEXT("Split MetaHuman Head collarbone cape stays visible in 1P"), HeadComp->bOwnerNoSee);
 			TestEqual(TEXT("Split Head attached to BodyMesh"), HeadComp->GetAttachParent(), static_cast<USceneComponent*>(BodyMesh));
 			TestEqual(TEXT("Split Head driven by C++ CopyPoseFromMesh AnimInstance"), HeadComp->GetAnimClass(), UAshenMetaHumanHeadAnimInstance::StaticClass());
 		}
-		TestFalse(TEXT("Clavicle_r stays visible in 1P"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
-		TestFalse(TEXT("Upperarm_r stays visible in Unified 1P"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
-		TestFalse(TEXT("Pelvis/legs remain visible in 1P look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
+
+		// B1/S4 Case A — Uncontrolled / Remote co-op proxy (no local PlayerController):
+		// 3P head and arms MUST stay unhidden so co-op teammates never render headless/armless,
+		// and FirstPersonArmsMesh stays invisible / OnlyTickPoseWhenRendered with no Mutable Arms1P bound.
+		TestFalse(TEXT("Uncontrolled/remote John is NOT local 1P viewer"), John->IsLocalFirstPersonViewer());
+		TestFalse(TEXT("Uncontrolled/remote John head bone stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+		TestFalse(TEXT("Uncontrolled/remote John upperarm_l stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+		TestFalse(TEXT("Uncontrolled/remote John upperarm_r stays unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+		if (bHasSplitHead)
+		{
+			TestFalse(TEXT("Uncontrolled/remote John Split Head stays visible (bOwnerNoSee=false)"), HeadComp->bOwnerNoSee);
+		}
+		if (Arms1P)
+		{
+			TestFalse(TEXT("Uncontrolled/remote John FirstPersonArmsMesh hidden"), Arms1P->IsVisible());
+			TestEqual(TEXT("Uncontrolled/remote John FirstPersonArmsMesh skips offscreen anim ticks"),
+				Arms1P->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered);
+		}
+		if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
+		{
+			TestNull(TEXT("Uncontrolled/remote John does not allocate MutableArms1PComp"), Equip->GetMutableArms1PComp());
+		}
+
+		// B1/S4 Case B — Locally possessed 1P owner:
+		// Hides 3P head + upperarm_l/r and sets OwnerNoSee on Split Head (keeping bCastHiddenShadow),
+		// shows FirstPersonArmsMesh + FirstPersonWeaponMeshComp and hides 3P WeaponMeshComp from owner.
+		// Avoid UE 5.9 APlayerController CDO bEnableMotionControls=true vs DefaultInput.ini=False warning in -NullRHI
+		UInputSettings* InputSettings = UInputSettings::GetInputSettings();
+		const bool bSavedMotionControls = InputSettings ? InputSettings->bEnableMotionControls : false;
+		if (InputSettings) { InputSettings->bEnableMotionControls = true; }
+		APlayerController* LocalPC = World->SpawnActor<APlayerController>(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (InputSettings) { InputSettings->bEnableMotionControls = bSavedMotionControls; }
+		ULocalPlayer* FakeLocalPlayer = NewObject<ULocalPlayer>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(World));
+		TestNotNull(TEXT("Spawned local test PlayerController"), LocalPC);
+		if (LocalPC && FakeLocalPlayer)
+		{
+			LocalPC->bEnableMotionControls = false;
+			LocalPC->Player = FakeLocalPlayer;
+			LocalPC->Possess(John);
+			WorldWrapper.TickTestWorld(0.016f);
+
+			TestTrue(TEXT("Locally possessed John IS local 1P viewer"), John->IsLocalFirstPersonViewer());
+			if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
+			{
+				TestEqual(TEXT("S4: Locally possessed John registers FirstPersonArmsMesh on EquipmentComponent"), Equip->GetArms1PMeshComp(), Arms1P);
+			}
+			TestTrue(TEXT("Local 1P John hides 3P head bone"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+			TestFalse(TEXT("Local 1P John keeps clavicle_r visible"), BodyMesh->IsBoneHiddenByName(TEXT("clavicle_r")));
+			TestTrue(TEXT("Local 1P John hides 3P upperarm_l"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+			TestTrue(TEXT("Local 1P John hides 3P upperarm_r"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+			TestFalse(TEXT("Local 1P John keeps pelvis/legs visible for look-down"), BodyMesh->IsBoneHiddenByName(TEXT("pelvis")));
+			if (bHasSplitHead)
+			{
+				TestTrue(TEXT("Local 1P John hides Split MetaHuman Head collarbone cape via bOwnerNoSee"), HeadComp->bOwnerNoSee);
+				TestTrue(TEXT("Local 1P John Split Head preserves bCastHiddenShadow"), HeadComp->bCastHiddenShadow);
+			}
+			if (Arms1P)
+			{
+				TestTrue(TEXT("Local 1P John FirstPersonArmsMesh visible"), Arms1P->IsVisible());
+				TestEqual(TEXT("Local 1P John FirstPersonArmsMesh ticks pose"),
+					Arms1P->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
+			}
+			if (FPWeapon)
+			{
+				TestTrue(TEXT("Local 1P John FirstPersonWeaponMeshComp visible"), FPWeapon->IsVisible());
+			}
+			if (UStaticMeshComponent* BodyWeapon = John->GetWeaponMeshComp())
+			{
+				TestTrue(TEXT("Local 1P John hides 3P WeaponMeshComp from owner"), BodyWeapon->bOwnerNoSee);
+			}
+
+			// S3 — Heavy Windup hold -> Active transition continuity on phase-locked FirstPersonArmsMesh (zero 1-frame pop):
+			if (UAshenCombatComponent* Combat = John->GetCombatComponent())
+			{
+				const UWeaponDataAsset* Weapon = Combat->GetEquippedWeapon();
+				if (Weapon && Arms1P)
+				{
+					if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(Arms1P->GetAnimInstance()))
+					{
+						Combat->ResetCombatState();
+						Combat->RequestAttackPressed();
+						// Hold LMB long enough to promote into Heavy Windup, reach apex hold, and auto-release into Active
+						float LastWindupAnimTime = 0.f;
+						bool bObservedHeavyWindup = false;
+						bool bObservedActive = false;
+						float FirstActiveAnimTime = 0.f;
+						const FAshenComboNode* HeavyNode = nullptr;
+						UAnimSequence* HeavySeq = nullptr;
+						for (int32 Step = 0; Step < 220; ++Step)
+						{
+							WorldWrapper.TickTestWorld(0.01f);
+							if (Combat->GetPhase() == EAshenCombatPhase::Windup && Combat->IsHeavyAttack())
+							{
+								bObservedHeavyWindup = true;
+								HeavyNode = Combat->GetActiveComboNode();
+								HeavySeq = ArmsAnim->GetActiveActionSequence();
+								LastWindupAnimTime = ArmsAnim->GetActiveActionTime();
+							}
+							else if (Combat->GetPhase() == EAshenCombatPhase::Active)
+							{
+								bObservedActive = true;
+								FirstActiveAnimTime = ArmsAnim->GetActiveActionTime();
+								break;
+							}
+						}
+						Combat->RequestAttackReleased();
+						TestTrue(TEXT("S3 Heavy hold reached Heavy Windup"), bObservedHeavyWindup && HeavyNode != nullptr);
+						TestTrue(TEXT("S3 Heavy hold transitioned into Active"), bObservedActive);
+						if (bObservedHeavyWindup && bObservedActive && HeavyNode)
+						{
+							UAnimSequence* ExpectedHeavySeq = Weapon->ResolveFirstPersonAnimForNode(*HeavyNode);
+							TestEqual(TEXT("S3 Arms1P played ResolveFirstPersonAnimForNode(HeavyNode) so phase lock engaged"),
+								HeavySeq, ExpectedHeavySeq);
+							const float AnimLen = HeavySeq ? HeavySeq->GetPlayLength() : 0.f;
+							const float TotalDur = FMath::Max(0.05f, HeavyNode->WindupTime + HeavyNode->ActiveTime + HeavyNode->RecoveryTime);
+							const float RawWindupEnd = (HeavyNode->WindupTime / TotalDur) * AnimLen;
+							const float HoldSec = HeavyNode->HeavyApexHoldSeconds;
+							const float ExpectedWindupEnd = FMath::Min(RawWindupEnd, HoldSec);
+							const float JumpSec = FMath::Abs(FirstActiveAnimTime - LastWindupAnimTime);
+							UE_LOG(LogTemp, Display, TEXT("[S3_HEAVY_CONTINUITY] clip=%s len=%.3fs raw_windup_end=%.3fs hold=%.3fs prev=%.3fs active0=%.3fs jump=%.3fs"),
+								*GetNameSafe(HeavySeq), AnimLen, RawWindupEnd, HoldSec, LastWindupAnimTime, FirstActiveAnimTime, JumpSec);
+							TestTrue(FString::Printf(TEXT("S3 Heavy clip exercises hold clamp (raw_windup_end=%.3fs > hold=%.3fs + 0.05s, old code would pop)"),
+								RawWindupEnd, HoldSec), RawWindupEnd > HoldSec + 0.05f);
+							TestTrue(FString::Printf(TEXT("S3 Last Windup time pinned at HoldSec (prev=%.3fs vs expected=%.3fs <= 0.02s)"),
+								LastWindupAnimTime, ExpectedWindupEnd), FMath::Abs(LastWindupAnimTime - ExpectedWindupEnd) <= 0.02f);
+							TestTrue(FString::Printf(TEXT("S3 Heavy Windup->Active anim time continuous (prev=%.3fs active0=%.3fs jump=%.3fs <= 0.05s)"),
+								LastWindupAnimTime, FirstActiveAnimTime, JumpSec), JumpSec <= 0.05f);
+						}
+						Combat->ResetCombatState();
+					}
+				}
+			}
+
+			// B1 Case C — External inspection camera on locally possessed John unhides all 3P bones & hides 1P arms:
+			AActor* ExtCam = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(200.f, 0.f, 120.f), FRotator::ZeroRotator, Params);
+			if (ExtCam)
+			{
+				LocalPC->SetViewTarget(ExtCam);
+				WorldWrapper.TickTestWorld(0.016f);
+				TestFalse(TEXT("External view is NOT local 1P viewer"), John->IsLocalFirstPersonViewer());
+				TestFalse(TEXT("External view unhides 3P head bone"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
+				TestFalse(TEXT("External view unhides 3P upperarm_l"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
+				TestFalse(TEXT("External view unhides 3P upperarm_r"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));
+				if (bHasSplitHead)
+				{
+					TestFalse(TEXT("External view unhides Split Head (bOwnerNoSee=false)"), HeadComp->bOwnerNoSee);
+				}
+				if (Arms1P)
+				{
+					TestFalse(TEXT("External view hides FirstPersonArmsMesh"), Arms1P->IsVisible());
+				}
+				if (UStaticMeshComponent* BodyWeapon = John->GetWeaponMeshComp())
+				{
+					TestFalse(TEXT("External view shows 3P WeaponMeshComp"), BodyWeapon->bOwnerNoSee);
+				}
+			}
+
+			LocalPC->UnPossess();
+			LocalPC->Player = nullptr;
+		}
 	}
 
 	// Rival Knight also shares John AshenSpire canonical body + synchronized head
@@ -2174,6 +2374,70 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestTrue(TEXT("Physical scabbard pendulum reacts to sheathe impulse"), PlayerEquip->GetScabbardSwayAngles().Size() > 0.1f);
 		TestFalse(TEXT("ToggleWeaponSheathed -> false (drawn)"), PlayerEquip->ToggleWeaponSheathed());
 		TestFalse(TEXT("Sheathed sword hidden when drawn"), PlayerEquip->GetSheathedSwordComp() && PlayerEquip->GetSheathedSwordComp()->IsVisible());
+
+		// 4b. Split-Rig Arms1P registration (S4: uncontrolled/remote pawn starts unregistered), NullRHI fallback slot mirroring, and S5 MeshA -> MeshB re-registration safety
+		TestNull(TEXT("S4: Uncontrolled/remote John leaves Arms1P unregistered by default"), PlayerEquip->GetArms1PMeshComp());
+		USkeletalMeshComponent* TestArmsA = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P_A"));
+		TestArmsA->SetupAttachment(John->GetRootComponent());
+		TestArmsA->SetOnlyOwnerSee(true);
+		TestArmsA->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		TestArmsA->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+		TestArmsA->RegisterComponent();
+		PlayerEquip->RegisterFirstPersonArmsMesh(TestArmsA);
+		TestEqual(TEXT("Arms1P mesh A registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArmsA);
+
+		auto FindFallbackChild = [&](const TCHAR* Name) -> USkeletalMeshComponent*
+		{
+			TInlineComponentArray<USkeletalMeshComponent*> Comps(John);
+			for (USkeletalMeshComponent* C : Comps)
+			{
+				if (C && C->GetName() == Name) { return C; }
+			}
+			return nullptr;
+		};
+		USkeletalMeshComponent* A1PChest = FindFallbackChild(TEXT("GearSlot_Arms1P_Chest"));
+		USkeletalMeshComponent* A1PGloves = FindFallbackChild(TEXT("GearSlot_Arms1P_Gloves"));
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest slot created & visible"), A1PChest && A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves slot created & visible"), A1PGloves && A1PGloves->IsVisible());
+		if (A1PChest)
+		{
+			TestEqual(TEXT("NullRHI Arms1P fallback inherits FirstPersonPrimitiveType"), A1PChest->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+			TestTrue(TEXT("NullRHI Arms1P fallback inherits OnlyOwnerSee"), A1PChest->bOnlyOwnerSee);
+			TestEqual(TEXT("NullRHI Arms1P fallback Chest attached to Mesh A"), A1PChest->GetAttachParent(), static_cast<USceneComponent*>(TestArmsA));
+		}
+
+		// S5: Switch from Mesh A -> Mesh B and verify fallback slots re-attach cleanly to Mesh B
+		USkeletalMeshComponent* TestArmsB = NewObject<USkeletalMeshComponent>(John, TEXT("UnitTest_Arms1P_B"));
+		TestArmsB->SetupAttachment(John->GetRootComponent());
+		TestArmsB->SetOnlyOwnerSee(true);
+		TestArmsB->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		TestArmsB->SetSkeletalMeshAsset(John->GetMesh() ? John->GetMesh()->GetSkeletalMeshAsset() : nullptr);
+		TestArmsB->RegisterComponent();
+		PlayerEquip->RegisterFirstPersonArmsMesh(TestArmsB);
+		TestEqual(TEXT("Arms1P mesh B registered on EquipmentComponent"), PlayerEquip->GetArms1PMeshComp(), TestArmsB);
+		if (A1PChest)
+		{
+			TestEqual(TEXT("S5: Arms1P fallback Chest re-attached to Mesh B"), A1PChest->GetAttachParent(), static_cast<USceneComponent*>(TestArmsB));
+		}
+		if (A1PGloves)
+		{
+			TestEqual(TEXT("S5: Arms1P fallback Gloves re-attached to Mesh B"), A1PGloves->GetAttachParent(), static_cast<USceneComponent*>(TestArmsB));
+		}
+
+		PlayerEquip->ToggleFullStarterSet(); // strip
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest hidden on strip"), !A1PChest || !A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves hidden on strip"), !A1PGloves || !A1PGloves->IsVisible());
+		PlayerEquip->ToggleFullStarterSet(); // restore
+		TestTrue(TEXT("NullRHI Arms1P fallback Chest restored"), A1PChest && A1PChest->IsVisible());
+		TestTrue(TEXT("NullRHI Arms1P fallback Gloves restored"), A1PGloves && A1PGloves->IsVisible());
+		PlayerEquip->RegisterFirstPersonArmsMesh(nullptr);
+		TestNull(TEXT("Unregistering Arms1P clears Arms1P mesh ref"), PlayerEquip->GetArms1PMeshComp());
+		TestTrue(TEXT("Unregistering Arms1P hides fallback Chest"), !A1PChest || !A1PChest->IsVisible());
+		TestTrue(TEXT("Unregistering Arms1P hides fallback Gloves"), !A1PGloves || !A1PGloves->IsVisible());
+		// Restore John's canonical Split-Rig Arms1P mesh and clean up test components
+		PlayerEquip->RegisterFirstPersonArmsMesh(John->GetFirstPersonArmsMesh());
+		TestArmsA->DestroyComponent();
+		TestArmsB->DestroyComponent();
 	}
 
 	// 5. Weapon Clearance Control synced on John's UAshenAnimInstance
@@ -2306,6 +2570,476 @@ bool FAshenHonestTimingAndPoiseTest::RunTest(const FString& Parameters)
 		const FAshenCombatTelemetry& T = BruteCombat->GetTelemetry();
 		TestEqual(TEXT("Troll takes no flinches from light hits"), T.FlinchesTaken, 0);
 		TestEqual(TEXT("Troll absorbs every light hit"), T.HitsAbsorbedByPoise, 6);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenSwingPathAndUnifiedSweepTest,
+	"AshenCombat.Combat.SwingPathAndUnifiedSweep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenSwingPathAndUnifiedSweepTest::RunTest(const FString& Parameters)
+{
+	// 1. Edge cases on FAshen1PSwingPath::Sample (empty, single-key, unsorted keys, exact endpoints)
+	{
+		FAshen1PSwingPath EmptyPath;
+		FAshen1PSwingSample Sample;
+		TestFalse(TEXT("Empty SwingPath returns false"), EmptyPath.Sample(EAshenSwingPhase::Active, 0.5f, Sample));
+
+		FAshen1PSwingPath SinglePath;
+		FAshen1PSwingKey OnlyKey;
+		OnlyKey.Phase = EAshenSwingPhase::Active;
+		OnlyKey.Alpha = 0.5f;
+		OnlyKey.HandCam = FVector(42.f, 12.f, -8.f);
+		SinglePath.Keys.Add(OnlyKey);
+		TestTrue(TEXT("Single-key SwingPath succeeds"), SinglePath.Sample(EAshenSwingPhase::Windup, 0.f, Sample));
+		TestTrue(TEXT("Single-key returns exact HandCam"), Sample.HandCam.Equals(OnlyKey.HandCam, 0.01f));
+
+		FAshen1PSwingPath SortedPath;
+		FAshen1PSwingKey K0; K0.Phase = EAshenSwingPhase::Windup;   K0.Alpha = 0.f; K0.HandCam = FVector(34.f, 24.f, -22.f);
+		FAshen1PSwingKey K1; K1.Phase = EAshenSwingPhase::Active;   K1.Alpha = 0.5f; K1.HandCam = FVector(50.f, -4.f, -14.f);
+		FAshen1PSwingKey K2; K2.Phase = EAshenSwingPhase::Recovery; K2.Alpha = 1.f; K2.HandCam = FVector(34.f, 24.f, -22.f);
+		SortedPath.Keys = { K0, K1, K2 };
+
+		FAshen1PSwingPath UnsortedPath;
+		UnsortedPath.Keys = { K2, K0, K1 };
+
+		FAshen1PSwingSample S1, S2;
+		TestTrue(TEXT("Sorted sample succeeds"), SortedPath.Sample(EAshenSwingPhase::Active, 0.25f, S1));
+		TestTrue(TEXT("Unsorted sample succeeds"), UnsortedPath.Sample(EAshenSwingPhase::Active, 0.25f, S2));
+		TestTrue(TEXT("Unsorted keys match sorted HandCam"), S1.HandCam.Equals(S2.HandCam, 0.01f));
+		TestTrue(TEXT("Unsorted keys match sorted WeaponCamRot"), S1.WeaponCamRot.Equals(S2.WeaponCamRot, 0.001f));
+	}
+
+	// 2. On-disk DA_Weapon_ArmingSword L1 SwingPath: bounded centripetal Catmull-Rom, shortest-arc continuity, exact endpoints
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("On-disk DA_Weapon_ArmingSword loads"), Weapon);
+	if (!Weapon) { return false; }
+	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
+	const FAshenComboNode* L1 = Weapon->GetComboNode(L1Idx);
+	TestNotNull(TEXT("Default weapon has L1 combo node"), L1);
+	if (!L1) { return false; }
+
+	TestTrue(TEXT("L1 SwingPath is enabled with >= 5 keys"), L1->SwingPath.bEnabled && L1->SwingPath.Keys.Num() >= 5);
+	TestTrue(TEXT("L1 HeavyApexHoldSeconds is positive data field"), L1->HeavyApexHoldSeconds > 0.f);
+
+	FAshen1PSwingSample StartS, EndS;
+	TestTrue(TEXT("L1 Windup 0.0 samples"), L1->SwingPath.Sample(EAshenSwingPhase::Windup, 0.f, StartS));
+	TestTrue(TEXT("L1 Recovery 1.0 samples"), L1->SwingPath.Sample(EAshenSwingPhase::Recovery, 1.f, EndS));
+	TestTrue(TEXT("L1 start & end match GuardIdle HandCam"), StartS.HandCam.Equals(EndS.HandCam, 0.01f));
+
+	FQuat PrevQ = StartS.WeaponCamRot;
+	float MinFwdCm = 999.f;
+	const EAshenSwingPhase Phases[3] = { EAshenSwingPhase::Windup, EAshenSwingPhase::Active, EAshenSwingPhase::Recovery };
+	for (int32 p = 0; p < 3; ++p)
+	{
+		for (int32 s = 0; s <= 20; ++s)
+		{
+			const float A = static_cast<float>(s) / 20.f;
+			FAshen1PSwingSample Cur;
+			TestTrue(TEXT("Dense L1 sample valid"), L1->SwingPath.Sample(Phases[p], A, Cur));
+			MinFwdCm = FMath::Min(MinFwdCm, Cur.HandCam.X);
+			const float QDot = FMath::Abs(PrevQ | Cur.WeaponCamRot);
+			TestTrue(FString::Printf(TEXT("L1 quat continuous phase=%d step=%d dot=%.3f"), p, s, QDot), QDot > 0.70f);
+			PrevQ = Cur.WeaponCamRot;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("L1 HandCam stays clear of camera near plane (min X=%.1f cm >= 20 cm)"), MinFwdCm), MinFwdCm >= 20.f);
+
+	// 3. T2 Unified server-safe hit sweep matches visible camera-space blade tip within <= 2.0 deg and sweeps R -> L across center
+	UAshenCombatComponent* Combat = NewObject<UAshenCombatComponent>();
+	Combat->EquippedWeapon = Weapon;
+	const FVector Origin(100.f, 200.f, 180.f);
+	const FRotator AimRot(-12.f, 35.f, 0.f); // non-zero yaw + pitch to verify full 3D rotation
+	float FirstTipY = 0.f;
+	float LastTipY = 0.f;
+	bool bCrossedCenter = false;
+	for (int32 i = 0; i <= 4; ++i)
+	{
+		const float A = static_cast<float>(i) / 4.f;
+		FVector HiltCam, TipCam;
+		TestTrue(TEXT("ComputeBladeSweepSampleCam succeeds on L1"), Weapon->ComputeBladeSweepSampleCam(*L1, A, HiltCam, TipCam));
+		if (i == 0) { FirstTipY = TipCam.Y; }
+		if (i == 4) { LastTipY = TipCam.Y; }
+		if (FMath::Abs(TipCam.Y) < 40.f && TipCam.X > 60.f) { bCrossedCenter = true; }
+
+		FVector BladeStart, BladeTip, WorldDir;
+		Combat->ComputeActiveSweepSegmentWorld(L1, L1->SwingVector, A, Origin, AimRot, L1->ReachCm, BladeStart, BladeTip, WorldDir);
+
+		const FVector ExpectedWorldDir = AimRot.RotateVector(TipCam.GetSafeNormal()).GetSafeNormal();
+		const float ErrDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(WorldDir, ExpectedWorldDir), -1.f, 1.f)));
+		TestTrue(FString::Printf(TEXT("T2 sweep ray matches visible blade tip at alpha=%.2f (err=%.3f deg <= 2.0 deg)"), A, ErrDeg), ErrDeg <= 2.0f);
+		TestTrue(TEXT("T2 BladeStart starts at rotated camera-space hilt"), BladeStart.Equals(Origin + AimRot.RotateVector(HiltCam), 0.1f));
+	}
+	TestTrue(FString::Printf(TEXT("L1 T2 sweep arcs R->L (firstY=%.1f > 20, lastY=%.1f < -40)"), FirstTipY, LastTipY),
+		FirstTipY > 20.f && LastTipY < -40.f && bCrossedCenter);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenFab1PAnimsSwayCutAndDummyTest,
+	"AshenCombat.Combat.Fab1PAnimsSwayCutAndDummy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
+{
+	// 1. All 7 Kruber Arming Sword combo nodes on DA_Weapon_ArmingSword have 1P AnimOverride1P + SwingPath (>=9 keys) + Fab SFX/VFX
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("DA_Weapon_ArmingSword loads"), Weapon);
+	if (!Weapon) { return false; }
+	USkeleton* JohnSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman"));
+	TestNotNull(TEXT("SK_Ashen_MetaHuman loads"), JohnSkel);
+
+	TestEqual(TEXT("Kruber arming sword has 7 combo nodes"), Weapon->ComboNodes.Num(), 7);
+	for (const FAshenComboNode& Node : Weapon->ComboNodes)
+	{
+		UAnimSequence* Seq1P = Weapon->ResolveFirstPersonAnimForNode(Node);
+		TestNotNull(FString::Printf(TEXT("Node %s resolves 1P AnimSequence"), *Node.NodeId.ToString()), Seq1P);
+		if (Seq1P && JohnSkel)
+		{
+			TestTrue(FString::Printf(TEXT("Node %s 1P anim targets SK_Ashen_MetaHuman"), *Node.NodeId.ToString()), Seq1P->GetSkeleton() == JohnSkel);
+			TestTrue(FString::Printf(TEXT("Node %s 1P anim recognized by IsFirstPersonAuthoredAnim"), *Node.NodeId.ToString()), Weapon->IsFirstPersonAuthoredAnim(Seq1P));
+		}
+		TestTrue(FString::Printf(TEXT("Node %s has enabled SwingPath with >=9 keys"), *Node.NodeId.ToString()),
+			Node.SwingPath.bEnabled && Node.SwingPath.Keys.Num() >= 9);
+	}
+
+	// Verify 1P Idle, Block, BlockHit, ParrySnap, Kick clips + Fab SFX/VFX load cleanly
+	TestNotNull(TEXT("Anim1P_GuardIdle loads"), Weapon->Anim1P_GuardIdle.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_Kick loads"), Weapon->Anim1P_Kick.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockStart loads"), Weapon->Anim1P_BlockStart.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockLoop loads"), Weapon->Anim1P_BlockLoop.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_ParrySnap loads"), Weapon->Anim1P_ParrySnap.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockHit_01 loads"), Weapon->Anim1P_BlockHit_01.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockHit_02 loads"), Weapon->Anim1P_BlockHit_02.LoadSynchronous());
+
+	TestNotNull(TEXT("Fab SFX_SwingLight loads"), Weapon->SFX_SwingLight.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_SwingHeavy loads"), Weapon->SFX_SwingHeavy.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_HitFlesh loads"), Weapon->SFX_HitFlesh.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_ParryRing loads"), Weapon->SFX_ParryRing.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_HitArmor loads"), Weapon->SFX_HitArmor.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_BlockThud loads"), Weapon->SFX_BlockThud.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_Push loads"), Weapon->SFX_Push.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_PostureBreak loads"), Weapon->SFX_PostureBreak.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_WeaponInspect loads"), Weapon->SFX_WeaponInspect.LoadSynchronous());
+	TestNotNull(TEXT("CGHOW VFX_SparksParry loads"), Weapon->VFX_SparksParry.LoadSynchronous());
+	TestNotNull(TEXT("Mid-air VFX_BloodHit loads"), Weapon->VFX_BloodHit.LoadSynchronous());
+	TestNotNull(TEXT("VFX_GuardBreak loads"), Weapon->VFX_GuardBreak.LoadSynchronous());
+
+	// 2. Test Room GameMode + S2 Active Sway Cut + PassiveStrike & Stationary Proximity-Gated ParrySparring Dummies
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		AddError(TEXT("Failed to create test world"));
+		return false;
+	}
+
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>();
+	TestNotNull(TEXT("AAshenTestRoomGameMode spawns"), TestGM);
+
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(FVector(-400.f, 0.f, 96.f), FRotator::ZeroRotator);
+	TestNotNull(TEXT("AAshenCharacter spawns"), Player);
+	AAshenTrainingDummy* StrikeDummy = World->SpawnActor<AAshenTrainingDummy>(FVector(0.f, -200.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	AAshenTrainingDummy* SparDummy = World->SpawnActor<AAshenTrainingDummy>(FVector(0.f, 200.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	if (!Player || !StrikeDummy || !SparDummy)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		AddError(TEXT("Failed to spawn Player or TrainingDummies"));
+		return false;
+	}
+
+	StrikeDummy->DummyMode = EAshenDummyMode::PassiveStrike;
+	StrikeDummy->AutoRespawnSeconds = 0.6f;
+	SparDummy->DummyMode = EAshenDummyMode::ParrySparring;
+	SparDummy->SparEngageRadiusCm = 240.f;
+	SparDummy->SparDisengageRadiusCm = 270.f;
+	SparDummy->SparSwingIntervalSeconds = 0.6f;
+
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (TestGM)
+	{
+		TestNull(TEXT("TestRoomGameMode spawns 0 Gauntlet duelists on BeginPlay"), TestGM->GetActiveDuelist());
+	}
+
+	TestTrue(TEXT("StrikeDummy reports IsTrainingDummy=true"), StrikeDummy->IsTrainingDummy());
+	TestTrue(TEXT("SparDummy reports IsTrainingDummy=true"), SparDummy->IsTrainingDummy());
+	TestNull(TEXT("SparDummy has no AIController"), SparDummy->GetController());
+
+	// 2a. SparDummy MUST NOT swing while player is outside SparEngageRadiusCm (dist ~447 cm > 240 cm)
+	const FVector SparStartLoc = SparDummy->GetActorLocation();
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("SparDummy is NOT engaged when player is 447 cm away"), SparDummy->IsPlayerInSparRing());
+	TestTrue(TEXT("SparDummy stays Idle (never swings at thin air)"),
+		SparDummy->GetCombatComponent() && SparDummy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Idle);
+
+	// 2b. Move player inside 240 cm sparring ring -> SparDummy starts swinging while staying rooted in place!
+	Player->SetActorLocation(FVector(-120.f, 200.f, 96.f));
+	bool bSparSwung = false;
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+		if (SparDummy->GetCombatComponent() && SparDummy->GetCombatComponent()->GetPhase() != EAshenCombatPhase::Idle)
+		{
+			bSparSwung = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("SparDummy engages when player steps inside 240cm ring"), SparDummy->IsPlayerInSparRing());
+	TestTrue(TEXT("SparDummy throws telegraphed swing when player is in ring"), bSparSwung);
+	TestTrue(TEXT("SparDummy stays rooted in place (zero chasing)"),
+		FVector::Dist2D(SparStartLoc, SparDummy->GetActorLocation()) < 1.f);
+
+	// 2c. StrikeDummy absorbs lethal hit and auto-respawns cleanly after AutoRespawnSeconds
+	FAshenMeleeHitInfo LethalHit;
+	LethalHit.Attacker = Player;
+	LethalHit.AttackerCombat = Player->GetCombatComponent();
+	LethalHit.AttackVector = EAshenAttackVector::SlashLeft;
+	LethalHit.BaseDamage = 500.f;
+	LethalHit.PostureDamage = 100.f;
+	LethalHit.HitLocation = StrikeDummy->GetActorLocation();
+	LethalHit.SwingDirection = FVector::ForwardVector;
+	const EAshenHitOutcome Outcome = StrikeDummy->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+	TestEqual(TEXT("StrikeDummy registers LethalHit"), Outcome, EAshenHitOutcome::LethalHit);
+	TestTrue(TEXT("StrikeDummy enters Defeated state"), StrikeDummy->IsDefeated());
+	for (int32 i = 0; i < 20; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("StrikeDummy auto-respawns after AutoRespawnSeconds"), StrikeDummy->IsDefeated());
+	TestTrue(TEXT("StrikeDummy restores full HP on auto-respawn"),
+		StrikeDummy->GetAttributeSet() && StrikeDummy->GetAttributeSet()->GetHealth() >= 179.f);
+
+	// 2d. S2 Active Sway Cut: prove passive offset is non-zero before swing, then eases near zero during Active
+	USceneComponent* Pivot = Player->GetFirstPersonArmsPivot();
+	TestNotNull(TEXT("Player has FirstPersonArmsRigPivot for S2 check"), Pivot);
+	if (UAshenCombatComponent* PCombat = Player->GetCombatComponent())
+	{
+		if (Pivot && Player->GetCharacterMovement())
+		{
+			// Drive a strong airborne lift passive offset before attacking so this test fails closed if S2 is disabled.
+			Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+			for (int32 i = 0; i < 16; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
+			const FVector PreSwingRel = Pivot->GetRelativeLocation();
+			TestTrue(FString::Printf(TEXT("Pre-swing passive Arms1PRigPivot Z offset is genuinely non-zero (Z=%.2f > 0.80)"), PreSwingRel.Z),
+				FMath::Abs(PreSwingRel.Z) > 0.80f);
+
+			PCombat->RequestLightAttack();
+			for (int32 i = 0; i < 25 && PCombat->GetPhase() != EAshenCombatPhase::Active; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
+			TestEqual(TEXT("Player reaches Active phase for S2 check"), PCombat->GetPhase(), EAshenCombatPhase::Active);
+			for (int32 i = 0; i < 8; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
+			const FVector PivotRel = Pivot->GetRelativeLocation();
+			TestTrue(FString::Printf(TEXT("S2 eases passive Arms1PRigPivot Y/Z near 0 during Active despite airborne lift (Y=%.2f Z=%.2f)"), PivotRel.Y, PivotRel.Z),
+				FMath::Abs(PivotRel.Y) < 0.25f && FMath::Abs(PivotRel.Z) < 0.25f);
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenFoundationsAudioVFXDataAssetAndTrailTest,
+	"AshenCombat.Foundations.AudioVFXDataAssetAndTrail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenFoundationsAudioVFXDataAssetAndTrailTest::RunTest(const FString& Parameters)
+{
+	// 1. Single-source-of-truth DataAsset soft-ref integrity (closes check_repo.py binary .uasset blind spot)
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("DA_Weapon_ArmingSword loads cleanly"), Weapon);
+	if (!Weapon) { return false; }
+
+	TArray<FString> WeaponErrors;
+	TestTrue(TEXT("DA_Weapon_ArmingSword all soft refs & FName combo edges resolve"), Weapon->ValidateAssetReferences(WeaponErrors));
+	for (const FString& Err : WeaponErrors)
+	{
+		AddError(Err);
+	}
+
+	// Ensure zero legacy procedural MetaSounds remain on the Arming Sword weapon DataAsset
+	auto AssertNoLegacyMetaSound = [&](const TCHAR* SlotName, const TSoftObjectPtr<USoundBase>& Ptr)
+	{
+		const FString PathStr = Ptr.ToSoftObjectPath().ToString();
+		TestFalse(FString::Printf(TEXT("Weapon.%s does not reference legacy MS_Ashen MetaSound (%s)"), SlotName, *PathStr),
+			PathStr.Contains(TEXT("/Audio/MetaSounds/MS_Ashen_")));
+	};
+	AssertNoLegacyMetaSound(TEXT("SFX_SwingLight"), Weapon->SFX_SwingLight);
+	AssertNoLegacyMetaSound(TEXT("SFX_SwingHeavy"), Weapon->SFX_SwingHeavy);
+	AssertNoLegacyMetaSound(TEXT("SFX_HitFlesh"), Weapon->SFX_HitFlesh);
+	AssertNoLegacyMetaSound(TEXT("SFX_HitArmor"), Weapon->SFX_HitArmor);
+	AssertNoLegacyMetaSound(TEXT("SFX_ParryRing"), Weapon->SFX_ParryRing);
+	AssertNoLegacyMetaSound(TEXT("SFX_BlockThud"), Weapon->SFX_BlockThud);
+	AssertNoLegacyMetaSound(TEXT("SFX_Push"), Weapon->SFX_Push);
+	AssertNoLegacyMetaSound(TEXT("SFX_PostureBreak"), Weapon->SFX_PostureBreak);
+	AssertNoLegacyMetaSound(TEXT("SFX_WeaponInspect"), Weapon->SFX_WeaponInspect);
+	AssertNoLegacyMetaSound(TEXT("SFX_IdleFidget"), Weapon->SFX_IdleFidget);
+
+	// 2. DA_CombatAudioConfig integrity (Mix, SoundClasses, Attenuation, per-owner SwingConcurrency, all 15 SoundEvents)
+	UAshenCombatAudioConfig* AudioCfg = LoadObject<UAshenCombatAudioConfig>(nullptr, UAshenAudioSubsystem::DefaultAudioConfigPath);
+	TestNotNull(TEXT("DA_CombatAudioConfig loads cleanly"), AudioCfg);
+	if (!AudioCfg) { return false; }
+
+	TArray<FString> AudioErrors;
+	TestTrue(TEXT("DA_CombatAudioConfig all Mix/Routing/Sound soft refs resolve"), AudioCfg->ValidateAssetReferences(AudioErrors));
+	for (const FString& Err : AudioErrors)
+	{
+		AddError(Err);
+	}
+	TestEqual(TEXT("DA_CombatAudioConfig covers all 16 EAshenCombatSoundEvent entries (incl. HitFleshHeavy)"), AudioCfg->DefaultEventSounds.Num(), 16);
+	TestTrue(TEXT("PropShatter audio event enforces >= 80ms cooldown (prevents multi-crate Fireball blowout)"),
+		UAshenAudioSubsystem::GetEventMinCooldownSeconds(EAshenCombatSoundEvent::PropShatter) >= 0.08f);
+	TestTrue(TEXT("Blood decal lifetime is 60s and ring cap >= 48"),
+		FMath::IsNearlyEqual(UAshenCombatVFXSubsystem::BloodDecalLifetimeSeconds, 60.f, 0.1f) && UAshenCombatVFXSubsystem::MaxActiveBloodDecals >= 48);
+	const float LightScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(18.f, false, false);
+	const float HeavyScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(36.f, true, false);
+	const float LethalScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(36.f, true, true);
+	TestTrue(TEXT("Blood decal scale grows strictly with damage/heavy/lethal"), LightScale < HeavyScale && HeavyScale < LethalScale);
+	TestTrue(TEXT("Blood decals spawn multi-splat clusters (>=2 light, >=3 heavy/lethal)"),
+		UAshenCombatVFXSubsystem::ComputeBloodDecalClusterCount(20.f, false, false) >= 2 &&
+		UAshenCombatVFXSubsystem::ComputeBloodDecalClusterCount(36.f, true, false) >= 3);
+	for (const TPair<EAshenCombatSoundEvent, TSoftObjectPtr<USoundBase>>& Pair : AudioCfg->DefaultEventSounds)
+	{
+		TestFalse(FString::Printf(TEXT("DA_CombatAudioConfig event %d uses Fab cue (not legacy MS_Ashen)"), static_cast<int32>(Pair.Key)),
+			Pair.Value.ToSoftObjectPath().ToString().Contains(TEXT("/Audio/MetaSounds/MS_Ashen_")));
+	}
+
+	// 2b. Verify SA_Combat_3D attenuation NonSpatializedRadiusStart=150cm & End=80cm (S4 fail-closed proof)
+	if (USoundAttenuation* Atten = AudioCfg->CombatAttenuation3D.LoadSynchronous())
+	{
+		TestTrue(FString::Printf(TEXT("SA_Combat_3D NonSpatializedRadiusStart == 150cm (got %.1f)"), Atten->Attenuation.NonSpatializedRadiusStart),
+			FMath::IsNearlyEqual(Atten->Attenuation.NonSpatializedRadiusStart, 150.f, 0.5f));
+		TestTrue(FString::Printf(TEXT("SA_Combat_3D NonSpatializedRadiusEnd == 80cm (got %.1f)"), Atten->Attenuation.NonSpatializedRadiusEnd),
+			FMath::IsNearlyEqual(Atten->Attenuation.NonSpatializedRadiusEnd, 80.f, 0.5f));
+	}
+
+	// 2c. Verify ValidateAssetReferences catches duplicate NodeIds and dangling entry/edge NodeIds (S2)
+	{
+		UWeaponDataAsset* BadCopy = DuplicateObject<UWeaponDataAsset>(Weapon, GetTransientPackage());
+		if (BadCopy && BadCopy->ComboNodes.Num() >= 2)
+		{
+			BadCopy->DefaultLightNodeId = TEXT("MissingDefault");
+			BadCopy->ComboNodes[1].NodeId = BadCopy->ComboNodes[0].NodeId; // duplicate
+			BadCopy->ComboNodes[0].NextHeavyNodeId = TEXT("MissingEdge");
+			TArray<FString> BadErrors;
+			TestFalse(TEXT("ValidateAssetReferences rejects duplicate/dangling NodeIds"), BadCopy->ValidateAssetReferences(BadErrors));
+			TestTrue(TEXT("ValidateAssetReferences reports >= 3 distinct graph errors"), BadErrors.Num() >= 3);
+		}
+	}
+
+	// 3. Peak blade-tip speed whoosh alpha (S6: assert SwingPath enabled & >=2 keys first!) & outward blood vs spark orientation + placement (S8)
+	{
+		FAshen1PSwingPath DisabledPath;
+		DisabledPath.bEnabled = false;
+		TestTrue(TEXT("Disabled SwingPath falls back to 0.25 alpha"),
+			FMath::IsNearlyEqual(DisabledPath.ComputePeakTipSpeedActiveAlpha(Weapon->BladeLengthCm), 0.25f, 0.001f));
+	}
+	for (const TCHAR* NodeName : { TEXT("L1"), TEXT("L2"), TEXT("L3"), TEXT("H1"), TEXT("H2") })
+	{
+		const FAshenComboNode* Node = Weapon->GetComboNode(Weapon->FindNodeIndexById(NodeName));
+		TestNotNull(FString::Printf(TEXT("Node %s exists for peak-speed check"), NodeName), Node);
+		if (Node)
+		{
+			TestTrue(FString::Printf(TEXT("Node %s has SwingPath enabled with >= 2 keys (not fallback)"), NodeName),
+				Node->SwingPath.bEnabled && Node->SwingPath.Keys.Num() >= 2);
+			const float PeakAlpha = Node->SwingPath.ComputePeakTipSpeedActiveAlpha(Weapon->BladeLengthCm);
+			TestTrue(FString::Printf(TEXT("Node %s peak tip-speed alpha in [0..0.85] (got %.3f)"), NodeName, PeakAlpha),
+				PeakAlpha >= 0.f && PeakAlpha <= 0.85f);
+		}
+	}
+
+	const FVector AttackerLoc(0.f, 0.f, 96.f);
+	const FVector ImpactLoc(140.f, 0.f, 110.f);
+	const FVector AwayFromAttacker2D = FVector(ImpactLoc.X - AttackerLoc.X, ImpactLoc.Y - AttackerLoc.Y, 0.f).GetSafeNormal();
+	// Even when a late-arc R->L slash curves slightly back toward the attacker (-X), outward blood spray MUST project away from attacker!
+	const FVector LateArcSwingDir = FVector(-0.35f, -0.94f, -0.05f).GetSafeNormal();
+	const FVector OutwardSpray = UAshenCombatVFXSubsystem::ComputeOutwardBloodSprayDirection(LateArcSwingDir, AttackerLoc, ImpactLoc);
+	TestTrue(TEXT("Outward blood spray always projects away from attacker (dot > 0.45)"),
+		FVector::DotProduct(OutwardSpray, AwayFromAttacker2D) > 0.45f);
+	const FVector DropPt = UAshenCombatVFXSubsystem::ComputeFloorDecalDropPoint(ImpactLoc, OutwardSpray, 48.f);
+	const FVector DecalDelta2D(DropPt.X - ImpactLoc.X, DropPt.Y - ImpactLoc.Y, 0.f);
+	const FVector FlatSpray(OutwardSpray.X, OutwardSpray.Y, 0.f);
+	TestTrue(TEXT("Floor blood decal lands forward along +FlatSpray ((Decal-Impact).FlatSpray > 0)"),
+		FVector::DotProduct(DecalDelta2D, FlatSpray.GetSafeNormal()) > 20.f);
+	TestTrue(TEXT("Floor blood decal lands on exit side away from attacker ((Decal-Impact).Away > 0)"),
+		FVector::DotProduct(DecalDelta2D, AwayFromAttacker2D) > 15.f);
+
+	const FVector SwingDir = FVector(0.8f, -0.6f, 0.f).GetSafeNormal();
+	const FVector BloodAxis = UAshenCombatVFXSubsystem::ComputeSprayRotation(SwingDir).Vector();
+	const FVector SparkAxis = UAshenCombatVFXSubsystem::ComputeSparkRotation(-SwingDir).Vector();
+	TestTrue(TEXT("Blood spray points outward along +SwingDirection (dot > 0.99)"), FVector::DotProduct(BloodAxis, SwingDir) > 0.99f);
+	TestTrue(TEXT("Sparks deflect opposite blood spray along -SwingDirection (dot < -0.99)"), FVector::DotProduct(BloodAxis, SparkAxis) < -0.99f);
+
+	const FRotator DecalRot = UAshenCombatVFXSubsystem::ComputeFloorDecalRotation(FVector::UpVector, FVector::ForwardVector, 0.f);
+	const FMatrix DecalMat = FRotationMatrix(DecalRot);
+	TestTrue(TEXT("Floor decal +X projects downward into floor (-Z)"), FVector::DotProduct(DecalMat.GetScaledAxis(EAxis::X), -FVector::UpVector) > 0.99f);
+	TestTrue(TEXT("Floor decal +Y aligns outward along +SwingDirection"), FVector::DotProduct(DecalMat.GetScaledAxis(EAxis::Y), FVector::ForwardVector) > 0.99f);
+
+	// 4. World subsystems + Enemy weapon copy isolation (Blocker #1 regression gate!) + character bReceivesDecals=false
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+
+	UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>();
+	UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>();
+	TestNotNull(TEXT("UAshenAudioSubsystem initialized"), AudioSub);
+	TestNotNull(TEXT("UAshenCombatVFXSubsystem initialized"), VfxSub);
+	if (VfxSub)
+	{
+		TArray<FString> VfxErrors;
+		TestTrue(TEXT("VFX subsystem default BloodDecal materials valid"), VfxSub->ValidateDefaultAssets(VfxErrors));
+		for (const FString& Err : VfxErrors) { AddError(Err); }
+	}
+
+	const float OrigParryWindow = Weapon->BaseParryWindowSeconds;
+	const FString OrigDisplayName = Weapon->WeaponDisplayName.ToString();
+
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(FVector(-250.f, 0.f, 96.f), FRotator::ZeroRotator);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(FVector(250.f, 0.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	WorldWrapper.BeginPlayInTestWorld();
+	WorldWrapper.TickTestWorld(0.05f);
+
+	TestNotNull(TEXT("Player spawned"), Player);
+	TestNotNull(TEXT("Enemy spawned"), Enemy);
+	if (Player && Enemy)
+	{
+		TestEqual(TEXT("Player equips shared DA_Weapon_ArmingSword"), Player->GetCombatComponent()->GetEquippedWeapon(), static_cast<const UWeaponDataAsset*>(Weapon));
+		TestNotEqual(TEXT("Enemy duplicates its own WeaponDataAsset copy (never mutates shared DA)"),
+			Enemy->GetCombatComponent()->GetEquippedWeapon(), static_cast<const UWeaponDataAsset*>(Weapon));
+		TestEqual(TEXT("Shared DA BaseParryWindowSeconds untouched after enemy spawn"), Weapon->BaseParryWindowSeconds, OrigParryWindow);
+		TestEqual(TEXT("Shared DA WeaponDisplayName untouched after enemy spawn"), Weapon->WeaponDisplayName.ToString(), OrigDisplayName);
+
+		TestFalse(TEXT("Player 3P body mesh disables decal projection (no blood decals on John)"), Player->GetMesh()->bReceivesDecals);
+		TestFalse(TEXT("Enemy 3P body mesh disables decal projection"), Enemy->GetMesh()->bReceivesDecals);
+		TestNotNull(TEXT("Player has FirstPersonBladeTrail component"), Player->GetFirstPersonBladeTrail());
+		if (Player->GetFirstPersonBladeTrail())
+		{
+			TestEqual(TEXT("FirstPersonBladeTrail uses UE 5.9 FirstPerson primitive type"),
+				Player->GetFirstPersonBladeTrail()->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
+		}
 	}
 
 	WorldWrapper.EndPlayInTestWorld();

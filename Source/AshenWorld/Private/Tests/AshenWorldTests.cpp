@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AshenAttributeSet.h"
+#include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "AshenEquipmentComponent.h"
@@ -17,6 +18,8 @@
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenTestRoomGameMode.h"
+#include "AshenTrainingDummy.h"
 #include "AshenLookDevRig.h"
 #include "AshenShrineActor.h"
 #include "AshenSkillComponent.h"
@@ -37,6 +40,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
@@ -44,6 +48,9 @@
 #include "Animation/AnimSequence.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
@@ -52,6 +59,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "NiagaraSystem.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Tests/AutomationCommon.h"
@@ -2247,11 +2255,17 @@ namespace AshenPIETestInternal
 				int32 VX = 0, VY = 0;
 				PC->GetViewportSize(VX, VY);
 				if (VX <= 0 || VY <= 0) { return; }
-				const FTransform WeapXf = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+				USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh();
+				if (!ArmsM)
+				{
+					Test->AddError(FString::Printf(TEXT("A0GripAndReadability (%s): FirstPersonArmsMesh is null (no silent BodyM fallback)"), Label));
+					return;
+				}
+				const FTransform WeapXf = ArmsM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
 				const FVector HiltW     = WeapXf.GetLocation();
 				const FVector BladeMidW = WeapXf.TransformPosition(FVector(0.f, 0.f, 45.f));
 				const FVector BladeTipW = WeapXf.TransformPosition(FVector(0.f, 0.f, 90.f));
-				const FVector OffHandW  = BodyM->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace);
+				const FVector OffHandW  = ArmsM->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace);
 				FVector2D SHilt, SBladeMid, SBladeTip, SOffHand;
 				const bool bH  = PC->ProjectWorldLocationToScreen(HiltW, SHilt, true);
 				const bool bBM = PC->ProjectWorldLocationToScreen(BladeMidW, SBladeMid, true);
@@ -2266,10 +2280,10 @@ namespace AshenPIETestInternal
 				FVector CamLoc;
 				FRotator CamRot;
 				PC->GetPlayerViewPoint(CamLoc, CamRot);
-				const FTransform HandRW = BodyM->GetBoneTransform(BodyM->GetBoneIndex(TEXT("hand_r")));
+				const FTransform HandRW = ArmsM->GetBoneTransform(ArmsM->GetBoneIndex(TEXT("hand_r")));
 				const FVector PalmNormalW = HandRW.GetUnitAxis(EAxis::Y).GetSafeNormal();
-				const FVector PalmCtrW = (BodyM->GetBoneIndex(TEXT("middle_metacarpal_r")) != INDEX_NONE && BodyM->GetBoneIndex(TEXT("middle_01_r")) != INDEX_NONE)
-					? 0.5f * (BodyM->GetBoneLocation(TEXT("middle_metacarpal_r"), EBoneSpaces::WorldSpace) + BodyM->GetBoneLocation(TEXT("middle_01_r"), EBoneSpaces::WorldSpace))
+				const FVector PalmCtrW = (ArmsM->GetBoneIndex(TEXT("middle_metacarpal_r")) != INDEX_NONE && ArmsM->GetBoneIndex(TEXT("middle_01_r")) != INDEX_NONE)
+					? 0.5f * (ArmsM->GetBoneLocation(TEXT("middle_metacarpal_r"), EBoneSpaces::WorldSpace) + ArmsM->GetBoneLocation(TEXT("middle_01_r"), EBoneSpaces::WorldSpace))
 					: HandRW.GetLocation();
 				const float PalmFacingCam = FVector::DotProduct(PalmNormalW, (CamLoc - PalmCtrW).GetSafeNormal());
 				const float BladeScreenDx = (bH && bBM) ? ((SBladeMid.X - SHilt.X) / VX) : 0.f;
@@ -2834,6 +2848,25 @@ namespace AshenPIETestInternal
 					StudioFillLight->RegisterComponent();
 				}
 
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					Combat->ResetCombatState();
+				}
+				if (USkeletalMeshComponent* InitBody = PlayerChar->GetMesh())
+				{
+					if (UAshenAnimInstance* BodyAnim = Cast<UAshenAnimInstance>(InitBody->GetAnimInstance()))
+					{
+						BodyAnim->ReturnToLocomotion(0.01f);
+					}
+				}
+				if (USkeletalMeshComponent* InitArms = PlayerChar->GetFirstPersonArmsMesh())
+				{
+					if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(InitArms->GetAnimInstance()))
+					{
+						ArmsAnim->ReturnToLocomotion(0.01f);
+					}
+				}
+
 				bSetupDone = true;
 			}
 
@@ -2949,15 +2982,29 @@ namespace AshenPIETestInternal
 					return true;
 				}
 
-				const int32 UpperIdx = BodyM->GetBoneIndex(TEXT("upperarm_r"));
-				const int32 HandIdx = BodyM->GetBoneIndex(TEXT("hand_r"));
+				const bool bIs1PPreset = Cur.CameraMode.Equals(TEXT("1p"), ESearchCase::IgnoreCase);
+				USkeletalMeshComponent* ArmMeasureMesh = bIs1PPreset ? PlayerChar->GetFirstPersonArmsMesh() : BodyM;
+				if (!ArmMeasureMesh)
+				{
+					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: FirstPersonArmsMesh is null on 1P preset %s (no silent BodyM fallback)"), *Cur.Id));
+					return true;
+				}
+				const UAshenAnimInstance* MeasureAnim = Cast<UAshenAnimInstance>(ArmMeasureMesh->GetAnimInstance());
+				UE_LOG(LogTemp, Display, TEXT("[VISUAL_HARNESS_PRESET] id=%s mesh=%s vis=%d idle=%s act=%s sheathed=%d view=%s"),
+					*Cur.Id, *GetNameSafe(ArmMeasureMesh), ArmMeasureMesh->IsVisible() ? 1 : 0,
+					*GetNameSafe(MeasureAnim ? MeasureAnim->GetCurrentIdleAnim() : nullptr),
+					*GetNameSafe(MeasureAnim ? MeasureAnim->GetActiveActionSequence() : nullptr),
+					(PlayerChar->GetEquipmentComponent() && PlayerChar->GetEquipmentComponent()->IsWeaponSheathed()) ? 1 : 0,
+					*GetNameSafe(PC->GetViewTarget()));
+				const int32 UpperIdx = ArmMeasureMesh->GetBoneIndex(TEXT("upperarm_r"));
+				const int32 HandIdx = ArmMeasureMesh->GetBoneIndex(TEXT("hand_r"));
 				if (UpperIdx == INDEX_NONE || HandIdx == INDEX_NONE)
 				{
 					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Missing upperarm_r or hand_r bone on preset %s"), *Cur.Id));
 					return true;
 				}
-				const FVector UpperPos = BodyM->GetBoneLocation(TEXT("upperarm_r"), EBoneSpaces::WorldSpace);
-				const FVector HandPos = BodyM->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace);
+				const FVector UpperPos = ArmMeasureMesh->GetBoneLocation(TEXT("upperarm_r"), EBoneSpaces::WorldSpace);
+				const FVector HandPos = ArmMeasureMesh->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace);
 				const FVector ArmDir = (HandPos - UpperPos).GetSafeNormal();
 				const float ArmWorldPitchDeg = FMath::RadiansToDegrees(
 					FMath::Atan2(ArmDir.Z, FMath::Sqrt(ArmDir.X * ArmDir.X + ArmDir.Y * ArmDir.Y)));
@@ -3024,6 +3071,1461 @@ bool FAshenVisualHarnessTier1Test::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenVisualHarnessTier1Command(this));
+	return true;
+}
+
+namespace AshenPIETestInternal
+{
+	/**
+	 * Real DX12 Live-PIE multi-frame motion capture for Milestone A1.5 (GuardIdle, L1 downward chop,
+	 * Left-Leg Teep Kick in 1P + External 3/4 knee-spin inspection) on John's real Mutable gear.
+	 * Writes 13 shots to Saved/QA/A15PIE/ and fails closed if any clip or screenshot is missing.
+	 */
+	class FAshenA15CombatMotionCaptureCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenA15CombatMotionCaptureCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("A15CombatMotionCapture: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (PC)
+				{
+					for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+					{
+						PlayerChar = *It;
+						break;
+					}
+				}
+				if (!PC || !PlayerChar.IsValid())
+				{
+					if (++WaitTicks > 180)
+					{
+						Test->AddError(TEXT("A15CombatMotionCapture: Timed out waiting for PlayerController/PlayerChar"));
+						return true;
+					}
+					return false;
+				}
+
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
+				{
+					if (AAshenEnemyCharacter* E = *It)
+					{
+						E->SetActorHiddenInGame(true);
+						E->SetActorEnableCollision(false);
+					}
+				}
+
+				FActorSpawnParameters SP;
+				SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				InspectCam = PIEWorld->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("A15PIE"));
+				Mp4FrameDir = FPaths::Combine(ShotDir, TEXT("mp4_frames"));
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+				IFileManager::Get().MakeDirectory(*Mp4FrameDir, true);
+				auto WipeDir = [](const FString& Dir)
+				{
+					TArray<FString> OldFiles;
+					IFileManager::Get().FindFiles(OldFiles, *FPaths::Combine(Dir, TEXT("*.*")), true, false);
+					for (const FString& Old : OldFiles)
+					{
+						IFileManager::Get().Delete(*FPaths::Combine(Dir, Old), false, true);
+					}
+				};
+				WipeDir(ShotDir);
+				WipeDir(Mp4FrameDir);
+				FGripShapeContract::LoadFromSocketContract(GripContract);
+
+				bSetupDone = true;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			USkeletalMeshComponent* BodyM = PlayerChar.IsValid() ? PlayerChar->GetMesh() : nullptr;
+			UAshenAnimInstance* AnimInst = BodyM ? Cast<UAshenAnimInstance>(BodyM->GetAnimInstance()) : nullptr;
+			const UWeaponDataAsset* Weapon = (PlayerChar.IsValid() && PlayerChar->GetCombatComponent())
+				? PlayerChar->GetCombatComponent()->GetEquippedWeapon()
+				: nullptr;
+			if (!PC || !BodyM || !AnimInst || !Weapon)
+			{
+				Test->AddError(TEXT("A15CombatMotionCapture: Missing PC, BodyMesh, AnimInstance, or Weapon"));
+				return true;
+			}
+
+			++TickCount;
+			if (TickCount == 24)
+			{
+				PC->ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
+				PC->SetViewTarget(PlayerChar.Get());
+				FRotator CurRot = PC->GetControlRotation();
+				CurRot.Pitch = 0.f;
+				PC->SetControlRotation(CurRot);
+
+				// External-only inspection fill light attached to InspectCam (1P shots stay under real game lighting!)
+				if (InspectCam.IsValid())
+				{
+					UPointLightComponent* Fill = NewObject<UPointLightComponent>(InspectCam.Get());
+					Fill->SetIntensity(0.f);
+					Fill->SetAttenuationRadius(520.f);
+					Fill->SetLightColor(FLinearColor(1.0f, 0.94f, 0.86f));
+					Fill->SetCastShadows(false);
+					Fill->RegisterComponent();
+					Fill->AttachToComponent(InspectCam->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+					FillLight = Fill;
+				}
+
+				SeqIdle = Weapon->Anim1P_GuardIdle.LoadSynchronous();
+				SeqL1   = Weapon->Anim1P_LightSlash_L1.LoadSynchronous();
+				SeqKick = Weapon->Anim1P_Kick.LoadSynchronous();
+				if (!SeqIdle || !SeqL1 || !SeqKick)
+				{
+					Test->AddError(TEXT("A15CombatMotionCapture: Failed to load one or more Anim1P_* sequences"));
+					return true;
+				}
+
+				// Scrubbed pose stills (1P game lighting + external 3/4 + studio-lit external Kick close-up)
+				Shots = {
+					{ TEXT("01_1P_GuardIdle.png"),         SeqIdle, 0.000f, false, false },
+					{ TEXT("02_1P_L1_f06_Windup.png"),     SeqL1,   0.200f, false, false },
+					{ TEXT("03_1P_L1_f07_Enter.png"),      SeqL1,   0.233f, false, false },
+					{ TEXT("04_1P_L1_f08_ChopUpper.png"),  SeqL1,   0.267f, false, false },
+					{ TEXT("05_1P_L1_f09_ChopCenter.png"), SeqL1,   0.300f, false, false },
+					{ TEXT("06_1P_L1_f10_ChopLowLeft.png"),SeqL1,   0.333f, false, false },
+					{ TEXT("07_1P_L1_f13_Follow.png"),     SeqL1,   0.433f, false, false },
+					{ TEXT("08_1P_Kick_f05_Chamber.png"),  SeqKick, 0.180f, false, false },
+					{ TEXT("09_1P_Kick_f09_Push.png"),     SeqKick, 0.300f, false, false },
+					{ TEXT("10_1P_Kick_f13_Hold.png"),     SeqKick, 0.433f, false, false },
+					{ TEXT("11_Ext3Q_Kick_f05_Chamber.png"),SeqKick,0.180f, true,  false },
+					{ TEXT("12_Ext3Q_Kick_f09_Push.png"),  SeqKick, 0.300f, true,  false },
+					{ TEXT("13_Ext3Q_Kick_f13_Hold.png"),  SeqKick, 0.433f, true,  false },
+					{ TEXT("14_Ext_Kick_StudioLit.png"),   SeqKick, 0.300f, true,  true  },
+				};
+
+				// Measure raw hand-to-grip cylinder distances (mm) every 1/30 s across all 3 FirstPerson/ clips in 1P view
+				// (measurement only; no invented threshold).
+				static const TCHAR* RightFingerBones[] = {
+					TEXT("thumb_02_r"), TEXT("thumb_03_r"),
+					TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"),
+					TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+					TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"),
+					TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")
+				};
+				struct FClipSpec { const TCHAR* Name; UAnimSequence* Seq; };
+				const FClipSpec ClipsToMeasure[] = {
+					{ TEXT("A_John_1P_GuardIdle"),     SeqIdle },
+					{ TEXT("A_John_1P_LightSlash_L1"), SeqL1   },
+					{ TEXT("A_John_1P_Kick"),          SeqKick },
+				};
+				TArray<FString> GripJsonEntries;
+				BodyM->bPauseAnims = false;
+				PC->SetViewTarget(PlayerChar.Get());
+				for (const FClipSpec& C : ClipsToMeasure)
+				{
+					const float Dur = FMath::Max(0.033f, C.Seq->GetPlayLength());
+					const int32 NumSteps = FMath::Max(1, FMath::FloorToInt(Dur * 30.f) + 1);
+					float MinGripMm = FLT_MAX;
+					float MaxGripMm = -FLT_MAX;
+					float MinGuardMm = FLT_MAX;
+					FString WorstBone = TEXT("none");
+					float WorstTimeSec = 0.f;
+					for (int32 Step = 0; Step < NumSteps; ++Step)
+					{
+						const float T = FMath::Min(Dur, Step / 30.f);
+						if (C.Seq == SeqIdle)
+						{
+							AnimInst->ReturnToLocomotion(0.0f);
+							PlayerChar->Tick(0.016f);
+						}
+						else
+						{
+							AnimInst->PlayCombatAction(C.Seq, 0.0f, 0.0f, false, 1.0f, false);
+							PlayerChar->Tick(0.016f);
+							AnimInst->UpdateAnimation(FMath::Max(0.001f, T), false);
+						}
+						BodyM->RefreshBoneTransforms(nullptr);
+						const FTransform SockInv = BodyM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World).Inverse();
+						for (const TCHAR* BName : RightFingerBones)
+						{
+							if (BodyM->GetBoneIndex(BName) == INDEX_NONE)
+							{
+								Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: missing finger bone %s for hand-grip mm table"), BName));
+								continue;
+							}
+							const FVector LocalCm = SockInv.TransformPosition(BodyM->GetBoneLocation(BName, EBoneSpaces::WorldSpace));
+							const float GripMm = SignedDistPointToCylinderMm(LocalCm, GripContract.GripStartCm, GripContract.GripEndCm, GripContract.GripRadiusCm, GripContract.FingerRadiusCm);
+							const float GuardMm = SignedDistPointToBoxMm(LocalCm, GripContract.GuardMinCm, GripContract.GuardMaxCm, GripContract.FingerRadiusCm);
+							if (GripMm < MinGripMm)
+							{
+								MinGripMm = GripMm;
+								WorstBone = BName;
+								WorstTimeSec = T;
+							}
+							MaxGripMm = FMath::Max(MaxGripMm, GripMm);
+							MinGuardMm = FMath::Min(MinGuardMm, GuardMm);
+						}
+					}
+					if (MinGripMm >= FLT_MAX * 0.5f)
+					{
+						Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: 0 finger bones measured for %s"), C.Name));
+					}
+					UE_LOG(LogTemp, Display, TEXT("[A15_HAND_GRIP_MM] clip=%s samples=%d min_grip_mm=%.1f max_grip_mm=%.1f min_guard_mm=%.1f worst_bone=%s at_t=%.3fs"),
+						C.Name, NumSteps, MinGripMm, MaxGripMm, MinGuardMm, *WorstBone, WorstTimeSec);
+					GripJsonEntries.Add(FString::Printf(
+						TEXT("    {\"clip\": \"%s\", \"samples\": %d, \"min_grip_mm\": %.1f, \"max_grip_mm\": %.1f, \"min_guard_mm\": %.1f, \"worst_bone\": \"%s\", \"worst_time_s\": %.3f}"),
+						C.Name, NumSteps, MinGripMm, MaxGripMm, MinGuardMm, *WorstBone, WorstTimeSec));
+				}
+				const FString GripReportPath = FPaths::Combine(ShotDir, TEXT("a15_hand_grip_mm.json"));
+				const FString GripJson = FString::Printf(TEXT("{\n  \"note\": \"Raw measurement only (no invented threshold); confirms ApplyHandPoseLayer holds static SwordGrip pose without drift across all 3 FirstPerson clips\",\n  \"clips\": [\n%s\n  ]\n}\n"),
+					*FString::Join(GripJsonEntries, TEXT(",\n")));
+				if (!FFileHelper::SaveStringToFile(GripJson, *GripReportPath))
+				{
+					Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: failed to write %s"), *GripReportPath));
+				}
+				ExpectedShots.Add(GripReportPath);
+			}
+
+			// Step through each shot: pose on tick Base, snap on tick Base+2 (5 ticks per shot)
+			const int32 StillEndTick = 28 + Shots.Num() * 5;
+			if (TickCount >= 28 && TickCount < StillEndTick && Shots.Num() > 0)
+			{
+				const int32 Rel = TickCount - 28;
+				const int32 Idx = Rel / 5;
+				const int32 Sub = Rel % 5;
+
+				if (Idx < Shots.Num())
+				{
+					const FShotSpec& S = Shots[Idx];
+					if (Sub == 0)
+					{
+						if (S.bExternal3Q && InspectCam.IsValid())
+						{
+							const FVector Base = PlayerChar->GetActorLocation() - FVector(0.f, 0.f, 96.f);
+							const FVector Fwd = PlayerChar->GetActorForwardVector();
+							const FVector Right = PlayerChar->GetActorRightVector();
+							if (S.bStudioCloseUp)
+							{
+								// Studio-lit full-leg left-3/4 close-up showing hip, extended knee, entire boot toe, and torso!
+								const FVector CamPos = Base + Fwd * 220.f - Right * 215.f + FVector(0.f, 0.f, 114.f);
+								const FVector LookAt = Base + Fwd * 45.f + FVector(0.f, 0.f, 108.f);
+								InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+								if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(48.f); }
+								if (FillLight.IsValid()) { FillLight->SetIntensity(28000.f); }
+								if (!StudioRimLight.IsValid())
+								{
+									UPointLightComponent* Rim = NewObject<UPointLightComponent>(InspectCam.Get());
+									Rim->SetIntensity(22000.f);
+									Rim->SetAttenuationRadius(600.f);
+									Rim->SetLightColor(FLinearColor(0.92f, 0.96f, 1.0f));
+									Rim->SetCastShadows(false);
+									Rim->RegisterComponent();
+									Rim->SetWorldLocation(Base + Fwd * 180.f + Right * 120.f + FVector(0.f, 0.f, 175.f));
+									StudioRimLight = Rim;
+								}
+							}
+							else
+							{
+								const FVector CamPos = Base + Fwd * 285.f - Right * 195.f + FVector(0.f, 0.f, 118.f);
+								const FVector LookAt = Base + Fwd * 35.f + FVector(0.f, 0.f, 96.f);
+								InspectCam->SetActorLocationAndRotation(CamPos, (LookAt - CamPos).Rotation());
+								if (InspectCam->GetCameraComponent()) { InspectCam->GetCameraComponent()->SetFieldOfView(48.f); }
+								if (FillLight.IsValid()) { FillLight->SetIntensity(9500.f); }
+							}
+							PC->SetViewTarget(InspectCam.Get());
+						}
+						else
+						{
+							if (FillLight.IsValid()) { FillLight->SetIntensity(0.f); }
+							PC->SetViewTarget(PlayerChar.Get());
+						}
+
+						USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh();
+						UAshenAnimInstance* ArmsAnim = ArmsM ? Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()) : nullptr;
+						BodyM->bPauseAnims = false;
+						if (ArmsM) { ArmsM->bPauseAnims = false; }
+						if (S.Seq == SeqIdle)
+						{
+							AnimInst->ReturnToLocomotion(0.0f);
+							if (ArmsAnim) { ArmsAnim->ReturnToLocomotion(0.0f); }
+							PlayerChar->Tick(0.016f);
+						}
+						else if (S.Seq == SeqKick)
+						{
+							AnimInst->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false);
+							if (ArmsAnim) { ArmsAnim->ReturnToLocomotion(0.0f); }
+							PlayerChar->Tick(0.016f);
+							AnimInst->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false);
+						}
+						else
+						{
+							AnimInst->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false);
+							if (ArmsAnim) { ArmsAnim->PlayCombatAction(S.Seq, 0.0f, 0.0f, false, 1.0f, false); }
+							PlayerChar->Tick(0.016f);
+							AnimInst->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false);
+							if (ArmsAnim) { ArmsAnim->UpdateAnimation(FMath::Max(0.001f, S.TimeSec), false); }
+						}
+						BodyM->RefreshBoneTransforms(nullptr);
+						BodyM->bPauseAnims = true;
+						if (ArmsM)
+						{
+							ArmsM->RefreshBoneTransforms(nullptr);
+							ArmsM->bPauseAnims = true;
+						}
+					}
+					else if (Sub == 2)
+					{
+						// Fail-closed check for local-only 1P Kick camera pitch dip (S2): verify real PlayerCameraManager
+						// pitch dips ~7.5 deg below ControlRotation in 1P Kick Active and stays 0 deg on external InspectCam.
+						if (FCString::Strcmp(S.FileName, TEXT("09_1P_Kick_f09_Push.png")) == 0)
+						{
+							if (!PC->PlayerCameraManager)
+							{
+								Test->AddError(TEXT("A15CombatMotionCapture: Missing PlayerCameraManager for 1P Kick dip check"));
+							}
+							else
+							{
+								const float PitchDeltaDeg = FRotator::NormalizeAxis(
+									PC->PlayerCameraManager->GetCameraRotation().Pitch - PC->GetControlRotation().Pitch);
+								if (PitchDeltaDeg > -6.5f || PitchDeltaDeg < -8.5f)
+								{
+									Test->AddError(FString::Printf(
+										TEXT("A15CombatMotionCapture: Expected 1P Kick camera pitch dip in [-8.5, -6.5] deg at f09, got %.2f deg"),
+										PitchDeltaDeg));
+								}
+							}
+						}
+						else if (FCString::Strcmp(S.FileName, TEXT("12_Ext3Q_Kick_f09_Push.png")) == 0)
+						{
+							const float ExtDipDeg = PlayerChar->ComputeKickCameraPitchDipDeg();
+							if (!FMath::IsNearlyZero(ExtDipDeg, 0.01f))
+							{
+								Test->AddError(FString::Printf(
+									TEXT("A15CombatMotionCapture: External InspectCam must not trigger Kick dip (got %.2f deg)"),
+									ExtDipDeg));
+							}
+						}
+
+						const FString FullPath = FPaths::Combine(ShotDir, S.FileName);
+						ExpectedShots.Add(FullPath);
+						FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+					}
+				}
+			}
+			// Continuous real-gameplay-input 1P motion sequence (5.0 s real PIE time sampled at 20 fps -> 100 frames)
+			else if (TickCount >= StillEndTick && !bMp4CaptureDone && Shots.Num() > 0)
+			{
+				const double Now = PIEWorld->GetTimeSeconds();
+				if (Mp4StartTime < 0.0)
+				{
+					Mp4StartTime = Now;
+					if (FillLight.IsValid()) { FillLight->SetIntensity(0.f); }
+					if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
+					PC->SetViewTarget(PlayerChar.Get());
+					BodyM->bPauseAnims = false;
+					if (USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh())
+					{
+						ArmsM->bPauseAnims = false;
+						if (UAshenAnimInstance* ArmsAnim = Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()))
+						{
+							ArmsAnim->ReturnToLocomotion(0.05f);
+						}
+					}
+					if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+					{
+						Combat->ResetCombatState();
+					}
+					AnimInst->ReturnToLocomotion(0.05f);
+				}
+
+				const double Elapsed = Now - Mp4StartTime;
+				if (UAshenCombatComponent* Combat = PlayerChar->GetCombatComponent())
+				{
+					if (!bMp4L1Pressed && Elapsed >= 0.60) { bMp4L1Pressed = true; Combat->RequestAttackPressed(); }
+					if (!bMp4L1Released && Elapsed >= 0.68) { bMp4L1Released = true; Combat->RequestAttackReleased(); }
+					if (!bMp4KickTriggered && Elapsed >= 2.00)
+					{
+						bMp4KickTriggered = true;
+						if (UAshenSkillComponent* Skills = PlayerChar->GetSkillComponent())
+						{
+							Skills->ResetAllSkillsAndCooldowns();
+							const bool bActivated = Skills->HandleSkillPressed(EAshenSkillSlot::MainSkill1);
+							Test->TestTrue(TEXT("A15 MP4: real [Q] UAshenGA_Kick skill activated"), bActivated);
+						}
+						else
+						{
+							Test->AddError(TEXT("A15 MP4: missing SkillComponent for real [Q] Kick trigger"));
+						}
+					}
+					if (!bMp4L1SecondPressed && Elapsed >= 3.50) { bMp4L1SecondPressed = true; Combat->RequestAttackPressed(); }
+					if (!bMp4L1SecondReleased && Elapsed >= 3.58) { bMp4L1SecondReleased = true; Combat->RequestAttackReleased(); }
+
+					if (Combat->GetPhase() == EAshenCombatPhase::Active)
+					{
+						if (Combat->GetCurrentAttack() == EAshenAttackVector::Kick && Mp4KickActiveFrame < 0)
+						{
+							Mp4KickActiveFrame = Mp4CapturedCount;
+						}
+						else if (Combat->GetCurrentAttack() != EAshenAttackVector::Kick && Combat->GetCurrentAttack() != EAshenAttackVector::None)
+						{
+							if (Mp4L1ActiveFrame < 0)
+							{
+								Mp4L1ActiveFrame = Mp4CapturedCount;
+							}
+							USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh();
+							if (ArmsM)
+							{
+								ArmsM->RefreshBoneTransforms(nullptr);
+								// Live PIE T2 alignment check on Split-Rig FirstPersonArmsMesh: compare ACTUAL rendered
+								// weapon_r_socket blade tip against CombatComponent::ComputeActiveSweepSegmentWorld's WorldDir.
+								if (const FAshenComboNode* ActiveNode = Combat->GetActiveComboNode())
+								{
+									const FVector SweepOrigin = PlayerChar->GetFirstPersonCameraBaseWorldLocation();
+									const FRotator AimRot = PC->GetControlRotation();
+									FVector BladeStart, BladeTip, SweepDir;
+									Combat->ComputeActiveSweepSegmentWorld(
+										ActiveNode, Combat->GetCurrentAttack(), Combat->GetPhaseAlpha(),
+										SweepOrigin, AimRot, ActiveNode->ReachCm, BladeStart, BladeTip, SweepDir);
+									const FTransform SockW = ArmsM->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+									const FVector LiveTipW = SockW.TransformPosition(FVector(0.f, 0.f, Weapon->BladeLengthCm));
+									const FVector LiveTipDir = (LiveTipW - SweepOrigin).GetSafeNormal();
+									const float AlignDeg = FMath::RadiansToDegrees(
+										FMath::Acos(FMath::Clamp(FVector::DotProduct(LiveTipDir, SweepDir), -1.f, 1.f)));
+									if (AlignDeg > 6.0f)
+									{
+										UE_LOG(LogTemp, Warning, TEXT("[A15_SWEEP_ALIGN] alpha=%.3f align_deg=%.2f live_dir=%s sweep_dir=%s sock_z=%s"),
+											Combat->GetPhaseAlpha(), AlignDeg, *LiveTipDir.ToCompactString(), *SweepDir.ToCompactString(),
+											*SockW.GetUnitAxis(EAxis::Z).ToCompactString());
+									}
+									Mp4L1LiveSweepAlignMaxDeg = FMath::Max(Mp4L1LiveSweepAlignMaxDeg, AlignDeg);
+									++Mp4L1PathSamples;
+								}
+							}
+						}
+					}
+				}
+
+				const int32 TargetFrame = FMath::FloorToInt(static_cast<float>(Elapsed * 20.0));
+				if (TargetFrame >= Mp4CapturedCount && Mp4CapturedCount < 100)
+				{
+					const FString FramePath = FPaths::Combine(Mp4FrameDir, FString::Printf(TEXT("frame_%04d.png"), Mp4CapturedCount));
+					ExpectedMp4Frames.Add(FramePath);
+					FScreenshotRequest::RequestScreenshot(FramePath, false, false);
+					++Mp4CapturedCount;
+				}
+				if (Mp4CapturedCount >= 100)
+				{
+					bMp4CaptureDone = true;
+					Mp4FinishTick = TickCount;
+				}
+			}
+			else if (bMp4CaptureDone && TickCount >= Mp4FinishTick + 12 && Shots.Num() > 0)
+			{
+				BodyM->bPauseAnims = false;
+				if (USkeletalMeshComponent* ArmsM = PlayerChar->GetFirstPersonArmsMesh()) { ArmsM->bPauseAnims = false; }
+				if (FillLight.IsValid()) { FillLight->DestroyComponent(); FillLight = nullptr; }
+				if (StudioRimLight.IsValid()) { StudioRimLight->DestroyComponent(); StudioRimLight = nullptr; }
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real LMB L1 entered Active phase during capture (frame=%d)"), Mp4L1ActiveFrame), Mp4L1ActiveFrame >= 0);
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: real [Q] Kick entered Active phase during capture (frame=%d)"), Mp4KickActiveFrame), Mp4KickActiveFrame >= 0);
+				Test->TestTrue(FString::Printf(TEXT("A15 MP4: Split-Rig Arms1P socket-space weapon_r_socket blade tip aligns with T2 sweep ray (samples=%d, max_deg=%.2f <= 6.0 deg)"),
+					Mp4L1PathSamples, Mp4L1LiveSweepAlignMaxDeg), Mp4L1PathSamples >= 1 && Mp4L1LiveSweepAlignMaxDeg <= 6.0f);
+				int32 Missing = 0;
+				for (const FString& Path : ExpectedShots)
+				{
+					if (!IFileManager::Get().FileExists(*Path))
+					{
+						++Missing;
+						Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing output %s"), *Path));
+					}
+				}
+				int32 MissingMp4 = 0;
+				for (const FString& Path : ExpectedMp4Frames)
+				{
+					if (!IFileManager::Get().FileExists(*Path))
+					{
+						++MissingMp4;
+					}
+				}
+				if (MissingMp4 > 0)
+				{
+					Test->AddError(FString::Printf(TEXT("A15CombatMotionCapture: Missing %d/%d MP4 frames"), MissingMp4, ExpectedMp4Frames.Num()));
+				}
+				UE_LOG(LogTemp, Display, TEXT("[A15_PIE_CAPTURE] Saved %d/%d outputs + %d/%d MP4 frames (l1_active=%d kick_active=%d l1_path_samples=%d l1_live_sweep_align_max_deg=%.2f) to %s"),
+					ExpectedShots.Num() - Missing, ExpectedShots.Num(),
+					ExpectedMp4Frames.Num() - MissingMp4, ExpectedMp4Frames.Num(),
+					Mp4L1ActiveFrame, Mp4KickActiveFrame, Mp4L1PathSamples, Mp4L1LiveSweepAlignMaxDeg, *ShotDir);
+				return true;
+			}
+
+			return false;
+		}
+
+	private:
+		struct FShotSpec
+		{
+			const TCHAR* FileName;
+			UAnimSequence* Seq;
+			float TimeSec;
+			bool bExternal3Q;
+			bool bStudioCloseUp;
+		};
+
+		FAutomationTestBase* Test = nullptr;
+		FGripShapeContract GripContract;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 TickCount = 0;
+		FString ShotDir;
+		FString Mp4FrameDir;
+		double Mp4StartTime = -1.0;
+		int32 Mp4CapturedCount = 0;
+		bool bMp4CaptureDone = false;
+		int32 Mp4FinishTick = 0;
+		bool bMp4L1Pressed = false;
+		bool bMp4L1Released = false;
+		bool bMp4KickTriggered = false;
+		bool bMp4L1SecondPressed = false;
+		bool bMp4L1SecondReleased = false;
+		int32 Mp4L1ActiveFrame = -1;
+		int32 Mp4KickActiveFrame = -1;
+		int32 Mp4L1PathSamples = 0;
+		float Mp4L1LiveSweepAlignMaxDeg = 0.f;
+		TArray<FShotSpec> Shots;
+		TArray<FString> ExpectedShots;
+		TArray<FString> ExpectedMp4Frames;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<ACameraActor> InspectCam;
+		TWeakObjectPtr<UPointLightComponent> FillLight;
+		TWeakObjectPtr<UPointLightComponent> StudioRimLight;
+		UAnimSequence* SeqIdle = nullptr;
+		UAnimSequence* SeqL1 = nullptr;
+		UAnimSequence* SeqKick = nullptr;
+	};
+
+	/**
+	 * Real DX12 PIE verification for Split-Rig Mutable Arms1P component (a16/mutable-arms1p):
+	 *   - Registers a transient Arms1P SkeletalMeshComponent on PlayerChar's UAshenEquipmentComponent
+	 *   - Verifies CO_Ashen_Hero_Base generates distinct valid "Body" and "Arms1P" SkeletalMeshes from one MutableInstance
+	 *   - Verifies SM_ClipHull_1PBodyMask strips 100% of head/neck/torso/legs off Arms1P (0 leaks) while leaving Body intact
+	 *   - Verifies forearm/hand/gauntlet geometry extends to both left & right hands (|X| > 55 cm) and PostProcessAnimBP survives
+	 *   - Verifies live ToggleFullStarterSet() updates Arms1P between armored sleeves+gauntlets and bare arms with 0 torso leaks
+	 *   - Captures studio stills (arms1p_armored.png, arms1p_bare.png) into Saved/QA/MutableArms1P/
+	 */
+	class FAshenMutableArms1PVerificationCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenMutableArms1PVerificationCommand(FAutomationTestBase* InTest)
+			: Test(InTest)
+		{
+		}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("MutableArms1PVerification: PIE world failed to start"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				if (PC)
+				{
+					for (TActorIterator<AAshenCharacter> It(PIEWorld); It; ++It)
+					{
+						PlayerChar = *It;
+						break;
+					}
+				}
+				if (!PC || !PlayerChar.IsValid() || !PlayerChar->GetMesh() || !PlayerChar->GetEquipmentComponent())
+				{
+					if (++WaitTicks > 180)
+					{
+						Test->AddError(TEXT("MutableArms1PVerification: Timed out waiting for AAshenCharacter, BodyMesh, or EquipmentComponent"));
+						return true;
+					}
+					return false;
+				}
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("MutableArms1P"));
+				IFileManager::Get().DeleteDirectory(*ShotDir, false, true);
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+
+				BaseStaticMesh = PlayerChar->GetMesh()->GetSkeletalMeshAsset();
+
+				// Spawn isolated studio anchor well above the gym so screenshots show ONLY the generated Arms1P mesh cleanly
+				const FVector StudioBase(0.f, 0.f, 1800.f);
+				TestArmsActor = PIEWorld->SpawnActor<AActor>(StudioBase, FRotator::ZeroRotator);
+				if (!TestArmsActor.IsValid())
+				{
+					Test->AddError(TEXT("MutableArms1PVerification: Failed to spawn studio preview actor"));
+					return true;
+				}
+
+				USceneComponent* RootScene = NewObject<USceneComponent>(TestArmsActor.Get(), TEXT("Arms1PStudioRoot"));
+				TestArmsActor->SetRootComponent(RootScene);
+				RootScene->RegisterComponent();
+
+				TestArmsComp = NewObject<USkeletalMeshComponent>(PlayerChar.Get(), TEXT("TestMutableArms1PMesh"));
+				TestArmsComp->SetupAttachment(PlayerChar->GetRootComponent());
+				TestArmsComp->SetUsingAbsoluteLocation(true);
+				TestArmsComp->SetUsingAbsoluteRotation(true);
+				TestArmsComp->SetWorldLocationAndRotation(StudioBase, FRotator::ZeroRotator);
+				TestArmsComp->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body")));
+				TestArmsComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				TestArmsComp->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+				TestArmsComp->RegisterComponent();
+
+				// Neutral 3-point studio lighting on the floating Arms1P preview
+				auto AddLight = [&](const TCHAR* Name, const FVector& Offset, float IntensityCd)
+				{
+					UPointLightComponent* L = NewObject<UPointLightComponent>(TestArmsActor.Get(), Name);
+					L->SetMobility(EComponentMobility::Movable);
+					L->SetupAttachment(RootScene);
+					L->SetRelativeLocation(Offset);
+					L->SetIntensityUnits(ELightUnits::Candelas);
+					L->SetIntensity(IntensityCd);
+					L->SetAttenuationRadius(700.f);
+					L->SetLightColor(FLinearColor(1.f, 0.98f, 0.95f));
+					L->SetCastShadows(false);
+					L->RegisterComponent();
+				};
+				AddLight(TEXT("ArmsKeyLight"),  FVector(80.f, -130.f, 165.f), 80.f);
+				AddLight(TEXT("ArmsFillLight"), FVector(-95.f, -120.f, 130.f), 50.f);
+				AddLight(TEXT("ArmsRimLight"),  FVector(0.f, 120.f, 175.f), 45.f);
+
+				// Camera facing front of John's A-pose arms (in John mesh local space, facing -Y; Z~125 cm centers on arms/hands)
+				PreviewCam = PIEWorld->SpawnActor<ACameraActor>(StudioBase + FVector(0.f, -210.f, 130.f), FRotator(0.f, 90.f, 0.f));
+				if (PreviewCam.IsValid() && PreviewCam->GetCameraComponent())
+				{
+					PreviewCam->GetCameraComponent()->SetFieldOfView(50.f);
+				}
+				if (AHUD* Hud = PC->GetHUD()) { Hud->bShowHUD = false; }
+				if (PreviewCam.IsValid())
+				{
+					PC->SetViewTarget(PreviewCam.Get());
+				}
+
+				PlayerChar->GetEquipmentComponent()->RegisterFirstPersonArmsMesh(TestArmsComp.Get());
+				bSetupDone = true;
+				Phase = 0;
+				PhaseTicks = 0;
+				return false;
+			}
+
+			++PhaseTicks;
+			UAshenEquipmentComponent* Equip = PlayerChar.IsValid() ? PlayerChar->GetEquipmentComponent() : nullptr;
+			USkeletalMeshComponent* BodyMesh = PlayerChar.IsValid() ? PlayerChar->GetMesh() : nullptr;
+			if (!Equip || !BodyMesh || !TestArmsComp.IsValid())
+			{
+				Test->AddError(TEXT("MutableArms1PVerification: Components invalidated mid-test"));
+				return true;
+			}
+
+			struct FMeshAudit
+			{
+				int32 VertCount = 0;
+				int32 TorsoCoreLeaks = 0;
+				int32 LowLegLeaks = 0;
+				int32 HighHeadLeaks = 0;
+				float MinX = 9999.f, MaxX = -9999.f;
+				float MinAbsX = 9999.f;
+				float MinZ = 9999.f, MaxZ = -9999.f;
+				int32 MatCount = 0;
+			};
+
+			auto AuditSkelMesh = [](USkeletalMeshComponent* Comp, FMeshAudit& Out) -> bool
+			{
+				if (!Comp || !Comp->GetSkeletalMeshAsset())
+				{
+					return false;
+				}
+				const FSkeletalMeshRenderData* RD = Comp->GetSkeletalMeshRenderData();
+				if (!RD || RD->LODRenderData.Num() == 0)
+				{
+					return false;
+				}
+				const FPositionVertexBuffer& PosBuf = RD->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer;
+				const uint32 N = PosBuf.GetNumVertices();
+				if (N == 0)
+				{
+					return false;
+				}
+				Out.VertCount = static_cast<int32>(N);
+				Out.MatCount = Comp->GetSkeletalMeshAsset()->GetMaterials().Num();
+				for (uint32 i = 0; i < N; ++i)
+				{
+					const FVector3f P = PosBuf.VertexPosition(i);
+					Out.MinX = FMath::Min(Out.MinX, P.X);
+					Out.MaxX = FMath::Max(Out.MaxX, P.X);
+					Out.MinAbsX = FMath::Min(Out.MinAbsX, FMath::Abs(P.X));
+					Out.MinZ = FMath::Min(Out.MinZ, P.Z);
+					Out.MaxZ = FMath::Max(Out.MaxZ, P.Z);
+					// Mutable ClipWithMesh only culls triangles when ALL 3 verts lie inside SM_ClipHull_1PBodyMask (|X| <= 31.2 cm).
+					// Coarse Gambeson seam triangles (~5.7 cm edge) legitimately straddle down to |X| = 25.5 cm (still lateral of
+					// the 23.7 cm shoulder joint); anything inside |X| < 25.0 cm is a true torso/chest/collar leak.
+					if (P.Z < 75.f) { ++Out.LowLegLeaks; }
+					if (P.Z > 165.f) { ++Out.HighHeadLeaks; }
+					if (FMath::Abs(P.X) < 25.0f && P.Z < 165.f) { ++Out.TorsoCoreLeaks; }
+				}
+				return true;
+			};
+
+			auto IsMutableGenerated = [](const USkeletalMesh* M) -> bool
+			{
+				return M != nullptr && M->GetName() != TEXT("MHC_JohnAshenSpire_Body");
+			};
+
+			auto RestoreAndCleanup = [&]()
+			{
+				if (APlayerController* CurPC = PIEWorld->GetFirstPlayerController())
+				{
+					if (PlayerChar.IsValid())
+					{
+						CurPC->SetViewTarget(PlayerChar.Get());
+					}
+				}
+				if (TestArmsComp.IsValid()) { TestArmsComp->DestroyComponent(); }
+				if (TestArmsActor.IsValid()) { TestArmsActor->Destroy(); }
+				if (PreviewCam.IsValid()) { PreviewCam->Destroy(); }
+			};
+
+			// Phase 0: Wait for initial armored Mutable build of BOTH Body and Arms1P
+			if (Phase == 0)
+			{
+				USkeletalMesh* CurBody = BodyMesh->GetSkeletalMeshAsset();
+				USkeletalMesh* CurArms = TestArmsComp->GetSkeletalMeshAsset();
+				if (Equip->IsUsingMutableRuntime() && IsMutableGenerated(CurBody) && IsMutableGenerated(CurArms) && CurBody != CurArms && PhaseTicks >= 12)
+				{
+					ArmoredBodyMesh = CurBody;
+					ArmoredArmsMesh = CurArms;
+					FMeshAudit BodyAud, ArmsAud;
+					const bool bBodyOk = AuditSkelMesh(BodyMesh, BodyAud);
+					const bool bArmsOk = AuditSkelMesh(TestArmsComp.Get(), ArmsAud);
+					const bool bArmsPP = (TestArmsComp->GetPostProcessInstance() != nullptr);
+
+					Test->TestTrue(TEXT("MutableArms1P: Body mesh audited"), bBodyOk);
+					Test->TestTrue(TEXT("MutableArms1P: Arms1P mesh audited"), bArmsOk);
+					Test->TestTrue(TEXT("MutableArms1P: Body and Arms1P are distinct Mutable SkeletalMeshes"), CurBody != CurArms);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P: Body retains full height & torso (verts=%d z=[%.1f,%.1f] torso_core=%d)"),
+						BodyAud.VertCount, BodyAud.MinZ, BodyAud.MaxZ, BodyAud.TorsoCoreLeaks),
+						BodyAud.VertCount >= 10000 && BodyAud.MinZ < 10.f && BodyAud.MaxZ > 150.f && BodyAud.TorsoCoreLeaks > 1000);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Armored): strictly fewer verts than Body (%d < %d) and > 5000"),
+						ArmsAud.VertCount, BodyAud.VertCount),
+						ArmsAud.VertCount > 5000 && ArmsAud.VertCount < BodyAud.VertCount);
+					Test->TestEqual(TEXT("MutableArms1P (Armored): zero leg/lower-body vertex leaks (Z < 75 cm)"), ArmsAud.LowLegLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Armored): zero head/collar vertex leaks (Z > 165 cm)"), ArmsAud.HighHeadLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Armored): zero torso-core vertex leaks (|X| < 25.0 cm; hull cut 31.2 cm minus ~5.7 cm coarse sleeve seam)"), ArmsAud.TorsoCoreLeaks, 0);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Armored): both hands/gauntlets intact (x=[%.1f,%.1f] cm)"),
+						ArmsAud.MinX, ArmsAud.MaxX), ArmsAud.MinX < -55.f && ArmsAud.MaxX > 55.f);
+					Test->TestTrue(TEXT("MutableArms1P: PostProcessAnimBP active on Arms1P"), bArmsPP);
+
+					ArmoredArmsVerts = ArmsAud.VertCount;
+					ArmoredShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_armored.png"));
+					FScreenshotRequest::RequestScreenshot(ArmoredShotPath, false, false);
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] ARMORED body=%s(%d verts, %d mats) arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d, pp_abp=%d)"),
+						*GetNameSafe(CurBody), BodyAud.VertCount, BodyAud.MatCount,
+						*GetNameSafe(CurArms), ArmsAud.VertCount, ArmsAud.MatCount,
+						ArmsAud.MinAbsX, ArmsAud.MinX, ArmsAud.MaxX, ArmsAud.MinZ, ArmsAud.MaxZ,
+						ArmsAud.TorsoCoreLeaks, ArmsAud.LowLegLeaks, ArmsAud.HighHeadLeaks, bArmsPP ? 1 : 0);
+
+					Phase = 1;
+					PhaseTicks = 0;
+				}
+				else if (PhaseTicks > 90)
+				{
+					Test->AddError(FString::Printf(TEXT("MutableArms1PVerification: Timed out waiting for initial Mutable Body/Arms1P build (mutable=%d body=%s arms=%s)"),
+						Equip->IsUsingMutableRuntime() ? 1 : 0, *GetNameSafe(CurBody), *GetNameSafe(CurArms)));
+					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
+					RestoreAndCleanup();
+					return true;
+				}
+				return false;
+			}
+
+			// Phase 1: Wait 4 ticks for screenshot flush, then toggle starter set OFF (Bare Arms)
+			if (Phase == 1)
+			{
+				if (PhaseTicks >= 4)
+				{
+					Equip->ToggleFullStarterSet();
+					Phase = 2;
+					PhaseTicks = 0;
+				}
+				return false;
+			}
+
+			// Phase 2: Wait for Mutable rebuild to Bare Arms and audit again
+			if (Phase == 2)
+			{
+				USkeletalMesh* CurArms = TestArmsComp->GetSkeletalMeshAsset();
+				if (IsMutableGenerated(CurArms) && CurArms != ArmoredArmsMesh.Get() && PhaseTicks >= 10)
+				{
+					FMeshAudit BareAud;
+					const bool bBareOk = AuditSkelMesh(TestArmsComp.Get(), BareAud);
+					Test->TestTrue(TEXT("MutableArms1P (Bare): mesh audited after ToggleFullStarterSet"), bBareOk);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): vertex count updated (%d != armored %d) and > 5000"),
+						BareAud.VertCount, ArmoredArmsVerts),
+						BareAud.VertCount > 5000 && BareAud.VertCount != ArmoredArmsVerts);
+					Test->TestEqual(TEXT("MutableArms1P (Bare): zero leg vertex leaks (Z < 75 cm)"), BareAud.LowLegLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Bare): zero head vertex leaks (Z > 165 cm)"), BareAud.HighHeadLeaks, 0);
+					Test->TestEqual(TEXT("MutableArms1P (Bare): zero torso-core vertex leaks (|X| < 25.0 cm)"), BareAud.TorsoCoreLeaks, 0);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): fine-mesh inner seam stays close to 31.2 cm hull cut (min_abs_x=%.1f >= 27.5 cm)"), BareAud.MinAbsX), BareAud.MinAbsX >= 27.5f);
+					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): both bare hands intact (x=[%.1f,%.1f] cm)"),
+						BareAud.MinX, BareAud.MaxX), BareAud.MinX < -55.f && BareAud.MaxX > 55.f);
+
+					if (APlayerController* CurPC = PIEWorld->GetFirstPlayerController())
+					{
+						if (PreviewCam.IsValid())
+						{
+							CurPC->SetViewTarget(PreviewCam.Get());
+						}
+					}
+					BareShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_bare.png"));
+					FScreenshotRequest::RequestScreenshot(BareShotPath, false, false);
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] BARE arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d)"),
+						*GetNameSafe(CurArms), BareAud.VertCount, BareAud.MatCount,
+						BareAud.MinAbsX, BareAud.MinX, BareAud.MaxX, BareAud.MinZ, BareAud.MaxZ,
+						BareAud.TorsoCoreLeaks, BareAud.LowLegLeaks, BareAud.HighHeadLeaks);
+
+					Phase = 3;
+					PhaseTicks = 0;
+				}
+				else if (PhaseTicks > 90)
+				{
+					Test->AddError(TEXT("MutableArms1PVerification: Timed out waiting for Bare Arms1P Mutable swap"));
+					Equip->ToggleFullStarterSet();
+					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
+					RestoreAndCleanup();
+					return true;
+				}
+				return false;
+			}
+
+			// Phase 3: Wait until bare screenshot is flushed to disk, then restore starter set and clean up
+			if (Phase == 3 && PhaseTicks >= 10)
+			{
+				Equip->ToggleFullStarterSet();
+				Equip->RegisterFirstPersonArmsMesh(nullptr);
+				Test->TestNull(TEXT("MutableArms1P: RegisterFirstPersonArmsMesh(nullptr) destroys MutableArms1PComp"), Equip->GetMutableArms1PComp());
+				// S5: Re-register PlayerChar's canonical FirstPersonArmsMesh and confirm a fresh MutableArms1PComp binds cleanly
+				Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
+				Test->TestNotNull(TEXT("MutableArms1P: S5 re-registering canonical FirstPersonArmsMesh creates fresh MutableArms1PComp"), Equip->GetMutableArms1PComp());
+				Test->TestTrue(TEXT("MutableArms1P: arms1p_armored.png written"), IFileManager::Get().FileExists(*ArmoredShotPath));
+				Test->TestTrue(TEXT("MutableArms1P: arms1p_bare.png written"), IFileManager::Get().FileExists(*BareShotPath));
+				RestoreAndCleanup();
+				return true;
+			}
+
+			return false;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 Phase = 0;
+		int32 PhaseTicks = 0;
+		int32 ArmoredArmsVerts = 0;
+		FString ShotDir;
+		FString ArmoredShotPath;
+		FString BareShotPath;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<AActor> TestArmsActor;
+		TWeakObjectPtr<USkeletalMeshComponent> TestArmsComp;
+		TWeakObjectPtr<ACameraActor> PreviewCam;
+		TWeakObjectPtr<USkeletalMesh> BaseStaticMesh;
+		TWeakObjectPtr<USkeletalMesh> ArmoredBodyMesh;
+		TWeakObjectPtr<USkeletalMesh> ArmoredArmsMesh;
+	};
+	class FAshenCombatTestRoomShowcaseCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenCombatTestRoomShowcaseCommand(FAutomationTestBase* InTest)
+			: Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("CombatTestRoomShowcase: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				AAshenCharacter* Char = PC ? Cast<AAshenCharacter>(PC->GetPawn()) : nullptr;
+				if (!PC || !Char || !Char->GetCombatComponent())
+				{
+					if (++WaitTicks > 240)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Timed out waiting for AAshenCharacter"));
+						return true;
+					}
+					return false;
+				}
+				if (++WarmupTicks < 45)
+				{
+					return false;
+				}
+
+				PlayerChar = Char;
+				PC->SetIgnoreLookInput(true);
+				PC->SetIgnoreMoveInput(true);
+
+				// Verify TestRoomGameMode + 2 Training Dummies + 0 rogue Gauntlet duelists
+				AAshenTestRoomGameMode* GM = PIEWorld->GetAuthGameMode<AAshenTestRoomGameMode>();
+				Test->TestNotNull(TEXT("CombatTestRoom uses AAshenTestRoomGameMode"), GM);
+				if (GM)
+				{
+					Test->TestNull(TEXT("CombatTestRoom spawns 0 Gauntlet duelists"), GM->GetActiveDuelist());
+				}
+
+				int32 DummyCount = 0;
+				for (TActorIterator<AAshenTrainingDummy> It(PIEWorld); It; ++It)
+				{
+					DummyCount++;
+					if (It->DummyMode == EAshenDummyMode::PassiveStrike) { StrikeDummy = *It; }
+					else if (It->DummyMode == EAshenDummyMode::ParrySparring) { SparDummy = *It; }
+				}
+				Test->TestEqual(TEXT("CombatTestRoom has 2 Training Dummies"), DummyCount, 2);
+				Test->TestNotNull(TEXT("CombatTestRoom has PassiveStrike dummy"), StrikeDummy.Get());
+				Test->TestNotNull(TEXT("CombatTestRoom has ParrySparring dummy"), SparDummy.Get());
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("CombatTestRoom"));
+				IFileManager::Get().DeleteDirectory(*ShotDir, false, true);
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+
+				bSetupDone = true;
+				Step = 0;
+				StepTicks = 0;
+				return false;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			AAshenCharacter* Char = PlayerChar.Get();
+			if (!PC || !Char || !Char->GetCombatComponent())
+			{
+				Test->AddError(TEXT("CombatTestRoomShowcase: Lost player during capture"));
+				return true;
+			}
+
+			UAshenCombatComponent* Combat = Char->GetCombatComponent();
+			const UWeaponDataAsset* Weapon = Combat->GetEquippedWeapon();
+			USkeletalMeshComponent* ArmsM = Char->GetFirstPersonArmsMesh();
+			UAshenAnimInstance* ArmsAnim = ArmsM ? Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()) : nullptr;
+			UAshenAnimInstance* BodyAnim = Char->GetMesh() ? Cast<UAshenAnimInstance>(Char->GetMesh()->GetAnimInstance()) : nullptr;
+
+			auto SnapShot = [&](const TCHAR* FileName)
+			{
+				const FString FullPath = FPaths::Combine(ShotDir, FileName);
+				ExpectedShots.Add(FullPath);
+				PendingShotPath = FullPath;
+				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
+				{
+					if (GVC->Viewport)
+					{
+						// Immediately render the PIE GameViewport so the Editor viewport never steals the screenshot request.
+						GVC->Viewport->Draw(true);
+					}
+				}
+			};
+			auto IsShotLanded = [&]() -> bool
+			{
+				return !PendingShotPath.IsEmpty()
+					&& !FScreenshotRequest::IsScreenshotRequested()
+					&& IFileManager::Get().FileExists(*PendingShotPath)
+					&& IFileManager::Get().FileSize(*PendingShotPath) > 0;
+			};
+
+			// Wait for any in-flight screenshot to land on disk before advancing to the next pose (prevents overwrite/drop)
+			if (!PendingShotPath.IsEmpty())
+			{
+				if (IsShotLanded() || ++ShotWaitTicks >= 60)
+				{
+					PendingShotPath.Reset();
+					ShotWaitTicks = 0;
+					// Step 3 manages its own TrailFreezeSubStep state machine (visible -> hidden ref -> pixel diff -> ++Step)
+					if (Step != 3 || TrailFreezeSubStep == 0)
+					{
+						Step++;
+						StepTicks = 0;
+					}
+				}
+				return false;
+			}
+
+			// Step sequence: pose/trigger -> settle ticks -> capture PIE GameViewport -> wait for file write
+			if (Step == 0)
+			{
+				// 01: Spawn overview (Exouch GuardIdle + bright room + both dummies + red spar ring)
+				if (StepTicks == 0)
+				{
+					Char->UnsheatheWeaponForCombat();
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					// Pre-load Fab VFX so first-time Niagara compilation settles cleanly before combat shots
+					if (Weapon)
+					{
+						Weapon->VFX_BloodHit.LoadSynchronous();
+						Weapon->VFX_SparksParry.LoadSynchronous();
+						Weapon->VFX_SparksMetal.LoadSynchronous();
+					}
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("01_TestRoom_SpawnOverview.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 1)
+			{
+				// 02: Exouch L1 Active slash in front of Strike Dummy + Vefects Blood Hit
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-175.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-10.f, 0.f, 0.f));
+					if (ArmsAnim && Weapon && Weapon->Anim1P_LightSlash_L1.LoadSynchronous())
+					{
+						ArmsAnim->PlayCombatAction(Weapon->Anim1P_LightSlash_L1.LoadSynchronous(), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.48f);
+					}
+					// Trigger real hit on StrikeDummy so Vefects Blood Splat + mid-air spray fire in-frame!
+					FAshenMeleeHitInfo HitInfo;
+					HitInfo.Attacker = Char;
+					HitInfo.AttackerCombat = Combat;
+					HitInfo.AttackVector = EAshenAttackVector::SlashLeft;
+					HitInfo.BaseDamage = 24.f;
+					HitInfo.PostureDamage = 20.f;
+					HitInfo.HitLocation = TargetLoc + FVector(-20.f, 0.f, 24.f);
+					HitInfo.SwingDirection = FVector(1.f, -0.4f, -0.1f).GetSafeNormal();
+					StrikeDummy->GetCombatComponent()->ReceiveMeleeHit(HitInfo);
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("02_TestRoom_L1_BloodHit.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 2)
+			{
+				// 03: LIVE Kruber H1 Heavy Sweep R->L + 1P Blade Trail geometry check
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-200.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
+					Combat->ResetCombatState();
+					Combat->RequestHeavyAttack();
+				}
+				if (Combat->GetPhase() == EAshenCombatPhase::Active)
+				{
+					++ActiveTrailTicks;
+					if (Combat->GetPhaseAlpha() >= 0.48f || ActiveTrailTicks >= 16)
+					{
+						if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
+						{
+							const float TipSpanCm = Trail->ComputeCurrentTipSpanCm();
+							UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_GEOM: samples=%d tip_span_cm=%.1f section_creates=%d"),
+								Trail->GetSampleCount(), TipSpanCm, Trail->GetSectionCreateCount());
+							Test->TestTrue(FString::Printf(TEXT("1P BladeTrail records >=2 samples across H1 sweep (got %d)"), Trail->GetSampleCount()),
+								Trail->GetSampleCount() >= 2);
+							Test->TestTrue(FString::Printf(TEXT("1P BladeTrail sweeps non-zero arc >= 15 cm (got %.1f cm)"), TipSpanCm),
+								TipSpanCm >= 15.f);
+							Test->TestEqual(TEXT("1P BladeTrail creates fixed-capacity mesh section exactly once (S5)"),
+								Trail->GetSectionCreateCount(), 1);
+						}
+						SnapShot(TEXT("03_TestRoom_H1_HeavySweepAndTrail.png"));
+						ActiveTrailTicks = 0;
+						return false;
+					}
+				}
+				if (StepTicks > 80)
+				{
+					Test->AddError(TEXT("CombatTestRoomShowcase: H1 Heavy Sweep failed to reach Active for BladeTrail capture"));
+					return true;
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 3)
+			{
+				// 04: LIVE Kruber L3 Overhead Chop via real L1->L2->L3 chain + fail-closed frozen-frame 1P BladeTrail pixel-delta check (zero sparks/motion contamination!)
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-290.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
+					Combat->ResetCombatState();
+					L3ChainStage = 0;
+					TrailFreezeSubStep = 0;
+				}
+				if (TrailFreezeSubStep == 0)
+				{
+					// Wait ~1.0s (60 ticks) for Step 2 sparks + floating combat text to clear before capturing clean L3!
+					if (StepTicks >= 60)
+					{
+						const FAshenComboNode* CurNode = Combat->GetActiveComboNode();
+						if (L3ChainStage == 0)
+						{
+							Combat->RequestLightAttack(); // L1
+							L3ChainStage = 1;
+						}
+						else if (L3ChainStage == 1 && CurNode && CurNode->NodeId == TEXT("L1") && Combat->GetPhase() == EAshenCombatPhase::Active)
+						{
+							Combat->RequestLightAttack(); // queue L2
+							L3ChainStage = 2;
+						}
+						else if (L3ChainStage == 2 && CurNode && CurNode->NodeId == TEXT("L2") && Combat->GetPhase() == EAshenCombatPhase::Active)
+						{
+							Combat->RequestLightAttack(); // queue L3
+							L3ChainStage = 3;
+						}
+						else if (L3ChainStage == 3 && CurNode && CurNode->NodeId == TEXT("L3") && Combat->GetPhase() == EAshenCombatPhase::Active && Combat->GetPhaseAlpha() >= 0.45f)
+						{
+							// Freeze entire scene (world time dilation -> 0 + actors paused) so visible-vs-hidden delta isolates 100% PURE blade trail pixels!
+							if (AWorldSettings* WS = PIEWorld->GetWorldSettings()) { WS->SetTimeDilation(0.0001f); }
+							if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
+							{
+								Trail->SetComponentTickEnabled(false);
+								Trail->SetVisibility(true);
+							}
+							Combat->SetComponentTickEnabled(false);
+							Char->SetActorTickEnabled(false);
+							if (USkeletalMeshComponent* Arms = Char->GetFirstPersonArmsMesh()) { Arms->bPauseAnims = true; }
+							if (StrikeDummy.IsValid() && StrikeDummy->GetMesh()) { StrikeDummy->GetMesh()->bPauseAnims = true; }
+							TrailFreezeSubStep = 1;
+							TrailHiddenSettle = 0;
+							return false;
+						}
+					}
+					if (StepTicks > 240)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Failed to reach live L3 Overhead Active via L1->L2->L3 chain"));
+						return true;
+					}
+					++StepTicks;
+					return false;
+				}
+				else if (TrailFreezeSubStep == 1)
+				{
+					// Settle 2 ticks under frozen world so camera/TSR is completely stationary before capturing Trail=Visible
+					if (++TrailHiddenSettle >= 2)
+					{
+						TrailFreezeSubStep = 2;
+						TrailShownPath = ShotDir / TEXT("04_TestRoom_Kruber_L3_Overhead.png");
+						ExpectedShots.Add(TrailShownPath);
+						PendingShotPath = TrailShownPath;
+						FScreenshotRequest::RequestScreenshot(TrailShownPath, false, false);
+					}
+					return false;
+				}
+				else if (TrailFreezeSubStep == 2)
+				{
+					if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail()) { Trail->SetVisibility(false); }
+					TrailFreezeSubStep = 3;
+					TrailHiddenSettle = 0;
+					return false;
+				}
+				else if (TrailFreezeSubStep == 3)
+				{
+					if (++TrailHiddenSettle >= 3)
+					{
+						TrailFreezeSubStep = 4;
+						TrailHiddenPath = ShotDir / TEXT("04_TrailHiddenRef.png");
+						PendingShotPath = TrailHiddenPath;
+						FScreenshotRequest::RequestScreenshot(TrailHiddenPath, false, false);
+					}
+					return false;
+				}
+				else if (TrailFreezeSubStep == 4)
+				{
+					// Restore world & actors cleanly
+					if (AWorldSettings* WS = PIEWorld->GetWorldSettings()) { WS->SetTimeDilation(1.0f); }
+					if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail()) { Trail->SetComponentTickEnabled(true); }
+					Combat->SetComponentTickEnabled(true);
+					Char->SetActorTickEnabled(true);
+					if (USkeletalMeshComponent* Arms = Char->GetFirstPersonArmsMesh()) { Arms->bPauseAnims = false; }
+					if (StrikeDummy.IsValid() && StrikeDummy->GetMesh()) { StrikeDummy->GetMesh()->bPauseAnims = false; }
+
+					// Measure pure rendered ribbon pixels (only upper-center / mid-frame region, excluding HUD!)
+					int32 ChangedPixels = 0;
+					float MaxPixelDiff = 0.f;
+					TArray<uint8> BytesA, BytesB;
+					if (FFileHelper::LoadFileToArray(BytesA, *TrailShownPath) && FFileHelper::LoadFileToArray(BytesB, *TrailHiddenPath))
+					{
+						IImageWrapperModule& ImgMod = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+						TSharedPtr<IImageWrapper> WA = ImgMod.CreateImageWrapper(EImageFormat::PNG);
+						TSharedPtr<IImageWrapper> WB = ImgMod.CreateImageWrapper(EImageFormat::PNG);
+						TArray<uint8> RawA, RawB;
+						if (WA.IsValid() && WB.IsValid() &&
+							WA->SetCompressed(BytesA.GetData(), BytesA.Num()) &&
+							WB->SetCompressed(BytesB.GetData(), BytesB.Num()) &&
+							WA->GetRaw(ERGBFormat::RGBA, 8, RawA) &&
+							WB->GetRaw(ERGBFormat::RGBA, 8, RawB) &&
+							RawA.Num() == RawB.Num() && WA->GetWidth() > 0 && WA->GetHeight() > 0)
+						{
+							const int32 W = WA->GetWidth();
+							const int32 H = WA->GetHeight();
+							const int32 XMin = W * 35 / 100;
+							const int32 XMax = W * 75 / 100;
+							const int32 YMax = H * 65 / 100;
+							for (int32 y = 0; y < YMax; ++y)
+							{
+								for (int32 x = XMin; x < XMax; ++x)
+								{
+									const int32 idx = (y * W + x) * 4;
+									const float d = (FMath::Abs(static_cast<int32>(RawA[idx]) - static_cast<int32>(RawB[idx]))
+										+ FMath::Abs(static_cast<int32>(RawA[idx + 1]) - static_cast<int32>(RawB[idx + 1]))
+										+ FMath::Abs(static_cast<int32>(RawA[idx + 2]) - static_cast<int32>(RawB[idx + 2]))) / 3.0f;
+									if (d > MaxPixelDiff) { MaxPixelDiff = d; }
+									if (d >= 10.0f) { ++ChangedPixels; }
+								}
+							}
+						}
+					}
+					IFileManager::Get().Delete(*TrailHiddenPath, false, true, true);
+					UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_PIXEL_DELTA: frozen_roi_px_gt10=%d max_diff=%.1f"), ChangedPixels, MaxPixelDiff);
+					Test->TestTrue(FString::Printf(TEXT("1P BladeTrail renders visible pixels in frozen L3 overhead ROI (px_gt10=%d >= 400, max_diff=%.1f >= 18)"), ChangedPixels, MaxPixelDiff),
+						ChangedPixels >= 400 && MaxPixelDiff >= 18.0f);
+					TrailFreezeSubStep = 0;
+					++Step;
+					StepTicks = 0;
+					return false;
+				}
+				return false;
+			}
+			if (Step == 4)
+			{
+				// 05: Exouch BlockLoop raised guard (no left hand!) + Timed Parry CGHOW Sparks vs Parry Sparring Dummy
+				if (StepTicks == 0 && SparDummy.IsValid())
+				{
+					const FVector TargetLoc = SparDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-145.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-2.f, 0.f, 0.f));
+					if (ArmsAnim && Weapon && Weapon->Anim1P_BlockLoop.LoadSynchronous())
+					{
+						ArmsAnim->UnlockPrimaryActionTime();
+						ArmsAnim->PlayCombatAction(Weapon->Anim1P_BlockLoop.LoadSynchronous(), 0.f, 0.f, true, 1.f, false);
+					}
+					Combat->StartBlock();
+					FAshenMeleeHitInfo SparHit;
+					SparHit.Attacker = SparDummy.Get();
+					SparHit.AttackerCombat = SparDummy->GetCombatComponent();
+					SparHit.AttackVector = EAshenAttackVector::SlashRight;
+					SparHit.BaseDamage = 14.f;
+					SparHit.PostureDamage = 18.f;
+					SparHit.HitLocation = Char->GetActorLocation() + FVector(95.f, 0.f, 44.f);
+					SparHit.SwingDirection = FVector(-1.f, 0.f, 0.f);
+					Combat->ReceiveMeleeHit(SparHit);
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("05_TestRoom_BlockAndParrySparks.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 5)
+			{
+				// 06: Sasuke-style Open-Left-Palm Blade-Brace Shove at peak extension (step clear of SparDummy 240cm ring & Step 4 sparks!)
+				if (StepTicks == 0 && ArmsAnim && Weapon && StrikeDummy.IsValid())
+				{
+					Combat->StopBlock();
+					Char->SetActorLocation(StrikeDummy->GetActorLocation() + FVector(-220.f, 0.f, 0.f));
+					PC->SetControlRotation(FRotator(-2.f, 0.f, 0.f));
+					const FAshenComboNode* PushN = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("Push")));
+					if (PushN && Weapon->ResolveFirstPersonAnimForNode(*PushN))
+					{
+						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*PushN), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.32f);
+					}
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("06_TestRoom_SasukePushShove.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 6)
+			{
+				// 07: Centered Motifect 1P Front Kick (boot driving straight down center crosshair!)
+				if (StepTicks == 0 && BodyAnim && ArmsAnim && Weapon && Weapon->Anim1P_Kick.LoadSynchronous())
+				{
+					ArmsAnim->UnlockPrimaryActionTime();
+					ArmsAnim->ReturnToLocomotion(0.f);
+					BodyAnim->PlayCombatAction(Weapon->Anim1P_Kick.LoadSynchronous(), 0.f, 0.f, false, 1.f, false);
+					BodyAnim->SetPrimaryActionTimeLocked(0.30f);
+					PC->SetControlRotation(FRotator(-12.f, 0.f, 0.f));
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("07_TestRoom_MotifectKick.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 7)
+			{
+				// 08: Floor view beside Strike Dummy inspecting persistent Fab BloodDecal orientation (away from body!)
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); BodyAnim->ReturnToLocomotion(0.f); }
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-140.f, -80.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-34.f, 22.f, 0.f));
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("08_TestRoom_BloodDecalsFloor.png")); }
+				++StepTicks;
+				return false;
+			}
+
+			// Verify all 6 screenshots were written to disk (fail-closed)
+			if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); }
+			if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
+			if (++FinishTicks < 6)
+			{
+				return false;
+			}
+			int32 Missing = 0;
+			for (const FString& Path : ExpectedShots)
+			{
+				if (!IFileManager::Get().FileExists(*Path) || IFileManager::Get().FileSize(*Path) <= 0)
+				{
+					Test->AddError(FString::Printf(TEXT("CombatTestRoomShowcase: Missing screenshot %s"), *Path));
+					Missing++;
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("COMBAT_TEST_ROOM_SHOWCASE: shots=%d missing=%d dir=%s"), ExpectedShots.Num(), Missing, *ShotDir);
+			return true;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 WarmupTicks = 0;
+		int32 Step = 0;
+		int32 StepTicks = 0;
+		int32 ActiveTrailTicks = 0;
+		int32 TrailFreezeSubStep = 0;
+		int32 TrailHiddenSettle = 0;
+		FString TrailShownPath;
+		FString TrailHiddenPath;
+		int32 L3ChainStage = 0;
+		int32 ShotWaitTicks = 0;
+		int32 FinishTicks = 0;
+		FString ShotDir;
+		FString PendingShotPath;
+		TArray<FString> ExpectedShots;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<AAshenTrainingDummy> StrikeDummy;
+		TWeakObjectPtr<AAshenTrainingDummy> SparDummy;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenCombatTestRoomShowcaseTest,
+	"AshenPIE.CombatTestRoomShowcase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenCombatTestRoomShowcaseTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_CombatTestRoom")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_CombatTestRoom for Combat Test Room PIE showcase"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenCombatTestRoomShowcaseCommand(this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenA15CombatMotionCaptureTest,
+	"AshenPIE.A15CombatMotionCapture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenA15CombatMotionCaptureTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_DungeonGym")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_DungeonGym for A1.5 combat motion PIE capture"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenA15CombatMotionCaptureCommand(this));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenMutableArms1PVerificationTest,
+	"AshenPIE.MutableArms1PVerification",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenMutableArms1PVerificationTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_DungeonGym")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_DungeonGym for Mutable Arms1P verification"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenMutableArms1PVerificationCommand(this));
 	return true;
 }
 

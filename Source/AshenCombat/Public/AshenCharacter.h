@@ -13,6 +13,7 @@
 class UAbilitySystemComponent;
 class UAnimSequence;
 class UAshenAttributeSet;
+class UAshenBladeTrailComponent;
 class UAshenCombatComponent;
 class UAshenEquipmentComponent;
 class UAshenSkillComponent;
@@ -37,9 +38,13 @@ enum class EAshenDungeonInputAction : uint8
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenDungeonInputEvent, EAshenDungeonInputAction /*Action*/);
 
 /**
- * 100% First-Person Knight character backed by John AshenSpire's single canonical
- * full-body MetaHuman + live Mutable gear (looking down shows real body/gear;
- * full-body camp/world actions play directly on the same mesh; no 3P gameplay camera).
+ * First-Person Knight character using a Split-Rig backed by John AshenSpire's
+ * two-component UE 5.9 Mutable CO_Ashen_Hero_Base:
+ *   - FirstPersonArmsMesh ("Arms1P"): owner-only camera-attached arms/sleeves/gauntlets/weapon
+ *     rendered with UE 5.9 native EFirstPersonPrimitiveType::FirstPerson (dedicated 1P FOV & scale).
+ *   - GetMesh() ("Body"): canonical full 3P MetaHuman body hiding head + upperarm_l/r for the local
+ *     owner so looking down shows real Mutable torso/belt/legs/boots and the 3P Kick leg; unhides
+ *     completely for co-op teammates and external inspection cameras.
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenCharacter : public ACharacter, public IAbilitySystemInterface
@@ -67,11 +72,20 @@ public:
 	bool IsInspectingWeapon() const { return bIsInspectingWeapon; }
 	bool IsPlayingIdleFidget() const { return bIsPlayingIdleFidget; }
 
-	// --- Unified First-Person Full Body (John AshenSpire) ---
+	// --- Split-Rig First-Person Arms + Canonical 3P Full Body (John AshenSpire) ---
 	void UnsheatheWeaponForCombat();
 
+	USkeletalMeshComponent* GetFirstPersonArmsMesh() const { return FirstPersonArmsMesh; }
+	USceneComponent* GetFirstPersonArmsPivot() const { return Arms1PRigPivot; }
+	UStaticMeshComponent* GetFirstPersonWeaponMeshComp() const { return FirstPersonWeaponMeshComp; }
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
+	UAshenBladeTrailComponent* GetFirstPersonBladeTrail() const { return FirstPersonBladeTrail; }
+
+	/** True when possessed by a local PlayerController (false for remote co-op proxies and unpossessed pawns). */
+	bool IsLocallyOwnedCharacter() const;
+	/** True when viewed through this character's own local 1P camera (false for remote co-op players or external cameras). */
+	bool IsLocalFirstPersonViewer() const;
 
 	/** Computes grounded body turn rate (deg/sec) scaled by GAS Agility (Level 1 AGI=10 -> ~200 deg/s). */
 	UFUNCTION(BlueprintPure, Category = "Movement|TurnWeight")
@@ -83,22 +97,33 @@ public:
 	/** Runtime override for 1P guard height offset (cm) used by preset inspection / QA without mutating WeaponDataAsset. */
 	void Set1PGuardHeightOverrideCm(float InOffsetCm) { bHas1PGuardHeightOverride = true; Override1PGuardHeightCm = InOffsetCm; UpdateFirstPersonBodyState(0.f, true); }
 	void Clear1PGuardHeightOverride() { bHas1PGuardHeightOverride = false; Override1PGuardHeightCm = 0.f; UpdateFirstPersonBodyState(0.f, true); }
+	/** Local-viewer-only 1P camera pitch dip target (deg, positive = look down) synced to Anim1P_Kick progress. */
+	float ComputeKickCameraPitchDipDeg() const;
+	/** Server-safe deterministic 1P camera base world location (CapsuleTransform * FirstPersonCameraBaseCm). */
+	FVector GetFirstPersonCameraBaseWorldLocation() const;
 
 	/** Broadcast when player triggers Shrine/Dungeon actions (X Interact/Bank, V Swap Loadout, N Reroll Seed, G Reset). */
 	FAshenDungeonInputEvent OnDungeonInputAction;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+	virtual void OnRep_Controller() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
 
 protected:
 	void BuildDefaultInputBindings();
 	void ConfigurePlayerWeapon();
 	void RefreshWeaponVisuals();
 	void SetupCanonicalFullBodyMesh();
+	void SyncArms1PEquipmentBinding();
 	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
 	void UpdateCameraAndFootsteps(float DeltaTime);
+	bool PlayCompatibleAnimOnMesh(USkeletalMeshComponent* TargetMesh, UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
+	bool PlayCompatibleFirstPersonArmsAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
@@ -139,11 +164,31 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
 
+	/** Camera-attached procedural sway/bob/dip pivot carrying the Split-Rig FirstPersonArmsMesh. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<USceneComponent> Arms1PRigPivot;
+
+	/** Owner-only Split-Rig 1P arms + sleeves/gauntlets/hands driven by Mutable "Arms1P" & EFirstPersonPrimitiveType::FirstPerson. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<USkeletalMeshComponent> FirstPersonArmsMesh;
+
+	/** Owner-only Split-Rig 1P weapon mesh attached to FirstPersonArmsMesh's weapon_r_socket (EFirstPersonPrimitiveType::FirstPerson). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<UStaticMeshComponent> FirstPersonWeaponMeshComp;
+
+	/** Owner-only 1P blade swing trail (UProceduralMeshComponent with FirstPerson primitive type for zero FOV/scale drift). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<UAshenBladeTrailComponent> FirstPersonBladeTrail;
+
+	/** Remote/3P world-space blade swing trail attached to GetMesh() (OwnerNoSee in local 1P). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|ThirdPerson")
+	TObjectPtr<UAshenBladeTrailComponent> ThirdPersonBladeTrail;
+
 	/** Synchronized MetaHuman Head mesh (head bone hidden when FirstPersonCamera is active; unhidden for external cameras). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<USkeletalMeshComponent> FullBodyHeadMeshComp;
 
-	/** Primary weapon mesh attached directly to GetMesh() canonical weapon_r_socket at 1:1 scale. */
+	/** 3P/world weapon mesh attached to GetMesh() weapon_r_socket (OwnerNoSee in local 1P; visible to co-op, shadows, and external cameras). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComp;
 
@@ -185,6 +230,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float BaseFOV = 92.f;
 
+	/** UE 5.9 native 1P FOV (deg) applied to FirstPersonArmsMesh & FirstPersonWeaponMeshComp for crisp VT2 framing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|FirstPerson")
+	float FirstPersonArmsFOV = 84.f;
+
+	/** UE 5.9 native 1P depth scale keeping FirstPerson arms/sword inside the 39 cm capsule so blades never clip dungeon walls. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|FirstPerson")
+	float FirstPersonArmsDepthScale = 0.45f;
+
+	/** Canonical camera-to-floor local offset (cm) placing John's SK_Ashen_MetaHuman Arms1P rig at eye level on Arms1PRigPivot (calibrated for Exouch 1P set). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|FirstPerson")
+	FVector FirstPersonArmsBaseOffsetCm = FVector(-9.f, 0.f, -163.f);
+
 	/** Fixed 1P camera spot on the capsule (cm), used when looking level or up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	FVector FirstPersonCameraBaseCm = FVector(10.f, 0.f, 82.f);
@@ -204,9 +261,6 @@ protected:
 	// --- Movement Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> SFX_FootstepStone;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
-	TSoftObjectPtr<USoundBase> SFX_DodgeWhoosh;
 
 	// --- Programmatic EnhancedInput Assets ---
 	UPROPERTY()
@@ -267,7 +321,10 @@ protected:
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyArmedIdleAnim;
-	bool bLastFullBodyArmedIdle = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> Cached1PGuardIdleAnim;
+	TWeakObjectPtr<const UWeaponDataAsset> Cached1PGuardWeapon;
+	bool bLoggedMissing1PGuardIdle = false;
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyWalkAnim;
 	UPROPERTY()
@@ -323,10 +380,25 @@ protected:
 	float NextIdleFidgetThreshold = 8.5f;
 	float HitConfirmRattleAlpha = 0.f;
 
-	// Camera recoil / torque kick
+	// Camera recoil / torque kick & data-driven per-node combat feel (local-viewer-only in CalcCamera)
 	float CameraPunchPitch = 0.f;
 	float CameraPunchRoll = 0.f;
+	float CombatCameraFOVImpulse = 0.f;
+	float CombatCameraLungeImpulseCm = 0.f;
+	float SmoothedCombatCamPitchDeg = 0.f;
+	float SmoothedCombatCamRollDeg = 0.f;
+	float SmoothedCombatCamLungeCm = 0.f;
+	float SmoothedCombatCamFOVDeg = 0.f;
+	/** Local-only 1P camera pitch dip (degrees downward) during A_John_1P_Kick so the boot rises into lower-center view. */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Combat")
+	float KickCameraPitchDipDeg = 7.5f;
+	/** Smoothed active dip (deg) so an interrupted Kick eases back to 0 smoothly instead of snapping in one frame. */
+	float SmoothedKickCameraPitchDipDeg = 0.f;
+
 	float BlockBlendAlpha = 0.f;
+	/** S2 (Hayden 2026-12-07): eases all passive 1P pivot offsets (sway/bob/breath/dip/bank) to 0 over ~40ms during Active swings. */
+	float ActivePivotMotionScale = 1.f;
+	bool bAlternateBlockHitReact = false;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
 };

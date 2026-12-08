@@ -8,7 +8,7 @@ build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.m
 ## Project-wide (Hayden, 2026-12-06)
 - **Personal, non-commercial game.** Never sold; at most shared with friends. Non-commercial tool licences are OK
   (still check each licence's terms on *sharing* builds with friends).
-- **No asset purchases.** Generation + free/non-commercial tools + Meshy (with approval) only.
+- **Asset spend rule (updated 2026-12-07):** Generation + free/non-commercial tools + Meshy (with approval) by default; Hayden purchased **$37.96** of Fab animations + combat SFX staged in external UE 5.9 vault `D:\UE5\fabs\AshenFabVault` alongside 13 free animation/fauna/VFX packs (full manifest in `docs/ASSET_SOURCES.md`; Hayden sign-off required before any further spend). Keep tone **wide-spectrum grounded fantasy** (not grimdark-only).
 - **Co-op is a design target.** All new gameplay code is server-authoritative: the server decides hits, damage, AI and
   abilities; clients receive results. Gore/VFX are cosmetic and simulated per client. Existing code is converted as it
   is touched (AI first; `docs/research/ENEMY_AI_RESEARCH.md` phase 7). Up to 3 players in the host's world, on
@@ -21,6 +21,7 @@ build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.m
 - **Docs and chat:** rules live in `AGENTS.md` rule 10 (doc length, chat brevity, agents maintain docs, design choices
   raised to Hayden in chat).
 - **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
+- **Real UE5 Foundations Standard (Hayden, 2026-12-08):** No band-aid runtime hacks (`LoadSynchronous` at hit time, hardcoded C++ weapon DataAssets, or legacy placeholder synth MetaSounds mixed into real combat). Every combat subsystem uses real UE5 architecture: `UAshenAudioSubsystem` (SoundMix/SoundClass/Attenuation/Concurrency + per-event cooldowns + `DA_CombatAudioConfig` + curated/layered `cplomedia` SoundCues), `UAshenCombatVFXSubsystem` (preloaded Niagara + bounded 48-slot 60 s fading damage-scaled multi-splat `BloodDecals` ring buffer with `MI_Blood_Trail` restricted to vertical walls, large `MI_Blood_PoolFootprints` reserved for lethal kills, and `bReceivesDecals=false` on characters — **Blood decals Hayden-approved 2026-12-08**), reusable per-combo-node `FAshenComboCameraFeel` (windup anticipation, whip roll, FOV snap, body lunge, hit-confirm kick authored on any `UWeaponDataAsset`; `+35%` pass **Hayden-approved 2026-12-08**, open to pre-final tuning), and on-disk `UPrimaryDataAsset`s registered in `AssetManagerSettings` (`CookRule=AlwaysCook`) as the sole source of truth with fail-loud error logging (no silent C++ fallback).
 - **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
@@ -36,16 +37,35 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 | Free off-hand | Loose fist near the chest in guard, out of frame during swings | It can't hang at the side in first person. |
 | Third-person camera | Not in Milestone A | Combat is always first person; an exploration-only 3P camera comes later. |
 
-- **One-handed Sword moveset (VT2-style):** H1 = heavy horizontal sweep (replacing Shield Bash), Push = shove out from the raised sword guard, Push-Attack = blockable lunge stab; `bUnblockable` reserved for spells.
+- **One-handed Sword moveset (VT2 Kruber 1H Sword — Hayden, 2026-12-08):** 7-node branching flowchart stored on disk in `DA_Weapon_ArmingSword` using `FName` NodeIds: `L1` (diag R→L) → `L2` (diag L→R) → `L3` (single-target armor-piercing vertical overhead chop) → `L1`; `H1` ↔ `H2` (wide horizontal heavy sweeps R→L / L→R); mixups `L1→H2`, `L2→H1`, `H1→L2`, `H2→L3`; `Push` = Sasuke-style open-left-palm flat against the horizontal blade shoving forward (**Hayden-approved 2026-12-08**; `BlockLoop` stays right-hand-only with left hand out of frame); `PushAttack` = fast diagonal sweep chaining into `L3` or `H1`; `bUnblockable` reserved for spells.
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
-  **Kick (Q, replaces Shield Charge)** — posture-breaking front kick to the chest, works with anything in hand, one leg
-  animation; snappy launch (`0.14 s`) with committed follow-through (`0.14 s` active + `0.40 s` recovery) that locks
-  out sword swings until complete. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the
-  earlier Shield Charge) — low STR guard-breaks weak-enough opponents; high STR delivers ragdoll knockback/launch.
+  **Kick (Q, replaces Shield Charge)** — left-leg teep front kick to belly/lower-sternum height (`1.18–1.34 m`, works
+  with anything in the right hand), authored in **FK on the kicking leg** as knee-lift chamber (`0.18 s` windup, knee
+  high, shin tucked) → straighten almost fully at the knee (≤15° bend) & pelvis forward push inside the `0.18–0.30 s`
+  Active window (`0.12 s` active + `0.45 s` recovery, total `0.75 s`, weighted hold + retract); locks out sword swings
+  until complete. **1P visibility (Hayden, 2026-12-07):** hybrid — keep leg near top of belly/sternum (`~1.30–1.34 m`)
+  + local-only `~6–8°` 1P camera pitch dip (`7.5°` in `AAshenCharacter::CalcCamera` via `ComputeKickCameraPitchDipDeg`)
+  so the boot rises cleanly into lower-center view without kicking over goblins. **Strength-scaling impact (2026-12-07):** scales via a Strength check (like the earlier
+  Shield Charge) — low STR guard-breaks weak-enough opponents; high STR delivers ragdoll knockback/launch.
   **Battle surge (E)** — clean damaging melee hits (capped at once per swing, not Push), blocks and parries build a
   server-authoritative meter (~8 events at 12.5 each → 100); spending it gives 6 s of +25% melee attack speed (sword
   only, not Kick) and no flinching (full posture break and lethal hits still apply).
 - **Drawn-sword idle fidgets (2026-12-07):** reserved for enemy NPCs / 3P only; 1P `GuardIdle` stays clean and steady.
+- **1P Guard Idle framing (Hayden, 2026-12-07 — "good enough for now", kept untouched):** right sword hand pulled back
+  so only the first three fingers + thumb and crossguard sit in frame (pommel/pinky below bottom edge, straight wrist);
+  empty left off-hand pulled back slightly less with thumb/index ridge angled up-inward. Brief off-hand brace on L1
+  windup is approved before clearing out of frame during the slash.
+- **1P Rig Architecture & Combat Kinematics (Hayden, 2026-12-07 — supersedes single-mesh 1P IK overlay):**
+  - **Split-Rig committed (`a16/mutable-arms1p` + `a16/split-rig`):** Owner-only camera-attached `FirstPersonArmsMesh` (second UE 5.9 Mutable component `"Arms1P"` on `CO_Ashen_Hero_Base` merging `BaseBody + Chest + Hands + Shoulders` clipped by `SM_ClipHull_1PBodyMask` with `_A1P`-scoped tags, rendered via UE 5.9 native `EFirstPersonPrimitiveType::FirstPerson` + `FirstPersonFieldOfView=84°` / `FirstPersonScale=0.45` to prevent wall clipping) paired with the canonical full 3P body (`GetMesh()`, hiding `head` + `upperarm_l/r` and setting `FullBodyHeadMeshComp->SetOwnerNoSee(true)` with `bCastHiddenShadow=true` ONLY when `IsLocalFirstPersonViewer()` is true so looking down shows real Mutable torso/belt/legs/boots without MetaHuman's unclipped collarbone cape and keeps real 3P Kick legs, while co-op teammates, listen-server copies of remote clients, and external inspection cameras keep all 3P bones unhidden). Owner arm-shadow proxy deferred out of Milestone A (known gap: local owner's world shadow is armless while `WeaponMeshComp->bCastHiddenShadow` casts the 3P-posed sword shadow).
+  - **1P Sword Motion Source & Cleanup (2026-12-07):** Runtime Two-Bone IK arm driving and spine-pitch follow (`FAshen1PViewLayerState`) deleted on `a16/split-rig`. Hayden approved and purchased **$37.96** of Fab animation + combat SFX packs staged in `$ASHEN_FAB_VAULT` (Exouch 1P Sword $13.99, AniBearlee 3P 1H Sword $18.99, SoerGame 3P Sword $2.49, SoerGame Monsters $2.49, cplomedia Combat SFX $2.49 — plus 13 free Motifect/Animaster/Mega Spear/Rolling/fauna/VFX packs; full manifest in `docs/ASSET_SOURCES.md`) alongside local NVIDIA GEM-X (`tools/motion/extract_gemx_soma.py`).
+  - **Server-Safe Hit Sweeps (T2 kept):** `FAshen1PSwingPath` stays as the camera-space sweep format, exported directly from the authored/retargeted 1P clip via `tools/ue5_export_1p_swing_path.py` so visuals and hit sweeps share one source of truth; `FirstPersonArmsMesh` combo clips phase-lock directly to `CombatComponent`'s authoritative `(Phase, PhaseAlpha)` clock (`UAshenAnimInstance::SetPrimaryActionTimeLocked` + `AddTickPrerequisiteActor`, with seamless Heavy Windup hold→Active remapping) so variable FPS, Chill, Battle Surge, and heavy-apex holds stay synced. Sampled from deterministic `FirstPersonCameraBaseWorldLocation`; gameplay `ReachCm` (`165 cm` on `L1`) stays per-weapon/node in data; Heavy windup hold uses `FAshenComboNode::HeavyApexHoldSeconds`. Approved live-PIE gate (at level pitch): **socket-space** `FirstPersonArmsMesh` `weapon_r_socket` blade tip vs T2 sweep ray `<= 6.0°` (note: does not model the `84°` 1P vs `92°` world FOV screen-space projection offset; `hand_r <= 5.0 cm` runtime-IK gate retired on `a16/split-rig` when runtime arm IK was deleted).
+  - **1P Kick:** Stays on the **3P body legs** (`GetMesh()`, left-leg teep `1.18–1.34 m`, `-7.5°` local-only `CalcCamera` dip, `foot_dorsi_deg = -16°` flat-sole). Swapped to centered Motifect `front_kick.fbx` (`A_John_1P_Kick`, `peak_x=-0.033 m`, `peak_z=1.204 m`, **Hayden-approved** 2026-12-08 for crosshair aim).
+  - **Fab 1P Sword, VFX/SFX, S2 Active Sway Cut & Combat Test Room (Hayden, 2026-12-07):**
+    - **Exouch 1P Sword:** Retargeted all 8 Arming Sword combo nodes (`L1–L3`, `H1–H3`, `Push`, `PushAttack`) + Block (`BlockStart`/`BlockLoop`/`ParrySnap`/`BlockHit_01/02`) + synthesized Exouch-anchored `GuardIdle` (`0.0063 cm` frame-0 parity) + Block-based forward-shove `Push` onto Split-Rig `Arms1P` (`FirstPersonArmsBaseOffsetCm = (-9, 0, -163)`), with real `FAshen1PSwingPath`s exported for all 8 nodes (`ue5_export_1p_swing_path.py` batch + Heavy hold parity).
+    - **S2 Active Sway Cut:** Ease all passive 1P `Arms1PRigPivot` offsets (mouse sway, stride bob, breathing, landing dip, airborne lift, strafe/dodge bank, sprint tuck) to `0` over ~40 ms during `Active` sword swings, keeping impact `HitConfirmRattleAlpha` and `BashPunchAlpha` (re-evaluate once seen live in PIE).
+    - **Starter Fab VFX/SFX:** Migrated randomized `cplomedia` combat `SoundCue`s (`SwingLight`/`SwingHeavy`/`ParryClash`/`HitArmor`/`BlockThud`/`SwordDraw`), CGHOW `NS_Sparks08` (mesh-free bouncing sparks, `0.45s`/`0.35s` auto-deactivate) for Parry/Metal, and Vefects `NS_Blood_Splat_Directional_01_Floor_Once` (floor-projected via downward trace) paired alongside mid-air `NS_Ashen_Blood_Hit`.
+    - **Well-Lit Combat Test Room (`/Game/Maps/L_CombatTestRoom`):** Locked `1.0x` exposure bright training hall (`AAshenTestRoomGameMode`, `[G]` resets player + dummies, no Gauntlet spawns) with Station A killable Strike Dummy (3 s auto-respawn, 5 s idle heal), Station B stationary Parry/Block Sparring Dummy (never chases; swings ONLY when player is inside the visible `240 cm` red ring, `270 cm` disengage), and Station C destructible Chaos crates.
+  - **T3 skipped:** 1P `GuardIdle` stays clean and steady; `GripTightness` squeeze-on-windup/hit parked in Polish list.
 - **First real playtest = goblin pack slice** (A3.5), not the full Floor 1 roster.
 - **Visual bar for combat:** sword, hands, grip and enemy tells must read clearly in motion. Non-combat polish (cloak
   clipping etc.) waits.
@@ -67,8 +87,10 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     `FAshenDuelWaveConfig` when Phase 3 wiring lands (deleting legacy copies); audible/subtitled Rival callouts on;
     broken goblin pack = seeded 50/50 coin flip (flee permanently vs regroup with reinforcements); placeholder caps
     `K=2, H=1, S=1, gap=0.35 s, lease=3.0 s` approved as starting point.
-- **Dismemberment (2026-12-07):** True decapitation + arm/leg dismemberment on **all** enemies (including bare-headed
-  humanoids — never spawn phantom helmets); **explicit hit bones always win** over `AttackVector == Overhead`.
+- **Dismemberment & Death Drops (updated Hayden, 2026-12-08):**
+  - Legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, and the 6 `Content/Art/Meshes/Dismemberment/*` static meshes) is **deleted completely** — clean full-body ragdoll on death until A3.
+  - **Real Dismemberment (built in A3 on Option A roadmap order):** author Meshy/creature meshes with separable limb geometry + clean bloody stumps; both the severed limb and the body stump bleed and produce a big blood pool; **enemies can survive a limb dismemberment** (triggered by high Strength, guard-broken enemies, big heavy attacks, etc. — and sometimes on lethal hits, though not unconditionally on every death); explicit hit bones always win over `AttackVector == Overhead`; never spawn phantom helmets.
+  - **Physical World Drops vs. Body Looting (Hayden, 2026-12-08):** **only what is in hand drops physically** into the world as a physics pickup; all other equipped gear/items are **looted off the body, Skyrim-style**.
 - **Dungeon mission graph (2026-12-07):** Seed **both** hard-gating progression lever-gates and optional return-shortcut
   lever-gates; named per-lock keys (`key_1` → `lock_1`) for now.
 - **A1.5 1P animation & visual harness calls (2026-12-07):** `LightSlash_L1` needs cock-back/brace anticipation and a

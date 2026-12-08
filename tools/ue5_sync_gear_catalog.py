@@ -121,7 +121,7 @@ def reimport_skm(fbx_path, dest_dir, asset_name, john_skel, mi_paths):
 def reimport_clip_hulls():
     hull_dir = os.path.join(REPO_ROOT, "ArtSource", "Mutable", "ClipHulls")
     dest_dir = "/Game/Art/Gear/Mutable/ClipHulls"
-    for name in ("SM_ClipHull_Chest", "SM_ClipHull_Pants", "SM_ClipHull_Boots", "SM_ClipHull_Gloves"):
+    for name in ("SM_ClipHull_Chest", "SM_ClipHull_Pants", "SM_ClipHull_Boots", "SM_ClipHull_Gloves", "SM_ClipHull_1PBodyMask"):
         fbx = os.path.join(hull_dir, f"{name}.fbx")
         if not os.path.exists(fbx):
             continue
@@ -201,34 +201,39 @@ def reimport_weapons_and_shield():
 
 
 def main():
-    john_skel = unreal.EditorAssetLibrary.load_asset(JOHN_SKEL_PATH)
-    if not john_skel:
-        raise RuntimeError(f"Missing skeleton: {JOHN_SKEL_PATH}")
+    mutable_only = ("--mutable-only" in sys.argv)
+    if not mutable_only:
+        john_skel = unreal.EditorAssetLibrary.load_asset(JOHN_SKEL_PATH)
+        if not john_skel:
+            raise RuntimeError(f"Missing skeleton: {JOHN_SKEL_PATH}")
 
-    ensure_wool_trousers_material()
+        ensure_wool_trousers_material()
     reimport_clip_hulls()
 
-    with open(CATALOG_JSON, "r", encoding="utf-8") as f:
-        catalog = json.load(f)
+    if not mutable_only:
+        with open(CATALOG_JSON, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
 
-    for item in catalog.get("items", []):
-        out_fbx = os.path.join(REPO_ROOT, item["output_fbx"])
-        reimport_skm(
-            out_fbx,
-            item["ue_dest_dir"],
-            item["ue_asset_name"],
-            john_skel,
-            item.get("materials", []),
-        )
+        for item in catalog.get("items", []):
+            out_fbx = os.path.join(REPO_ROOT, item["output_fbx"])
+            reimport_skm(
+                out_fbx,
+                item["ue_dest_dir"],
+                item["ue_asset_name"],
+                john_skel,
+                item.get("materials", []),
+            )
 
-    reimport_weapons_and_shield()
-    ue5_apply_socket_contract.apply_contract()
+        reimport_weapons_and_shield()
+        ue5_apply_socket_contract.apply_contract()
 
     dt_ok = unreal.AshenPillar2AssetBuilder.sync_gear_data_table_from_json()
     mut_ok = unreal.AshenPillar2AssetBuilder.build_hero_mutable_object()
     co = unreal.EditorAssetLibrary.load_asset("/Game/Art/Gear/Mutable/CO_Ashen_Hero_Base")
     co_compiled = bool(co and co.is_compiled()) if co else False
     unreal.log(f"GEAR_CATALOG_SYNC_SUMMARY={json.dumps({'dt_ok': bool(dt_ok), 'mut_ok': bool(mut_ok), 'co_compiled': co_compiled})}")
+    if not (dt_ok and mut_ok and co_compiled):
+        raise RuntimeError(f"Mutable CO rebuild failed: dt_ok={dt_ok} mut_ok={mut_ok} co_compiled={co_compiled}")
 
 
 if __name__ == "__main__":

@@ -20,5 +20,49 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 | `ArtSource/Exports/Anims/A_John_Hand_OffhandReady.fbx` | generated | `tools/blender/export_grip_pose_fbx.py` pose `offhand_ready_v2_relaxed10` | UE hand pose layer (free off-hand) | derived | Hayden 2026-12-06 (pose, in Blender) |
 | `ArtSource/Exports/Anims/A_John_Hand_FistTight.fbx` | generated | `tools/blender/export_grip_pose_fbx.py` pose `fist_tight_v1` | UE hand pose layer (unarmed fist) | derived | Hayden 2026-12-06 (pose, in Blender) |
 | `ArtSource/Exports/Anims/A_John_Hand_Relaxed.fbx` | generated | `tools/blender/export_grip_pose_fbx.py` pose `relaxed_v1` | UE hand pose layer (relaxed, out of combat) | derived | Hayden 2026-12-06 (pose, in Blender) |
+| `ArtSource/Motion/exp3_mocap_online/TC_Sword_Free_Pack/UE4_Pack/TC_Sword/Source/FBX/Root_Motion/KBS_Ready_Idle_001.fbx` | source mocap | TC Sword Free Pack (Fab/UE4 free mocap pack) | `tools/blender/author_1p_winner.py` (organic idle breathing/weight) | Fab Standard EULA (non-commercial) | — |
+| `ArtSource/Motion/mixamo_sword_shield/sword and shield slash.fbx` | source mocap | Adobe Mixamo free mocap | `tools/blender/author_1p_winner.py` (organic torso/pelvis slash weight) | Mixamo terms | — |
+| `ArtSource/Motion/mixamo_sword_shield/sword and shield kick.fbx` | source mocap | Adobe Mixamo free mocap | `tools/blender/author_1p_winner.py` (front kick torso/pelvis motion) | Mixamo terms | — |
+| `ArtSource/Exports/Anims/A15_Winner/A_John_1P_GuardIdle.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_GuardIdle` | derived | — |
+| `ArtSource/Exports/Anims/A15_Winner/A_John_1P_LightSlash_L1.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1` | derived | — |
+| `ArtSource/Exports/Anims/A15_Winner/A_John_1P_Kick.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner, superseded by Fab Motifect kick) | archived pre-Fab kick | derived | — |
+| `ArtSource/Motion/Fab/Motifect/Combat/front_kick.fbx` | source mocap | Motifect Combat Motion Pack (Fab free pack, mirrored from `AshenFabVault`) | `tools/blender/retarget_motifect_kick.py` | Fab Standard EULA (verify sharing terms) | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Kick.fbx` | generated | `tools/blender/retarget_motifect_kick.py` (centered left-leg teep from Motifect `front_kick.fbx`, `peak_x=-0.033 m`) | `tools/ue5_setup_fab_1p_vfx_sfx.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick` | derived | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Exouch_Push.fbx` | generated | `tools/blender/author_1p_kruber_and_push.py` (Sasuke open-palm blade-brace shove anchored to `BlockLoop`) | `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_Push` | derived | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Kruber_L3_Overhead.fbx` | generated | `tools/blender/author_1p_kruber_and_push.py` (Kruber L3 single-target overhead chop anchored to `GuardIdle`) | `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kruber_L3_Overhead` | derived | — |
+| `ArtSource/Mutable/ClipHulls/SM_ClipHull_1PBodyMask.fbx` | generated | `tools/blender/build_mutable_clip_hulls.py --only SM_ClipHull_1PBodyMask` | `tools/ue5_sync_gear_catalog.py --mutable-only` → `/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PBodyMask` (Split-Rig `Arms1P`) | derived | — |
 
 All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.
+
+---
+
+## External Fab Vault (`D:\UE5\fabs\AshenFabVault`, Outside Git — 2026-12-07)
+
+Strategy (Hayden 2026-12-07): stage raw Fab packs in the external UE 5.9 project `D:\UE5\fabs\AshenFabVault` (alongside `D:\UE5\fabs\GameAnimationSample` and `SlayAnimationSample`) so multi-GB bundles stay out of git; retarget/migrate only clean animations, VFX, and SFX into `e:\AshenSpire\Content/`. Tone stays **wide-spectrum grounded fantasy** (not grimdark-only — overly dark filler dropped).
+
+### Purchased Packs ($37.96 total, Personal License — Installed in `AshenFabVault`)
+| Pack | Price | Vault Folder | Role / Scope | URL |
+|---|---|---|---|---|
+| **Exouch — First Person Sword Animations** | **$13.99** | `SwordAnimationPack` | Core 1P `Arms1P` set: 63 UE5-retargeted clips (+114 UE4) — 6-dir slashes (`Start`/`LoopBody`/`Full`/`Hit`/`End`), 2 stabs, 2 block stances + 7 block-hit reacts, idle. | https://www.fab.com/listings/333eccba-538e-43f2-94d4-80e2294e1f6f |
+| **AniBearlee — One-Handed Sword Action RPG Animation Pack** | **$18.99** | `KnightAnimation` | Core 3P Rival Climbers & co-op: 106 clips (`BasicAttack_01..05`, 10 skills, `Guard` in/loop/out, `Parrying`, 4-way hit reacts, `Groggy`/`Stun`/`Fall`/`Die`/`Revive`, 10-dir combat walk + 8-dir run, draw/sheathe, climb/sit/talk). | https://www.fab.com/listings/2bf3c1bd-1660-4980-aa8b-3a570cf07e6d |
+| **SoerGame — Sword Combat Animations** | **$2.49** *(sale)* | `SwordCombatAnimations` | 28 3P mocap sword clips (light/heavy/lunge/reversal, blocks, hit reacts, deaths, stealth kills). | https://www.fab.com/listings/fc9d9ff0-457f-4726-8d2a-f6f0f7e38e4b |
+| **SoerGame — Monsters Animations** | **$2.49** *(sale)* | `MonsterAnims` | 49 creature mocap clips on Epic Skeleton (26 base + 11 InPlace + 12 RootMotion — arm strikes, `HitTheGroundL/R` slams, bites, rips, screams, knockdowns). | https://www.fab.com/listings/0cacf99d-cff5-4c1c-9d99-e372da07435d |
+| **cplomedia — Ultimate Medieval Weapons & Combat SFX** | **$2.49** *(sale)* | `cplomedia_UltimateMedievalWeapons` | 1,213 WAVs + 1,213 SoundCues (47 curated WAVs → 14 SoundCues migrated into `Content/Audio/Combat/Fab/`). | https://www.fab.com/listings/c8dd1b53-5dca-4dff-b91e-6f1af8e1a9c6 |
+
+### Free Packs ($0 — Staged into `AshenFabVault` via UE 5.9 Fab MCP)
+| Pack | Category / Scope | URL |
+|---|---|---|
+| **Motifect Locomotion Motion Pack** | 45 3P FBX clips (idle/walk/run/sprint/jump/crouch/climb/roll/dodge) | https://www.fab.com/listings/021d0450-017e-4262-8769-03953338dacc |
+| **Motifect Combat Motion Pack** | 40 3P FBX clips (swings, stabs, kicks, blocks, hit reacts, knockdowns) | https://www.fab.com/listings/af87dd66-962e-4079-8e2e-6ec665818c90 |
+| **Motifect Fantasy & Magic Motion Pack** | 40 3P FBX clips (spellcasting, staff/wand, summoning, charges) | https://www.fab.com/listings/b775c780-309f-4cd9-a3f1-e50f7c912b37 |
+| **Motifect Daily Life Motion Pack** | 40 3P FBX clips (NPC sit, stand, talk, pickup, doors) | https://www.fab.com/listings/bea29cd8-b9ca-47d3-87d5-acc571c39735 |
+| **Motifect Injured & Exhausted Motion Pack** | 30 3P FBX clips (limp, wounded, collapse, exhausted idles) | https://www.fab.com/listings/76ca1f84-1b3e-4b66-8157-c25002890676 |
+| **Animaster Studio — Free Animation Pack** | 15 medieval RPG idles (sword, guard, blacksmith, bow, tavern, UE5) | https://www.fab.com/listings/542135c0-074c-4710-aab8-2accf3cacd03 |
+| **Mega Spear Animation Pack** *(Infectedfury)* | 219 3P polearm/spear anims | https://www.fab.com/listings/a6f8de4a-b0a3-4b9b-8afc-bd6f1bf20bfa |
+| **Dynamic Falling & Rolling Animation Pack** | 8 dodge/roll/recovery clips (MetaHuman/UE5) | https://www.fab.com/listings/68aca290-3b17-4acc-93f7-719d980f17f9 |
+| **Animal Variety Pack** | Wolves / highland & dungeon fauna + anims | https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c |
+| **Quadruped Fantasy Creatures (Barghest)** | Quadruped beast enemy + anims (Ash Hound anim reference) | https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767 |
+| **Vefects Free Blood VFX** | Gore / hit blood Niagara VFX | https://www.fab.com/listings/e91427a9-d3dd-448e-96ce-357a7c233107 |
+| **4K Blood Decals** | Floor / wall battle splatter, drip & pool decals (migrated into `Content/BloodDecals/`, demo map stripped) | https://www.fab.com/listings/a4ffffd4-faa8-4e50-9ccd-278f1e7ec45c |
+| **CGHOW Sparks & Embers** | Parry sparks / torch embers VFX | https://www.fab.com/listings/48e20eb7-0812-4670-b206-44d3b5aa8a01 |
+| **Game Animation Sample** *(Epic Games, pre-existing)* | 500+ AAA 3P locomotion/traversal clips (`D:\UE5\fabs\GameAnimationSample`) | https://www.fab.com/listings/880e319a-a59e-4ed2-b268-b32dac7fa016 |

@@ -174,6 +174,12 @@ public:
 	bool IsBlocking() const { return CurrentPhase == EAshenCombatPhase::Blocking; }
 	bool IsStaggered() const { return CurrentPhase == EAshenCombatPhase::Staggered; }
 	bool IsKicking() const { return CurrentAttack == EAshenAttackVector::Kick && (CurrentPhase == EAshenCombatPhase::Windup || CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery); }
+	/** True when RequestAttackVector(Vector) can start immediately or queue cleanly without being dropped. */
+	bool CanAcceptAttackVector(EAshenAttackVector Vector) const;
+	/** True when owner has at least the minimum stamina required to begin an attack (shared with BeginAttack). */
+	bool HasMinimumAttackStamina() const;
+	/** Computes STR-scaled knockdown force for KickProfile (docs/DECISIONS.md). */
+	float ComputeKickKnockdownForce() const;
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
 	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
@@ -218,12 +224,36 @@ public:
 
 	const UWeaponDataAsset* GetEquippedWeapon() const { return EquippedWeapon; }
 
+	/**
+	 * Deterministic, server-safe T2 sweep segment computation. Uses `ActiveNode->SwingPath` when enabled
+	 * (aligning the swept ray with the visible camera-space blade tip), else falls back to legacy per-vector yaw/pitch tables.
+	 */
+	void ComputeActiveSweepSegmentWorld(const FAshenComboNode* ActiveNode, EAshenAttackVector AttackVector, float Alpha,
+		const FVector& SweepOrigin, const FRotator& AimRot, float ReachCm,
+		FVector& OutBladeStart, FVector& OutBladeTip, FVector& OutWorldDir) const;
+
 	FAshenHitImpactEvent OnHitImpact;
 	FAshenCombatActionEvent OnCombatPhaseChanged;
 	FAshenReceivedHitEvent OnReceivedHit;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Loadout")
+	TSoftObjectPtr<UWeaponDataAsset> DefaultWeaponAsset;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Loadout")
 	TObjectPtr<UWeaponDataAsset> EquippedWeapon;
+
+	/** Equips a weapon asset and preloads its audio/VFX caches in world subsystems (zero runtime LoadSynchronous hitches). */
+	void SetEquippedWeapon(UWeaponDataAsset* NewWeapon);
+
+	/** Target armor flags for honest impact audio routing (metal clang ONLY when hitting actual metal armor/helm, never flesh/gambeson). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	bool bHasMetalArmor = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	bool bHasMetalHelm = false;
+
+	/** Returns true if hitting HitBoneName on this combatant strikes metal armor rather than flesh/cloth. */
+	bool IsMetalArmorHit(FName HitBoneName) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
@@ -239,8 +269,8 @@ protected:
 	void SyncCombatTags();
 	void PerformActiveBladeSweep();
 	void TickRegeneration(float DeltaTime);
-	void PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.85f, float PitchMin = 0.94f, float PitchMax = 1.06f) const;
-	void SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal) const;
+	void DispatchPendingSwingWhoosh();
+	USceneComponent* ResolveAudioAttachComponent() const;
 
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> ASC;
@@ -284,6 +314,11 @@ protected:
 
 	FVector PrevSweepTipWorld = FVector::ZeroVector;
 	bool bHasPrevSweepTip = false;
+
+	// Peak-blade-speed synced swing whoosh state (per-attack)
+	bool bSwingSfxPlayedThisAttack = false;
+	float SwingSfxTriggerActiveTime = 0.f;
+	uint32 ImpactSeedCounter = 1337u;
 
 	// Strike aim is locked when Active begins so a sidestep during the swing actually dodges it.
 	FRotator LockedSweepAim = FRotator::ZeroRotator;
