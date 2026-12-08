@@ -1,0 +1,82 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenEnemyAnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "AshenCombatComponent.h"
+#include "AshenEnemyCharacter.h"
+
+void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeUpdateAnimation(DeltaSeconds);
+
+	const APawn* OwnerPawn = TryGetPawnOwner();
+	if (!OwnerPawn)
+	{
+		return;
+	}
+
+	const FVector Vel = OwnerPawn->GetVelocity();
+	const FVector Vel2D(Vel.X, Vel.Y, 0.f);
+	GroundSpeed = Vel2D.Size();
+	bIsMoving = GroundSpeed > 8.f;
+
+	if (bIsMoving)
+	{
+		const FVector LocalVel = OwnerPawn->GetActorTransform().InverseTransformVectorNoScale(Vel2D);
+		DirectionDeg = FMath::RadiansToDegrees(FMath::Atan2(LocalVel.Y, LocalVel.X));
+	}
+	else
+	{
+		DirectionDeg = 0.f;
+	}
+
+	if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(OwnerPawn))
+	{
+		bIsDead = Enemy->IsDefeated();
+		if (const UAshenCombatComponent* Combat = Enemy->GetCombatComponent())
+		{
+			CombatPhase = Combat->GetPhase();
+			bIsBlocking = Combat->IsBlocking();
+			bIsPostureBroken = Combat->IsPostureBroken();
+		}
+		else
+		{
+			CombatPhase = EAshenCombatPhase::Idle;
+			bIsBlocking = false;
+			bIsPostureBroken = false;
+		}
+	}
+}
+
+bool UAshenEnemyAnimInstance::PlayEnemyMontage(UAnimMontage* Montage, float PlayRate, float StartTime)
+{
+	if (!Montage)
+	{
+		return false;
+	}
+	const float SafeRate = FMath::Clamp(PlayRate, 0.25f, 3.0f);
+	const float Dur = Montage_Play(Montage, SafeRate, EMontagePlayReturnType::MontageLength, FMath::Max(0.f, StartTime), /*bStopAllMontages=*/true);
+	return Dur > 0.f;
+}
+
+void UAshenEnemyAnimInstance::SetEnemyMontagePlayRate(const UAnimMontage* Montage, float PlayRate)
+{
+	if (Montage && Montage_IsPlaying(Montage))
+	{
+		Montage_SetPlayRate(Montage, FMath::Clamp(PlayRate, 0.25f, 3.0f));
+	}
+}
+
+void UAshenEnemyAnimInstance::StopEnemyMontages(float BlendOutSeconds)
+{
+	StopAllMontages(FMath::Max(0.f, BlendOutSeconds));
+}
+
+float UAshenEnemyAnimInstance::GetEnemyMontagePosition(const UAnimMontage* Montage) const
+{
+	if (Montage && Montage_IsPlaying(Montage))
+	{
+		return Montage_GetPosition(Montage);
+	}
+	return -1.f;
+}
