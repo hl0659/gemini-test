@@ -7,6 +7,7 @@
 #include "AshenEnemyStateTree.h"
 #include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
+#include "AshenGoreTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/BrushComponent.h"
@@ -366,6 +367,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
 		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
+		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 
 		FString Err;
 		if (!VP->Validate(Err))

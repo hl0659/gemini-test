@@ -60,6 +60,7 @@ private:
 	void DrawDirectionalEdgeVignette(EAshenThreatEdge Edge, float Intensity);
 	void DrawSquadBarkSubtitles();
 	void DrawTestRoomArenaPrompt(class AAshenCharacter* Knight);
+	void DrawLootPromptsAndPouch(class AAshenCharacter* Knight);
 
 	TArray<FAshenHUDSubtitleEntry> ActiveSubtitles;
 };

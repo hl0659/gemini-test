@@ -12,6 +12,7 @@
 #include "AshenCombatAudioConfig.h"
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
+#include "AshenCombatVFXSubsystem.h"
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEnemyVisualProfile.h"
 #include "AshenEquipmentComponent.h"
@@ -19,6 +20,8 @@
 #include "AshenGameplayTags.h"
 #include "AshenHUD.h"
 #include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
+#include "NiagaraSystem.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -94,6 +97,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	PyroCastLight->SetVisibility(false);
 
 	EquipmentComponent = CreateDefaultSubobject<UAshenEquipmentComponent>(TEXT("EquipmentComponent"));
+	LootComponent = CreateDefaultSubobject<UAshenLootComponent>(TEXT("LootComponent"));
 	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -102,6 +106,15 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 
 	AIControllerClass = AAshenAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+}
+
+void AAshenEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AAshenEnemyCharacter, bIsDefeated);
+	DOREPLIFETIME(AAshenEnemyCharacter, SeveredZoneMask);
+	DOREPLIFETIME(AAshenEnemyCharacter, bWeaponDropped);
+	DOREPLIFETIME(AAshenEnemyCharacter, LastSeverEvent);
 }
 
 void AAshenEnemyCharacter::OnConstruction(const FTransform& Transform)
@@ -157,6 +170,10 @@ void AAshenEnemyCharacter::BeginPlay()
 	if (ActiveArchetype)
 	{
 		ApplyStoredArchetype();
+	}
+	else
+	{
+		PopulateCorpseLoot();
 	}
 
 	if (!bUseEnemyAnimBP)
@@ -313,6 +330,7 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 	}
 
 	ActiveVisualProfile = nullptr;
+	ActiveGoreProfile = nullptr;
 	ProfileAttackMontages.Reset();
 	AttackMontageTimings.Reset();
 
@@ -484,6 +502,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	}
 
 	ActiveVisualProfile = nullptr;
+	ActiveGoreProfile = nullptr;
 	ProfileAttackMontages.Reset();
 	AttackMontageTimings.Reset();
 
@@ -669,6 +688,25 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	}
 
 	ActiveVisualProfile = const_cast<UAshenEnemyVisualProfile*>(Profile);
+	if (!Profile->GoreProfile.IsNull())
+	{
+		UAshenGoreProfile* Gore = Profile->GoreProfile.LoadSynchronous();
+		FString GoreErr;
+		if (!Gore || !Gore->Validate(GoreErr))
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: GoreProfile '%s' failed to load/validate on '%s': %s"),
+				*Profile->GoreProfile.ToString(), *GetNameSafe(Profile), *GoreErr);
+			ActiveGoreProfile = nullptr;
+		}
+		else
+		{
+			ActiveGoreProfile = Gore;
+		}
+	}
+	else
+	{
+		ActiveGoreProfile = nullptr;
+	}
 	bUseEnemyAnimBP = true;
 	return true;
 }
@@ -1279,6 +1317,8 @@ void AAshenEnemyCharacter::ApplyStoredArchetype()
 	{
 		AI->SetRequireLineOfSightToAggro(bUseDungeonLOSAggro);
 	}
+
+	PopulateCorpseLoot();
 }
 
 void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 DifficultyTier, bool bDungeonLOSAggro)
@@ -1369,6 +1409,12 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	if (bIsDefeated || !CombatComponent || !GetMesh())
+	{
+		return;
+	}
+
+	TickBleedOut(DeltaTime);
+	if (bIsDefeated)
 	{
 		return;
 	}
@@ -1829,9 +1875,11 @@ void AAshenEnemyCharacter::TriggerKnockdownRagdoll(const FAshenMeleeHitInfo& Hit
 		GetMesh()->bPauseAnims = false;
 		GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		GetMesh()->SetAllBodiesSimulatePhysics(true);
 		GetMesh()->SetSimulatePhysics(true);
 		GetMesh()->WakeAllRigidBodies();
+		ReapplyHiddenSeveredBones();
 
 		FVector LaunchDir = HitInfo.SwingDirection;
 		LaunchDir.Z = 0.f;
@@ -1903,7 +1951,7 @@ void AAshenEnemyCharacter::TickKnockdownRagdoll(float DeltaTime)
 
 void AAshenEnemyCharacter::BeginKnockdownRecovery()
 {
-	if (bIsDefeated || KnockdownState != EAshenKnockdownState::Ragdolling)
+	if (bIsDefeated || bLegSeveredDowned || KnockdownState != EAshenKnockdownState::Ragdolling)
 	{
 		return;
 	}
@@ -1990,8 +2038,19 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 
 	if (Outcome == EAshenHitOutcome::LethalHit)
 	{
+		TryEvaluateAndApplyDismemberment(HitInfo, Outcome);
 		TriggerLethalRagdoll(HitInfo);
 		return;
+	}
+
+	// Live survivable dismemberment check (head = instant kill, right arm = weapon drop + disarm + bleed,
+	// left arm = stagger + bleed, leg = downed bleed-out ragdoll).
+	if (TryEvaluateAndApplyDismemberment(HitInfo, Outcome))
+	{
+		if (bIsDefeated || bLegSeveredDowned)
+		{
+			return;
+		}
 	}
 
 	// Live Knockdown Ragdoll check (size/strength/poise-gated — e.g. Fireball!)
@@ -2151,18 +2210,12 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 
 	const FVector KillImpulseDir = (HitInfo.SwingDirection.GetSafeNormal() + FVector(0.f, 0.f, 0.32f)).GetSafeNormal();
 
-	if (GetMesh())
+	if (HasAuthority() && !bWeaponDropped)
 	{
-		GetMesh()->bPauseAnims = false;
-		GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
-		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		GetMesh()->SetAllBodiesSimulatePhysics(true);
-		GetMesh()->SetSimulatePhysics(true);
-		GetMesh()->WakeAllRigidBodies();
-
-		const FName TargetBone = (GetMesh()->GetBoneIndex(TEXT("spine_02")) != INDEX_NONE) ? FName(TEXT("spine_02")) : NAME_None;
-		GetMesh()->AddImpulse(KillImpulseDir * 520.f, TargetBone, true);
+		DropHeldWeaponPhysically(KillImpulseDir * 210.f + FVector(0.f, 0.f, 90.f));
 	}
+
+	ApplyLethalRagdollPhysics(KillImpulseDir);
 
 	OnEnemyDefeated.Broadcast(this);
 
@@ -2232,6 +2285,17 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	RecoveryElapsed = 0.f;
 	FlinchTimer = 0.f;
 
+	// Clear severed limbs, stumps, bleed state, and dropped-weapon state BEFORE RecreatePhysicsState()!
+	ClearAllDismembermentVisuals();
+	SeveredZoneMask = 0;
+	bWeaponDropped = false;
+	bWeaponArmSevered = false;
+	bLegSeveredDowned = false;
+	ActiveBleedDps = 0.f;
+	BleedDecalTimer = 0.f;
+	LastDroppedWeaponPickup.Reset();
+	LastSpawnedGibActor.Reset();
+
 	if (GetMesh())
 	{
 		GetMesh()->bPauseAnims = false;
@@ -2247,7 +2311,7 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
 	}
 
-	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(true); }
+	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
 
 	ClearAttackMotionWarpTarget();
 	ActiveAttackMontage.Reset();
@@ -2264,6 +2328,10 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	if (ActiveArchetype)
 	{
 		ApplyStoredArchetype();
+	}
+	else
+	{
+		PopulateCorpseLoot();
 	}
 
 	if (CombatComponent)
@@ -2294,5 +2362,555 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	{
 		GetMesh()->RefreshBoneTransforms(nullptr);
 		GetMesh()->MarkRenderDynamicDataDirty();
+	}
+}
+
+void AAshenEnemyCharacter::PopulateCorpseLoot()
+{
+	if (!HasAuthority() || !LootComponent || IsTrainingDummy())
+	{
+		return;
+	}
+	const int32 Seed = 1337 + static_cast<int32>(EnemyRole) * 31 + static_cast<int32>(GetUniqueID() & 0x7FFF);
+	LootComponent->PopulateForEnemyRole(EnemyRole, Seed);
+}
+
+void AAshenEnemyCharacter::ApplyLethalRagdollPhysics(const FVector& KillImpulseDir)
+{
+	if (!GetMesh())
+	{
+		return;
+	}
+	GetMesh()->bPauseAnims = false;
+	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	GetMesh()->SetAllBodiesSimulatePhysics(true);
+	GetMesh()->SetSimulatePhysics(true);
+	GetMesh()->WakeAllRigidBodies();
+	ReapplyHiddenSeveredBones();
+
+	const FName TargetBone = (GetMesh()->GetBoneIndex(TEXT("spine_02")) != INDEX_NONE) ? FName(TEXT("spine_02")) : NAME_None;
+	GetMesh()->AddImpulse(KillImpulseDir * 520.f, TargetBone, true);
+}
+
+void AAshenEnemyCharacter::OnRep_IsDefeated()
+{
+	if (bIsDefeated)
+	{
+		if (GetCharacterMovement()) { GetCharacterMovement()->DisableMovement(); }
+		if (GetCapsuleComponent()) { GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
+		ApplyLethalRagdollPhysics(FVector(0.f, 0.f, 0.35f));
+	}
+}
+
+void AAshenEnemyCharacter::OnRep_SeveredZoneMask()
+{
+	if (SeveredZoneMask == 0 && AppliedSeveredZoneMask != 0)
+	{
+		ClearAllDismembermentVisuals();
+		return;
+	}
+	if (!ActiveGoreProfile)
+	{
+		return;
+	}
+	const int32 ZoneCount = FMath::Min(ActiveGoreProfile->Zones.Num(), 16);
+	for (int32 i = 0; i < ZoneCount; ++i)
+	{
+		const uint16 Bit = static_cast<uint16>(1u << i);
+		if ((SeveredZoneMask & Bit) != 0 && (AppliedSeveredZoneMask & Bit) == 0)
+		{
+			FAshenSeveredImpulseEvent Evt = LastSeverEvent;
+			if (Evt.ZoneIndex != i)
+			{
+				Evt.ZoneIndex = static_cast<int8>(i);
+				Evt.ImpulseDir = GetActorForwardVector();
+			}
+			ApplySeveredZoneVisuals(i, Evt);
+		}
+	}
+}
+
+void AAshenEnemyCharacter::OnRep_WeaponDropped()
+{
+	if (WeaponMeshComp)
+	{
+		WeaponMeshComp->SetVisibility(!bWeaponDropped && WeaponMeshComp->GetStaticMesh() != nullptr);
+	}
+}
+
+bool AAshenEnemyCharacter::IsBoneOrAncestorSevered(FName BoneName) const
+{
+	if (!ActiveGoreProfile || !GetMesh() || BoneName.IsNone() || SeveredZoneMask == 0)
+	{
+		return false;
+	}
+	const int32 ZoneCount = FMath::Min(ActiveGoreProfile->Zones.Num(), 16);
+	for (int32 i = 0; i < ZoneCount; ++i)
+	{
+		if ((SeveredZoneMask & static_cast<uint16>(1u << i)) == 0)
+		{
+			continue;
+		}
+		const FName Hidden = ActiveGoreProfile->Zones[i].HideBone;
+		if (Hidden == BoneName || GetMesh()->BoneIsChildOf(BoneName, Hidden))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AAshenEnemyCharacter::ReapplyHiddenSeveredBones()
+{
+	if (!ActiveGoreProfile || !GetMesh() || SeveredZoneMask == 0)
+	{
+		return;
+	}
+	const int32 ZoneCount = FMath::Min(ActiveGoreProfile->Zones.Num(), 16);
+	for (int32 i = 0; i < ZoneCount; ++i)
+	{
+		if ((SeveredZoneMask & static_cast<uint16>(1u << i)) != 0)
+		{
+			const FName HideBone = ActiveGoreProfile->Zones[i].HideBone;
+			if (!HideBone.IsNone() && GetMesh()->GetBoneIndex(HideBone) != INDEX_NONE)
+			{
+				GetMesh()->HideBoneByName(HideBone, PBO_Term);
+			}
+		}
+	}
+}
+
+void AAshenEnemyCharacter::ClearAllDismembermentVisuals()
+{
+	for (TObjectPtr<UStaticMeshComponent>& Comp : AttachedStumpComps)
+	{
+		if (Comp)
+		{
+			Comp->DestroyComponent();
+		}
+	}
+	AttachedStumpComps.Reset();
+	ZoneToStumpComp.Reset();
+
+	if (ActiveGoreProfile && GetMesh())
+	{
+		const int32 ZoneCount = FMath::Min(ActiveGoreProfile->Zones.Num(), 16);
+		for (int32 i = 0; i < ZoneCount; ++i)
+		{
+			const FName HideBone = ActiveGoreProfile->Zones[i].HideBone;
+			if (!HideBone.IsNone() && GetMesh()->GetBoneIndex(HideBone) != INDEX_NONE)
+			{
+				GetMesh()->UnHideBoneByName(HideBone);
+			}
+		}
+	}
+	AppliedSeveredZoneMask = 0;
+}
+
+AAshenDroppedWeaponPickup* AAshenEnemyCharacter::DropHeldWeaponPhysically(const FVector& HitImpulse)
+{
+	if (!HasAuthority() || IsTrainingDummy() || bWeaponDropped || !WeaponMeshComp)
+	{
+		return nullptr;
+	}
+	UStaticMesh* HeldMesh = WeaponMeshComp->GetStaticMesh();
+	if (!HeldMesh || !WeaponMeshComp->IsVisible())
+	{
+		return nullptr;
+	}
+
+	FName WeaponId = FName(*HeldMesh->GetName());
+	FText DisplayName = FText::FromString(TEXT("Rusty Weapon"));
+	int32 ValueCoin = 10;
+	switch (EnemyRole)
+	{
+	case EAshenEnemyRole::Goblin:
+		WeaponId = FName(TEXT("GoblinCleaver"));
+		DisplayName = FText::FromString(TEXT("Rusty Goblin Cleaver"));
+		ValueCoin = 10;
+		break;
+	case EAshenEnemyRole::RivalSwordsman:
+		WeaponId = FName(TEXT("IronLongsword"));
+		DisplayName = FText::FromString(TEXT("Iron Longsword"));
+		ValueCoin = 24;
+		break;
+	case EAshenEnemyRole::RivalPyromancer:
+		WeaponId = FName(TEXT("PyroFocusBlade"));
+		DisplayName = FText::FromString(TEXT("Pyro Focus Blade"));
+		ValueCoin = 32;
+		break;
+	case EAshenEnemyRole::HeavyBrute:
+		WeaponId = FName(TEXT("TrollMaul"));
+		DisplayName = FText::FromString(TEXT("Troll Maul"));
+		ValueCoin = 28;
+		break;
+	case EAshenEnemyRole::DungeonMiniBoss:
+		WeaponId = FName(TEXT("VaultHalberd"));
+		DisplayName = FText::FromString(TEXT("Vault Halberd"));
+		ValueCoin = 45;
+		break;
+	default:
+		if (CombatComponent && CombatComponent->GetEquippedWeapon())
+		{
+			DisplayName = CombatComponent->GetEquippedWeapon()->WeaponDisplayName;
+		}
+		break;
+	}
+
+	const FTransform SocketWorldXform = WeaponMeshComp->GetComponentTransform();
+	const FVector LinearVel = GetVelocity();
+
+	bWeaponDropped = true;
+	WeaponMeshComp->SetVisibility(false);
+
+	AAshenDroppedWeaponPickup* Pickup = AAshenDroppedWeaponPickup::SpawnDroppedWeapon(
+		GetWorld(),
+		HeldMesh,
+		WeaponId,
+		DisplayName,
+		ValueCoin,
+		SocketWorldXform,
+		LinearVel,
+		HitImpulse);
+	LastDroppedWeaponPickup = Pickup;
+	return Pickup;
+}
+
+bool AAshenEnemyCharacter::TryEvaluateAndApplyDismemberment(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome)
+{
+	if (!HasAuthority() || IsTrainingDummy() || !ActiveGoreProfile)
+	{
+		return false;
+	}
+	if (Outcome == EAshenHitOutcome::Blocked || Outcome == EAshenHitOutcome::Parried || Outcome == EAshenHitOutcome::Clashed)
+	{
+		return false;
+	}
+	if (HitInfo.AttackVector == EAshenAttackVector::Push || HitInfo.AttackVector == EAshenAttackVector::Kick)
+	{
+		return false;
+	}
+
+	bool bUsedFallback = false;
+	const bool bIsOverhead = (HitInfo.AttackVector == EAshenAttackVector::Overhead);
+	const int32 ZoneIdx = ActiveGoreProfile->FindZoneIndexForHitBone(HitInfo.HitBoneName, bIsOverhead, bUsedFallback);
+	if (ZoneIdx == INDEX_NONE || !ActiveGoreProfile->Zones.IsValidIndex(ZoneIdx))
+	{
+		return false;
+	}
+	if (bUsedFallback)
+	{
+		UE_LOG(LogAshenCombat, Warning, TEXT("AAshenEnemyCharacter::TryEvaluateAndApplyDismemberment: HitBoneName was NAME_None on Overhead strike against '%s'; using Head fallback."), *GetName());
+	}
+
+	const FAshenGoreZoneConfig& Zone = ActiveGoreProfile->Zones[ZoneIdx];
+	if (IsBoneOrAncestorSevered(Zone.HideBone))
+	{
+		return false;
+	}
+
+	float AttackerStr = 12.f;
+	if (HitInfo.Attacker)
+	{
+		if (const IAbilitySystemInterface* ASI = Cast<IAbilitySystemInterface>(HitInfo.Attacker))
+		{
+			if (const UAbilitySystemComponent* AttASC = ASI->GetAbilitySystemComponent())
+			{
+				if (const UAshenAttributeSet* AttAttrs = AttASC->GetSet<UAshenAttributeSet>())
+				{
+					AttackerStr = AttAttrs->GetStrength();
+				}
+			}
+		}
+	}
+
+	const bool bIsLethal = (Outcome == EAshenHitOutcome::LethalHit);
+	const bool bTargetVulnerable = (Outcome == EAshenHitOutcome::RiposteHit
+		|| Outcome == EAshenHitOutcome::GuardBroken
+		|| (CombatComponent && CombatComponent->IsPostureBroken()));
+	const int32 Seed = ++SeverSeedCounter;
+
+	if (!ActiveGoreProfile->EvaluateSeverTrigger(bIsLethal, HitInfo.bIsHeavy, bTargetVulnerable, AttackerStr, Seed))
+	{
+		return false;
+	}
+
+	return TrySeverZone(ZoneIdx, HitInfo.HitLocation, HitInfo.SwingDirection, Seed, &HitInfo);
+}
+
+bool AAshenEnemyCharacter::TrySeverZone(int32 ZoneIndex, const FVector& ImpactPoint, const FVector& ImpulseDir, int32 RandomSeed, const FAshenMeleeHitInfo* OptionalHitInfo)
+{
+	if (!HasAuthority() || IsTrainingDummy() || !ActiveGoreProfile || !GetMesh())
+	{
+		return false;
+	}
+	if (ZoneIndex < 0 || ZoneIndex >= ActiveGoreProfile->Zones.Num() || ZoneIndex >= 16)
+	{
+		return false;
+	}
+	const FAshenGoreZoneConfig& Zone = ActiveGoreProfile->Zones[ZoneIndex];
+	if (IsBoneOrAncestorSevered(Zone.HideBone))
+	{
+		return false;
+	}
+
+	// Fail-closed asset & bone check BEFORE mutating replicated mask or hiding bones (Rule 6)
+	if (GetMesh()->GetBoneIndex(Zone.HideBone) == INDEX_NONE || GetMesh()->GetBoneIndex(Zone.ParentBone) == INDEX_NONE)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TrySeverZone: Missing bone '%s' or parent '%s' on '%s'."),
+			*Zone.HideBone.ToString(), *Zone.ParentBone.ToString(), *GetName());
+		return false;
+	}
+	if (!Zone.StumpMesh.LoadSynchronous() || (Zone.RigidGibMesh.LoadSynchronous() == nullptr && Zone.SkinnedGibMesh.LoadSynchronous() == nullptr))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TrySeverZone: Missing stump or gib mesh for zone '%s' on '%s' (refusing to hide bone)."),
+			*Zone.ZoneId.ToString(), *GetName());
+		return false;
+	}
+
+	const FVector SafeDir = ImpulseDir.IsNearlyZero() ? -GetActorForwardVector() : ImpulseDir.GetSafeNormal();
+
+	// Drop in-hand weapon BEFORE hiding the weapon arm so socket world transform stays exact!
+	if (Zone.GameplayEffect == EAshenGoreEffect::DropWeaponAndDisarm && !bWeaponDropped)
+	{
+		DropHeldWeaponPhysically(SafeDir * 240.f + FVector(0.f, 0.f, 120.f));
+	}
+
+	FAshenSeveredImpulseEvent Evt;
+	Evt.ZoneIndex = static_cast<int8>(ZoneIndex);
+	Evt.ImpactPoint = ImpactPoint.IsNearlyZero() ? GetMesh()->GetBoneLocation(Zone.HideBone) : ImpactPoint;
+	Evt.ImpulseDir = SafeDir;
+	Evt.RandomSeed = RandomSeed;
+	Evt.SequenceCounter = ++SeverSequenceCounter;
+	LastSeverEvent = Evt;
+	SeveredZoneMask |= static_cast<uint16>(1u << ZoneIndex);
+
+	ApplySeveredZoneVisuals(ZoneIndex, Evt);
+
+	// Authoritative gameplay consequences of survivable & lethal limb loss
+	FAshenMeleeHitInfo SynthHit;
+	if (OptionalHitInfo)
+	{
+		SynthHit = *OptionalHitInfo;
+	}
+	else
+	{
+		SynthHit.SwingDirection = SafeDir;
+		SynthHit.HitLocation = Evt.ImpactPoint;
+		SynthHit.HitBoneName = Zone.HideBone;
+		SynthHit.bCanKnockdownRagdoll = true;
+		SynthHit.KnockdownForce = KnockdownResistanceThreshold + 180.f;
+	}
+
+	switch (Zone.GameplayEffect)
+	{
+	case EAshenGoreEffect::InstantKill:
+		if (AttributeSet && AttributeSet->GetHealth() > 0.f)
+		{
+			AttributeSet->SetHealth(0.f);
+			if (CombatComponent)
+			{
+				CombatComponent->SetDead(true);
+				CombatComponent->RecordCombatEvent(TEXT("DECAPITATED!"));
+			}
+			AttributeSet->OnHealthDepleted.Broadcast(SynthHit.Attacker);
+		}
+		if (!bIsDefeated)
+		{
+			TriggerLethalRagdoll(SynthHit);
+		}
+		break;
+
+	case EAshenGoreEffect::DropWeaponAndDisarm:
+		bWeaponArmSevered = true;
+		ActiveBleedDps += Zone.BleedDps;
+		if (CombatComponent)
+		{
+			CombatComponent->SetDisarmed(true);
+			if (!bIsDefeated && KnockdownState == EAshenKnockdownState::Standing)
+			{
+				CombatComponent->TriggerStagger(0.65f, false, TEXT("ARM SEVERED — DISARMED!"));
+			}
+		}
+		break;
+
+	case EAshenGoreEffect::BleedStagger:
+		ActiveBleedDps += Zone.BleedDps;
+		if (CombatComponent && !bIsDefeated && KnockdownState == EAshenKnockdownState::Standing)
+		{
+			CombatComponent->TriggerStagger(0.55f, false, TEXT("LIMB SEVERED — BLEEDING!"));
+		}
+		break;
+
+	case EAshenGoreEffect::DownedBleedOut:
+		bLegSeveredDowned = true;
+		ActiveBleedDps += Zone.BleedDps;
+		if (CombatComponent)
+		{
+			CombatComponent->RecordCombatEvent(TEXT("LEG SEVERED — DOWNED!"));
+		}
+		if (!bIsDefeated && KnockdownState == EAshenKnockdownState::Standing)
+		{
+			SynthHit.bCanKnockdownRagdoll = true;
+			SynthHit.KnockdownForce = FMath::Max(SynthHit.KnockdownForce, KnockdownResistanceThreshold + 200.f);
+			TriggerKnockdownRagdoll(SynthHit);
+		}
+		break;
+	}
+
+	return true;
+}
+
+bool AAshenEnemyCharacter::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt)
+{
+	if (!ActiveGoreProfile || !GetMesh() || !ActiveGoreProfile->Zones.IsValidIndex(ZoneIndex) || ZoneIndex >= 16)
+	{
+		return false;
+	}
+	const uint16 Bit = static_cast<uint16>(1u << ZoneIndex);
+	if ((AppliedSeveredZoneMask & Bit) != 0)
+	{
+		return true;
+	}
+
+	const FAshenGoreZoneConfig& Zone = ActiveGoreProfile->Zones[ZoneIndex];
+	UStaticMesh* StumpSM = Zone.StumpMesh.LoadSynchronous();
+	UStaticMesh* RigidGibSM = Zone.RigidGibMesh.LoadSynchronous();
+	USkeletalMesh* SkinnedGibSKM = Zone.SkinnedGibMesh.LoadSynchronous();
+	if (!StumpSM || (!RigidGibSM && !SkinnedGibSKM))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplySeveredZoneVisuals: Missing stump/gib mesh for zone '%s' on '%s'."),
+			*Zone.ZoneId.ToString(), *GetName());
+		return false;
+	}
+	if (GetMesh()->GetBoneIndex(Zone.HideBone) == INDEX_NONE || GetMesh()->GetBoneIndex(Zone.ParentBone) == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Sample exact bone world transform & spawn skinned gib BEFORE hiding HideBone so bone pose is intact!
+	const FTransform HideBoneWorldXform = GetMesh()->GetSocketTransform(Zone.HideBone, RTS_World);
+	const FVector SafeDir = FVector(Evt.ImpulseDir).IsNearlyZero() ? -GetActorForwardVector() : FVector(Evt.ImpulseDir).GetSafeNormal();
+	const FVector GibImpulse = (SafeDir + FVector(0.f, 0.f, 0.35f)).GetSafeNormal() * Zone.SeverImpulse;
+
+	if (UWorld* World = GetWorld())
+	{
+		if (SkinnedGibSKM)
+		{
+			LastSpawnedGibActor = AAshenSeveredGibActor::SpawnSkinnedGib(
+				World, SkinnedGibSKM, GetMesh(), Zone.HideBone, GibImpulse,
+				Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+		}
+		else if (RigidGibSM)
+		{
+			const FTransform GibWorldXform = Zone.RigidGibLocalTransform * HideBoneWorldXform;
+			LastSpawnedGibActor = AAshenSeveredGibActor::SpawnRigidGib(
+				World, RigidGibSM, GibWorldXform, GibImpulse,
+				Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+		}
+	}
+
+	// Remove any descendant stump caps attached under Zone.HideBone so severing UpperArm after LowerArm leaves zero floating stumps.
+	TArray<int32> StaleChildZones;
+	for (const TPair<int32, TObjectPtr<UStaticMeshComponent>>& Pair : ZoneToStumpComp)
+	{
+		if (ActiveGoreProfile->Zones.IsValidIndex(Pair.Key))
+		{
+			const FName ChildParent = ActiveGoreProfile->Zones[Pair.Key].ParentBone;
+			if (ChildParent == Zone.HideBone || GetMesh()->BoneIsChildOf(ChildParent, Zone.HideBone))
+			{
+				StaleChildZones.Add(Pair.Key);
+			}
+		}
+	}
+	for (const int32 ChildIdx : StaleChildZones)
+	{
+		if (TObjectPtr<UStaticMeshComponent>* Found = ZoneToStumpComp.Find(ChildIdx))
+		{
+			if (*Found)
+			{
+				AttachedStumpComps.Remove(*Found);
+				(*Found)->DestroyComponent();
+			}
+		}
+		ZoneToStumpComp.Remove(ChildIdx);
+	}
+
+	// Hide severed limb and terminate its physics bodies
+	GetMesh()->HideBoneByName(Zone.HideBone, PBO_Term);
+
+	// Attach watertight bloody stump cap + protruding bone stub directly to the intact parent bone
+	UStaticMeshComponent* StumpComp = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("Stump_%s"), *Zone.ZoneId.ToString())));
+	if (StumpComp)
+	{
+		StumpComp->SetStaticMesh(StumpSM);
+		StumpComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StumpComp->SetCastShadow(true);
+		StumpComp->bReceivesDecals = false;
+		StumpComp->SetupAttachment(GetMesh(), Zone.ParentBone);
+		StumpComp->SetRelativeTransform(Zone.StumpLocalTransform);
+		StumpComp->RegisterComponent();
+		AttachedStumpComps.Add(StumpComp);
+		ZoneToStumpComp.Add(ZoneIndex, StumpComp);
+	}
+
+	// Arterial blood burst & floor pool decal at the stump
+	if (UWorld* World = GetWorld())
+	{
+		if (UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+		{
+			const FVector CutWorldLoc = StumpComp ? StumpComp->GetComponentLocation() : HideBoneWorldXform.GetLocation();
+			const FVector SprayDir = (SafeDir + FVector(0.f, 0.f, 0.25f)).GetSafeNormal();
+			VfxSub->SpawnNiagaraBurst(
+				TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Blood_Hit.NS_Ashen_Blood_Hit"))),
+				CutWorldLoc, SprayDir, 0.35f);
+			VfxSub->SpawnPersistentBloodDecal(CutWorldLoc, SprayDir, Evt.RandomSeed, true, this, 48.f, true);
+		}
+	}
+
+	AppliedSeveredZoneMask |= Bit;
+	return true;
+}
+
+void AAshenEnemyCharacter::TickBleedOut(float DeltaTime)
+{
+	if (!HasAuthority() || bIsDefeated || ActiveBleedDps <= 0.f || !AttributeSet)
+	{
+		return;
+	}
+
+	const float NewHp = FMath::Max(0.f, AttributeSet->GetHealth() - ActiveBleedDps * DeltaTime);
+	AttributeSet->SetHealth(NewHp);
+
+	BleedDecalTimer -= DeltaTime;
+	if (BleedDecalTimer <= 0.f)
+	{
+		BleedDecalTimer = 0.85f;
+		if (UWorld* World = GetWorld())
+		{
+			if (UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+			{
+				const FVector BleedLoc = (KnockdownState != EAshenKnockdownState::Standing)
+					? GetRagdollPelvisLocation()
+					: (GetActorLocation() + FVector(0.f, 0.f, 20.f));
+				VfxSub->SpawnPersistentBloodDecal(BleedLoc, FVector(0.f, 0.f, -1.f), ++SeverSeedCounter, false, this, 18.f, false);
+			}
+		}
+	}
+
+	if (NewHp <= 0.f)
+	{
+		if (CombatComponent)
+		{
+			CombatComponent->SetDead(true);
+			CombatComponent->RecordCombatEvent(TEXT("BLED OUT!"));
+		}
+		AttributeSet->OnHealthDepleted.Broadcast(nullptr);
+
+		FAshenMeleeHitInfo BleedKill;
+		BleedKill.SwingDirection = FVector(0.f, 0.f, -1.f);
+		TriggerLethalRagdoll(BleedKill);
 	}
 }

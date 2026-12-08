@@ -9,6 +9,7 @@
 
 class UAnimInstance;
 class UAnimMontage;
+class UAshenGoreProfile;
 class USkeletalMesh;
 class UStaticMesh;
 
@@ -50,6 +51,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	FName WeaponSocketName = TEXT("weapon_r_socket");
+
+	/** Optional reusable live dismemberment & gore profile (e.g., /Game/Data/AI/DA_Gore_Goblin_Floor1). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gore")
+	TSoftObjectPtr<UAshenGoreProfile> GoreProfile;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "20.0"))
 	float WeaponBladeLengthCm = 44.f;

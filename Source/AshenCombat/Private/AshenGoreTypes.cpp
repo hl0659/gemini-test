@@ -1,0 +1,289 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenGoreTypes.h"
+#include "AshenCombatModule.h"
+#include "AshenCombatVFXSubsystem.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+
+int32 UAshenGoreProfile::FindZoneIndexForHitBone(FName HitBone, bool bIsOverheadAttack, bool& bOutUsedFallback) const
+{
+	bOutUsedFallback = false;
+	if (!HitBone.IsNone())
+	{
+		for (int32 i = 0; i < Zones.Num(); ++i)
+		{
+			if (Zones[i].HideBone == HitBone || Zones[i].HitBones.Contains(HitBone))
+			{
+				return i;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	if (bIsOverheadAttack)
+	{
+		for (int32 i = 0; i < Zones.Num(); ++i)
+		{
+			if (Zones[i].ZoneId == FName(TEXT("Head")) || Zones[i].HideBone == FName(TEXT("head")))
+			{
+				bOutUsedFallback = true;
+				UE_LOG(LogAshenCombat, Warning, TEXT("UAshenGoreProfile::FindZoneIndexForHitBone: HitBone was None on Overhead attack; falling back to Head zone."));
+				return i;
+			}
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool UAshenGoreProfile::EvaluateSeverTrigger(
+	bool bIsLethal,
+	bool bIsHeavy,
+	bool bTargetGuardBrokenOrRiposte,
+	float AttackerStrength,
+	int32 RandomSeed) const
+{
+	FRandomStream Rng(RandomSeed);
+	const float Roll = Rng.FRand();
+
+	if (bTargetGuardBrokenOrRiposte)
+	{
+		return Roll <= GuardBrokenOrRiposteSeverChance;
+	}
+
+	if (bIsLethal)
+	{
+		const float LethalChance = bIsHeavy ? HeavyLethalSeverChance : LightLethalSeverChance;
+		const float StrBonus = (AttackerStrength >= MinStrengthForLiveSever) ? 0.12f : 0.0f;
+		return Roll <= FMath::Clamp(LethalChance + StrBonus, 0.0f, 0.95f);
+	}
+
+	// Non-lethal live dismemberment requires heavy attack OR high attacker Strength
+	if (bIsHeavy || AttackerStrength >= MinStrengthForLiveSever)
+	{
+		const float LiveChance = bIsHeavy
+			? (HeavyLiveSeverChance + ((AttackerStrength >= MinStrengthForLiveSever) ? 0.15f : 0.0f))
+			: (HeavyLiveSeverChance * 0.5f);
+		return Roll <= FMath::Clamp(LiveChance, 0.0f, 0.85f);
+	}
+
+	return false;
+}
+
+bool UAshenGoreProfile::Validate(FString& OutError) const
+{
+	if (Zones.Num() == 0)
+	{
+		OutError = TEXT("Zones array is empty");
+		return false;
+	}
+	TSet<FName> SeenZones;
+	for (const FAshenGoreZoneConfig& Z : Zones)
+	{
+		if (Z.ZoneId.IsNone() || Z.HideBone.IsNone() || Z.ParentBone.IsNone())
+		{
+			OutError = FString::Printf(TEXT("Zone '%s' missing ZoneId/HideBone/ParentBone"), *Z.ZoneId.ToString());
+			return false;
+		}
+		if (SeenZones.Contains(Z.ZoneId))
+		{
+			OutError = FString::Printf(TEXT("Duplicate ZoneId '%s'"), *Z.ZoneId.ToString());
+			return false;
+		}
+		SeenZones.Add(Z.ZoneId);
+		if (Z.StumpMesh.IsNull())
+		{
+			OutError = FString::Printf(TEXT("Zone '%s' missing StumpMesh"), *Z.ZoneId.ToString());
+			return false;
+		}
+		if (Z.RigidGibMesh.IsNull() && Z.SkinnedGibMesh.IsNull())
+		{
+			OutError = FString::Printf(TEXT("Zone '%s' missing both RigidGibMesh and SkinnedGibMesh"), *Z.ZoneId.ToString());
+			return false;
+		}
+	}
+	return true;
+}
+
+AAshenSeveredGibActor::AAshenSeveredGibActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = false; // Cosmetic per-client actor spawned from replicated sever mask + seed (Rule 11)
+
+	RigidMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RigidGibMesh"));
+	SetRootComponent(RigidMeshComp);
+	RigidMeshComp->SetMobility(EComponentMobility::Movable);
+	RigidMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RigidMeshComp->SetVisibility(false);
+
+	SkinnedMeshComp = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkinnedGibMesh"));
+	SkinnedMeshComp->SetupAttachment(RigidMeshComp);
+	SkinnedMeshComp->SetMobility(EComponentMobility::Movable);
+	SkinnedMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkinnedMeshComp->SetVisibility(false);
+}
+
+void AAshenSeveredGibActor::EnforceWorldGibCap(UWorld* World, int32 MaxWorldGibs)
+{
+	if (!World || MaxWorldGibs < 1)
+	{
+		return;
+	}
+	TArray<AAshenSeveredGibActor*> Existing;
+	for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It)
+	{
+		if (*It && !(*It)->IsActorBeingDestroyed())
+		{
+			Existing.Add(*It);
+		}
+	}
+	Existing.Sort([](const AAshenSeveredGibActor& A, const AAshenSeveredGibActor& B)
+	{
+		return A.GetGameTimeSinceCreation() > B.GetGameTimeSinceCreation();
+	});
+	while (Existing.Num() >= MaxWorldGibs)
+	{
+		AAshenSeveredGibActor* Oldest = Existing[0];
+		Existing.RemoveAt(0);
+		if (Oldest)
+		{
+			Oldest->Destroy();
+		}
+	}
+}
+
+AAshenSeveredGibActor* AAshenSeveredGibActor::SpawnRigidGib(
+	UWorld* World,
+	UStaticMesh* GibMesh,
+	const FTransform& WorldTransform,
+	const FVector& Impulse,
+	int32 RandomSeed,
+	int32 MaxWorldGibs,
+	float LifetimeSec)
+{
+	if (!World || !GibMesh)
+	{
+		return nullptr;
+	}
+	EnforceWorldGibCap(World, MaxWorldGibs);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenSeveredGibActor* Gib = World->SpawnActor<AAshenSeveredGibActor>(AAshenSeveredGibActor::StaticClass(), WorldTransform, Params);
+	if (!Gib || !Gib->RigidMeshComp)
+	{
+		return nullptr;
+	}
+
+	Gib->DripSeed = RandomSeed;
+	Gib->SetLifeSpan(FMath::Max(5.0f, LifetimeSec));
+	Gib->RigidMeshComp->SetStaticMesh(GibMesh);
+	Gib->RigidMeshComp->SetVisibility(true);
+	Gib->RigidMeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Gib->RigidMeshComp->SetCollisionObjectType(ECC_PhysicsBody);
+	Gib->RigidMeshComp->SetCollisionResponseToAllChannels(ECR_Block);
+	Gib->RigidMeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	Gib->RigidMeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Gib->RigidMeshComp->SetSimulatePhysics(true);
+	Gib->RigidMeshComp->SetEnableGravity(true);
+
+	FRandomStream Rng(RandomSeed);
+	const FVector LaunchVel = Impulse + FVector(Rng.FRandRange(-45.f, 45.f), Rng.FRandRange(-45.f, 45.f), Rng.FRandRange(90.f, 175.f));
+	Gib->RigidMeshComp->AddImpulse(LaunchVel, NAME_None, true);
+	Gib->RigidMeshComp->SetPhysicsAngularVelocityInDegrees(FVector(
+		Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f)));
+	return Gib;
+}
+
+AAshenSeveredGibActor* AAshenSeveredGibActor::SpawnSkinnedGib(
+	UWorld* World,
+	USkeletalMesh* GibMesh,
+	USkeletalMeshComponent* SourceBodyMesh,
+	FName RootImpulseBone,
+	const FVector& Impulse,
+	int32 RandomSeed,
+	int32 MaxWorldGibs,
+	float LifetimeSec)
+{
+	if (!World || !GibMesh || !SourceBodyMesh)
+	{
+		return nullptr;
+	}
+	EnforceWorldGibCap(World, MaxWorldGibs);
+
+	const FTransform BodyTM = SourceBodyMesh->GetComponentTransform();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenSeveredGibActor* Gib = World->SpawnActor<AAshenSeveredGibActor>(AAshenSeveredGibActor::StaticClass(), BodyTM, Params);
+	if (!Gib || !Gib->SkinnedMeshComp)
+	{
+		return nullptr;
+	}
+
+	Gib->DripSeed = RandomSeed;
+	Gib->TrackedBoneName = RootImpulseBone;
+	Gib->SetLifeSpan(FMath::Max(5.0f, LifetimeSec));
+	Gib->SetRootComponent(Gib->SkinnedMeshComp);
+	Gib->SkinnedMeshComp->SetWorldTransform(BodyTM);
+	Gib->SkinnedMeshComp->SetSkeletalMeshAsset(GibMesh);
+	Gib->SkinnedMeshComp->SetVisibility(true);
+
+	// Copy the exact live bent elbow/knee pose from the body before detaching into Chaos physics!
+	Gib->SkinnedMeshComp->SetLeaderPoseComponent(SourceBodyMesh);
+	Gib->SkinnedMeshComp->RefreshBoneTransforms();
+	Gib->SkinnedMeshComp->SetLeaderPoseComponent(nullptr);
+
+	Gib->SkinnedMeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Gib->SkinnedMeshComp->SetCollisionObjectType(ECC_PhysicsBody);
+	Gib->SkinnedMeshComp->SetCollisionResponseToAllChannels(ECR_Block);
+	Gib->SkinnedMeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	Gib->SkinnedMeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
+	if (GibMesh->GetPhysicsAsset())
+	{
+		Gib->SkinnedMeshComp->SetAllBodiesSimulatePhysics(true);
+		Gib->SkinnedMeshComp->SetSimulatePhysics(true);
+		Gib->SkinnedMeshComp->WakeAllRigidBodies();
+
+		FRandomStream Rng(RandomSeed);
+		const FVector LaunchVel = Impulse + FVector(Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(80.f, 160.f));
+		const FName ImpulseBone = (Gib->SkinnedMeshComp->GetBoneIndex(RootImpulseBone) != INDEX_NONE) ? RootImpulseBone : NAME_None;
+		Gib->SkinnedMeshComp->AddImpulse(LaunchVel, ImpulseBone, true);
+	}
+	return Gib;
+}
+
+void AAshenSeveredGibActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (RemainingBloodDrips <= 0)
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+	DripTimer -= DeltaTime;
+	if (DripTimer <= 0.0f)
+	{
+		DripTimer = 0.35f;
+		RemainingBloodDrips--;
+		if (UWorld* World = GetWorld())
+		{
+			if (UAshenCombatVFXSubsystem* VFX = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+			{
+				FVector Loc = GetActorLocation();
+				if (SkinnedMeshComp && SkinnedMeshComp->IsVisible() && !TrackedBoneName.IsNone()
+					&& SkinnedMeshComp->GetBoneIndex(TrackedBoneName) != INDEX_NONE)
+				{
+					Loc = SkinnedMeshComp->GetBoneLocation(TrackedBoneName);
+				}
+				VFX->SpawnPersistentBloodDecal(Loc, FVector::DownVector, DripSeed + RemainingBloodDrips * 37, false, this, 22.f, RemainingBloodDrips == 0);
+			}
+		}
+	}
+}

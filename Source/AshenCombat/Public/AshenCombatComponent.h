@@ -182,6 +182,8 @@ public:
 	EAshenHitOutcome ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo);
 	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner, bool bFromParry = false);
 	void SetDead(bool bInDead);
+	void SetDisarmed(bool bInDisarmed);
+	bool IsDisarmed() const { return bIsDisarmed; }
 	void ResetCombatState();
 	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
 	void ForceCancelActionForSkill();
@@ -353,6 +355,7 @@ protected:
 	bool bIsPostureBrokenStagger = false;
 	bool bIsParriedStagger = false;
 	bool bIsDead = false;
+	bool bIsDisarmed = false;
 
 	float PhaseElapsed = 0.f;
 	float PhaseDuration = 0.f;

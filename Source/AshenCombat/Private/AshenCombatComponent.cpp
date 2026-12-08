@@ -115,9 +115,19 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 	}
 }
 
+void UAshenCombatComponent::SetDisarmed(bool bInDisarmed)
+{
+	bIsDisarmed = bInDisarmed;
+	if (bIsDisarmed && !bIsDead)
+	{
+		ForceCancelActionForSkill();
+	}
+}
+
 void UAshenCombatComponent::ResetCombatState()
 {
 	bIsDead = false;
+	bIsDisarmed = false;
 	bAttackButtonHeld = false;
 	bBlockButtonHeld = false;
 	bIsHeavyAttack = false;
@@ -766,7 +776,7 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 
 bool UAshenCombatComponent::CanAcceptAttackVector(EAshenAttackVector Vector) const
 {
-	if (bIsDead || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || bIsDisarmed || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return false;
 	}
@@ -819,7 +829,7 @@ void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 {
-	if (bIsDead || !EquippedWeapon)
+	if (bIsDead || bIsDisarmed || !EquippedWeapon)
 	{
 		return;
 	}
@@ -860,7 +870,7 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::StartBlock()
 {
-	if (bIsDead || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || bIsDisarmed || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return;
 	}
