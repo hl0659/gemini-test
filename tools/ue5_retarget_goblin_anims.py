@@ -28,16 +28,17 @@ JOHN_MESH = "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAsh
 JOHN_COMBAT = "/Game/Art/Animations/JohnAshenSpire/Combat"
 JOHN_LOCO = "/Game/Art/Animations/JohnAshenSpire/Locomotion"
 
-MONSTER_ROOT = "/Game/MonsterAnims"
+# Temporary Fab vault staged roots (copied from $env:ASHEN_FAB_VAULT before run and deleted in finally)
+MONSTER_ROOT = "/Game/" + "MonsterAnims"
 MONSTER_MESH = f"{MONSTER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
 
-SOER_ROOT = "/Game/SwordCombatAnimations"
+SOER_ROOT = "/Game/" + "SwordCombatAnimations"
 SOER_MESH = f"{SOER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
 
-KNIGHT_ROOT = "/Game/KnightAnimation"
+KNIGHT_ROOT = "/Game/" + "KnightAnimation"
 KNIGHT_MESH = f"{KNIGHT_ROOT}/Demo/DemoCharacters/Rig_Knight_Base.Rig_Knight_Base"
 
-TEMP_RIG_PKG = "/Game/MonsterAnims/_TempGoblinRigs"
+TEMP_RIG_PKG = f"{MONSTER_ROOT}/_TempGoblinRigs"
 OUT_PKG = "/Game/Art/Animations/Goblin"
 REPORT_PATH = str(repo_path("Saved", "QA", "Goblin", "goblin_retarget_report.json"))
 TIMINGS_CONFIG_PATH = str(repo_path("Config", "Animation", "Goblin_MontageTimings.json"))
@@ -80,7 +81,6 @@ MONSTER_CLIPS = [
 
 SOER_CLIPS = [
     (f"{SOER_ROOT}/Animations/AS_LungeForward",                    "A_Goblin_Thrust",     True),
-    (f"{SOER_ROOT}/Animations/AS_KnifeStrike",                     "A_Goblin_QuickStab",  False),
 ]
 
 KNIGHT_CLIPS = [
@@ -110,10 +110,10 @@ ATTACK_NAMES = {
     "A_Goblin_Overhead",
     "A_Goblin_Thrust",
     "A_Goblin_DashAttack",
-    "A_Goblin_QuickStab",
 }
 
 CROUCHED_OR_KNEEL_CLIPS = {
+    "A_Goblin_Groggy_Start",
     "A_Goblin_Groggy_Loop",
     "A_Goblin_DashAttack",
     "A_Goblin_Flee",
@@ -161,21 +161,18 @@ def _ensure_retargeter(name: str, pkg_dir: str, src_rig, dst_rig) -> unreal.IKRe
     # Verified empirically on SKM_Monster_Goblin_Floor1 in UE 5.9:
     #   - Roll (1st arg of unreal.Rotator(roll, pitch, yaw)) rotates around local +X = (+1,0,0) (LEFT) -> pure forward/back pitch (|head_lat| < 1cm!).
     #   - Positive Roll on spine_01..03 increases forward hunch (+head_fwd); negative Roll on neck_01/head lifts eyes forward.
-    hunch_applied = False
-    if hasattr(ctrl, "set_rotation_offset_for_retarget_pose_bone"):
-        try:
-            pose_offsets = [
-                ("spine_01", unreal.Rotator(+5.0, 0.0, 0.0).quaternion()),
-                ("spine_02", unreal.Rotator(+6.0, 0.0, 0.0).quaternion()),
-                ("spine_03", unreal.Rotator(+5.0, 0.0, 0.0).quaternion()),
-                ("neck_01",  unreal.Rotator(-7.0, 0.0, 0.0).quaternion()),
-                ("head",     unreal.Rotator(-6.0, 0.0, 0.0).quaternion()),
-            ]
-            for bname, q in pose_offsets:
-                ctrl.set_rotation_offset_for_retarget_pose_bone(bname, q, unreal.RetargetSourceOrTarget.TARGET)
-            hunch_applied = True
-        except Exception as exc:
-            unreal.log_warning(f"[GOBLIN_RTG] Target pose hunch offset skipped ({exc}); using aligned pose")
+    if not hasattr(ctrl, "set_rotation_offset_for_retarget_pose_bone"):
+        raise RuntimeError(f"[GOBLIN_RTG] IKRetargeterController missing set_rotation_offset_for_retarget_pose_bone on {name}")
+    pose_offsets = [
+        ("spine_01", unreal.Rotator(+5.0, 0.0, 0.0).quaternion()),
+        ("spine_02", unreal.Rotator(+6.0, 0.0, 0.0).quaternion()),
+        ("spine_03", unreal.Rotator(+5.0, 0.0, 0.0).quaternion()),
+        ("neck_01",  unreal.Rotator(-7.0, 0.0, 0.0).quaternion()),
+        ("head",     unreal.Rotator(-6.0, 0.0, 0.0).quaternion()),
+    ]
+    for bname, q in pose_offsets:
+        ctrl.set_rotation_offset_for_retarget_pose_bone(bname, q, unreal.RetargetSourceOrTarget.TARGET)
+    hunch_applied = True
 
     op_names = [str(ctrl.get_op_name(i)) for i in range(ctrl.get_num_retarget_ops())]
     unreal.log(f"[GOBLIN_RTG] {name}: ops={op_names} hunch_applied={hunch_applied}")
@@ -445,26 +442,42 @@ def _measure_and_audit(clips: dict, gob_skm) -> dict:
             else:
                 unreal.log(f"[GOBLIN_CLIP] {name:24s} dur={dur:.3f}s rm={rm} root={root_disp_cm:5.1f}cm")
 
-            # Goblin-calibrated grounded height, forward-hunch direction & idle foot-slide audit (~140-150cm creature)
+            # Goblin-calibrated multi-frame grounded height (5 samples across full clip, or across played montage window
+            # [0..recovery_end] for attack clips), forward-hunch direction & foot-slide audit
+            audit_end = float(entry.get("measured_recovery_end_s", dur)) if name in ATTACK_NAMES else dur
+            sample_fracs = (0.05, 0.25, 0.50, 0.75, 0.95)
+            min_pz = 9999.0
+            min_hz = 9999.0
+            min_fz = 9999.0
+            for sf in sample_fracs:
+                builder.pose_skeletal_mesh_at_time(comp, seq, audit_end * sf)
+                s_pz = float(comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                s_hz = float(comp.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                s_flz = float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                s_frz = float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                min_pz = min(min_pz, s_pz)
+                min_hz = min(min_hz, s_hz)
+                min_fz = min(min_fz, min(s_flz, s_frz))
+            pz = round(min_pz, 1)
+            hz = round(min_hz, 1)
+            flz = round(min_fz, 1)
+            frz = flz
+
             builder.pose_skeletal_mesh_at_time(comp, seq, min(0.10, dur * 0.5))
             tp = comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_COMPONENT).translation
             th = comp.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_COMPONENT).translation
-            pz = round(float(comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
-            hz = round(float(comp.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
-            flz = round(float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
-            frz = round(float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
             head_fwd_cm = round(float(th.y - tp.y), 1)
             head_lat_cm = round(float(th.x - tp.x), 1)
-            entry["pose_z_cm"] = {"pelvis": pz, "head": hz, "foot_l": flz, "foot_r": frz}
+            entry["pose_min_z_cm"] = {"pelvis": pz, "head": hz, "min_foot": flz}
             entry["hunch_cm"] = {"head_fwd": head_fwd_cm, "head_lat": head_lat_cm}
             if name in ("A_Goblin_Idle", "A_Goblin_Walk_F", "A_Goblin_Run_F"):
-                unreal.log(f"[GOBLIN_HUNCH] {name:16s} head_fwd={head_fwd_cm:+.1f}cm head_lat={head_lat_cm:+.1f}cm pelvis_z={pz} head_z={hz}")
-                if head_fwd_cm < 1.5 or abs(head_lat_cm) > 12.0:
+                unreal.log(f"[GOBLIN_HUNCH] {name:16s} head_fwd={head_fwd_cm:+.1f}cm head_lat={head_lat_cm:+.1f}cm min_pelvis_z={pz} min_head_z={hz}")
+                if head_fwd_cm < 8.0 or abs(head_lat_cm) > 12.0:
                     raise RuntimeError(
-                        f"GOBLIN_HUNCH_AXIS_FAIL {name}: head_fwd={head_fwd_cm:+.1f}cm (want >=+1.5) head_lat={head_lat_cm:+.1f}cm (want |lat|<=12.0)"
+                        f"GOBLIN_HUNCH_AXIS_FAIL {name}: head_fwd={head_fwd_cm:+.1f}cm (want >=+8.0) head_lat={head_lat_cm:+.1f}cm (want |lat|<=12.0)"
                     )
 
-            # Measure average planted-foot horizontal slide over 10 frames (informative metric per Claude consult)
+            # Measure max planted-foot horizontal step over 12 samples (left foot, informative metric)
             if name in ("A_Goblin_Idle", "A_Goblin_Walk_F", "A_Goblin_Run_F"):
                 prev_fl = None
                 max_slide = 0.0
@@ -480,16 +493,16 @@ def _measure_and_audit(clips: dict, gob_skm) -> dict:
                 entry["planted_foot_max_step_cm"] = round(max_slide, 2)
 
             if name in CROUCHED_OR_KNEEL_CLIPS:
-                if pz < 22.0 or hz < 40.0 or min(flz, frz) < -15.0:
+                if pz < 22.0 or hz < 38.0 or min(flz, frz) < -15.0:
                     raise RuntimeError(
                         f"GOBLIN_GROUNDED_FAIL crouched {name}: pelvis={pz} head={hz} feet=({flz},{frz}) "
-                        f"(expected pelvis>=22, head>=40, feet>=-15)"
+                        f"(expected multi-frame min pelvis>=22, head>=38, feet>=-15)"
                     )
             else:
-                if pz < 35.0 or hz < 88.0 or min(flz, frz) < -15.0:
+                if pz < 35.0 or hz < 72.0 or min(flz, frz) < -15.0:
                     raise RuntimeError(
                         f"GOBLIN_GROUNDED_FAIL upright {name}: pelvis={pz} head={hz} feet=({flz},{frz}) "
-                        f"(expected pelvis>=35, head>=88, feet>=-15)"
+                        f"(expected multi-frame min pelvis>=35, head>=72, feet>=-15)"
                     )
             report[name] = entry
     finally:

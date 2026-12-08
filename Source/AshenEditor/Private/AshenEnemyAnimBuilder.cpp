@@ -724,8 +724,8 @@ namespace AshenEnemyAnimBuilderInternal
 		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
 		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
 
-		// 1b. Optional upper-body sword-ready layer (used on shieldless 1H-sword Rival Climbers over athletic Neutral legs;
-		// omitted on creatures like Goblin whose full-body hunched locomotion clips already carry feral arm postures).
+		// 1b. Optional upper-body weapon-ready layer (blends weapon-ready idle onto spine_02 during shieldless
+		// locomotion; active on both Rival Climbers and Floor 1 Goblins when SwordReadyIdle is provided).
 		UEdGraphNode* LocoOutNode = BSNode;
 		if (SwordReadyIdle)
 		{
@@ -1127,8 +1127,8 @@ bool UAshenEnemyAnimBuilder::BuildGoblinPhysicsAssetAndVerifyGoreBones(USkeletal
 	{
 		if (CT)
 		{
+			// ConstraintBone1 is the child body joined to its parent (ConstraintBone2) in UE PhysicsAssets
 			ConstrainedChildBones.Add(CT->DefaultInstance.ConstraintBone1);
-			ConstrainedChildBones.Add(CT->DefaultInstance.ConstraintBone2);
 		}
 	}
 

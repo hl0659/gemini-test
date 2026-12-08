@@ -26,7 +26,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinAnimFoundation();
 
-	/** Generates PA_Monster_Goblin_Floor1 with MinBoneSize=2cm, locks Skeleton translation retargeting, and fails closed if any of the 13 core/gore bones lacks a physics body or constraint. */
+	/** Generates SKM_Monster_Goblin_Floor1_PhysicsAsset with MinBoneSize=2cm, locks Skeleton translation retargeting, and fails closed if any of the 13 core/gore bones lacks a physics body or parent constraint. */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinPhysicsAssetAndVerifyGoreBones(class USkeletalMesh* SkelMesh);
 

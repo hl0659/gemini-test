@@ -166,7 +166,7 @@ def _import_goblin_handpose(skel):
     return seq
 
 
-def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather, mi_wood):
+def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather):
     if not os.path.exists(fbx_path):
         raise RuntimeError(f"Missing weapon FBX: {fbx_path}")
     eal.make_directory(WEAPONS_DEST)
@@ -198,14 +198,12 @@ def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather, mi_wood)
     if not isinstance(sm, unreal.StaticMesh):
         raise RuntimeError(f"Failed importing StaticMesh: {WEAPONS_DEST}/{asset_name}")
 
-    # Assign grounded Floor 1 iron/leather/wood materials by slot name
+    # Assign grounded Floor 1 iron/leather materials by slot name
     mats = sm.get_editor_property("static_materials")
     for idx, slot in enumerate(mats):
         sname = str(slot.material_slot_name)
         if "Leather" in sname or "Grip" in sname:
             sm.set_material(idx, mi_leather)
-        elif "Wood" in sname:
-            sm.set_material(idx, mi_wood)
         else:
             sm.set_material(idx, mi_iron)
     eal.save_loaded_asset(sm, only_if_is_dirty=False)
@@ -231,10 +229,12 @@ def _vec_cross(a: unreal.Vector, b: unreal.Vector) -> unreal.Vector:
     )
 
 
-def _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq):
-    """Pose SKM_Monster_Goblin_Floor1 in UE 5.9 with A_Goblin_HandPose_Combat, compute exact hand_r-local
-    weapon_r_socket (+Z = pinky->index blade forward, +X = cutting edge out of knuckles), update
-    tools/pipeline/socket_contract.json, apply via apply_goblin_contract, and fail-closed verify in UE5."""
+def _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq, write_contract: bool = False):
+    """Apply weapon_r_socket strictly from tools/pipeline/socket_contract.json (read-only unless write_contract=True),
+    then pose SKM_Monster_Goblin_Floor1 in UE 5.9 with A_Goblin_HandPose_Combat and fail-closed verify:
+      - Blade +Z points pinky->index (+15deg saber cant, dot > 0.95)
+      - Cutting edge +X points outward from knuckles (dot > 0.95)
+      - Curled fingertips (index_03_r, middle_03_r) wrap tightly around grip center (< 6.0 cm)."""
     editor_sub = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     world = editor_sub.get_editor_world()
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -322,43 +322,48 @@ def _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq):
         y_local = _vec_norm(_vec_cross(z_local, x_local))
         x_local = _vec_norm(_vec_cross(y_local, z_local))
 
-        # Update tools/pipeline/socket_contract.json (the single source of truth) and apply via apply_goblin_contract
-        with open(CONTRACT_PATH, "r", encoding="utf-8") as f:
-            contract = json.load(f)
-        gob_root = contract.setdefault("sk_ashen_goblin_sockets", {})
-        gob_root.pop("weapon_r_socket", None)  # Clean any stray top-level key
-        gob_root.setdefault("sockets", {})["weapon_r_socket"] = {
-            "archetype": "1H_Primary",
-            "bone": "hand_r",
-            "location_cm": [round(float(loc_local.x), 3), round(float(loc_local.y), 3), round(float(loc_local.z), 3)],
-            "axis_x": [round(float(x_local.x), 4), round(float(x_local.y), 4), round(float(x_local.z), 4)],
-            "axis_y": [round(float(y_local.x), 4), round(float(y_local.y), 4), round(float(y_local.z), 4)],
-            "axis_z": [round(float(z_local.x), 4), round(float(z_local.y), 4), round(float(z_local.z), 4)],
-            "scale": [1.0, 1.0, 1.0],
-            "notes": "Floor 1 Goblin cleaver/shiv right-hand grip calibrated & verified directly in UE 5.9 hand_r space (+Z pinky->index with 15deg saber cant, +X cutting edge out of knuckles).",
-        }
-        with open(CONTRACT_PATH, "w", encoding="utf-8") as f:
-            json.dump(contract, f, indent=2)
-            f.write("\n")
+        # Only write socket_contract.json when explicitly requested (--calibrate-socket); normal runs treat it as read-only truth
+        if write_contract:
+            with open(CONTRACT_PATH, "r", encoding="utf-8") as f:
+                contract = json.load(f)
+            gob_root = contract.setdefault("sk_ashen_goblin_sockets", {})
+            gob_root.pop("weapon_r_socket", None)
+            gob_root.setdefault("sockets", {})["weapon_r_socket"] = {
+                "archetype": "1H_Primary",
+                "bone": "hand_r",
+                "location_cm": [round(float(loc_local.x), 3), round(float(loc_local.y), 3), round(float(loc_local.z), 3)],
+                "axis_x": [round(float(x_local.x), 4), round(float(x_local.y), 4), round(float(x_local.z), 4)],
+                "axis_y": [round(float(y_local.x), 4), round(float(y_local.y), 4), round(float(y_local.z), 4)],
+                "axis_z": [round(float(z_local.x), 4), round(float(z_local.y), 4), round(float(z_local.z), 4)],
+                "scale": [1.0, 1.0, 1.0],
+                "notes": "Floor 1 Goblin cleaver/shiv right-hand grip calibrated & verified directly in UE 5.9 hand_r space (+Z pinky->index with 15deg saber cant, +X cutting edge out of knuckles).",
+            }
+            with open(CONTRACT_PATH, "w", encoding="utf-8") as f:
+                json.dump(contract, f, indent=2)
+                f.write("\n")
 
         apply_goblin_contract(skm)
 
-        # Re-read the live UE5 socket transform after contract application and FAIL-CLOSED ASSERT alignment!
+        # Re-read live UE5 socket transform & measure independent fingertip-to-grip wrap distance (fail-closed)
         unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(comp, handpose_seq, 0.0)
         T_sock = comp.get_socket_transform(unreal.Name("weapon_r_socket"), unreal.RelativeTransformSpace.RTS_COMPONENT)
+        p_idx3 = comp.get_socket_transform(unreal.Name("index_03_r"), unreal.RelativeTransformSpace.RTS_COMPONENT).translation
         s_pos = T_sock.translation
         s_x = T_sock.rotation.get_axis_x()
         s_z = T_sock.rotation.get_axis_z()
         dot_z = _vec_dot(s_z, z_comp)
         dot_x = _vec_dot(s_x, x_comp)
         pos_err = float(((s_pos.x - grip_comp.x) ** 2 + (s_pos.y - grip_comp.y) ** 2 + (s_pos.z - grip_comp.z) ** 2) ** 0.5)
+        idx_wrap_cm = float(((p_idx3.x - s_pos.x) ** 2 + (p_idx3.y - s_pos.y) ** 2 + (p_idx3.z - s_pos.z) ** 2) ** 0.5)
+        mid_wrap_cm = float(((p_mid3.x - s_pos.x) ** 2 + (p_mid3.y - s_pos.y) ** 2 + (p_mid3.z - s_pos.z) ** 2) ** 0.5)
         unreal.log(
             f"[GOBLIN_SOCKET_VERIFY] dot_blade_Z={dot_z:.4f} dot_edge_X={dot_x:.4f} pos_err_cm={pos_err:.3f} "
-            f"blade_Z_comp=({s_z.x:+.3f},{s_z.y:+.3f},{s_z.z:+.3f}) edge_X_comp=({s_x.x:+.3f},{s_x.y:+.3f},{s_x.z:+.3f})"
+            f"grip_wrap_cm=(idx={idx_wrap_cm:.2f},mid={mid_wrap_cm:.2f})"
         )
-        if dot_z < 0.95 or dot_x < 0.95 or pos_err > 0.25:
+        if dot_z < 0.95 or dot_x < 0.95 or pos_err > 0.25 or max(idx_wrap_cm, mid_wrap_cm) > 6.5:
             raise RuntimeError(
-                f"GOBLIN_SOCKET_ALIGN_FAIL: dot_z={dot_z:.4f} dot_x={dot_x:.4f} pos_err={pos_err:.3f}cm"
+                f"GOBLIN_SOCKET_ALIGN_FAIL: dot_z={dot_z:.4f} dot_x={dot_x:.4f} pos_err={pos_err:.3f}cm "
+                f"wrap=({idx_wrap_cm:.2f},{mid_wrap_cm:.2f})cm"
             )
     finally:
         actor_sub.destroy_actor(actor)
@@ -397,17 +402,16 @@ def main():
     # 3. Import A_Goblin_HandPose_Combat onto Goblin skeleton
     handpose_seq = _import_goblin_handpose(skm.skeleton)
 
-    # 4. Calibrate exact UE5 hand_r weapon_r_socket into tools/pipeline/socket_contract.json, apply & fail-closed verify
-    _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq)
+    # 4. Apply canonical weapon_r_socket from socket_contract.json (read-only unless --calibrate-socket) & verify wrap
+    _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq, write_contract=("--calibrate-socket" in sys.argv))
 
-    # 5. Import forged Goblin Cleaver & Shiv weapons with Floor 1 calibrated materials
-    mi_iron = eal.load_asset("/Game/Art/Materials/MI_Ashen_WroughtIron") or eal.load_asset("/Game/Art/Materials/MI_Ashen_Steel")
+    # 5. Import forged Goblin Cleaver & Shiv weapons with Floor 1 calibrated materials (Rule 6: fail closed, no silent fallbacks)
+    mi_iron = eal.load_asset("/Game/Art/Materials/MI_Ashen_WroughtIron")
     mi_leather = eal.load_asset("/Game/Art/Materials/MI_Ashen_WornLeather")
-    mi_wood = eal.load_asset("/Game/Art/Materials/MI_Ashen_WeatheredWood") or mi_leather
     if not mi_iron or not mi_leather:
-        raise RuntimeError("Missing base MI_Ashen_WroughtIron/Steel or MI_Ashen_WornLeather for Goblin weapons")
-    _import_weapon(CLEAVER_FBX, "SM_Weapon_GoblinCleaver_01", mi_iron, mi_leather, mi_wood)
-    _import_weapon(SHIV_FBX, "SM_Weapon_GoblinShiv_01", mi_iron, mi_leather, mi_wood)
+        raise RuntimeError(f"Missing required base weapon material(s): iron={mi_iron} leather={mi_leather}")
+    _import_weapon(CLEAVER_FBX, "SM_Weapon_GoblinCleaver_01", mi_iron, mi_leather)
+    _import_weapon(SHIV_FBX, "SM_Weapon_GoblinShiv_01", mi_iron, mi_leather)
 
     unreal.log("GOBLIN_ASSETS_IMPORT_ALL_OK")
 

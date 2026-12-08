@@ -531,7 +531,17 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 			: ERootMotionMode::RootMotionFromMontagesOnly);
 	}
 
-	// Load attack montages & cache single-source phase timings from UAshenANS_AttackPhaseWindow notifies
+	// Clear legacy MetaHuman attack montages so a missing Goblin/creature montage can never fall back to a wrong skeleton (Rule 6)
+	MontageSlashRight = nullptr;
+	MontageHeavySlash = nullptr;
+	MontageOverhead = nullptr;
+	MontageThrust = nullptr;
+	MontageDashAttack = nullptr;
+	ProfileAttackMontages.Reset();
+	AttackMontageTimings.Reset();
+
+	// Load attack montages & cache single-source phase timings from UAshenANS_AttackPhaseWindow notifies (fail-closed)
+	bool bAllMontagesLoaded = true;
 	for (const TPair<EAshenAttackVector, TSoftObjectPtr<UAnimMontage>>& Pair : Profile->AttackMontages)
 	{
 		UAnimMontage* M = Pair.Value.LoadSynchronous();
@@ -539,6 +549,14 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		{
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing attack montage '%s' for vector %d on '%s'."),
 				*Pair.Value.ToString(), static_cast<int32>(Pair.Key), *GetNameSafe(Profile));
+			bAllMontagesLoaded = false;
+			continue;
+		}
+		if (M->GetSkeleton() != SkelMesh->GetSkeleton())
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: montage '%s' skeleton '%s' does not match '%s'."),
+				*GetNameSafe(M), *GetNameSafe(M->GetSkeleton()), *GetNameSafe(SkelMesh->GetSkeleton()));
+			bAllMontagesLoaded = false;
 			continue;
 		}
 		ProfileAttackMontages.Add(Pair.Key, M);
@@ -550,7 +568,14 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		else
 		{
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(M));
+			bAllMontagesLoaded = false;
 		}
+	}
+	if (!bAllMontagesLoaded || ProfileAttackMontages.Num() == 0)
+	{
+		ActiveVisualProfile = nullptr;
+		bUseEnemyAnimBP = false;
+		return false;
 	}
 
 	auto LoadOptionalReact = [&](const TSoftObjectPtr<UAnimMontage>& Ptr, const TCHAR* Label) -> UAnimMontage*
@@ -628,17 +653,45 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 	RoleImpactSFX = nullptr;
 	if (PyroCastLight) { PyroCastLight->SetVisibility(false); PyroCastLight->SetIntensity(0.f); }
 
-	// Data-driven VisualProfile path (Goblin and future A4 creatures — never falls through to Rival Knight)
+	// Data-driven VisualProfile path (Goblin and future A4 creatures — Rule 6: fail loud & never fall back to MetaHuman/John)
+	auto HandleProfileLoadFailure = [&](const TCHAR* Reason)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadRoleVisualAssets: %s — clearing mesh/anim instead of falling back to MetaHuman."), Reason);
+		ActiveVisualProfile = nullptr;
+		ProfileAttackMontages.Reset();
+		AttackMontageTimings.Reset();
+		bUseEnemyAnimBP = false;
+		if (GetMesh())
+		{
+			GetMesh()->SetSkeletalMeshAsset(nullptr);
+			GetMesh()->SetAnimInstanceClass(nullptr);
+		}
+		if (RivalHeadMeshComp)
+		{
+			RivalHeadMeshComp->SetVisibility(false);
+		}
+		if (WeaponMeshComp)
+		{
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+	};
 	if (ActiveArchetype && !ActiveArchetype->VisualProfile.IsNull())
 	{
 		UAshenEnemyVisualProfile* Profile = ActiveArchetype->VisualProfile.LoadSynchronous();
-		LoadVisualProfileAssets(Profile);
+		if (!LoadVisualProfileAssets(Profile))
+		{
+			HandleProfileLoadFailure(TEXT("archetype VisualProfile failed to load"));
+		}
 		return;
 	}
 	if (EnemyRole == EAshenEnemyRole::Goblin)
 	{
 		UAshenEnemyVisualProfile* DefaultGoblinProfile = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
-		LoadVisualProfileAssets(DefaultGoblinProfile);
+		if (!LoadVisualProfileAssets(DefaultGoblinProfile))
+		{
+			HandleProfileLoadFailure(TEXT("default Goblin VisualProfile failed to load"));
+		}
 		return;
 	}
 
@@ -905,9 +958,10 @@ UAshenEnemyAnimInstance* AAshenEnemyCharacter::GetEnemy3PAnimInstance() const
 
 UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector Vector) const
 {
-	if (const TObjectPtr<UAnimMontage>* Found = ProfileAttackMontages.Find(Vector))
+	if (ActiveVisualProfile)
 	{
-		return Found->Get();
+		const TObjectPtr<UAnimMontage>* Found = ProfileAttackMontages.Find(Vector);
+		return Found ? Found->Get() : nullptr;
 	}
 	switch (Vector)
 	{
