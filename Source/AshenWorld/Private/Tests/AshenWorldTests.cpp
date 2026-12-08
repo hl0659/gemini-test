@@ -48,6 +48,9 @@
 #include "Animation/AnimSequence.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
@@ -4103,8 +4106,12 @@ namespace AshenPIETestInternal
 				{
 					PendingShotPath.Reset();
 					ShotWaitTicks = 0;
-					Step++;
-					StepTicks = 0;
+					// Step 3 manages its own TrailFreezeSubStep state machine (visible -> hidden ref -> pixel diff -> ++Step)
+					if (Step != 3 || TrailFreezeSubStep == 0)
+					{
+						Step++;
+						StepTicks = 0;
+					}
 				}
 				return false;
 			}
@@ -4161,7 +4168,7 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 2)
 			{
-				// 03: LIVE ticking Kruber H1 Heavy Sweep R->L + 1P FirstPerson Blade Trail alignment & visibility!
+				// 03: LIVE Kruber H1 Heavy Sweep R->L + 1P Blade Trail geometry check
 				if (StepTicks == 0 && StrikeDummy.IsValid())
 				{
 					const FVector TargetLoc = StrikeDummy->GetActorLocation();
@@ -4179,7 +4186,6 @@ namespace AshenPIETestInternal
 					{
 						if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
 						{
-							// Structural geometry check only (does NOT claim pixel visibility): fixed-capacity section created once + non-zero blade tip sweep span.
 							const float TipSpanCm = Trail->ComputeCurrentTipSpanCm();
 							UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_GEOM: samples=%d tip_span_cm=%.1f section_creates=%d"),
 								Trail->GetSampleCount(), TipSpanCm, Trail->GetSectionCreateCount());
@@ -4205,49 +4211,151 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 3)
 			{
-				// 04: LIVE Kruber L3 Single-Target Overhead Chop reached via real L1->L2->L3 combat chain (after Step 2 sparks/HUD text clear)
+				// 04: LIVE Kruber L3 Overhead Chop via real L1->L2->L3 chain + fail-closed frozen-frame 1P BladeTrail pixel-delta check (zero sparks/motion contamination!)
 				if (StepTicks == 0 && StrikeDummy.IsValid())
 				{
 					const FVector TargetLoc = StrikeDummy->GetActorLocation();
-					// Step back past strike reach so L1->L2 don't spawn sparks/damage text before capturing clean L3 Active
 					Char->SetActorLocation(TargetLoc + FVector(-290.f, 0.f, 0.f));
 					PC->SetViewTarget(Char);
 					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
 					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
 					Combat->ResetCombatState();
 					L3ChainStage = 0;
+					TrailFreezeSubStep = 0;
 				}
-				// Wait ~1.0s (60 ticks) for Step 2 sparks + floating combat text to clear before capturing clean L3!
-				if (StepTicks >= 60)
+				if (TrailFreezeSubStep == 0)
 				{
-					const FAshenComboNode* CurNode = Combat->GetActiveComboNode();
-					if (L3ChainStage == 0)
+					// Wait ~1.0s (60 ticks) for Step 2 sparks + floating combat text to clear before capturing clean L3!
+					if (StepTicks >= 60)
 					{
-						Combat->RequestLightAttack(); // L1
-						L3ChainStage = 1;
+						const FAshenComboNode* CurNode = Combat->GetActiveComboNode();
+						if (L3ChainStage == 0)
+						{
+							Combat->RequestLightAttack(); // L1
+							L3ChainStage = 1;
+						}
+						else if (L3ChainStage == 1 && CurNode && CurNode->NodeId == TEXT("L1") && Combat->GetPhase() == EAshenCombatPhase::Active)
+						{
+							Combat->RequestLightAttack(); // queue L2
+							L3ChainStage = 2;
+						}
+						else if (L3ChainStage == 2 && CurNode && CurNode->NodeId == TEXT("L2") && Combat->GetPhase() == EAshenCombatPhase::Active)
+						{
+							Combat->RequestLightAttack(); // queue L3
+							L3ChainStage = 3;
+						}
+						else if (L3ChainStage == 3 && CurNode && CurNode->NodeId == TEXT("L3") && Combat->GetPhase() == EAshenCombatPhase::Active && Combat->GetPhaseAlpha() >= 0.45f)
+						{
+							// Freeze entire scene (world time dilation -> 0 + actors paused) so visible-vs-hidden delta isolates 100% PURE blade trail pixels!
+							if (AWorldSettings* WS = PIEWorld->GetWorldSettings()) { WS->SetTimeDilation(0.0001f); }
+							if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
+							{
+								Trail->SetComponentTickEnabled(false);
+								Trail->SetVisibility(true);
+							}
+							Combat->SetComponentTickEnabled(false);
+							Char->SetActorTickEnabled(false);
+							if (USkeletalMeshComponent* Arms = Char->GetFirstPersonArmsMesh()) { Arms->bPauseAnims = true; }
+							if (StrikeDummy.IsValid() && StrikeDummy->GetMesh()) { StrikeDummy->GetMesh()->bPauseAnims = true; }
+							TrailFreezeSubStep = 1;
+							TrailHiddenSettle = 0;
+							return false;
+						}
 					}
-					else if (L3ChainStage == 1 && CurNode && CurNode->NodeId == TEXT("L1") && Combat->GetPhase() == EAshenCombatPhase::Active)
+					if (StepTicks > 240)
 					{
-						Combat->RequestLightAttack(); // queue L2
-						L3ChainStage = 2;
+						Test->AddError(TEXT("CombatTestRoomShowcase: Failed to reach live L3 Overhead Active via L1->L2->L3 chain"));
+						return true;
 					}
-					else if (L3ChainStage == 2 && CurNode && CurNode->NodeId == TEXT("L2") && Combat->GetPhase() == EAshenCombatPhase::Active)
-					{
-						Combat->RequestLightAttack(); // queue L3
-						L3ChainStage = 3;
-					}
-					else if (L3ChainStage == 3 && CurNode && CurNode->NodeId == TEXT("L3") && Combat->GetPhase() == EAshenCombatPhase::Active && Combat->GetPhaseAlpha() >= 0.45f)
-					{
-						SnapShot(TEXT("04_TestRoom_Kruber_L3_Overhead.png"));
-						return false;
-					}
+					++StepTicks;
+					return false;
 				}
-				if (StepTicks > 240)
+				else if (TrailFreezeSubStep == 1)
 				{
-					Test->AddError(TEXT("CombatTestRoomShowcase: Failed to reach live L3 Overhead Active via L1->L2->L3 chain"));
-					return true;
+					// Settle 2 ticks under frozen world so camera/TSR is completely stationary before capturing Trail=Visible
+					if (++TrailHiddenSettle >= 2)
+					{
+						TrailFreezeSubStep = 2;
+						TrailShownPath = ShotDir / TEXT("04_TestRoom_Kruber_L3_Overhead.png");
+						ExpectedShots.Add(TrailShownPath);
+						PendingShotPath = TrailShownPath;
+						FScreenshotRequest::RequestScreenshot(TrailShownPath, false, false);
+					}
+					return false;
 				}
-				++StepTicks;
+				else if (TrailFreezeSubStep == 2)
+				{
+					if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail()) { Trail->SetVisibility(false); }
+					TrailFreezeSubStep = 3;
+					TrailHiddenSettle = 0;
+					return false;
+				}
+				else if (TrailFreezeSubStep == 3)
+				{
+					if (++TrailHiddenSettle >= 3)
+					{
+						TrailFreezeSubStep = 4;
+						TrailHiddenPath = ShotDir / TEXT("04_TrailHiddenRef.png");
+						PendingShotPath = TrailHiddenPath;
+						FScreenshotRequest::RequestScreenshot(TrailHiddenPath, false, false);
+					}
+					return false;
+				}
+				else if (TrailFreezeSubStep == 4)
+				{
+					// Restore world & actors cleanly
+					if (AWorldSettings* WS = PIEWorld->GetWorldSettings()) { WS->SetTimeDilation(1.0f); }
+					if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail()) { Trail->SetComponentTickEnabled(true); }
+					Combat->SetComponentTickEnabled(true);
+					Char->SetActorTickEnabled(true);
+					if (USkeletalMeshComponent* Arms = Char->GetFirstPersonArmsMesh()) { Arms->bPauseAnims = false; }
+					if (StrikeDummy.IsValid() && StrikeDummy->GetMesh()) { StrikeDummy->GetMesh()->bPauseAnims = false; }
+
+					// Measure pure rendered ribbon pixels (only upper-center / mid-frame region, excluding HUD!)
+					int32 ChangedPixels = 0;
+					float MaxPixelDiff = 0.f;
+					TArray<uint8> BytesA, BytesB;
+					if (FFileHelper::LoadFileToArray(BytesA, *TrailShownPath) && FFileHelper::LoadFileToArray(BytesB, *TrailHiddenPath))
+					{
+						IImageWrapperModule& ImgMod = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+						TSharedPtr<IImageWrapper> WA = ImgMod.CreateImageWrapper(EImageFormat::PNG);
+						TSharedPtr<IImageWrapper> WB = ImgMod.CreateImageWrapper(EImageFormat::PNG);
+						TArray<uint8> RawA, RawB;
+						if (WA.IsValid() && WB.IsValid() &&
+							WA->SetCompressed(BytesA.GetData(), BytesA.Num()) &&
+							WB->SetCompressed(BytesB.GetData(), BytesB.Num()) &&
+							WA->GetRaw(ERGBFormat::RGBA, 8, RawA) &&
+							WB->GetRaw(ERGBFormat::RGBA, 8, RawB) &&
+							RawA.Num() == RawB.Num() && WA->GetWidth() > 0 && WA->GetHeight() > 0)
+						{
+							const int32 W = WA->GetWidth();
+							const int32 H = WA->GetHeight();
+							const int32 XMin = W * 35 / 100;
+							const int32 XMax = W * 75 / 100;
+							const int32 YMax = H * 65 / 100;
+							for (int32 y = 0; y < YMax; ++y)
+							{
+								for (int32 x = XMin; x < XMax; ++x)
+								{
+									const int32 idx = (y * W + x) * 4;
+									const float d = (FMath::Abs(static_cast<int32>(RawA[idx]) - static_cast<int32>(RawB[idx]))
+										+ FMath::Abs(static_cast<int32>(RawA[idx + 1]) - static_cast<int32>(RawB[idx + 1]))
+										+ FMath::Abs(static_cast<int32>(RawA[idx + 2]) - static_cast<int32>(RawB[idx + 2]))) / 3.0f;
+									if (d > MaxPixelDiff) { MaxPixelDiff = d; }
+									if (d >= 10.0f) { ++ChangedPixels; }
+								}
+							}
+						}
+					}
+					IFileManager::Get().Delete(*TrailHiddenPath, false, true, true);
+					UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_PIXEL_DELTA: frozen_roi_px_gt10=%d max_diff=%.1f"), ChangedPixels, MaxPixelDiff);
+					Test->TestTrue(FString::Printf(TEXT("1P BladeTrail renders visible pixels in frozen L3 overhead ROI (px_gt10=%d >= 400, max_diff=%.1f >= 18)"), ChangedPixels, MaxPixelDiff),
+						ChangedPixels >= 400 && MaxPixelDiff >= 18.0f);
+					TrailFreezeSubStep = 0;
+					++Step;
+					StepTicks = 0;
+					return false;
+				}
 				return false;
 			}
 			if (Step == 4)
@@ -4355,6 +4463,10 @@ namespace AshenPIETestInternal
 		int32 Step = 0;
 		int32 StepTicks = 0;
 		int32 ActiveTrailTicks = 0;
+		int32 TrailFreezeSubStep = 0;
+		int32 TrailHiddenSettle = 0;
+		FString TrailShownPath;
+		FString TrailHiddenPath;
 		int32 L3ChainStage = 0;
 		int32 ShotWaitTicks = 0;
 		int32 FinishTicks = 0;

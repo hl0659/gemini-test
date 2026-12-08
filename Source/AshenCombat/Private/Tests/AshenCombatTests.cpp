@@ -2966,7 +2966,18 @@ bool FAshenFoundationsAudioVFXDataAssetAndTrailTest::RunTest(const FString& Para
 	{
 		AddError(Err);
 	}
-	TestEqual(TEXT("DA_CombatAudioConfig covers all 15 EAshenCombatSoundEvent entries"), AudioCfg->DefaultEventSounds.Num(), 15);
+	TestEqual(TEXT("DA_CombatAudioConfig covers all 16 EAshenCombatSoundEvent entries (incl. HitFleshHeavy)"), AudioCfg->DefaultEventSounds.Num(), 16);
+	TestTrue(TEXT("PropShatter audio event enforces >= 80ms cooldown (prevents multi-crate Fireball blowout)"),
+		UAshenAudioSubsystem::GetEventMinCooldownSeconds(EAshenCombatSoundEvent::PropShatter) >= 0.08f);
+	TestTrue(TEXT("Blood decal lifetime is 60s and ring cap >= 48"),
+		FMath::IsNearlyEqual(UAshenCombatVFXSubsystem::BloodDecalLifetimeSeconds, 60.f, 0.1f) && UAshenCombatVFXSubsystem::MaxActiveBloodDecals >= 48);
+	const float LightScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(18.f, false, false);
+	const float HeavyScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(36.f, true, false);
+	const float LethalScale = UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(36.f, true, true);
+	TestTrue(TEXT("Blood decal scale grows strictly with damage/heavy/lethal"), LightScale < HeavyScale && HeavyScale < LethalScale);
+	TestTrue(TEXT("Blood decals spawn multi-splat clusters (>=2 light, >=3 heavy/lethal)"),
+		UAshenCombatVFXSubsystem::ComputeBloodDecalClusterCount(20.f, false, false) >= 2 &&
+		UAshenCombatVFXSubsystem::ComputeBloodDecalClusterCount(36.f, true, false) >= 3);
 	for (const TPair<EAshenCombatSoundEvent, TSoftObjectPtr<USoundBase>>& Pair : AudioCfg->DefaultEventSounds)
 	{
 		TestFalse(FString::Printf(TEXT("DA_CombatAudioConfig event %d uses Fab cue (not legacy MS_Ashen)"), static_cast<int32>(Pair.Key)),
