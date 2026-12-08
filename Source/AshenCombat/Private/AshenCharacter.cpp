@@ -1785,10 +1785,10 @@ void AAshenCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 				TargetFOVDeg   += Feel.WindupFOVDelta * Ease;
 			}
 
-			TargetPitchDeg += FMath::Clamp(CameraPunchPitch, -8.5f, 6.5f);
-			TargetRollDeg  += FMath::Clamp(CameraPunchRoll, -7.5f, 7.5f);
-			TargetLungeCm   = FMath::Clamp(FMath::Max(CombatCameraLungeImpulseCm, BashPunchAlpha * 5.2f), 0.f, 7.5f);
-			TargetFOVDeg   += FMath::Clamp(CombatCameraFOVImpulse, -5.0f, 6.0f);
+			TargetPitchDeg += FMath::Clamp(CameraPunchPitch, -11.5f, 9.0f);
+			TargetRollDeg  += FMath::Clamp(CameraPunchRoll, -10.0f, 10.0f);
+			TargetLungeCm   = FMath::Clamp(FMath::Max(CombatCameraLungeImpulseCm, BashPunchAlpha * 6.5f), 0.f, 9.5f);
+			TargetFOVDeg   += FMath::Clamp(CombatCameraFOVImpulse, -6.5f, 7.5f);
 		}
 
 		const float ClampedDt = FMath::Clamp(DeltaTime, 0.001f, 0.05f);

@@ -176,11 +176,12 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
     blk_edg = ue_cam_dir(0.3395, -0.4224, 0.8404)
 
     # Sasuke flat horizontal blade orientation:
-    # Blade points LEFT (-right), cutting edge DOWN (-up), wide steel FLAT facing straight FORWARD/BACK!
+    # Blade points LEFT (-right), cutting edge UP (+up, matching Sasuke ref & BlockLoop's +0.84 edge so
+    # the right wrist rotates smoothly ~30 deg with zero 180-deg forearm snap and knuckles face naturally toward camera/up!).
     flat_up_brace = ue_cam_dir(0.05, -0.996, 0.06)
-    flat_edg_brace = ue_cam_dir(0.04, 0.06, -0.997)
+    flat_edg_brace = ue_cam_dir(0.08, 0.06,  0.995)
     flat_up_shove = ue_cam_dir(0.08, -0.995, 0.05)
-    flat_edg_shove = ue_cam_dir(0.14, 0.05, -0.988)  # slight forward assertive tilt into the shove!
+    flat_edg_shove = ue_cam_dir(0.16, 0.05,  0.986)  # slight forward assertive tilt into the shove, knuckles out/up!
 
     # Right-hand sword grip trajectory (0.00 -> 0.60s) kept comfortably inside 55cm arm reach with spine lean:
     # Windup (0.00..0.17s): snap right hand to right side & square blade flat horizontally
