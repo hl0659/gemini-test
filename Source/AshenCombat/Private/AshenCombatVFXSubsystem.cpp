@@ -475,7 +475,12 @@ void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, con
 	{
 		SpawnNiagaraBurst(Weapon->VFX_GuardBreak, Cue.Location, Cue.SparkNormal, 0.f);
 	}
-	if (Cue.SoundEvent == EAshenCombatSoundEvent::HitArmor || Cue.bIsHeavy)
+	if (Cue.SoundEvent == EAshenCombatSoundEvent::GuardPush)
+	{
+		// Unblocking shove/kick impact: stagger/thud only (no steel sparks or arterial blood spray!)
+		return;
+	}
+	if (Cue.SoundEvent == EAshenCombatSoundEvent::HitArmor)
 	{
 		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.35f);
 	}

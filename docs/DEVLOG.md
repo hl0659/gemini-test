@@ -4,6 +4,35 @@
 
 ---
 
+## 2026-12-08 — Gemini — Remove Legacy Dismemberment & Fix Bogus Push/Heavy Sparks   (branch: a16/remove-legacy-dismemberment, commits: 0a3c812..HEAD)
+
+Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render + repo checks passed; Blood & Sasuke Push Hayden-approved)
+
+Changed:
+- `Source/AshenCombat/{Public,Private}/AshenEnemyCharacter.{h,cpp}`, `Content/Art/Meshes/Dismemberment/` (deleted 6 static chunk `.uasset`s): deleted legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, phantom `SM_Enemy_SeveredHelm_01`, `SeveredHelmMesh`/`SeveredArmRMesh`/`SpawnedDebrisActors`/`LastSeveredBone`, hardcoded `UnHideBoneByName` list); replaced with clean full-body `TriggerLethalRagdoll` until real A3 dismemberment & in-hand physical drops land.
+- `Source/AshenCombat/Private/{AshenCombatComponent,AshenCombatVFXSubsystem}.cpp`: fixed unblocking Push/Kick hits from passing `bIsGuardBreak=true` (stopped golden guard-break spark showers when pushing unblocking enemies from any angle) and restricted `VFX_SparksMetal` strictly to `HitArmor` (no metal sparks on heavy hits against unarmored flesh).
+- Flagged Rule-5 test commit: replaced `AshenCombat.Dismemberment.BodyTermAndRespawn` with `AshenCombat.Death.RagdollAndRespawn` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (28), and positioned `CombatTestRoomShowcase` Step 5 (`06_TestRoom_SasukePushShove.png`) clear of Station B's sparring ring (`StrikeDummy + (-220, 0, 0)`) so Step 4's parry sparks don't contaminate shot 06.
+- `docs/{DECISIONS,ROADMAP,DEVLOG}.md`: recorded Sasuke Push **Hayden-approved**, non-lethal live dismemberment + separable Meshy limbs + bloody stumps/pools, in-hand-only physical drops + Skyrim-style body looting, legacy dismemberment deletion, and Option A build order (A2 Enemy AI/3P Fab anims next → A3 Goblin slice + real Dismemberment/Drops).
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=84.8, Moved=129.0cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`; after the Step 5 camera-position tweak in `AshenWorldTests.cpp`, `.\tools\run_checks.ps1 -Render` → `[BUILD] PASS`, `PIE telemetry OK (FPS=84.9, Moved=128.3cm, Mutable=True)` & `PASS (6/6 render tests succeeded, 0 automation warnings/errors)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 693 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+- Visually checked `Saved/QA/CombatTestRoom/06_TestRoom_SasukePushShove.png` (clean knuckle-facing Sasuke open-palm push, zero sparks; faint fading `STEEL CLASH!` HUD banner is leftover UI fade from Step 4's clash 4 ticks earlier).
+
+Not checked:
+- Live interactive PIE check of unblocking Push/Kick & Heavy flesh hits (zero bogus sparks) and full-body ragdoll kills on Strike Dummy; Claude cold review on `a16/remove-legacy-dismemberment`.
+
+Known problems / still broken:
+- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass.
+
+Needs from Hayden:
+- Rule-5 sign-off on the flagged test commit (replacing `BodyTermAndRespawn` with `RagdollAndRespawn`) and go-ahead to begin **A2** (Enemy 3P Fab anims + StateTree AI + Combat Director).
+
+Next step:
+- Start **A2** (retarget AniBearlee/SoerGame 3P combat clips onto enemy rig + StateTree & Combat Director wiring).
+
+---
+
 ## 2026-12-08 — Gemini — Blade Trail Bisect/Fix, Reusable Per-Node CameraFeel, Meaty SFX & Floor Blood Clusters   (branch: a16/combat-polish-and-trail-bisect, commits: 98ae978..HEAD)
 
 Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render incl. frozen-frame blade trail pixel-delta gate + repo checks passed; visual & audio feel sign-off needs Hayden-approved in live PIE)
@@ -62,33 +91,3 @@ Needs from Hayden:
 
 Next step:
 - Hayden live PIE playtest in `L_CombatTestRoom` + OK on blade trail bisect.
-
----
-
-## 2026-12-07 — Gemini — Exouch 1P Sword, Motifect Kick, Fab VFX/SFX, S2 Sway Cut & Well-Lit Test Room   (branch: a15/fab-1p-and-testroom, commits: 1321587..HEAD)
-
-Status: Checked (build + 27/27 logic + 6/6 real DX12 PIE render + repo checks passed; Claude cold review #1–#11 addressed; visual sign-off needs Hayden-approved in live PIE)
-
-Changed:
-- `tools/ashen_paths.py`, `tools/ue5_retarget_exouch_1p.py`, `tools/blender/retarget_motifect_kick.py`, `tools/ue5_setup_fab_1p_vfx_sfx.py`, `tools/ue5_export_1p_swing_path.py`: added `ASHEN_FAB_VAULT` path helper; retargeted 12 Exouch UE5 clips onto `SK_Ashen_MetaHuman` (`A_John_1P_Exouch_*`) + synthesized Exouch-anchored `GuardIdle` (`err=0.0063 cm`) & Block-based `Push` (`+13.75 cm`); retargeted Motifect `front_kick.fbx` to left-leg teep `A_John_1P_Kick` (`peak_z=1.204 m`); migrated 6 randomized `cplomedia` combat `SoundCue`s, CGHOW `NS_Sparks08`, & Vefects `NS_Blood_Splat_Directional_01_Floor_Once` (`0` missing deps); batch-exported all 8 `FAshen1PSwingPath`s with Heavy hold parity.
-- `Source/AshenCombat/{Public,Private}/{WeaponDataAsset,AshenCharacter,AshenCombatComponent}.{h,cpp}`: wired per-node `AnimOverride1P`, all 8 Exouch clips & `SwingPath`s, 1P `BlockStart`/`BlockLoop`/`ParrySnap`/`BlockHit_01/02` (error-logged on missing asset, no silent 3P fallback, `IsLocalFirstPersonViewer()`-gated reacts), calibrated `FirstPersonArmsBaseOffsetCm=(-9,0,-163)`, implemented S2 passive-pivot zero-ease during `Active` sword swings (keeping hit-rattle & bash punch), paired floor-traced Vefects blood splat with mid-air spray, and added `AutoDeactivateSeconds` burst caps (with pooled asset check) on `NS_Sparks08`.
-- `Source/AshenCombat/{Public,Private}/{AshenTrainingDummy,AshenTestRoomGameMode,AshenEnemyCharacter,AshenGameMode,AshenAIController}.{h,cpp}`, `tools/ue5_build_combat_test_room.py`, `Content/Maps/L_CombatTestRoom.umap`: added well-lit locked-exposure (`1.0x`) `/Game/Maps/L_CombatTestRoom` with killable 3 s-respawn Strike Dummy (Station A), stationary proximity-gated 240 cm Parry/Block Sparring Dummy (Station B, `DuplicateObject` weapon timings), grounded Chaos crates (Station C), and multi-player `RestartPlayer`-bound `[G]` room reset (dummies filtered out of Gauntlet/AI aggro).
-- Flagged Rule-5 test commits (`ff72fff` + review follow-up): added fail-closed `AshenCombat.Combat.Fab1PAnimsSwayCutAndDummy` (proving non-zero airborne pivot offset eases near 0 during `Active`), `AshenPIE.CombatTestRoomShowcase`, and updated `tools/expected_tests.txt` (27) & `tools/expected_render_tests.txt` (6).
-- `docs/{DECISIONS,ASSET_SOURCES,ROADMAP,DEVLOG}.md`: recorded Hayden's 2026-12-07 calls and Motifect kick source entries.
-
-Checked (command → result):
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (27/27 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=79.3, Moved=140.2cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)` (`A15_PIE_CAPTURE`: `l1_live_sweep_align_max_deg=2.03 <= 6.0` [measured with Hayden-approved S2 active sway cut zeroing passive 1P pivot offsets during Active]; `COMBAT_TEST_ROOM_SHOWCASE`: `shots=6 missing=0`).
-- `python tools/check_repo.py` & `python tools/test_check_repo.py` → `[CHECK_REPO] OK - 684 game-path refs, 33 catalog refs, 82 python files, 33 listed tests, 103 doc links, 0 problems`; `9/9 planted violations caught`.
-- Visually inspected `Saved/QA/CombatTestRoom/01..06*.png` & `Saved/QA/A15PIE/14_Ext_Kick_StudioLit.png` (needs Hayden live PIE sign-off).
-
-Not checked:
-- Interactive live PIE feel (mouse combat, full L1–L3/H1–H3 combo cadence, Push/Push-Attack, timed parry sparks & cplomedia audio mix, Kick knockback, Station A death/3 s respawn, Station B 240 cm ring engage/disengage); `NM_Client` co-op replication of dummy states & combat hit VFX/reacts. Noticed, not touched: `03_TestRoom_H2_Stab.png` exposes the right `Arms1P` shoulder-cut rim slightly at deep stab extension (re-evaluate with Hayden in PIE).
-
-Known problems / still broken:
-- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted (dummies still use legacy 3P clips); `Arms1P` right shoulder-cut edge briefly visible on deep `H2` forward stab; all `ReceiveMeleeHit` cosmetic VFX (incl. floor blood splat) & `OnReceivedHit` 1P reacts still fire on server authority only (deferred to co-op cosmetic multicast pass in `docs/DECISIONS.md`); `MutableArms1PVerification` `arms1p_armored` occasionally captures Editor viewport size (`1526x862`) if unfocused (existing test, untouched).
-
-Needs from Hayden:
-- Live PIE playtest & sign-off in `/Game/Maps/L_CombatTestRoom` + Rule-5 review sign-off on flagged test commits + confirm Motifect `front_kick.fbx` Fab Standard EULA sharing terms before shipping to `main`.
-
-Next step:
-- Hayden live PIE review in `L_CombatTestRoom`; then retarget AniBearlee 3P sword set onto Rival/Enemy rig.

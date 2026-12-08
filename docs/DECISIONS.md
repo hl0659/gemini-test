@@ -37,7 +37,7 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 | Free off-hand | Loose fist near the chest in guard, out of frame during swings | It can't hang at the side in first person. |
 | Third-person camera | Not in Milestone A | Combat is always first person; an exploration-only 3P camera comes later. |
 
-- **One-handed Sword moveset (VT2 Kruber 1H Sword — Hayden, 2026-12-08):** 7-node branching flowchart stored on disk in `DA_Weapon_ArmingSword` using `FName` NodeIds: `L1` (diag R→L) → `L2` (diag L→R) → `L3` (single-target armor-piercing vertical overhead chop) → `L1`; `H1` ↔ `H2` (wide horizontal heavy sweeps R→L / L→R); mixups `L1→H2`, `L2→H1`, `H1→L2`, `H2→L3`; `Push` = Sasuke-style open-left-palm flat against the horizontal blade shoving forward (while `BlockLoop` stays right-hand-only with left hand out of frame); `PushAttack` = fast diagonal sweep chaining into `L3` or `H1`; `bUnblockable` reserved for spells.
+- **One-handed Sword moveset (VT2 Kruber 1H Sword — Hayden, 2026-12-08):** 7-node branching flowchart stored on disk in `DA_Weapon_ArmingSword` using `FName` NodeIds: `L1` (diag R→L) → `L2` (diag L→R) → `L3` (single-target armor-piercing vertical overhead chop) → `L1`; `H1` ↔ `H2` (wide horizontal heavy sweeps R→L / L→R); mixups `L1→H2`, `L2→H1`, `H1→L2`, `H2→L3`; `Push` = Sasuke-style open-left-palm flat against the horizontal blade shoving forward (**Hayden-approved 2026-12-08**; `BlockLoop` stays right-hand-only with left hand out of frame); `PushAttack` = fast diagonal sweep chaining into `L3` or `H1`; `bUnblockable` reserved for spells.
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
   **Kick (Q, replaces Shield Charge)** — left-leg teep front kick to belly/lower-sternum height (`1.18–1.34 m`, works
   with anything in the right hand), authored in **FK on the kicking leg** as knee-lift chamber (`0.18 s` windup, knee
@@ -87,8 +87,10 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     `FAshenDuelWaveConfig` when Phase 3 wiring lands (deleting legacy copies); audible/subtitled Rival callouts on;
     broken goblin pack = seeded 50/50 coin flip (flee permanently vs regroup with reinforcements); placeholder caps
     `K=2, H=1, S=1, gap=0.35 s, lease=3.0 s` approved as starting point.
-- **Dismemberment (2026-12-07):** True decapitation + arm/leg dismemberment on **all** enemies (including bare-headed
-  humanoids — never spawn phantom helmets); **explicit hit bones always win** over `AttackVector == Overhead`.
+- **Dismemberment & Death Drops (updated Hayden, 2026-12-08):**
+  - Legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, and the 6 `Content/Art/Meshes/Dismemberment/*` static meshes) is **deleted completely** — clean full-body ragdoll on death until A3.
+  - **Real Dismemberment (built in A3 on Option A roadmap order):** author Meshy/creature meshes with separable limb geometry + clean bloody stumps; both the severed limb and the body stump bleed and produce a big blood pool; **enemies can survive a limb dismemberment** (triggered by high Strength, guard-broken enemies, big heavy attacks, etc. — and sometimes on lethal hits, though not unconditionally on every death); explicit hit bones always win over `AttackVector == Overhead`; never spawn phantom helmets.
+  - **Physical World Drops vs. Body Looting (Hayden, 2026-12-08):** **only what is in hand drops physically** into the world as a physics pickup; all other equipped gear/items are **looted off the body, Skyrim-style**.
 - **Dungeon mission graph (2026-12-07):** Seed **both** hard-gating progression lever-gates and optional return-shortcut
   lever-gates; named per-lock keys (`key_1` → `lock_1`) for now.
 - **A1.5 1P animation & visual harness calls (2026-12-07):** `LightSlash_L1` needs cock-back/brace anticipation and a

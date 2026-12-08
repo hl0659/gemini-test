@@ -1294,7 +1294,8 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 		if (bIsGuardBreakMove)
 		{
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, true, false, 1.0f, FinalDamage, bLethal));
+			// Unblocking Push/Kick hit: play crisp GuardPush impact thud without guard-break spark shower (guard-break sparks only fire when actually shattering a block or posture!).
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, false, bJustBrokePosture, 1.0f, FinalDamage, bLethal));
 		}
 		else if (bJustBrokePosture)
 		{
