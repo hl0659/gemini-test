@@ -217,24 +217,24 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	};
 
 	EnemyWeapon->SlashRightProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.50f, 0.58f, 0.20f, 0.42f, 140.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
 	EnemyWeapon->SlashRightProfile.BaseDamage = 24.f;
 	EnemyWeapon->SlashRightProfile.PostureDamage = 26.f;
 	EnemyWeapon->SlashRightProfile.ReachCm = 175.f;
 	EnemyWeapon->SlashRightProfile.SweepRadiusCm = 28.f;
 
 	EnemyWeapon->SlashLeftProfile = EnemyWeapon->SlashRightProfile;
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.50f, 0.58f, 0.20f, 0.42f, 140.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
 
 	EnemyWeapon->ThrustProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.54f, 0.52f, 0.20f, 0.38f, 210.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.48f, 0.52f, 0.20f, 0.38f, 210.f);
 	EnemyWeapon->ThrustProfile.BaseDamage = 22.f;
 	EnemyWeapon->ThrustProfile.PostureDamage = 22.f;
 	EnemyWeapon->ThrustProfile.ReachCm = 195.f;
 	EnemyWeapon->ThrustProfile.SweepRadiusCm = 22.f;
 
 	EnemyWeapon->OverheadProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.66f, 0.72f, 0.22f, 0.46f, 170.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.58f, 0.72f, 0.22f, 0.46f, 170.f);
 	EnemyWeapon->OverheadProfile.BaseDamage = 36.f;
 	EnemyWeapon->OverheadProfile.PostureDamage = 44.f;
 	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
@@ -310,9 +310,9 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(Montage));
 		}
 	};
-	// Map SlashLeft -> HeavySlash (0.338s windup -> ~0.68x natural speed; avoids 0.18s combo-hit slow-mo) and Thrust -> AM_Enemy3P_Thrust
-	// (backed by upright Soer LungeForward, 0.640s windup -> ~1.0x natural speed, zero overrun). AM_Enemy3P_SlashLeft (combo follow-up)
-	// and AM_Enemy3P_DashAttack (3.2m crouched gap-closer) stay loaded for Branch 2 StateTree archetype variety.
+	// Map SlashLeft -> HeavySlash (0.338s windup -> ~0.73x natural speed; avoids 0.18s combo-hit slow-mo) and Thrust -> AM_Enemy3P_Thrust
+	// (upright root-motion AniBearlee StraightCut lunge, 0.437s windup -> ~0.91x natural speed, Windup MotionWarping closes up to 220 cm).
+	// AM_Enemy3P_SlashLeft (combo follow-up) and AM_Enemy3P_DashAttack (3.2m gap-closer) stay loaded for Branch 2 StateTree variety.
 	CacheAttackTimings(EAshenAttackVector::SlashRight, MontageSlashRight);
 	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
 	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
@@ -1391,8 +1391,14 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			ActiveMontageVector = EAshenAttackVector::None;
 			EmberCastRemaining = 0.f;
 			if (PyroCastLight) { PyroCastLight->SetIntensity(0.f); PyroCastLight->SetVisibility(false); }
-			if (CombatComponent->IsPostureBroken())
+			if (CombatComponent->IsParriedStagger())
 			{
+				// Timed Parry deflects the sword arm wide open while keeping the enemy standing upright for a Riposte.
+				EnemyAnim->PlayEnemyMontage(MontageHitRight ? MontageHitRight : MontageHitFront, 0.72f, 0.f);
+			}
+			else if (CombatComponent->IsKneelingPostureBreak())
+			{
+				// True posture / guard break drops the enemy to one knee into Groggy_Loop.
 				EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
 			}
 		}

@@ -67,6 +67,7 @@ KNIGHT_CLIPS = [
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_01",            "A_Enemy3P_SlashRight",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_02",            "A_Enemy3P_SlashLeft",    True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_03",            "A_Enemy3P_Overhead",     True),
+    (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_StraightCut",         "A_Enemy3P_Thrust",       True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_05",            "A_Enemy3P_HeavySlash",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_DashAttack",          "A_Enemy3P_DashAttack",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_Smash",               "A_Enemy3P_HeavySmash",   False),
@@ -94,6 +95,7 @@ ATTACK_NAMES = {
     "A_Enemy3P_SlashRight",
     "A_Enemy3P_SlashLeft",
     "A_Enemy3P_Overhead",
+    "A_Enemy3P_Thrust",
     "A_Enemy3P_HeavySlash",
     "A_Enemy3P_DashAttack",
     "A_Enemy3P_HeavySmash",
@@ -385,12 +387,12 @@ def main() -> None:
     # Emit Config/Animation/Enemy3P_MontageTimings.json as sole timing source consumed by AshenEnemyAnimBuilder
     montages_cfg = []
     attack_order = [
-        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight",       0.12, 0.18),
-        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",        0.12, 0.18),
-        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",         0.14, 0.20),
-        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Soer_LungeForward", 0.14, 0.20),
-        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash",       0.14, 0.20),
-        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack",       0.14, 0.20),
+        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight", 0.12, 0.18),
+        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",  0.12, 0.18),
+        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",   0.14, 0.20),
+        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Thrust",     0.14, 0.20),
+        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash", 0.14, 0.20),
+        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack", 0.14, 0.20),
     ]
     for mname, cname, bin_s, bout_s in attack_order:
         r = report[cname]

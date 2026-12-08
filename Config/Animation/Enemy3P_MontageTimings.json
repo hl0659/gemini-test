@@ -37,12 +37,12 @@
     },
     {
       "name": "AM_Enemy3P_Thrust",
-      "clip": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Soer_LungeForward",
+      "clip": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Thrust",
       "is_attack": true,
       "motion_warp_windup": true,
-      "windup_end_s": 0.64,
-      "active_end_s": 0.78,
-      "recovery_end_s": 1.28,
+      "windup_end_s": 0.437,
+      "active_end_s": 0.586,
+      "recovery_end_s": 1.086,
       "blend_in_s": 0.14,
       "blend_out_s": 0.2
     },

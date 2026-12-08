@@ -37,7 +37,8 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		{
 			CombatPhase = Combat->GetPhase();
 			bIsBlocking = Combat->IsBlocking();
-			bIsPostureBroken = Combat->IsPostureBroken();
+			// Only drop into kneeling Groggy loop on true posture/guard break (Timed Parry recoils standing up).
+			bIsPostureBroken = Combat->IsKneelingPostureBreak();
 		}
 		else
 		{

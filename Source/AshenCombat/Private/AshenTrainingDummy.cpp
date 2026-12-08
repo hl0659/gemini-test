@@ -84,6 +84,8 @@ void AAshenTrainingDummy::ConfigureDummyStatsAndProfile()
 				W->SlashLeftProfile.PostureDamage = 18.f;
 				W->SlashRightProfile.BaseDamage = 14.f;
 				W->SlashRightProfile.PostureDamage = 18.f;
+				W->ThrustProfile.BaseDamage = 14.f;
+				W->ThrustProfile.PostureDamage = 18.f;
 				W->OverheadProfile.BaseDamage = 20.f;
 				W->OverheadProfile.PostureDamage = 26.f;
 				CombatComponent->EquippedWeapon = W;
@@ -204,12 +206,13 @@ void AAshenTrainingDummy::Tick(float DeltaTime)
 		SparSwingCooldown -= DeltaTime;
 		if (SparSwingCooldown <= 0.f)
 		{
-			static const EAshenAttackVector Pattern[3] = {
+			static const EAshenAttackVector Pattern[4] = {
 				EAshenAttackVector::SlashRight,
 				EAshenAttackVector::SlashLeft,
+				EAshenAttackVector::Thrust,
 				EAshenAttackVector::Overhead
 			};
-			const EAshenAttackVector NextVec = Pattern[SparPatternIndex % 3];
+			const EAshenAttackVector NextVec = Pattern[SparPatternIndex % 4];
 			SparPatternIndex++;
 			CombatComponent->RequestAttackVector(NextVec);
 			SparSwingCooldown = SparSwingIntervalSeconds;

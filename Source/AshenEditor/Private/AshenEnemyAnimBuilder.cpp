@@ -4,11 +4,14 @@
 
 #include "AnimGraphNode_BlendListByBool.h"
 #include "AnimGraphNode_BlendSpacePlayer.h"
+#include "AnimGraphNode_LayeredBoneBlend.h"
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_SequencePlayer.h"
 #include "AnimGraphNode_Slot.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
@@ -23,6 +26,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Factories/AnimBlueprintFactory.h"
 #include "Factories/AnimMontageFactory.h"
+#include "Factories/AnimSequenceFactory.h"
 #include "Factories/BlendSpaceFactoryNew.h"
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -39,10 +43,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAnimBuilder, Log, All);
 
 namespace AshenEnemyAnimBuilderInternal
 {
-	static constexpr const TCHAR* BaseDir      = TEXT("/Game/Art/Animations/Enemy3P");
-	static constexpr const TCHAR* MontageDir   = TEXT("/Game/Art/Animations/Enemy3P/Montages");
-	static constexpr const TCHAR* SkelPath     = TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman");
-	static constexpr const TCHAR* BodyMeshPath = TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body");
+	static constexpr const TCHAR* BaseDir         = TEXT("/Game/Art/Animations/Enemy3P");
+	static constexpr const TCHAR* MontageDir      = TEXT("/Game/Art/Animations/Enemy3P/Montages");
+	static constexpr const TCHAR* SkelPath        = TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman");
+	static constexpr const TCHAR* BodyMeshPath    = TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body");
+	static constexpr const TCHAR* SwordGripPath   = TEXT("/Game/Art/Animations/JohnAshenSpire/HandPoses/A_John_Grip_ArmingSword");
+	static constexpr const TCHAR* OffhandReadyPath= TEXT("/Game/Art/Animations/JohnAshenSpire/HandPoses/A_John_Hand_OffhandReady");
 
 	bool SaveAssetPackage(UObject* Asset)
 	{
@@ -453,11 +459,153 @@ namespace AshenEnemyAnimBuilderInternal
 		return Node;
 	}
 
-	UAnimBlueprint* BuildEnemyAnimBlueprint(USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS)
+	/**
+	 * Builds a deterministic 1-frame dual-hand MetaHuman pose (A_Enemy3P_HandPose_Combat):
+	 *  - Right hand descendants (hand_r children): Hayden-approved A_John_Grip_ArmingSword local rotations + RefSkeleton translations.
+	 *  - Left hand descendants (hand_l children): mirrored A_John_Hand_OffhandReady (_r -> _l) local rotations + RefSkeleton translations.
+	 * Layered after DefaultSlot in ABP_Ashen_Enemy3P so IK-retargeted finger twists from Fab clips never deform MetaHuman hands.
+	 */
+	UAnimSequence* BuildCombatHandPoseSequence(USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	{
+		UAnimSequence* SwordGripSeq = LoadClip(SwordGripPath);
+		UAnimSequence* OffhandSeq   = LoadClip(OffhandReadyPath);
+		if (!SwordGripSeq || !OffhandSeq || !Skel || !PreviewMesh)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing hand pose source(s): %s or %s"), SwordGripPath, OffhandReadyPath);
+			return nullptr;
+		}
+		const IAnimationDataModel* SwordModel   = SwordGripSeq->GetDataModel();
+		const IAnimationDataModel* OffhandModel = OffhandSeq->GetDataModel();
+		if (!SwordModel || !OffhandModel)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Hand pose source AnimSequence has null DataModel"));
+			return nullptr;
+		}
+
+		const FString PkgPath = FString::Printf(TEXT("%s/A_Enemy3P_HandPose_Combat"), BaseDir);
+		const FString ObjPath = FString::Printf(TEXT("%s.A_Enemy3P_HandPose_Combat"), *PkgPath);
+		UAnimSequence* HandSeq = LoadObject<UAnimSequence>(nullptr, *ObjPath);
+		if (!HandSeq)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
+			UAnimSequenceFactory* Factory = NewObject<UAnimSequenceFactory>();
+			Factory->TargetSkeleton = Skel;
+			Factory->PreviewSkeletalMesh = PreviewMesh;
+			HandSeq = Cast<UAnimSequence>(Factory->FactoryCreateNew(
+				UAnimSequence::StaticClass(), Pkg, TEXT("A_Enemy3P_HandPose_Combat"),
+				RF_Public | RF_Standalone, nullptr, GWarn));
+			if (HandSeq)
+			{
+				FAssetRegistryModule::AssetCreated(HandSeq);
+			}
+		}
+		if (!HandSeq)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating A_Enemy3P_HandPose_Combat"));
+			return nullptr;
+		}
+
+		HandSeq->Modify();
+		HandSeq->SetSkeleton(Skel);
+		HandSeq->SetPreviewMesh(PreviewMesh, false);
+		HandSeq->SetRetargetSourceAsset(PreviewMesh);
+		HandSeq->bEnableRootMotion = false;
+		HandSeq->bForceRootLock = true;
+
+		const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
+		const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
+		if (HandRIdx == INDEX_NONE || HandLIdx == INDEX_NONE)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing hand_r or hand_l on PreviewMesh RefSkeleton"));
+			return nullptr;
+		}
+
+		auto IsDescendantOf = [&](int32 BoneIdx, int32 AncestorIdx) -> bool
+		{
+			for (int32 P = RefSkel.GetParentIndex(BoneIdx), Guard = 0; P != INDEX_NONE && Guard < 16; P = RefSkel.GetParentIndex(P), ++Guard)
+			{
+				if (P == AncestorIdx)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		IAnimationDataController& Ctrl = HandSeq->GetController();
+		Ctrl.OpenBracket(FText::FromString(TEXT("Build Enemy3P Combat Hand Pose")), false);
+		Ctrl.InitializeModel();
+		Ctrl.ResetModel(false);
+		Ctrl.SetFrameRate(FFrameRate(30, 1), false);
+		Ctrl.SetNumberOfFrames(FFrameNumber(1), false);
+
+		int32 PosedRightCount = 0;
+		int32 PosedLeftCount = 0;
+		for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+		{
+			const FName BoneName = RefSkel.GetBoneName(BoneIdx);
+			const FTransform& RefTm = RefPose[BoneIdx];
+			FQuat OutRot = RefTm.GetRotation();
+			const FVector OutPos = RefTm.GetTranslation();
+			const FVector OutScale = FVector::OneVector;
+
+			if (IsDescendantOf(BoneIdx, HandRIdx))
+			{
+				if (SwordModel->IsValidBoneTrackName(BoneName))
+				{
+					OutRot = SwordModel->GetBoneTrackTransform(BoneName, FFrameNumber(0)).GetRotation().GetNormalized();
+					PosedRightCount++;
+				}
+			}
+			else if (IsDescendantOf(BoneIdx, HandLIdx))
+			{
+				// Mirror right-hand authored A_John_Hand_OffhandReady onto left hand bones (_l -> _r), matching UAshenAnimInstance
+				FString NameStr = BoneName.ToString();
+				if (NameStr.EndsWith(TEXT("_l")))
+				{
+					NameStr.LeftChopInline(2);
+					const FName MirrorSrcName(*(NameStr + TEXT("_r")));
+					if (OffhandModel->IsValidBoneTrackName(MirrorSrcName))
+					{
+						OutRot = OffhandModel->GetBoneTrackTransform(MirrorSrcName, FFrameNumber(0)).GetRotation().GetNormalized();
+						PosedLeftCount++;
+					}
+				}
+			}
+
+			Ctrl.AddBoneCurve(BoneName, false);
+			const TArray<FVector> PosKeys = { OutPos, OutPos };
+			const TArray<FQuat> RotKeys = { OutRot, OutRot };
+			const TArray<FVector> ScaleKeys = { OutScale, OutScale };
+			Ctrl.SetBoneTrackKeys(BoneName, PosKeys, RotKeys, ScaleKeys, false);
+		}
+
+		Ctrl.NotifyPopulated();
+		Ctrl.CloseBracket(false);
+		HandSeq->PostEditChange();
+
+		if (PosedRightCount < 15 || PosedLeftCount < 15)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Hand pose build incomplete: right=%d left=%d (expected >=15 each)"),
+				PosedRightCount, PosedLeftCount);
+			return nullptr;
+		}
+		if (!SaveAssetPackage(HandSeq))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_HANDPOSE_OK right=%d left=%d"), PosedRightCount, PosedLeftCount);
+		return HandSeq;
+	}
+
+	UAnimBlueprint* BuildEnemyAnimBlueprint(USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq)
 	{
 		UAnimSequence* GuardLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop"));
 		UAnimSequence* GroggyLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop"));
-		if (!LocoBS || !GuardLoop || !GroggyLoop)
+		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq)
 		{
 			return nullptr;
 		}
@@ -615,25 +763,82 @@ namespace AshenEnemyAnimBuilderInternal
 		FindPosePin(GroggyNode, EGPD_Output, 0)->MakeLinkTo(GroggyTruePin);
 		FindPosePin(BlockBlend, EGPD_Output, 0)->MakeLinkTo(GroggyFalsePin);
 
-		// 6. DefaultSlot Node -> OutputPose
+		// 6. DefaultSlot Node
 		FGraphNodeCreator<UAnimGraphNode_Slot> SlotCreator(*AnimGraph);
 		UAnimGraphNode_Slot* SlotNode = SlotCreator.CreateNode();
 		SlotNode->Node.SlotName = FName(TEXT("DefaultSlot"));
-		SlotNode->NodePosX = 520;
+		SlotNode->NodePosX = 480;
 		SlotNode->NodePosY = 0;
 		SlotCreator.Finalize();
 		SlotNode->ReconstructNode();
 
+		// 7. Combat Hand Pose Sequence Player (A_Enemy3P_HandPose_Combat: right SwordGrip + left OffhandReady)
+		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> HandPoseCreator(*AnimGraph);
+		UAnimGraphNode_SequencePlayer* HandPoseNode = HandPoseCreator.CreateNode();
+		HandPoseNode->SetAnimationAsset(HandPoseSeq);
+		HandPoseNode->NodePosX = 480;
+		HandPoseNode->NodePosY = 220;
+		HandPoseCreator.Finalize();
+		HandPoseNode->ReconstructNode();
+
+		// 8. LayeredBoneBlend (strictly finger/metacarpal children under hand_r & hand_l; wrists stay 100% animation-driven) -> OutputPose
+		FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> HandBlendCreator(*AnimGraph);
+		UAnimGraphNode_LayeredBoneBlend* HandBlend = HandBlendCreator.CreateNode();
+		HandBlend->NodePosX = 820;
+		HandBlend->NodePosY = 0;
+		HandBlendCreator.Finalize();
+
+		HandBlend->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
+		HandBlend->Node.bMeshSpaceRotationBlend = false;
+		HandBlend->Node.bMeshSpaceScaleBlend = false;
+		HandBlend->Node.bBlendRootMotionBasedOnRootBone = true;
+		HandBlend->Node.CurveBlendOption = ECurveBlendOption::UseBasePose;
+		HandBlend->Node.LayerSetup.SetNum(1);
+		HandBlend->Node.LayerSetup[0].BranchFilters.Reset();
+
+		const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
+		const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
+		const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
+		for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+		{
+			const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+			if (ParentIdx == HandRIdx || ParentIdx == HandLIdx)
+			{
+				FBranchFilter Filter;
+				Filter.BoneName = RefSkel.GetBoneName(BoneIdx);
+				Filter.BlendDepth = 0;
+				HandBlend->Node.LayerSetup[0].BranchFilters.Add(Filter);
+			}
+		}
+		if (HandBlend->Node.LayerSetup[0].BranchFilters.Num() < 10)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Expected >=10 hand child branch filters, got %d"),
+				HandBlend->Node.LayerSetup[0].BranchFilters.Num());
+			return nullptr;
+		}
+		HandBlend->Node.BlendWeights = { 1.0f };
+		HandBlend->Node.InvalidatePerBoneBlendWeights();
+		HandBlend->ReconstructNode();
+
+		RootNode->NodePosX = 1140;
+		RootNode->NodePosY = 0;
+
 		UEdGraphPin* SlotIn = FindPosePin(SlotNode, EGPD_Input, 0);
 		UEdGraphPin* SlotOut = FindPosePin(SlotNode, EGPD_Output, 0);
+		UEdGraphPin* HandBlendBaseIn = FindPosePin(HandBlend, EGPD_Input, 0);
+		UEdGraphPin* HandBlendLayerIn = FindPosePin(HandBlend, EGPD_Input, 1);
+		UEdGraphPin* HandBlendOut = FindPosePin(HandBlend, EGPD_Output, 0);
+		UEdGraphPin* HandPoseOut = FindPosePin(HandPoseNode, EGPD_Output, 0);
 		UEdGraphPin* RootIn = FindPosePin(RootNode, EGPD_Input, 0);
-		if (!SlotIn || !SlotOut || !RootIn)
+		if (!SlotIn || !SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandBlendOut || !HandPoseOut || !RootIn)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/Root pose pins"));
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/LayeredBoneBlend/Root pose pins"));
 			return nullptr;
 		}
 		FindPosePin(GroggyBlend, EGPD_Output, 0)->MakeLinkTo(SlotIn);
-		SlotOut->MakeLinkTo(RootIn);
+		SlotOut->MakeLinkTo(HandBlendBaseIn);
+		HandPoseOut->MakeLinkTo(HandBlendLayerIn);
+		HandBlendOut->MakeLinkTo(RootIn);
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBP);
 		FKismetEditorUtilities::CompileBlueprint(AnimBP, EBlueprintCompileOptions::SkipGarbageCollection);
@@ -687,7 +892,13 @@ bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
 		}
 	}
 
-	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprint(Skel, PreviewMesh, LocoBS);
+	UAnimSequence* HandPoseSeq = BuildCombatHandPoseSequence(Skel, PreviewMesh);
+	if (!HandPoseSeq)
+	{
+		return false;
+	}
+
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprint(Skel, PreviewMesh, LocoBS, HandPoseSeq);
 	if (!AnimBP)
 	{
 		return false;

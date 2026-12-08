@@ -94,6 +94,14 @@ struct ASHENCOMBAT_API FAshenReplicatedAttackState
 	/** Monotonic counter (1..255) incremented on every phase transition so repeated identical vectors replicate cleanly. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
 	uint8 SequenceId = 0;
+
+	/** True when Staggered phase represents a Riposte-vulnerable break (parry or posture break). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	bool bPostureBroken = false;
+
+	/** True when Staggered phase was caused by a Timed Parry (standing deflected recoil, NOT kneeling posture break). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	bool bParriedStagger = false;
 };
 
 /** Headless-checkable combat timing counters (Milestone A1 telemetry). Reset by ResetCombatState(). */
@@ -172,7 +180,7 @@ public:
 
 	// --- Bidirectional Combat Resolution ---
 	EAshenHitOutcome ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo);
-	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner);
+	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner, bool bFromParry = false);
 	void SetDead(bool bInDead);
 	void ResetCombatState();
 	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
@@ -213,6 +221,10 @@ public:
 	/** Computes STR-scaled knockdown force for KickProfile (docs/DECISIONS.md). */
 	float ComputeKickKnockdownForce() const;
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
+	/** True when staggered specifically by a Timed Parry (standing deflected stagger, not dropping to knees). */
+	bool IsParriedStagger() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsParriedStagger; }
+	/** True when posture-broken via guard/posture depletion (drops to knees into Groggy loop). */
+	bool IsKneelingPostureBreak() const { return IsPostureBroken() && !bIsParriedStagger; }
 	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
 	bool IsDead() const { return bIsDead; }
@@ -332,6 +344,7 @@ protected:
 	bool bIsHeavyAttack = false;
 	bool bInParryWindow = false;
 	bool bIsPostureBrokenStagger = false;
+	bool bIsParriedStagger = false;
 	bool bIsDead = false;
 
 	float PhaseElapsed = 0.f;
