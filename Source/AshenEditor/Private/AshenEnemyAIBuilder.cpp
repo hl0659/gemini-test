@@ -7,8 +7,16 @@
 #include "AshenEnemyStateTree.h"
 #include "AshenGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Builders/CubeBuilder.h"
+#include "Components/BrushComponent.h"
 #include "Components/StateTreeAIComponentSchema.h"
 #include "Engine/DataTable.h"
+#include "Engine/Polys.h"
+#include "EngineUtils.h"
+#include "Model.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "NavigationSystem.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "StateTree.h"
@@ -487,4 +495,92 @@ bool UAshenEnemyAIBuilder::BuildEnemyAIAssets()
 	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d barks=%d)"),
 		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0, bBarks ? 1 : 0);
 	return bAllOk;
+}
+
+bool UAshenEnemyAIBuilder::BuildAndVerifyNavMesh(UWorld* World, FVector CenterCm, FVector BoxSizeCm, const TArray<FVector>& VerifyPoints)
+{
+	if (!World)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL null World"));
+		return false;
+	}
+
+	// Remove any pre-existing NavMeshBoundsVolumes or stale RecastNavMesh actors so re-runs stay idempotent (zero duplicates).
+	TArray<AActor*> StaleNavActors;
+	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It) { StaleNavActors.Add(*It); }
+	for (TActorIterator<ARecastNavMesh> It(World); It; ++It) { StaleNavActors.Add(*It); }
+	for (AActor* A : StaleNavActors)
+	{
+		World->EditorDestroyActor(A, false);
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ANavMeshBoundsVolume* NavVol = World->SpawnActor<ANavMeshBoundsVolume>(ANavMeshBoundsVolume::StaticClass(), CenterCm, FRotator::ZeroRotator, Params);
+	if (!NavVol)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL failed to spawn ANavMeshBoundsVolume"));
+		return false;
+	}
+	NavVol->SetActorLabel(TEXT("TestRoom_NavMeshBounds"));
+
+	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(NavVol);
+	CubeBuilder->X = FMath::Max(100.f, BoxSizeCm.X);
+	CubeBuilder->Y = FMath::Max(100.f, BoxSizeCm.Y);
+	CubeBuilder->Z = FMath::Max(100.f, BoxSizeCm.Z);
+	NavVol->BrushType = Brush_Add;
+	NavVol->BrushBuilder = CubeBuilder;
+	NavVol->Brush = NewObject<UModel>(NavVol, NAME_None, RF_Transactional);
+	NavVol->Brush->Initialize(NavVol, true);
+	NavVol->Brush->Polys = NewObject<UPolys>(NavVol->Brush, NAME_None, RF_Transactional);
+	CubeBuilder->Build(World, NavVol);
+	if (UBrushComponent* BrushComp = NavVol->GetBrushComponent())
+	{
+		BrushComp->Brush = NavVol->Brush;
+		BrushComp->BuildSimpleBrushCollision();
+		BrushComp->UpdateBounds();
+	}
+	NavVol->PostEditChange();
+
+	const FBox NavBounds = NavVol->GetComponentsBoundingBox(true);
+	if (!NavBounds.IsValid || NavBounds.GetSize().X < BoxSizeCm.X * 0.5f || NavBounds.GetSize().Y < BoxSizeCm.Y * 0.5f)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL volume bounds invalid or undersized: %s"), *NavBounds.GetSize().ToString());
+		return false;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!NavSys)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL missing UNavigationSystemV1"));
+		return false;
+	}
+	// Commandlets start with a navigation build lock (flags 0x20); clear all build lock bits so RecastNavMesh actually builds and saves tiles.
+	NavSys->RemoveNavigationBuildLock(0xFF);
+	NavSys->InitializeForWorld(*World, FNavigationSystemRunMode::EditorMode);
+	NavSys->OnNavigationBoundsUpdated(NavVol);
+	NavSys->Build();
+
+	// Pump until async nav tiles finish (bounded so headless builds never hang)
+	for (int32 Step = 0; Step < 200 && NavSys->IsNavigationBuildInProgress(); ++Step)
+	{
+		NavSys->Tick(0.05f);
+	}
+
+	int32 PassedPts = 0;
+	for (const FVector& Pt : VerifyPoints)
+	{
+		FNavLocation Projected;
+		const bool bProjected = NavSys->ProjectPointToNavigation(Pt, Projected, FVector(150.f, 150.f, 250.f));
+		if (!bProjected)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL point %s failed ProjectPointToNavigation (no walkable NavMesh)"), *Pt.ToString());
+			return false;
+		}
+		PassedPts++;
+	}
+
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("NAVMESH_BUILD_OK bounds=%s verified_points=%d/%d"),
+		*NavBounds.GetSize().ToString(), PassedPts, VerifyPoints.Num());
+	return true;
 }

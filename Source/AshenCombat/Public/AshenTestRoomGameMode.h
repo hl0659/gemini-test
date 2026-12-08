@@ -64,7 +64,7 @@ public:
 
 protected:
 	void BindPlayerCharacter(AAshenCharacter* Knight);
-	void HandleTestRoomInputAction(EAshenDungeonInputAction Action);
+	void HandleTestRoomInputAction(EAshenDungeonInputAction Action, TWeakObjectPtr<AAshenCharacter> ActingKnight);
 	AAshenCharacter* FindPrimaryTestRoomPlayer() const;
 	AAshenEnemyCharacter* SpawnArenaEnemy(const TCHAR* ArchetypePath, const FVector& Loc, const FRotator& Rot, FName SquadId, const struct FAshenSquadConfig& SquadCfg, AAshenCharacter* TargetPlayer);
 

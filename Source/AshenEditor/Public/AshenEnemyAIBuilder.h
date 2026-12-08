@@ -30,4 +30,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
 	static bool BuildSquadBarksDataTable();
+
+	/** Spawns one clean BSP NavMeshBoundsVolume, builds navigation, and verifies every VerifyPoint projects onto NavMesh (fail-closed). */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
+	static bool BuildAndVerifyNavMesh(UWorld* World, FVector CenterCm, FVector BoxSizeCm, const TArray<FVector>& VerifyPoints);
 };

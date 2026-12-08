@@ -108,15 +108,18 @@ def main() -> None:
     if EAL.does_asset_exist(MAP_PATH):
         if not lvl_sub.load_level(MAP_PATH):
             raise RuntimeError(f"Failed loading existing level {MAP_PATH}")
-        keep_classes = (
-            unreal.WorldSettings,
-            unreal.DefaultPhysicsVolume,
-            unreal.Brush,
-        )
+        # Strictly preserve only true level built-ins by exact class name (never isinstance Brush, which skips PostProcessVolume & NavMeshBoundsVolume!)
+        keep_exact_class_names = {
+            "WorldSettings",
+            "DefaultPhysicsVolume",
+            "Brush",
+            "WorldDataLayers",
+            "WorldPartitionMiniMap",
+        }
         for act in list(actor_sub.get_all_level_actors()):
-            if act is None or isinstance(act, keep_classes):
+            if act is None:
                 continue
-            if act.get_class().get_name() in ("WorldSettings", "DefaultPhysicsVolume", "Brush", "WorldDataLayers", "WorldPartitionMiniMap"):
+            if act.get_class().get_name() in keep_exact_class_names:
                 continue
             actor_sub.destroy_actor(act)
     else:
@@ -313,32 +316,33 @@ def main() -> None:
         )
         crate.set_actor_label(f"StationC_ChaosCrate_{ci + 1}")
 
-    # 8. Full-room NavMeshBoundsVolume (200cm CubeBuilder x (12, 12, 2.5) = 24m x 24m x 5m; RuntimeGeneration=Dynamic in DefaultEngine.ini)
-    nav_vol = actor_sub.spawn_actor_from_class(
-        unreal.NavMeshBoundsVolume,
+    # 8. Fail-closed full-room BSP NavMeshBoundsVolume + real NavMesh build + ProjectPointToNavigation verification
+    verify_pts = [
+        unreal.Vector(0.0, 0.0, 50.0),
+        unreal.Vector(420.0, -460.0, 50.0),
+        unreal.Vector(420.0,  460.0, 50.0),
+        unreal.Vector(820.0, 0.0, 50.0),
+    ]
+    nav_ok = unreal.AshenEnemyAIBuilder.build_and_verify_nav_mesh(
+        world,
         unreal.Vector(0.0, 0.0, 120.0),
-        unreal.Rotator(0.0, 0.0, 0.0),
+        unreal.Vector(2350.0, 2350.0, 500.0),
+        verify_pts,
     )
-    if not nav_vol:
-        raise RuntimeError("Failed to spawn NavMeshBoundsVolume")
-    nav_vol.set_actor_label("TestRoom_NavMeshBounds")
-    nav_vol.set_actor_scale3d(unreal.Vector(12.0, 12.0, 2.5))
-    _, nav_extent = nav_vol.get_actor_bounds(False)
-    if nav_extent.x < 10.0:
-        builder = unreal.CubeBuilder()
-        builder.set_editor_property("x", 200.0)
-        builder.set_editor_property("y", 200.0)
-        builder.set_editor_property("z", 200.0)
-        nav_vol.set_editor_property("brush_builder", builder)
-    nav_sys = unreal.NavigationSystemV1.get_navigation_system(world)
-    if nav_sys:
-        nav_sys.on_navigation_bounds_updated(nav_vol)
-    unreal.log("TEST_ROOM_NAVMESH_BOUNDS_OK")
+    if not nav_ok:
+        raise RuntimeError("BuildAndVerifyNavMesh failed — L_CombatTestRoom lacks walkable NavMesh")
+
+    # Fail-closed singleton volume invariant (catches any duplicate PostProcessVolume or NavMeshBoundsVolume pileup)
+    all_actors = list(actor_sub.get_all_level_actors())
+    ppv_count = sum(1 for a in all_actors if a and a.get_class().get_name() == "PostProcessVolume")
+    nav_count = sum(1 for a in all_actors if a and a.get_class().get_name() == "NavMeshBoundsVolume")
+    if ppv_count != 1 or nav_count != 1:
+        raise RuntimeError(f"Duplicate/missing volumes in {MAP_PATH}: PostProcessVolume={ppv_count} (expected 1), NavMeshBoundsVolume={nav_count} (expected 1)")
 
     if not lvl_sub.save_current_level():
         raise RuntimeError(f"Failed saving {MAP_PATH}")
 
-    print(f"TEST_ROOM_BUILT_OK map={MAP_PATH}")
+    print(f"TEST_ROOM_BUILT_OK map={MAP_PATH} ppv={ppv_count} nav_vol={nav_count} nav_verified={len(verify_pts)}")
 
 
 if __name__ == "__main__":

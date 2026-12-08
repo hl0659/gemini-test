@@ -60,7 +60,7 @@ void AAshenTestRoomGameMode::BindPlayerCharacter(AAshenCharacter* Knight)
 		}
 	}
 	BoundKnights.Add(Knight);
-	Knight->OnDungeonInputAction.AddUObject(this, &AAshenTestRoomGameMode::HandleTestRoomInputAction);
+	Knight->OnDungeonInputAction.AddUObject(this, &AAshenTestRoomGameMode::HandleTestRoomInputAction, TWeakObjectPtr<AAshenCharacter>(Knight));
 }
 
 AAshenCharacter* AAshenTestRoomGameMode::FindPrimaryTestRoomPlayer() const
@@ -85,7 +85,7 @@ AAshenCharacter* AAshenTestRoomGameMode::FindPrimaryTestRoomPlayer() const
 	return nullptr;
 }
 
-void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction Action)
+void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction Action, TWeakObjectPtr<AAshenCharacter> ActingKnight)
 {
 	if (Action == EAshenDungeonInputAction::QuickReset)
 	{
@@ -101,7 +101,8 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 	}
 	else if (Action == EAshenDungeonInputAction::ShrineInteract)
 	{
-		if (const AAshenCharacter* Knight = FindPrimaryTestRoomPlayer())
+		const AAshenCharacter* Knight = ActingKnight.IsValid() ? ActingKnight.Get() : FindPrimaryTestRoomPlayer();
+		if (Knight)
 		{
 			const FVector Loc = Knight->GetActorLocation();
 			const float DistD = FVector::Dist2D(Loc, StationDPadLocation);

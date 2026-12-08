@@ -1360,7 +1360,9 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		case EAshenAttackVector::SlashLeft:  Anim = AnimSlashLeft; break;
 		case EAshenAttackVector::Thrust:     Anim = AnimThrust; break;
 		case EAshenAttackVector::Overhead:   Anim = AnimOverhead; break;
-		case EAshenAttackVector::DashAttack: Anim = AnimThrust; break;
+		case EAshenAttackVector::DashAttack:
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: DashAttack requested on legacy non-AnimBP monster '%s' (no DashAttack sequence; no silent fallback)."), *GetName());
+			break;
 		default: break;
 		}
 		if (Anim && CombatComponent->GetEquippedWeapon())
