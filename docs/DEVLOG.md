@@ -6,7 +6,7 @@
 
 ## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 1: Floor 1 Nocturnal Goblin Asset, Jaw Rig, Weapons, Anims & Test Room Preview   (branch: a3/goblin-asset-and-anims, commits: 510a1bb..HEAD)
 
-Status: Checked (visual & mocap-vs-retarget sign-off awaiting Hayden in live PIE)
+Status: Hayden-approved (live PIE sign-off 2026-12-08 + Rule-5 commits `bcfe3d7`/`2879bb4`/`2ca54bd` & Goblin audit thresholds approved; merged to `main`; animation variety & pack AI behavior calls logged in `docs/DECISIONS.md` for Branch 3)
 
 Changed:
 - `docs/{DECISIONS,ART_DIRECTION,ASSET_SOURCES}.md`, `docs/concept/concept_goblin_v1.jpg`: recorded nocturnal Floor 1 Goblin identity (~140–150 cm Skaven hunch, Concept C), Meshy `image_to_3d` ledger (`35 cr`), Rodin Hyper3D staff note, and all rebuild sources.
@@ -27,10 +27,10 @@ Known problems / still broken:
 - No goblin vocal SFX yet (planned for Branch 3); if Hayden dislikes the Attempt #2 vault-retarget feel in live PIE, pivot to Hayden's goblin mocap per Rule 3 two-attempt cap.
 
 Needs from Hayden:
-- Live PIE sign-off in `L_CombatTestRoom` (`[B]`) on Goblin look-dev, closed-scowl/animated jaw, cleaver alignment, and Attempt #2 animations (keep vs pivot to mocap); Rule-5 sign-off on test commit `bcfe3d7` + review fix & Goblin audit thresholds.
+- Nothing — Branch 1 signed off and merged to `main`.
 
 Next step:
-- After Hayden PIE sign-off on Branch 1, merge to `main` and begin Branch 2 (`a3/live-dismemberment-and-drops`).
+- Branch 2 (`a3/live-dismemberment-and-drops`): `Config/Gore/Goblin.json` plane-cut gibs/stumps, survivable limb loss, physical in-hand weapon drops, Skyrim-style body looting.
 
 ---
 
