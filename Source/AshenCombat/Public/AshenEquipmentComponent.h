@@ -74,6 +74,9 @@ public:
 	/** Initializes equipment visuals bound to the owning character's canonical MetaHuman body mesh (and optional Split-Rig Arms1P mesh). */
 	void InitializeForBodyMesh(USkeletalMeshComponent* InBodyMesh, const FAshenEquipmentLoadout& InitialLoadout, USkeletalMeshComponent* InArms1PMesh = nullptr);
 
+	/** Detaches Mutable CustomizableSkeletalComponents and hides/clears all human armor/scabbard attachments (used when switching an enemy to a non-MetaHuman monster mesh). */
+	void TeardownEquipment();
+
 	/** Registers (or updates) an optional camera-attached Split-Rig Arms1P mesh to mirror Chest/Hands/Shoulders from the shared Mutable instance. */
 	void RegisterFirstPersonArmsMesh(USkeletalMeshComponent* InArms1PMesh);
 

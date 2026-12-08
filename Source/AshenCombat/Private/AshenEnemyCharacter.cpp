@@ -140,7 +140,11 @@ void AAshenEnemyCharacter::BeginPlay()
 		AttributeSet->SetDexterity(10.f);
 	}
 
-	LoadEnemyAssets();
+	const bool bHasVisualProfile = (ActiveArchetype && !ActiveArchetype->VisualProfile.IsNull()) || EnemyRole == EAshenEnemyRole::Goblin;
+	if (!bHasVisualProfile)
+	{
+		LoadEnemyAssets();
+	}
 	SetupEnemyWeaponProfiles();
 
 	if (CombatComponent)
@@ -303,6 +307,11 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 {
 	bUseEnemyAnimBP = false;
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
 	ActiveVisualProfile = nullptr;
 	ProfileAttackMontages.Reset();
 	AttackMontageTimings.Reset();
@@ -469,6 +478,11 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile)
 {
 	bUseEnemyAnimBP = false;
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
 	ActiveVisualProfile = nullptr;
 	ProfileAttackMontages.Reset();
 	AttackMontageTimings.Reset();
@@ -493,6 +507,13 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing SkeletalMesh ('%s') or AnimClass ('%s') on '%s' (no silent fallback)."),
 			*Profile->SkeletalMesh.ToString(), *Profile->AnimBlueprintClass.ToString(), *GetNameSafe(Profile));
 		return false;
+	}
+
+	// Tear down any Rival Climber Mutable / modular armor / hip scabbard bindings so Mutable async updates
+	// can NEVER overwrite this creature's SkeletalMeshAsset with headless MHC_JohnAshenSpire_Body!
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
 	}
 
 	// Hide MetaHuman-specific child visuals (non-MetaHuman single-mesh creatures)
@@ -573,7 +594,12 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	}
 	if (!bAllMontagesLoaded || ProfileAttackMontages.Num() == 0)
 	{
-		ActiveVisualProfile = nullptr;
+		if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
 		bUseEnemyAnimBP = false;
 		return false;
 	}
@@ -657,7 +683,12 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 	auto HandleProfileLoadFailure = [&](const TCHAR* Reason)
 	{
 		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadRoleVisualAssets: %s — clearing mesh/anim instead of falling back to MetaHuman."), Reason);
-		ActiveVisualProfile = nullptr;
+		if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
 		ProfileAttackMontages.Reset();
 		AttackMontageTimings.Reset();
 		bUseEnemyAnimBP = false;
@@ -693,6 +724,11 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			HandleProfileLoadFailure(TEXT("default Goblin VisualProfile failed to load"));
 		}
 		return;
+	}
+
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
 	}
 
 	ActiveVisualProfile = nullptr;

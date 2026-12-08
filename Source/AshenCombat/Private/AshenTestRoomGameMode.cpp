@@ -157,14 +157,20 @@ AAshenEnemyCharacter* AAshenTestRoomGameMode::SpawnArenaEnemy(
 		return nullptr;
 	}
 
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), Loc, Rot, Params);
+	const FTransform SpawnTM(Rot, Loc);
+	AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(),
+		SpawnTM,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 	if (!Enemy)
 	{
 		return nullptr;
 	}
+	// Apply archetype BEFORE BeginPlay so VisualProfile creatures (e.g. Goblin) never touch MetaHuman/Mutable!
 	Enemy->ApplyArchetype(Arch, 0);
+	Enemy->FinishSpawning(SpawnTM);
 	if (AAshenAIController* AI = Cast<AAshenAIController>(Enemy->GetController()))
 	{
 		AI->SetRequireLineOfSightToAggro(false);

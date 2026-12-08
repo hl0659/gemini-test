@@ -88,6 +88,49 @@ void UAshenEquipmentComponent::RegisterFirstPersonArmsMesh(USkeletalMeshComponen
 	}
 }
 
+void UAshenEquipmentComponent::TeardownEquipment()
+{
+	if (MutableSkeletalComp)
+	{
+		MutableSkeletalComp->SetCustomizableObjectInstance(nullptr);
+		MutableSkeletalComp->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+		MutableSkeletalComp->DestroyComponent();
+		MutableSkeletalComp = nullptr;
+	}
+	TeardownArms1PBindings();
+	MutableInstance = nullptr;
+	MutableObjectAsset = nullptr;
+	BodyMeshRef.Reset();
+	Arms1PMeshRef.Reset();
+	LastObservedBodyMesh.Reset();
+	LastObservedArms1PMesh.Reset();
+	bMutableActive = false;
+	bInitialized = false;
+
+	USkeletalMeshComponent* FallbackSlots[] = {
+		FallbackChestComp.Get(), FallbackPantsComp.Get(), FallbackBootsComp.Get(),
+		FallbackGlovesComp.Get(), FallbackBeltComp.Get(), FallbackShouldersComp.Get(),
+		CloakMeshComp.Get()
+	};
+	for (USkeletalMeshComponent* SlotComp : FallbackSlots)
+	{
+		if (SlotComp)
+		{
+			SlotComp->SetLeaderPoseComponent(nullptr);
+			SlotComp->SetSkeletalMeshAsset(nullptr);
+			SlotComp->SetVisibility(false);
+		}
+	}
+	if (HipScabbardComp)
+	{
+		HipScabbardComp->SetVisibility(false);
+	}
+	if (SheathedSwordComp)
+	{
+		SheathedSwordComp->SetVisibility(false);
+	}
+}
+
 void UAshenEquipmentComponent::TeardownArms1PBindings()
 {
 	if (MutableArms1PComp)
