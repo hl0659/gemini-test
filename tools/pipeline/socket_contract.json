@@ -1,5 +1,5 @@
 {
-  "$schema_note": "Canonical UE 5.9 coordinate, pivot, scale, Grip Archetype, and Single-Source-of-Truth socket contract for Ashen Spire. 1 UU = 1 cm. Apply via tools/ue5_apply_socket_contract.py ONLY — never hardcode conflicting socket transforms in other scripts.",
+  "$schema_note": "Canonical UE 5.9 coordinate, pivot, scale, Grip Archetype, and Single-Source-of-Truth socket contract for Ashen Spire. 1 UU = 1 cm. Apply via tools/ue5_apply_socket_contract.py ONLY \u2014 never hardcode conflicting socket transforms in other scripts.",
   "version": 2,
   "units": "cm",
   "ue_axes": {
@@ -20,8 +20,8 @@
     },
     "seam_planes_m": {
       "collar_min_z": 1.545,
-      "waist_belt_z": 1.020,
-      "wrist_proximal_offset_m": 0.090,
+      "waist_belt_z": 1.02,
+      "wrist_proximal_offset_m": 0.09,
       "calf_boot_top_z": 0.395
     }
   },
@@ -29,62 +29,381 @@
     "weapon_r_socket": {
       "archetype": "1H_Primary",
       "bone": "hand_r",
-      "location_cm": [-6.307, 3.658, -1.991],
-      "axis_x": [-0.9839, -0.014, -0.1783],
-      "axis_y": [0.0453, -0.984, -0.1726],
-      "axis_z": [-0.173, -0.1779, 0.9687],
-      "scale": [1.0, 1.0, 1.0],
+      "location_cm": [
+        -6.307,
+        3.658,
+        -1.991
+      ],
+      "axis_x": [
+        -0.9839,
+        -0.014,
+        -0.1783
+      ],
+      "axis_y": [
+        0.0453,
+        -0.984,
+        -0.1726
+      ],
+      "axis_z": [
+        -0.173,
+        -0.1779,
+        0.9687
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
       "notes": "Arming sword grip, Hayden-approved in Blender 2026-12-06 (pose step6_four_fingers_pressed). From weapon_matrix_in_hand_space in tools/blender/grip_reference_poses.json; Blender armature -> UE component space flips Y."
     },
     "shield_l_socket": {
       "archetype": "Strapped_Forearm_Shield",
       "bone": "lowerarm_l",
-      "location_cm": [35.0, -1.0, -1.7],
-      "axis_x": [1.0, 0.0, 0.0],
-      "axis_y": [0.0, 0.0, -1.0],
-      "axis_z": [0.0, 1.0, 0.0],
-      "scale": [1.0, 1.0, 1.0],
+      "location_cm": [
+        35.0,
+        -1.0,
+        -1.7
+      ],
+      "axis_x": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "axis_y": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "axis_z": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
       "notes": "Parented to lowerarm_l so forearm strap never decouples when wrist moves. Origin (0,0,0) = central iron handle centered inside curled left fist (+35.4cm); Z=+2.2cm clears forearm/glove cuff completely from shield front face."
     },
     "shield_hand_l_socket": {
       "archetype": "Center_Grip_Shield",
       "bone": "hand_l",
-      "location_cm": [8.5, 0.3, -1.7],
-      "axis_x": [1.0, 0.0, 0.0],
-      "axis_y": [0.0, 0.0, -1.0],
-      "axis_z": [0.0, 1.0, 0.0],
-      "scale": [1.0, 1.0, 1.0],
+      "location_cm": [
+        8.5,
+        0.3,
+        -1.7
+      ],
+      "axis_x": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "axis_y": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "axis_z": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
       "notes": "Parented to hand_l so left hand fingers stay locked on the shield handle without lowerarm_l vs hand_l fighting."
     },
     "scabbard_hip_l": {
       "archetype": "Hip_Belt_Scabbard",
       "bone": "pelvis",
-      "location_cm": [-4.2, -13.0, -24.8],
-      "axis_x": [0.664, -0.748, 0.0],
-      "axis_y": [0.075, 0.066, 0.995],
-      "axis_z": [0.744, 0.661, -0.100],
-      "scale": [1.0, 1.0, 1.0],
+      "location_cm": [
+        -4.2,
+        -13.0,
+        -24.8
+      ],
+      "axis_x": [
+        0.664,
+        -0.748,
+        0.0
+      ],
+      "axis_y": [
+        0.075,
+        0.066,
+        0.995
+      ],
+      "axis_z": [
+        0.744,
+        0.661,
+        -0.1
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
       "notes": "Hugs outer-left waist belt cleanly outside Gambeson skirt hem; +X rings & leather frog straps rise UPWARD (+pelvis.X) to waist belt; chape sweeps backward-and-slightly-outward cleanly clear of both skirt hem and hanging left hand."
     }
   },
+  "sk_ashen_goblin_sockets": {
+    "body_mesh_asset": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+    "sockets": {
+      "weapon_r_socket": {
+        "archetype": "1H_Primary",
+        "bone": "hand_r",
+        "location_cm": [
+          0.174,
+          -13.049,
+          1.776
+        ],
+        "axis_x": [
+          -0.6353,
+          -0.7721,
+          -0.0121
+        ],
+        "axis_y": [
+          -0.004,
+          0.0189,
+          -0.9998
+        ],
+        "axis_z": [
+          0.7722,
+          -0.6352,
+          -0.0151
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "notes": "Floor 1 Goblin cleaver/shiv right-hand grip calibrated & verified directly in UE 5.9 hand_r space (+Z pinky->index with 15deg saber cant, +X cutting edge out of knuckles)."
+      }
+    }
+  },
   "rpg_accessory_sockets": {
-    "scabbard_back":  { "bone": "spine_04",          "location_cm": [-14.0,  0.0,  8.0], "rotation_pyr": [0.0,   0.0, -38.0] },
-    "shield_back":    { "bone": "spine_04",          "location_cm": [-16.0,  0.0,  4.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_thumb_l":   { "bone": "thumb_02_l",        "location_cm": [  0.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_index_l":   { "bone": "index_01_l",        "location_cm": [  1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_middle_l":  { "bone": "middle_01_l",       "location_cm": [  1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_ring_l":    { "bone": "ring_01_l",         "location_cm": [  1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_pinky_l":   { "bone": "pinky_01_l",        "location_cm": [  1.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_thumb_r":   { "bone": "thumb_02_r",        "location_cm": [  0.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_index_r":   { "bone": "index_01_r",        "location_cm": [ -1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_middle_r":  { "bone": "middle_01_r",       "location_cm": [ -1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_ring_r":    { "bone": "ring_01_r",         "location_cm": [ -1.2,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "ring_pinky_r":   { "bone": "pinky_01_r",        "location_cm": [ -1.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "bracelet_l":     { "bone": "lowerarm_twist_02_l", "location_cm": [0.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "bracelet_r":     { "bone": "lowerarm_twist_02_r", "location_cm": [0.0,  0.0,  0.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "earring_l":      { "bone": "head",              "location_cm": [  0.0,  8.2,  2.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "earring_r":      { "bone": "head",              "location_cm": [  0.0, -8.2,  2.0], "rotation_pyr": [0.0,   0.0,   0.0] },
-    "amulet_socket":  { "bone": "spine_05",          "location_cm": [ 11.0,  0.0,  2.0], "rotation_pyr": [0.0,   0.0,   0.0] }
+    "scabbard_back": {
+      "bone": "spine_04",
+      "location_cm": [
+        -14.0,
+        0.0,
+        8.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        -38.0
+      ]
+    },
+    "shield_back": {
+      "bone": "spine_04",
+      "location_cm": [
+        -16.0,
+        0.0,
+        4.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_thumb_l": {
+      "bone": "thumb_02_l",
+      "location_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_index_l": {
+      "bone": "index_01_l",
+      "location_cm": [
+        1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_middle_l": {
+      "bone": "middle_01_l",
+      "location_cm": [
+        1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_ring_l": {
+      "bone": "ring_01_l",
+      "location_cm": [
+        1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_pinky_l": {
+      "bone": "pinky_01_l",
+      "location_cm": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_thumb_r": {
+      "bone": "thumb_02_r",
+      "location_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_index_r": {
+      "bone": "index_01_r",
+      "location_cm": [
+        -1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_middle_r": {
+      "bone": "middle_01_r",
+      "location_cm": [
+        -1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_ring_r": {
+      "bone": "ring_01_r",
+      "location_cm": [
+        -1.2,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "ring_pinky_r": {
+      "bone": "pinky_01_r",
+      "location_cm": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "bracelet_l": {
+      "bone": "lowerarm_twist_02_l",
+      "location_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "bracelet_r": {
+      "bone": "lowerarm_twist_02_r",
+      "location_cm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "earring_l": {
+      "bone": "head",
+      "location_cm": [
+        0.0,
+        8.2,
+        2.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "earring_r": {
+      "bone": "head",
+      "location_cm": [
+        0.0,
+        -8.2,
+        2.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "amulet_socket": {
+      "bone": "spine_05",
+      "location_cm": [
+        11.0,
+        0.0,
+        2.0
+      ],
+      "rotation_pyr": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
   },
   "categories": {
     "weapon_r_socket": {
@@ -93,28 +412,44 @@
       "blade_axis": "+Z (tip points +Z from pommel -Z)",
       "cutting_edge_axis": "+X (primary striking edge faces +X forward)",
       "flat_normal_axis": "+Y / -Y",
-      "expected_length_cm": [45, 160],
+      "expected_length_cm": [
+        45,
+        160
+      ],
       "material_slot_prefix": "MI_Ashen_"
     },
     "shield_l_socket": {
       "description": "Strapped forearm shields (Heater, Kite, Tower) authored at true 1:1 cm scale.",
       "pivot": "hand_grip_center (0, 0, 0) inside the central/front vertical handle bar",
-      "forearm_strap_center_cm": [-15.5, 0.0, 0.0],
+      "forearm_strap_center_cm": [
+        -15.5,
+        0.0,
+        0.0
+      ],
       "front_face_normal_blender": "+Y (becomes -Y in UE5 FBX import -> maps to +lowerarm_l.Z outward toward enemy)",
       "rear_straps_normal_blender": "-Y (becomes +Y in UE5 FBX import -> maps to -lowerarm_l.Z inward toward arm)",
       "top_axis": "+Z (shield crown/top at +Z, bottom point at -Z)",
-      "expected_height_cm": [62, 115]
+      "expected_height_cm": [
+        62,
+        115
+      ]
     },
     "scabbard_hip_l": {
       "description": "Hip-mounted sword scabbard with integrated leather belt frog/hanger straps.",
       "pivot": "belt_frog_anchor (0, 0, 0) where upper belt loop wraps waist belt; throat extends +Z, blade cavity extends -Z",
-      "expected_length_cm": [75, 110]
+      "expected_length_cm": [
+        75,
+        110
+      ]
     },
     "modular_architecture": {
       "description": "Gothic wall bays, pillars, arches, floor tiles, dungeon room modules.",
       "pivot": "bottom_corner_grid_snap (Z=0 at floor, X/Y snapped to 100/200/400 cm increments)",
       "grid_module_cm": 400,
-      "doorway_opening_cm": [140, 260],
+      "doorway_opening_cm": [
+        140,
+        260
+      ],
       "requires_ucx": true,
       "enable_nanite": true
     },
@@ -129,7 +464,10 @@
       "description": "Canonical UE 5.9 MetaHuman + Mutable humanoid skeleton (Player & Rival Climbers).",
       "pivot": "root_at_floor (0, 0, 0)",
       "facing_axis": "+X (or -Y in Blender pre-FBX export -> +X in UE5)",
-      "height_cm": [168, 195],
+      "height_cm": [
+        168,
+        195
+      ],
       "fps": 60,
       "armor_binding_rule": "No Rubber Steel: Soft fabrics take smooth Master Mannequin body-transferred weights; rigid islands (boot soles/heels, gauntlets, plate pauldrons, cuirasses, buckles) MUST use hard 1-2 bone rigid weights."
     }
@@ -138,23 +476,51 @@
     "finger_capsule_radius_cm": 1.1,
     "weapon_r_socket": {
       "grip_cylinder": {
-        "start_cm": [0.0, 0.0, -3.8],
-        "end_cm": [0.0, 0.0, 7.6],
+        "start_cm": [
+          0.0,
+          0.0,
+          -3.8
+        ],
+        "end_cm": [
+          0.0,
+          0.0,
+          7.6
+        ],
         "radius_cm": 1.9
       },
       "crossguard_box": {
-        "min_cm": [-9.5, -1.55, 7.5],
-        "max_cm": [9.5, 1.55, 9.3]
+        "min_cm": [
+          -9.5,
+          -1.55,
+          7.5
+        ],
+        "max_cm": [
+          9.5,
+          1.55,
+          9.3
+        ]
       },
       "pommel_sphere": {
-        "center_cm": [0.0, 0.0, -6.8],
+        "center_cm": [
+          0.0,
+          0.0,
+          -6.8
+        ],
         "radius_cm": 2.95
       }
     },
     "shield_hand_l_socket": {
       "handle_cylinder": {
-        "start_cm": [0.0, 0.0, -6.5],
-        "end_cm": [0.0, 0.0, 6.5],
+        "start_cm": [
+          0.0,
+          0.0,
+          -6.5
+        ],
+        "end_cm": [
+          0.0,
+          0.0,
+          6.5
+        ],
         "radius_cm": 1.5
       }
     }

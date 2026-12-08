@@ -73,5 +73,43 @@ def apply_contract(target_skm=None):
     return results
 
 
+def apply_goblin_contract(target_skm=None):
+    with open(CONTRACT_PATH, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    goblin_cfg = data.get("sk_ashen_goblin_sockets")
+    if not goblin_cfg:
+        raise RuntimeError("Missing 'sk_ashen_goblin_sockets' in socket_contract.json")
+
+    skm_path = goblin_cfg["body_mesh_asset"]
+    skm = target_skm if target_skm is not None else unreal.EditorAssetLibrary.load_asset(skm_path)
+    if not skm:
+        raise RuntimeError(f"Failed to load Goblin SkeletalMesh: {skm_path}")
+
+    results = {}
+    failures = []
+    for sname, spec in goblin_cfg["sockets"].items():
+        bone = spec["bone"]
+        loc = unreal.Vector(*spec["location_cm"])
+        rot = make_ortho_rot(spec["axis_x"], spec["axis_y"], spec["axis_z"])
+        scl = unreal.Vector(*spec.get("scale", [1.0, 1.0, 1.0]))
+        ok = bool(unreal.AshenPillar2AssetBuilder.upsert_skeletal_mesh_socket(skm, sname, bone, loc, rot, scl))
+        results[sname] = ok
+        if not ok:
+            failures.append(f"{sname} -> {bone}")
+        print(f"GOBLIN_SOCKET_CONTRACT_APPLIED: {sname} -> {bone} loc=({loc.x:.2f},{loc.y:.2f},{loc.z:.2f}) rot=(P={rot.pitch:.1f},Y={rot.yaw:.1f},R={rot.roll:.1f}) ok={ok}")
+
+    if failures:
+        raise RuntimeError(f"Goblin socket contract failed: {failures}")
+
+    unreal.EditorAssetLibrary.save_loaded_asset(skm, only_if_is_dirty=False)
+    if skm.skeleton:
+        unreal.EditorAssetLibrary.save_loaded_asset(skm.skeleton, only_if_is_dirty=False)
+    print(f"GOBLIN_SOCKET_CONTRACT_SUMMARY={json.dumps(results)}")
+    return results
+
+
 if __name__ == "__main__":
     apply_contract()
+    if unreal.EditorAssetLibrary.does_asset_exist("/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1"):
+        apply_goblin_contract()

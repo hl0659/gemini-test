@@ -1,0 +1,137 @@
+{
+  "$schema_note": "Machine-generated single source of truth for Floor 1 Goblin AnimMontage notify windows (emitted by tools/ue5_retarget_goblin_anims.py; consumed by UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation).",
+  "montages": [
+    {
+      "name": "AM_Goblin_SlashRight",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_SlashRight",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.562,
+      "active_end_s": 0.702,
+      "recovery_end_s": 1.152,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_SlashLeft",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_SlashLeft",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.589,
+      "active_end_s": 0.739,
+      "recovery_end_s": 1.189,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_Overhead",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Overhead",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.759,
+      "active_end_s": 0.899,
+      "recovery_end_s": 1.349,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_Thrust",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Thrust",
+      "is_attack": true,
+      "motion_warp_windup": true,
+      "windup_end_s": 0.615,
+      "active_end_s": 0.765,
+      "recovery_end_s": 1.215,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_DashAttack",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_DashAttack",
+      "is_attack": true,
+      "motion_warp_windup": true,
+      "windup_end_s": 0.538,
+      "active_end_s": 0.713,
+      "recovery_end_s": 1.163,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_Hit_Front",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Front",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.06,
+      "blend_out_s": 0.16
+    },
+    {
+      "name": "AM_Goblin_Hit_Back",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Back",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.06,
+      "blend_out_s": 0.16
+    },
+    {
+      "name": "AM_Goblin_Hit_Left",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Left",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.06,
+      "blend_out_s": 0.16
+    },
+    {
+      "name": "AM_Goblin_Hit_Right",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Right",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.06,
+      "blend_out_s": 0.16
+    },
+    {
+      "name": "AM_Goblin_Parry",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Parry",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.06,
+      "blend_out_s": 0.18
+    },
+    {
+      "name": "AM_Goblin_Groggy_Start",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Groggy_Start",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.1,
+      "blend_out_s": 0.15
+    },
+    {
+      "name": "AM_Goblin_Shout",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Shout",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.24
+    }
+  ]
+}
