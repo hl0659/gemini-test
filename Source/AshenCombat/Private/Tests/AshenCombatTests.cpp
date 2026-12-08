@@ -2855,23 +2855,38 @@ bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("StrikeDummy restores full HP on auto-respawn"),
 		StrikeDummy->GetAttributeSet() && StrikeDummy->GetAttributeSet()->GetHealth() >= 179.f);
 
-	// 2d. S2 Active Sway Cut: passive sway/bob on Arms1PRigPivot eases near zero during Active sword swing
+	// 2d. S2 Active Sway Cut: prove passive offset is non-zero before swing, then eases near zero during Active
+	USceneComponent* Pivot = Player->GetFirstPersonArmsPivot();
+	TestNotNull(TEXT("Player has FirstPersonArmsRigPivot for S2 check"), Pivot);
 	if (UAshenCombatComponent* PCombat = Player->GetCombatComponent())
 	{
-		PCombat->RequestLightAttack();
-		for (int32 i = 0; i < 25 && PCombat->GetPhase() != EAshenCombatPhase::Active; ++i)
+		if (Pivot && Player->GetCharacterMovement())
 		{
-			WorldWrapper.TickTestWorld(0.016f);
-		}
-		TestEqual(TEXT("Player reaches Active phase for S2 check"), PCombat->GetPhase(), EAshenCombatPhase::Active);
-		for (int32 i = 0; i < 6; ++i)
-		{
-			WorldWrapper.TickTestWorld(0.016f);
-		}
-		if (USceneComponent* Pivot = Player->GetFirstPersonArmsPivot())
-		{
+			// Drive a strong airborne lift passive offset before attacking so this test fails closed if S2 is disabled.
+			Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+			for (int32 i = 0; i < 16; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
+			const FVector PreSwingRel = Pivot->GetRelativeLocation();
+			TestTrue(FString::Printf(TEXT("Pre-swing passive Arms1PRigPivot Z offset is genuinely non-zero (Z=%.2f > 0.80)"), PreSwingRel.Z),
+				FMath::Abs(PreSwingRel.Z) > 0.80f);
+
+			PCombat->RequestLightAttack();
+			for (int32 i = 0; i < 25 && PCombat->GetPhase() != EAshenCombatPhase::Active; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
+			TestEqual(TEXT("Player reaches Active phase for S2 check"), PCombat->GetPhase(), EAshenCombatPhase::Active);
+			for (int32 i = 0; i < 8; ++i)
+			{
+				Player->GetCharacterMovement()->Velocity = FVector(0.f, 0.f, -400.f);
+				WorldWrapper.TickTestWorld(0.016f);
+			}
 			const FVector PivotRel = Pivot->GetRelativeLocation();
-			TestTrue(FString::Printf(TEXT("S2 eases passive Arms1PRigPivot Y/Z near 0 during Active (Y=%.2f Z=%.2f)"), PivotRel.Y, PivotRel.Z),
+			TestTrue(FString::Printf(TEXT("S2 eases passive Arms1PRigPivot Y/Z near 0 during Active despite airborne lift (Y=%.2f Z=%.2f)"), PivotRel.Y, PivotRel.Z),
 				FMath::Abs(PivotRel.Y) < 0.25f && FMath::Abs(PivotRel.Z) < 0.25f);
 		}
 	}
