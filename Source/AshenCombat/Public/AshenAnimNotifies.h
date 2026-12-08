@@ -46,6 +46,9 @@ struct ASHENCOMBAT_API FAshenMontagePhaseTimings
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Timing")
 	bool bHasMotionWarpWindup = false;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Timing")
+	float MotionWarpEndSec = 0.f;
+
 	float GetWindupDuration() const { return FMath::Max(0.f, WindupEndSec - WindupStartSec); }
 	float GetActiveDuration() const { return FMath::Max(0.f, ActiveEndSec - ActiveStartSec); }
 	float GetRecoveryDuration() const { return FMath::Max(0.f, RecoveryEndSec - RecoveryStartSec); }

@@ -3,6 +3,7 @@
 #include "AshenAnimNotifies.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "Animation/AnimMontage.h"
+#include "AshenCombatModule.h"
 
 FString UAshenANS_AttackPhaseWindow::GetNotifyName_Implementation() const
 {
@@ -33,6 +34,8 @@ bool UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(const UAnimMontage*
 	bool bSawWindup = false;
 	bool bSawActive = false;
 	bool bSawRecovery = false;
+	bool bSawAnyWarp = false;
+	float MaxWarpEndSec = 0.f;
 
 	for (const FAnimNotifyEvent& Event : Montage->Notifies)
 	{
@@ -68,7 +71,8 @@ bool UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(const UAnimMontage*
 		}
 		else if (Cast<UAnimNotifyState_MotionWarping>(Event.NotifyStateClass) != nullptr)
 		{
-			OutTimings.bHasMotionWarpWindup = true;
+			bSawAnyWarp = true;
+			MaxWarpEndSec = FMath::Max(MaxWarpEndSec, FMath::Clamp(Event.GetEndTriggerTime(), 0.f, TotalLen));
 		}
 	}
 
@@ -83,8 +87,12 @@ bool UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(const UAnimMontage*
 	if (!bSawRecovery)
 	{
 		OutTimings.RecoveryStartSec = OutTimings.ActiveEndSec;
-		OutTimings.RecoveryEndSec = FMath::Max(OutTimings.ActiveEndSec + 0.15f, TotalLen);
+		OutTimings.RecoveryEndSec = FMath::Min(TotalLen, OutTimings.ActiveEndSec + 0.45f);
 	}
+
+	// Windup-only MotionWarping invariant: warp notify MUST exist and end at or before WindupEndSec (+10ms tolerance)
+	OutTimings.MotionWarpEndSec = MaxWarpEndSec;
+	OutTimings.bHasMotionWarpWindup = bSawAnyWarp && (MaxWarpEndSec <= OutTimings.WindupEndSec + 0.01f);
 
 	OutTimings.bValid = (OutTimings.GetWindupDuration() > 0.05f && OutTimings.GetActiveDuration() > 0.04f);
 	return OutTimings.bValid;
@@ -96,5 +104,13 @@ float UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(float AuthoredSegmentSe
 	{
 		return 1.0f;
 	}
-	return FMath::Clamp(AuthoredSegmentSec / TargetDurationSec, 0.25f, 3.0f);
+	const float RawRate = AuthoredSegmentSec / TargetDurationSec;
+	const float ClampedRate = FMath::Clamp(RawRate, 0.25f, 3.0f);
+	if (!FMath::IsNearlyEqual(RawRate, ClampedRate, 1e-3f))
+	{
+		UE_LOG(LogAshenCombat, Error,
+			TEXT("UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate clamped out-of-range rate %.3f -> %.3f (authored=%.3fs, target=%.3fs)."),
+			RawRate, ClampedRate, AuthoredSegmentSec, TargetDurationSec);
+	}
+	return ClampedRate;
 }

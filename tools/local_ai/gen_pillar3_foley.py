@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
 Ashen Spire — Stage 2 Pillar 3 Monster & Parry-Tell Foley Generator (Local RTX 4080 TangoFlux, $0)
-Generates 7 normalized 44.1 kHz `.wav` clips into `ArtSource/Audio/Combat/`:
+Generates 6 normalized 44.1 kHz `.wav` clips into `ArtSource/Audio/Combat/`:
   - SFX_Monster_Hound_Snarl.wav
   - SFX_Monster_Hound_Bite.wav
   - SFX_Monster_Troll_Roar.wav
   - SFX_Monster_Troll_Slam.wav
   - SFX_Monster_Guardian_Toll.wav
-  - SFX_Combat_ParryGlint.wav
   - SFX_SoulShard_Absorb.wav
 """
 
@@ -40,8 +39,6 @@ CLIPS = [
      "colossal iron-bound stone war maul smashing heavily into damp dungeon flagstone floor, deep sub-bass stone crack and debris crunch"),
     ("SFX_Monster_Guardian_Toll.wav", 2, 1105,
      "ancient colossal iron-armored crypt guardian scraping heavy forged steel halberd with deep hollow resonant iron bell groan, ominous dark fantasy"),
-    ("SFX_Combat_ParryGlint.wav", 1, 1106,
-     "sharp crisp high-pitched medieval forged steel blade glint chime, brief clean resonant sword telegraph ring, dry foley"),
     ("SFX_SoulShard_Absorb.wav", 3, 1107,
      "dark mythic crystalline soul energy surging inward with deep resonant bass hum and ethereal wind chime shimmer, atmospheric dark fantasy"),
 ]

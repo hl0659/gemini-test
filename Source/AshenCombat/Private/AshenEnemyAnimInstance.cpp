@@ -67,6 +67,14 @@ void UAshenEnemyAnimInstance::SetEnemyMontagePlayRate(const UAnimMontage* Montag
 	}
 }
 
+void UAshenEnemyAnimInstance::SetEnemyMontagePosition(const UAnimMontage* Montage, float PositionSeconds)
+{
+	if (Montage && Montage_IsPlaying(Montage))
+	{
+		Montage_SetPosition(Montage, FMath::Clamp(PositionSeconds, 0.f, Montage->GetPlayLength()));
+	}
+}
+
 void UAshenEnemyAnimInstance::StopEnemyMontages(float BlendOutSeconds)
 {
 	StopAllMontages(FMath::Max(0.f, BlendOutSeconds));

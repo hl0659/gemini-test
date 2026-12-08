@@ -52,6 +52,9 @@ public:
 	/** Updates PlayRate on an active montage (used to keep Windup / Active / Recovery locked to UAshenCombatComponent). */
 	void SetEnemyMontagePlayRate(const UAnimMontage* Montage, float PlayRate);
 
+	/** Repositions an active montage cursor cleanly (used on simulated proxies or after Chill/hitstop drift). */
+	void SetEnemyMontagePosition(const UAnimMontage* Montage, float PositionSeconds);
+
 	/** Blends out any active montage on DefaultSlot. */
 	void StopEnemyMontages(float BlendOutSeconds = 0.14f);
 

@@ -42,6 +42,7 @@ SOER_MESH = f"{SOER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
 TEMP_RIG_PKG = f"{KNIGHT_ROOT}/_TempRigs"
 OUT_PKG = "/Game/Art/Animations/Enemy3P"
 REPORT_PATH = repo_path("Saved", "QA", "Enemy3P", "enemy3p_retarget_report.json")
+TIMINGS_CONFIG_PATH = repo_path("Config", "Animation", "Enemy3P_MontageTimings.json")
 
 # (source_asset_pkg, output_name, want_root_motion)
 KNIGHT_CLIPS = [
@@ -228,19 +229,16 @@ def _measure_root_and_strike(clips: dict, john_skm) -> dict:
         for name, seq in clips.items():
             dur = float(seq.get_play_length())
             rm = bool(seq.get_editor_property("enable_root_motion"))
-            # Measure root displacement via AnimationLibrary.extract_root_track_transform if available
-            root_disp_cm = 0.0
-            root_vec = [0.0, 0.0, 0.0]
-            try:
-                t0 = unreal.AnimationLibrary.extract_root_track_transform(seq, 0.0)
-                t1 = unreal.AnimationLibrary.extract_root_track_transform(seq, dur)
-                dx = float(t1.translation.x - t0.translation.x)
-                dy = float(t1.translation.y - t0.translation.y)
-                dz = float(t1.translation.z - t0.translation.z)
-                root_vec = [round(dx, 2), round(dy, 2), round(dz, 2)]
-                root_disp_cm = round(math.sqrt(dx * dx + dy * dy + dz * dz), 2)
-            except Exception as ex:
-                unreal.log_warning(f"[ENEMY3P_RM_WARN] {name}: {ex}")
+            # Measure root displacement via AnimationLibrary.extract_root_track_transform (fail closed on error!)
+            t0 = unreal.AnimationLibrary.extract_root_track_transform(seq, 0.0)
+            t1 = unreal.AnimationLibrary.extract_root_track_transform(seq, dur)
+            dx = float(t1.translation.x - t0.translation.x)
+            dy = float(t1.translation.y - t0.translation.y)
+            dz = float(t1.translation.z - t0.translation.z)
+            root_vec = [round(dx, 2), round(dy, 2), round(dz, 2)]
+            root_disp_cm = round(math.sqrt(dx * dx + dy * dy + dz * dz), 2)
+            if rm and root_disp_cm < 5.0:
+                raise RuntimeError(f"ROOT_MOTION_FAIL on {name}: enable_root_motion=True but root_disp_cm={root_disp_cm}")
 
             entry = {
                 "duration_s": round(dur, 4),
@@ -286,21 +284,34 @@ def _measure_root_and_strike(clips: dict, john_skm) -> dict:
 
                 active_start = max(0.18, round(speeds[a_start][0], 3))
                 active_end = min(dur - 0.10, round(max(active_start + 0.14, speeds[a_end][0] + dt), 3))
+                recovery_end = min(dur, round(active_end + 0.50, 3))
+                # Measure per-phase root displacement so Active/Recovery travel is explicit
+                tr_w = unreal.AnimationLibrary.extract_root_track_transform(seq, active_start)
+                tr_a = unreal.AnimationLibrary.extract_root_track_transform(seq, active_end)
+                tr_r = unreal.AnimationLibrary.extract_root_track_transform(seq, recovery_end)
+                def _seg_len(a, b):
+                    v = b.translation - a.translation
+                    return round(math.sqrt(float(v.x * v.x + v.y * v.y + v.z * v.z)), 1)
                 entry.update({
                     "peak_tip_speed_cms": round(peak_spd, 1),
                     "peak_tip_time_s": round(peak_t, 3),
                     "measured_active_start_s": active_start,
                     "measured_active_end_s": active_end,
+                    "measured_recovery_end_s": recovery_end,
+                    "root_disp_windup_cm": _seg_len(t0, tr_w),
+                    "root_disp_active_cm": _seg_len(tr_w, tr_a),
+                    "root_disp_recovery_cm": _seg_len(tr_a, tr_r),
                     "peak_tip_pos_cm": [round(v, 1) for v in tips[peak_idx]],
                 })
                 unreal.log(
                     f"[ENEMY3P_ATK] {name:28s} dur={dur:.3f}s rm={rm} root={root_disp_cm:5.1f}cm "
+                    f"(W={entry['root_disp_windup_cm']} A={entry['root_disp_active_cm']} R={entry['root_disp_recovery_cm']}) "
                     f"peak={peak_t:.3f}s ({peak_spd:.0f}cm/s) active=[{active_start:.3f}..{active_end:.3f}]"
                 )
             else:
                 unreal.log(f"[ENEMY3P_CLIP] {name:28s} dur={dur:.3f}s rm={rm} root={root_disp_cm:5.1f}cm")
 
-            # Fail-closed grounded pose height audit at t=0.10s (catches pelvis-at-Z=0 floor-sink regressions!)
+            # Fail-closed grounded pose height audit at t=0.10s across ALL standing & attack clips
             builder.pose_skeletal_mesh_at_time(comp, seq, min(0.10, dur * 0.5))
             pz = round(float(comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
             hz = round(float(comp.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
@@ -308,13 +319,14 @@ def _measure_root_and_strike(clips: dict, john_skm) -> dict:
             frz = round(float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
             entry["pose_z_cm"] = {"pelvis": pz, "head": hz, "foot_l": flz, "foot_r": frz}
 
-            standing_check = (name == "A_Enemy3P_Idle" or name.startswith("A_Enemy3P_Walk_") or name.startswith("A_Enemy3P_Run_")
-                              or name in ("A_Enemy3P_SlashRight", "A_Enemy3P_SlashLeft", "A_Enemy3P_Overhead", "A_Enemy3P_Guard_Loop"))
-            if standing_check and (pz < 55.0 or hz < 120.0 or min(flz, frz) < -15.0):
-                raise RuntimeError(
-                    f"GROUNDED_POSE_FAIL on {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
-                    f"(expected pelvis>=55, head>=120, feet>=-15)"
-                )
+            is_groggy = name.startswith("A_Enemy3P_Groggy_")
+            if not is_groggy:
+                min_head_z = 75.0 if name in ("A_Enemy3P_DashAttack", "A_Enemy3P_Thrust") else 120.0
+                if pz < 55.0 or hz < min_head_z or min(flz, frz) < -15.0:
+                    raise RuntimeError(
+                        f"GROUNDED_POSE_FAIL on {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
+                        f"(expected pelvis>=55, head>={min_head_z}, feet>=-15)"
+                    )
 
             report[name] = entry
     finally:
@@ -337,23 +349,15 @@ def main() -> None:
     if not soer_skm:
         raise RuntimeError(f"Missing staged SoerGame mesh: {SOER_MESH}")
 
-    # Always generate a clean UE 5.9 auto IKRig for Rig_Knight_Base so PelvisMotionOp gets the real pelvis
-    # (legacy vendor IK_Knight pins pelvis Z to ~1 cm under UE 5.9 op-stack retargeting!).
+    # Always generate a clean UE 5.9 auto IKRig for Rig_Knight_Base so PelvisMotionOp gets the real pelvis.
+    # Fail closed if auto-IKRig fails (never fall back to legacy vendor IK_Knight which pins pelvis Z to ~1 cm!).
     knight_rig = _ensure_auto_ikrig("IK_AniBearlee_Auto", TEMP_RIG_PKG, knight_skm)
     kctrl = unreal.IKRigController.get_controller(knight_rig)
     kroot = str(kctrl.get_retarget_root())
     kchains = [str(c.chain_name) for c in kctrl.get_retarget_chains()]
     unreal.log(f"[ENEMY3P_KNIGHT_AUTO] root={kroot} chains={kchains}")
     if kroot.lower() in ("none", "", "root") or len(kchains) < 5:
-        # Fallback: copy vendor IK_Knight and fix its retarget root to pelvis if needed
-        unreal.log_warning(f"[ENEMY3P_KNIGHT_FALLBACK] Auto IKRig insufficient (root={kroot} chains={len(kchains)}); trying vendor IK_Knight")
-        vendor_rig = unreal.load_asset(KNIGHT_IKRIG)
-        if not vendor_rig:
-            raise RuntimeError("Neither auto IKRig nor vendor IK_Knight available")
-        vctrl = unreal.IKRigController.get_controller(vendor_rig)
-        vroot = str(vctrl.get_retarget_root())
-        unreal.log(f"[ENEMY3P_KNIGHT_VENDOR] root={vroot} chains={[str(c.chain_name) for c in vctrl.get_retarget_chains()]}")
-        knight_rig = vendor_rig
+        raise RuntimeError(f"Auto IKRig for Rig_Knight_Base failed (root={kroot}, chains={len(kchains)})")
 
     soer_rig = _ensure_auto_ikrig("IK_SoerGame_Manny", TEMP_RIG_PKG, soer_skm)
     rtg_knight = _ensure_retargeter("RTG_AniBearlee_To_John", TEMP_RIG_PKG, knight_rig, john_rig)
@@ -369,7 +373,41 @@ def main() -> None:
     report = _measure_root_and_strike(clips, john_skm)
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(json.dumps({"clips": report}, indent=2) + "\n", encoding="utf-8")
-    unreal.log(f"ENEMY3P_RETARGET_OK count={len(clips)} report={REPORT_PATH}")
+
+    # Emit Config/Animation/Enemy3P_MontageTimings.json as sole timing source consumed by AshenEnemyAnimBuilder
+    montages_cfg = []
+    attack_order = [
+        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight", 0.12, 0.18),
+        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",  0.12, 0.18),
+        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",   0.14, 0.20),
+        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Thrust",     0.14, 0.20),
+        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash", 0.14, 0.20),
+        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack", 0.14, 0.20),
+    ]
+    for mname, cname, bin_s, bout_s in attack_order:
+        r = report[cname]
+        montages_cfg.append({
+            "name": mname, "clip": f"{OUT_PKG}/{cname}", "is_attack": True, "motion_warp_windup": True,
+            "windup_end_s": r["measured_active_start_s"], "active_end_s": r["measured_active_end_s"],
+            "recovery_end_s": r["measured_recovery_end_s"], "blend_in_s": bin_s, "blend_out_s": bout_s,
+        })
+    for mname, clip_pkg, bin_s, bout_s in [
+        ("AM_Enemy3P_Hit_Front",    f"{OUT_PKG}/A_Enemy3P_Hit_Front",    0.06, 0.14),
+        ("AM_Enemy3P_Hit_Back",     f"{OUT_PKG}/A_Enemy3P_Hit_Back",     0.06, 0.14),
+        ("AM_Enemy3P_Hit_Left",     f"{OUT_PKG}/A_Enemy3P_Hit_Left",     0.06, 0.14),
+        ("AM_Enemy3P_Hit_Right",    f"{OUT_PKG}/A_Enemy3P_Hit_Right",    0.06, 0.14),
+        ("AM_Enemy3P_Parry",        f"{OUT_PKG}/A_Enemy3P_Parry",        0.06, 0.14),
+        ("AM_Enemy3P_Groggy_Start", f"{OUT_PKG}/A_Enemy3P_Groggy_Start", 0.08, 0.18),
+        ("AM_Enemy3P_Shout",        f"{OUT_PKG}/A_Enemy3P_Shout",        0.10, 0.18),
+        ("AM_Enemy3P_Cast_Ember",   "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01", 0.10, 0.18),
+    ]:
+        montages_cfg.append({
+            "name": mname, "clip": clip_pkg, "is_attack": False, "motion_warp_windup": False,
+            "windup_end_s": 0.0, "active_end_s": 0.0, "recovery_end_s": 0.0, "blend_in_s": bin_s, "blend_out_s": bout_s,
+        })
+    TIMINGS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    TIMINGS_CONFIG_PATH.write_text(json.dumps({"schema_version": 1, "generated_by": "tools/ue5_retarget_enemy_3p.py", "montages": montages_cfg}, indent=2) + "\n", encoding="utf-8")
+    unreal.log(f"ENEMY3P_RETARGET_OK count={len(clips)} report={REPORT_PATH} timings={TIMINGS_CONFIG_PATH}")
 
 
 if __name__ == "__main__":

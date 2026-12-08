@@ -115,6 +115,10 @@ public:
 	UAnimMontage* GetActiveAttackMontage() const { return ActiveAttackMontage.Get(); }
 	bool PlayBarkShoutMontage();
 
+	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayHitReaction(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir);
+
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;
 
@@ -199,6 +203,9 @@ protected:
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
 	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
+	FVector WindupStartLocation = FVector::ZeroVector;
+	float BasePhaseMontageRate = 1.f;
+	bool bWasChilledDuringMontage = false;
 	bool bUseEnemyAnimBP = false;
 
 	// --- Legacy Monster-Only Sequences (Ash Hound / Highland Troll / Vault Guardian until A3/A4) ---

@@ -27,8 +27,12 @@
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "RootMotionModifier_SkewWarp.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAnimBuilder, Log, All);
@@ -192,16 +196,59 @@ namespace AshenEnemyAnimBuilderInternal
 
 	struct FMontageSpec
 	{
-		const TCHAR* Name;
-		const TCHAR* ClipPkg;
-		bool bIsAttack;
-		bool bAddMotionWarpWindup;
-		float WindupEndSec;
-		float ActiveEndSec;
-		float RecoveryEndSec;
-		float BlendInSec;
-		float BlendOutSec;
+		FString Name;
+		FString ClipPkg;
+		bool bIsAttack = false;
+		bool bAddMotionWarpWindup = false;
+		float WindupEndSec = 0.f;
+		float ActiveEndSec = 0.f;
+		float RecoveryEndSec = 0.f;
+		float BlendInSec = 0.12f;
+		float BlendOutSec = 0.18f;
 	};
+
+	bool LoadMontageSpecsFromJson(TArray<FMontageSpec>& OutSpecs)
+	{
+		OutSpecs.Reset();
+		const FString JsonPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), TEXT("Enemy3P_MontageTimings.json"));
+		FString Raw;
+		if (!FFileHelper::LoadFileToString(Raw, *JsonPath))
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing montage timing source of truth: %s"), *JsonPath);
+			return false;
+		}
+		TSharedPtr<FJsonObject> RootObj;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+		if (!FJsonSerializer::Deserialize(Reader, RootObj) || !RootObj.IsValid())
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed parsing JSON: %s"), *JsonPath);
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+		if (!RootObj->TryGetArrayField(TEXT("montages"), Arr) || !Arr || Arr->Num() == 0)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing or empty 'montages' array in %s"), *JsonPath);
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Val : *Arr)
+		{
+			const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
+			if (!Obj.IsValid()) { return false; }
+			FMontageSpec S;
+			S.Name = Obj->GetStringField(TEXT("name"));
+			S.ClipPkg = Obj->GetStringField(TEXT("clip"));
+			S.bIsAttack = Obj->GetBoolField(TEXT("is_attack"));
+			S.bAddMotionWarpWindup = Obj->GetBoolField(TEXT("motion_warp_windup"));
+			S.WindupEndSec = static_cast<float>(Obj->GetNumberField(TEXT("windup_end_s")));
+			S.ActiveEndSec = static_cast<float>(Obj->GetNumberField(TEXT("active_end_s")));
+			S.RecoveryEndSec = static_cast<float>(Obj->GetNumberField(TEXT("recovery_end_s")));
+			S.BlendInSec = static_cast<float>(Obj->GetNumberField(TEXT("blend_in_s")));
+			S.BlendOutSec = static_cast<float>(Obj->GetNumberField(TEXT("blend_out_s")));
+			if (S.Name.IsEmpty() || S.ClipPkg.IsEmpty()) { return false; }
+			OutSpecs.Add(MoveTemp(S));
+		}
+		return OutSpecs.Num() > 0;
+	}
 
 	void AddPhaseNotifyState(UAnimMontage* Montage, int32 TrackIdx, EAshenCombatPhase Phase, float StartSec, float EndSec)
 	{
@@ -246,14 +293,14 @@ namespace AshenEnemyAnimBuilderInternal
 
 	UAnimMontage* BuildSingleMontage(const FMontageSpec& Spec, USkeleton* Skel, USkeletalMesh* PreviewMesh)
 	{
-		UAnimSequence* Seq = LoadClip(Spec.ClipPkg);
+		UAnimSequence* Seq = LoadClip(*Spec.ClipPkg);
 		if (!Seq)
 		{
 			return nullptr;
 		}
 
-		const FString PkgPath = FString::Printf(TEXT("%s/%s"), MontageDir, Spec.Name);
-		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, Spec.Name);
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), MontageDir, *Spec.Name);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, *Spec.Name);
 		UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *ObjPath);
 		if (!Montage)
 		{
@@ -263,7 +310,7 @@ namespace AshenEnemyAnimBuilderInternal
 			Factory->TargetSkeleton = Skel;
 			Factory->SourceAnimation = Seq;
 			Montage = Cast<UAnimMontage>(Factory->FactoryCreateNew(
-				UAnimMontage::StaticClass(), Pkg, Spec.Name,
+				UAnimMontage::StaticClass(), Pkg, *Spec.Name,
 				RF_Public | RF_Standalone, nullptr, GWarn));
 			if (Montage)
 			{
@@ -272,7 +319,7 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		if (!Montage)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating montage %s"), Spec.Name);
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating montage %s"), *Spec.Name);
 			return nullptr;
 		}
 
@@ -345,12 +392,12 @@ namespace AshenEnemyAnimBuilderInternal
 			FAshenMontagePhaseTimings Extracted;
 			if (!UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(Montage, Extracted))
 			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: ExtractMontagePhaseTimings rejected %s"), Spec.Name);
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: ExtractMontagePhaseTimings rejected %s"), *Spec.Name);
 				return nullptr;
 			}
 			if (Spec.bAddMotionWarpWindup && !Extracted.bHasMotionWarpWindup)
 			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: Missing MotionWarping notify on %s"), Spec.Name);
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: Missing Windup-only MotionWarping notify on %s"), *Spec.Name);
 				return nullptr;
 			}
 		}
@@ -360,7 +407,7 @@ namespace AshenEnemyAnimBuilderInternal
 			return nullptr;
 		}
 		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_MONTAGE_OK %s len=%.3fs attack=%d warp=%d"),
-			Spec.Name, SeqLen, Spec.bIsAttack ? 1 : 0, Spec.bAddMotionWarpWindup ? 1 : 0);
+			*Spec.Name, SeqLen, Spec.bIsAttack ? 1 : 0, Spec.bAddMotionWarpWindup ? 1 : 0);
 		return Montage;
 	}
 
@@ -625,25 +672,12 @@ bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
 		return false;
 	}
 
-	// Authoring windows measured directly from Saved/QA/Enemy3P/enemy3p_retarget_report.json
-	const TArray<FMontageSpec> MontageSpecs = {
-		// Core 1H Sword Attacks (real root motion + Windup-only MotionWarping)
-		{ TEXT("AM_Enemy3P_SlashRight"),   TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_SlashRight"),   true,  true,  0.313f, 0.453f, 0.96f, 0.12f, 0.18f },
-		{ TEXT("AM_Enemy3P_SlashLeft"),    TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_SlashLeft"),    true,  true,  0.187f, 0.327f, 0.84f, 0.12f, 0.18f },
-		{ TEXT("AM_Enemy3P_Overhead"),     TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Overhead"),     true,  true,  0.464f, 0.604f, 1.15f, 0.14f, 0.20f },
-		{ TEXT("AM_Enemy3P_Thrust"),       TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Thrust"),       true,  true,  1.185f, 1.325f, 1.85f, 0.14f, 0.20f },
-		{ TEXT("AM_Enemy3P_HeavySlash"),   TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_HeavySlash"),   true,  true,  0.338f, 0.478f, 1.05f, 0.14f, 0.20f },
-		{ TEXT("AM_Enemy3P_DashAttack"),   TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_DashAttack"),   true,  true,  0.538f, 0.713f, 1.25f, 0.14f, 0.20f },
-		// 4-Way Hit Reacts, Parry, Posture Break, Shout, Mage Cast (in-place)
-		{ TEXT("AM_Enemy3P_Hit_Front"),    TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Front"),    false, false, 0.f,    0.f,    0.f,   0.06f, 0.14f },
-		{ TEXT("AM_Enemy3P_Hit_Back"),     TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Back"),     false, false, 0.f,    0.f,    0.f,   0.06f, 0.14f },
-		{ TEXT("AM_Enemy3P_Hit_Left"),     TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Left"),     false, false, 0.f,    0.f,    0.f,   0.06f, 0.14f },
-		{ TEXT("AM_Enemy3P_Hit_Right"),    TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Right"),    false, false, 0.f,    0.f,    0.f,   0.06f, 0.14f },
-		{ TEXT("AM_Enemy3P_Parry"),        TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Parry"),        false, false, 0.f,    0.f,    0.f,   0.06f, 0.14f },
-		{ TEXT("AM_Enemy3P_Groggy_Start"), TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Start"), false, false, 0.f,    0.f,    0.f,   0.08f, 0.18f },
-		{ TEXT("AM_Enemy3P_Shout"),        TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Shout"),        false, false, 0.f,    0.f,    0.f,   0.10f, 0.18f },
-		{ TEXT("AM_Enemy3P_Cast_Ember"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01"), false, false, 0.f, 0.f, 0.f, 0.10f, 0.18f },
-	};
+	// Read montage specs directly from Config/Animation/Enemy3P_MontageTimings.json (emitted by ue5_retarget_enemy_3p.py)
+	TArray<FMontageSpec> MontageSpecs;
+	if (!LoadMontageSpecsFromJson(MontageSpecs))
+	{
+		return false;
+	}
 
 	for (const FMontageSpec& Spec : MontageSpecs)
 	{

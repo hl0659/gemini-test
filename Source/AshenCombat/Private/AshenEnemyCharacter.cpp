@@ -190,53 +190,57 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	EnemyWeapon->BladeLengthCm = 92.f;
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
-	// Derive enemy phase durations directly from authored montage notify windows (AGENTS Rule 7: single source of truth).
-	// Floor readable WindupTime so fast clips stay readable; PlayRate scales each phase segment seamlessly to match.
-	auto ApplyMontageTimingsOrFallback = [&](EAshenAttackVector Vec, FAshenAttackProfile& Prof, float MinReadableWindup, float FallbackWindup, float FallbackActive, float FallbackRecovery)
+	// Humanoid enemies (Rival Climbers & Training Dummies) derive phase timings from authored AM_Enemy3P_* montage notifies
+	// and use CMC montage root motion + MotionWarping. Legacy Floor-1 monsters (Ash Hound / Troll / Vault Guardian) keep
+	// their legacy lunge impulses and timings untouched until A3/A4.
+	const bool bIsHumanoidAnimBP = bUseEnemyAnimBP && (IsTrainingDummy() || EnemyRole == EAshenEnemyRole::RivalSwordsman || EnemyRole == EAshenEnemyRole::RivalPyromancer);
+	auto ApplyMontageTimingsOrLegacy = [&](EAshenAttackVector Vec, FAshenAttackProfile& Prof, float MinReadableWindup, float LegacyWindup, float LegacyActive, float LegacyRecovery, float LegacyLunge)
 	{
-		if (const FAshenMontagePhaseTimings* T = AttackMontageTimings.Find(Vec))
+		if (bIsHumanoidAnimBP)
 		{
-			if (T->bValid)
+			if (const FAshenMontagePhaseTimings* T = AttackMontageTimings.Find(Vec))
 			{
-				Prof.WindupTime = FMath::Max(MinReadableWindup, T->GetWindupDuration());
-				Prof.ActiveTime = T->GetActiveDuration();
-				Prof.RecoveryTime = T->GetRecoveryDuration();
-				return;
+				if (T->bValid)
+				{
+					Prof.WindupTime = FMath::Max(MinReadableWindup, T->GetWindupDuration());
+					Prof.ActiveTime = T->GetActiveDuration();
+					Prof.RecoveryTime = T->GetRecoveryDuration();
+					Prof.ForwardLungeImpulse = 0.f;
+					return;
+				}
 			}
 		}
-		Prof.WindupTime = FallbackWindup;
-		Prof.ActiveTime = FallbackActive;
-		Prof.RecoveryTime = FallbackRecovery;
+		Prof.WindupTime = LegacyWindup;
+		Prof.ActiveTime = LegacyActive;
+		Prof.RecoveryTime = LegacyRecovery;
+		Prof.ForwardLungeImpulse = LegacyLunge;
 	};
 
 	EnemyWeapon->SlashRightProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrFallback(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.50f, 0.58f, 0.20f, 0.42f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.50f, 0.58f, 0.20f, 0.42f, 140.f);
 	EnemyWeapon->SlashRightProfile.BaseDamage = 24.f;
 	EnemyWeapon->SlashRightProfile.PostureDamage = 26.f;
 	EnemyWeapon->SlashRightProfile.ReachCm = 175.f;
 	EnemyWeapon->SlashRightProfile.SweepRadiusCm = 28.f;
-	EnemyWeapon->SlashRightProfile.ForwardLungeImpulse = 0.f;
 
 	EnemyWeapon->SlashLeftProfile = EnemyWeapon->SlashRightProfile;
-	ApplyMontageTimingsOrFallback(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.50f, 0.58f, 0.20f, 0.42f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.50f, 0.58f, 0.20f, 0.42f, 140.f);
 
 	EnemyWeapon->ThrustProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrFallback(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.56f, 0.52f, 0.20f, 0.38f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.54f, 0.52f, 0.20f, 0.38f, 210.f);
 	EnemyWeapon->ThrustProfile.BaseDamage = 22.f;
 	EnemyWeapon->ThrustProfile.PostureDamage = 22.f;
 	EnemyWeapon->ThrustProfile.ReachCm = 195.f;
 	EnemyWeapon->ThrustProfile.SweepRadiusCm = 22.f;
-	EnemyWeapon->ThrustProfile.ForwardLungeImpulse = 0.f;
 
 	EnemyWeapon->OverheadProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrFallback(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.66f, 0.72f, 0.22f, 0.46f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.66f, 0.72f, 0.22f, 0.46f, 170.f);
 	EnemyWeapon->OverheadProfile.BaseDamage = 36.f;
 	EnemyWeapon->OverheadProfile.PostureDamage = 44.f;
 	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
 	EnemyWeapon->OverheadProfile.SweepRadiusCm = 28.f;
-	EnemyWeapon->OverheadProfile.ForwardLungeImpulse = 0.f;
 
-	CombatComponent->SetUseMontageRootMotion(bUseEnemyAnimBP);
+	CombatComponent->SetUseMontageRootMotion(bIsHumanoidAnimBP);
 
 	if (EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
@@ -306,10 +310,13 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(Montage));
 		}
 	};
+	// Map default SlashLeft -> HeavySlash (0.338s windup -> ~0.68x natural speed) and Thrust -> DashAttack (0.538s windup -> ~0.96x)
+	// so every primary attack avoids slow-motion stretching or 1.2s theatrical delays; AM_Enemy3P_SlashLeft & AM_Enemy3P_Thrust
+	// stay loaded for combo chains and archetype variety in Branch 2.
 	CacheAttackTimings(EAshenAttackVector::SlashRight, MontageSlashRight);
-	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageSlashLeft);
+	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
 	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
-	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageThrust);
+	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageDashAttack);
 
 	UClass* EnemyABPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C"));
 	if (!EnemyABPClass)
@@ -330,6 +337,10 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 			EnemyAnim->SetRootMotionMode(IsTrainingDummy() ? ERootMotionMode::IgnoreRootMotion : ERootMotionMode::RootMotionFromMontagesOnly);
 		}
 		bUseEnemyAnimBP = true;
+		if (CombatComponent)
+		{
+			CombatComponent->SetUseMontageRootMotion(true);
+		}
 	}
 }
 
@@ -689,9 +700,9 @@ UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector
 	switch (Vector)
 	{
 	case EAshenAttackVector::SlashRight: return MontageSlashRight;
-	case EAshenAttackVector::SlashLeft:  return MontageSlashLeft;
+	case EAshenAttackVector::SlashLeft:  return MontageHeavySlash;
 	case EAshenAttackVector::Overhead:   return MontageOverhead;
-	case EAshenAttackVector::Thrust:     return MontageThrust;
+	case EAshenAttackVector::Thrust:     return MontageDashAttack;
 	default:                             return nullptr;
 	}
 }
@@ -734,8 +745,16 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 
 	const FVector Dir = ToTarget / Dist;
 	const float IdealStopDistCm = 130.f;
-	const float DesiredAdvance = FMath::Clamp(Dist - IdealStopDistCm, 0.f, 220.f);
-	const FVector WarpLoc = MyLoc + Dir * DesiredAdvance;
+	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
+	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick) to <= 220 cm!
+	FVector TotalDelta = RawStopLoc - WindupStartLocation;
+	TotalDelta.Z = 0.f;
+	const float MaxTotalWarpCm = 220.f;
+	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
+	{
+		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
+	}
+	const FVector WarpLoc(WindupStartLocation.X + TotalDelta.X, WindupStartLocation.Y + TotalDelta.Y, MyLoc.Z);
 	const FRotator WarpRot(0.f, Dir.Rotation().Yaw, 0.f);
 
 	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(FName(TEXT("AttackTarget")), WarpLoc, WarpRot);
@@ -840,6 +859,8 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 		AttributeSet->SetDexterity(ActiveWaveConfig.Dexterity);
 	}
 
+	// Switch visual assets/rigs FIRST so bUseEnemyAnimBP reflects monster vs humanoid before SetupEnemyWeaponProfiles() runs!
+	LoadRoleVisualAssets();
 	SetupEnemyWeaponProfiles();
 	if (CombatComponent)
 	{
@@ -864,9 +885,6 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 			ScaleProfile(Weapon->OverheadProfile);
 		}
 	}
-
-	// Switch visual assets/rigs to match active Floor 1 native monster or Rival Climber archetype
-	LoadRoleVisualAssets();
 
 	if (ActiveWaveConfig.bUseArmorTint)
 	{
@@ -1142,7 +1160,8 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		FlinchTimer = FMath::Max(0.f, FlinchTimer - DeltaTime);
 	}
 
-	// Windup-only MotionWarping tracking (cleared at Active so sidesteps stay honest; never warps training dummies).
+	// Windup-only MotionWarping tracking (cleared at Active so sidesteps stay honest; never warps training dummies)
+	// and mid-phase Chill rate synchronization so montage stays locked to CombatComponent's phase clock.
 	if (bUseEnemyAnimBP)
 	{
 		if (CombatComponent->GetPhase() == EAshenCombatPhase::Windup)
@@ -1152,6 +1171,17 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		else
 		{
 			ClearAttackMotionWarpTarget();
+		}
+
+		const bool bChilledNow = CombatComponent->IsChilled();
+		if (bChilledNow != bWasChilledDuringMontage && ActiveAttackMontage.IsValid())
+		{
+			bWasChilledDuringMontage = bChilledNow;
+			if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+			{
+				const float EffectiveRate = bChilledNow ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				EnemyAnim->SetEnemyMontagePlayRate(ActiveAttackMontage.Get(), EffectiveRate);
+			}
 		}
 	}
 
@@ -1280,15 +1310,17 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 
 		if (NewPhase == EAshenCombatPhase::Windup)
 		{
+			WindupStartLocation = GetActorLocation();
 			UpdateAttackMotionWarpTarget();
 			UAnimMontage* Montage = GetAttackMontageForVector(AttackVector);
 			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(AttackVector);
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
-				const float Rate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur);
-				const float StartPos = Timings->WindupStartSec + CombatComponent->GetPhaseElapsed() * Rate;
-				EnemyAnim->PlayEnemyMontage(Montage, Rate, StartPos);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float StartPos = Timings->WindupStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
+				EnemyAnim->PlayEnemyMontage(Montage, BasePhaseMontageRate, StartPos);
 				ActiveAttackMontage = Montage;
 				ActiveMontageVector = AttackVector;
 			}
@@ -1306,14 +1338,21 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetActiveDur = FMath::Max(0.04f, CombatComponent->GetPhaseDuration());
-				const float Rate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float DesiredPos = Timings->ActiveStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
 				if (EnemyAnim->Montage_IsPlaying(Montage))
 				{
-					EnemyAnim->SetEnemyMontagePlayRate(Montage, Rate);
+					EnemyAnim->SetEnemyMontagePlayRate(Montage, BasePhaseMontageRate);
+					// Resync cursor only if Chill/hitstop/net lag introduced >20ms drift
+					if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
+					{
+						EnemyAnim->SetEnemyMontagePosition(Montage, DesiredPos);
+					}
 				}
 				else
 				{
-					EnemyAnim->PlayEnemyMontage(Montage, Rate, Timings->ActiveStartSec);
+					EnemyAnim->PlayEnemyMontage(Montage, BasePhaseMontageRate, DesiredPos);
 				}
 			}
 		}
@@ -1325,8 +1364,14 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			if (Montage && Timings && Timings->bValid && EnemyAnim->Montage_IsPlaying(Montage))
 			{
 				const float TargetRecoveryDur = FMath::Max(0.08f, CombatComponent->GetPhaseDuration());
-				const float Rate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur);
-				EnemyAnim->SetEnemyMontagePlayRate(Montage, Rate);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				EnemyAnim->SetEnemyMontagePlayRate(Montage, BasePhaseMontageRate);
+				const float DesiredPos = Timings->RecoveryStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
+				if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
+				{
+					EnemyAnim->SetEnemyMontagePosition(Montage, DesiredPos);
+				}
 			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Blocking)
@@ -1682,23 +1727,9 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 
 	if (bUseEnemyAnimBP)
 	{
-		UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
-		if (!EnemyAnim)
+		if (Outcome == EAshenHitOutcome::GuardBroken || Outcome == EAshenHitOutcome::Parried)
 		{
-			return;
-		}
-		if (Outcome == EAshenHitOutcome::GuardBroken)
-		{
-			ClearAttackMotionWarpTarget();
-			ActiveAttackMontage.Reset();
-			EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
-			return;
-		}
-		if (Outcome == EAshenHitOutcome::Parried)
-		{
-			ClearAttackMotionWarpTarget();
-			ActiveAttackMontage.Reset();
-			EnemyAnim->PlayEnemyMontage(MontageParry, 1.0f, 0.f);
+			MulticastPlayHitReaction(Outcome, FVector::ForwardVector);
 			return;
 		}
 		if (Outcome == EAshenHitOutcome::CleanHit || Outcome == EAshenHitOutcome::RiposteHit || Outcome == EAshenHitOutcome::Clashed)
@@ -1713,7 +1744,6 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 				return;
 			}
 
-			// 4-way directional hit reaction from incoming attacker / swing vector in enemy local space
 			FVector FromDir = FVector::ZeroVector;
 			if (HitInfo.Attacker)
 			{
@@ -1723,19 +1753,12 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 			{
 				FromDir = (-HitInfo.SwingDirection).GetSafeNormal2D();
 			}
-			const FVector LocalFrom = GetActorTransform().InverseTransformVectorNoScale(FromDir);
-			UAnimMontage* HitMontage = MontageHitFront;
-			if (FMath::Abs(LocalFrom.X) >= FMath::Abs(LocalFrom.Y))
+			if (FromDir.IsNearlyZero())
 			{
-				HitMontage = (LocalFrom.X >= 0.f) ? MontageHitFront : MontageHitBack;
-			}
-			else
-			{
-				HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
+				FromDir = GetActorForwardVector().GetSafeNormal2D();
 			}
 			FlinchTimer = 0.36f;
-			ActiveAttackMontage.Reset();
-			EnemyAnim->PlayEnemyMontage(HitMontage, 1.15f, 0.f);
+			MulticastPlayHitReaction(Outcome, FromDir);
 		}
 		return;
 	}
@@ -1777,6 +1800,45 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		FlinchTimer = 0.36f;
 		AnimInst->PlayCombatAction(Flinch, 0.06f, 0.12f, false, 1.15f, true);
 	}
+}
+
+void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir)
+{
+	if (bIsDefeated || KnockdownState != EAshenKnockdownState::Standing || !bUseEnemyAnimBP)
+	{
+		return;
+	}
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (!EnemyAnim)
+	{
+		return;
+	}
+
+	ClearAttackMotionWarpTarget();
+	ActiveAttackMontage.Reset();
+
+	if (Outcome == EAshenHitOutcome::GuardBroken)
+	{
+		EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
+		return;
+	}
+	if (Outcome == EAshenHitOutcome::Parried)
+	{
+		EnemyAnim->PlayEnemyMontage(MontageParry, 1.0f, 0.f);
+		return;
+	}
+
+	const FVector LocalFrom = GetActorTransform().InverseTransformVectorNoScale(FVector(FromDir));
+	UAnimMontage* HitMontage = MontageHitFront;
+	if (FMath::Abs(LocalFrom.X) >= FMath::Abs(LocalFrom.Y))
+	{
+		HitMontage = (LocalFrom.X >= 0.f) ? MontageHitFront : MontageHitBack;
+	}
+	else
+	{
+		HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
+	}
+	EnemyAnim->PlayEnemyMontage(HitMontage, 1.15f, 0.f);
 }
 
 void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)
