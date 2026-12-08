@@ -3086,14 +3086,32 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enemy CombatComponent disables LaunchCharacter lunge in favor of montage root motion"),
 		Enemy->GetCombatComponent()->IsUsingMontageRootMotion());
 
-	// Grounded idle pose sanity check (prevents pelvis-at-Z=0 floor-sink retarget regressions!)
+	// Grounded idle pose sanity check (tight +-15cm around measured 88.4/161.4cm idle AND verifies live ABP differs from bind pose!)
 	if (USkeletalMeshComponent* EMesh = Enemy->GetMesh())
 	{
 		const float MeshBaseZ = EMesh->GetComponentLocation().Z;
 		const float PelvisRelZ = EMesh->GetBoneLocation(TEXT("pelvis")).Z - MeshBaseZ;
 		const float HeadRelZ = EMesh->GetBoneLocation(TEXT("head")).Z - MeshBaseZ;
-		TestTrue(FString::Printf(TEXT("Enemy idle pelvis stands grounded above floor (PelvisRelZ=%.1f cm >= 55.0)"), PelvisRelZ), PelvisRelZ >= 55.f);
-		TestTrue(FString::Printf(TEXT("Enemy idle head stands at full human height (HeadRelZ=%.1f cm >= 120.0)"), HeadRelZ), HeadRelZ >= 120.f);
+		TestTrue(FString::Printf(TEXT("Enemy idle pelvis grounded within +-15cm of 88.4cm (got %.1f cm)"), PelvisRelZ), PelvisRelZ >= 73.f && PelvisRelZ <= 103.f);
+		TestTrue(FString::Printf(TEXT("Enemy idle head within +-15cm of 161.4cm (got %.1f cm)"), HeadRelZ), HeadRelZ >= 146.f && HeadRelZ <= 176.f);
+
+		// Prove ABP_Ashen_Enemy3P actually evaluated (live hand_r differs from RefSkeleton bind pose by > 5 cm)
+		if (const USkeletalMesh* Skm = EMesh->GetSkeletalMeshAsset())
+		{
+			const FReferenceSkeleton& RefSkel = Skm->GetRefSkeleton();
+			const int32 HandRIdx = RefSkel.FindBoneIndex(TEXT("hand_r"));
+			if (HandRIdx != INDEX_NONE)
+			{
+				FTransform RefCS = FTransform::Identity;
+				for (int32 Cur = HandRIdx; Cur != INDEX_NONE; Cur = RefSkel.GetParentIndex(Cur))
+				{
+					RefCS = RefCS * RefSkel.GetRefBonePose()[Cur];
+				}
+				const FVector LiveHandR_CS = EMesh->GetComponentTransform().InverseTransformPosition(EMesh->GetBoneLocation(TEXT("hand_r")));
+				const float DeltaCm = FVector::Dist(LiveHandR_CS, RefCS.GetTranslation());
+				TestTrue(FString::Printf(TEXT("Live ABP_Ashen_Enemy3P idle pose differs from bind pose (hand_r delta=%.1f cm > 5.0)"), DeltaCm), DeltaCm > 5.f);
+			}
+		}
 	}
 
 	TestTrue(TEXT("TrainingDummy runs native ABP_Ashen_Enemy3P"), Dummy->IsUsingEnemyAnimBP());
@@ -3105,10 +3123,12 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 			DummyAnim->RootMotionMode.GetValue(), ERootMotionMode::IgnoreRootMotion);
 	}
 
-	// 2. Verify all 4 core attack montages carry valid UAshenANS_AttackPhaseWindow + Windup MotionWarping
-	//    and serve as the single source of truth for enemy weapon Active/Recovery timings
+	// 2. Verify all 4 core attack montages carry valid UAshenANS_AttackPhaseWindow + strictly Windup-only MotionWarping
+	//    and serve as the single source of truth for BOTH enemy AND TrainingDummy weapon Active/Recovery timings
 	const UWeaponDataAsset* EnemyWeapon = Enemy->GetCombatComponent()->GetEquippedWeapon();
+	const UWeaponDataAsset* DummyWeapon = Dummy->GetCombatComponent()->GetEquippedWeapon();
 	TestNotNull(TEXT("Enemy has duplicated weapon profile"), EnemyWeapon);
+	TestNotNull(TEXT("TrainingDummy has duplicated weapon profile"), DummyWeapon);
 	const EAshenAttackVector Vectors[] = {
 		EAshenAttackVector::SlashRight,
 		EAshenAttackVector::SlashLeft,
@@ -3122,25 +3142,46 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		TestNotNull(FString::Printf(TEXT("Attack montage loaded for vector %d"), static_cast<int32>(Vec)), M);
 		const FAshenMontagePhaseTimings* T = Enemy->GetAttackMontageTimings(Vec);
 		TestNotNull(FString::Printf(TEXT("Extracted phase timings exist for vector %d"), static_cast<int32>(Vec)), T);
-		if (T && EnemyWeapon)
+		if (T && EnemyWeapon && DummyWeapon)
 		{
 			TestTrue(TEXT("Montage phase timings valid"), T->bValid);
 			TestTrue(TEXT("Attack montage carries Windup-only MotionWarping notify"), T->bHasMotionWarpWindup);
+			TestTrue(FString::Printf(TEXT("MotionWarping ends at/before WindupEndSec (%.3f <= %.3f + 0.01)"), T->MotionWarpEndSec, T->WindupEndSec),
+				T->MotionWarpEndSec <= T->WindupEndSec + 0.01f);
 			const FAshenAttackProfile& Prof = EnemyWeapon->GetAttackProfile(Vec);
 			const float ExpectedActive = FMath::Max(0.08f, T->GetActiveDuration() / WaveSpeedScale);
 			const float ExpectedRecovery = FMath::Max(0.12f, T->GetRecoveryDuration() / WaveSpeedScale);
-			TestTrue(FString::Printf(TEXT("Weapon ActiveTime (%.3f) matches montage authored Active window / scale (%.3f)"), Prof.ActiveTime, ExpectedActive),
+			TestTrue(FString::Printf(TEXT("Enemy ActiveTime (%.3f) matches montage authored Active window / scale (%.3f)"), Prof.ActiveTime, ExpectedActive),
 				FMath::IsNearlyEqual(Prof.ActiveTime, ExpectedActive, 0.002f));
-			TestTrue(FString::Printf(TEXT("Weapon RecoveryTime (%.3f) matches montage authored Recovery window / scale (%.3f)"), Prof.RecoveryTime, ExpectedRecovery),
+			TestTrue(FString::Printf(TEXT("Enemy RecoveryTime (%.3f) matches montage authored Recovery window / scale (%.3f)"), Prof.RecoveryTime, ExpectedRecovery),
 				FMath::IsNearlyEqual(Prof.RecoveryTime, ExpectedRecovery, 0.002f));
+			const FAshenAttackProfile& DummyProf = DummyWeapon->GetAttackProfile(Vec);
+			TestTrue(FString::Printf(TEXT("Dummy ActiveTime (%.3f) matches montage authored Active window (%.3f)"), DummyProf.ActiveTime, T->GetActiveDuration()),
+				FMath::IsNearlyEqual(DummyProf.ActiveTime, T->GetActiveDuration(), 0.002f));
+			TestTrue(FString::Printf(TEXT("Dummy RecoveryTime (%.3f) matches montage authored Recovery window (%.3f)"), DummyProf.RecoveryTime, T->GetRecoveryDuration()),
+				FMath::IsNearlyEqual(DummyProf.RecoveryTime, T->GetRecoveryDuration(), 0.002f));
 		}
 	}
 
-	// 3. Verify montage-to-phase-clock sync (<= 1 frame = 16.7ms drift at Windup->Active boundary),
+	// 2b. Verify legacy Floor-1 monsters (Ash Hound) preserve their legacy anim path, timings & non-zero ForwardLungeImpulse
+	AAshenEnemyCharacter* LegacyMonster = World->SpawnActor<AAshenEnemyCharacter>(FVector(600.f, 0.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	TestNotNull(TEXT("Spawned legacy monster for regression check"), LegacyMonster);
+	if (LegacyMonster)
+	{
+		LegacyMonster->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer);
+		TestFalse(TEXT("Legacy PackSwarmer stays off humanoid AnimBP until A3/A4"), LegacyMonster->IsUsingEnemyAnimBP());
+		TestFalse(TEXT("Legacy PackSwarmer keeps LaunchCharacter lunge path"), LegacyMonster->GetCombatComponent()->IsUsingMontageRootMotion());
+		const UWeaponDataAsset* MonsterWep = LegacyMonster->GetCombatComponent()->GetEquippedWeapon();
+		TestTrue(TEXT("Legacy PackSwarmer keeps non-zero ForwardLungeImpulse"),
+			MonsterWep && MonsterWep->SlashRightProfile.ForwardLungeImpulse > 50.f);
+	}
+
+	// 3. Verify montage-to-phase-clock sync (wall-clock AND montage cursor <= 1 frame at Windup->Active boundary),
 	//    Windup-only MotionWarping target (cleared at Active), and replicated attack state updates
 	Enemy->GetCombatComponent()->CombatTargetActor = Player;
 	const uint8 SeqBefore = Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId;
 	Enemy->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
+	const float ExpectedWindupWallSec = Enemy->GetCombatComponent()->GetPhaseDuration();
 
 	const FAshenMontagePhaseTimings* SlashTimings = Enemy->GetAttackMontageTimings(EAshenAttackVector::SlashRight);
 	UAnimMontage* SlashMontage = Enemy->GetAttackMontageForVector(EAshenAttackVector::SlashRight);
@@ -3152,6 +3193,7 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	bool bReachedActive = false;
 	bool bWarpClearedAtActive = false;
 	float ActiveBoundaryDriftSec = 999.f;
+	float WallClockToActiveSec = 0.f;
 	const uint8 SeqAtWindup = Enemy->GetCombatComponent()->GetReplicatedAttackState().SequenceId;
 	bool bSawActiveSeqIncrement = false;
 
@@ -3167,6 +3209,7 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		}
 
 		WorldWrapper.TickTestWorld(StepDt);
+		WallClockToActiveSec += StepDt;
 
 		if (!bReachedActive && Enemy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Active)
 		{
@@ -3189,8 +3232,14 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enemy attack transitions cleanly from Windup to Active"), bReachedActive);
 	TestTrue(TEXT("MotionWarping removes AttackTarget at Active start so sidesteps stay honest"), bWarpClearedAtActive);
 	TestTrue(TEXT("ReplicatedAttackState transitions to Active with new SequenceId"), bSawActiveSeqIncrement);
+	TestTrue(FString::Printf(TEXT("Wall-clock Windup->Active matches PhaseDuration within <= 1 frame (wall=%.4fs expected=%.4fs)"),
+		WallClockToActiveSec, ExpectedWindupWallSec), FMath::Abs(WallClockToActiveSec - ExpectedWindupWallSec) <= 0.018f);
 	TestTrue(FString::Printf(TEXT("Montage cursor matches ActiveStartSec within <= 1 frame (drift=%.4fs)"), ActiveBoundaryDriftSec),
 		ActiveBoundaryDriftSec <= 0.0175f);
+
+	// 4. Verify cosmetic MulticastPlayHitReaction plays directional hit montage cleanly
+	Enemy->MulticastPlayHitReaction(EAshenHitOutcome::CleanHit, FVector::ForwardVector);
+	TestTrue(TEXT("MulticastPlayHitReaction plays a DefaultSlot hit reaction montage"), EnemyAnim && EnemyAnim->IsAnyMontagePlaying());
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
