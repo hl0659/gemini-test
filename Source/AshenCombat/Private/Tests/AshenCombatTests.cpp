@@ -3861,6 +3861,7 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		Director->RegisterSquad(FName(TEXT("BarkTestSquad")), Cfg);
 		FName Row1, Row2;
 		TestTrue(TEXT("First squad bark allowed"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row1));
+		TestTrue(FString::Printf(TEXT("Ranged role matched Ranged bark row (got '%s')"), *Row1.ToString()), Row1.ToString().StartsWith(TEXT("Rush_Mage_")));
 		TestFalse(TEXT("Immediate duplicate squad bark throttled by cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row2));
 	}
 
@@ -3897,6 +3898,7 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 
 	// 4e. Close-range combat (150cm): Frontliner never selects DashAttack during melee combos
 	AAshenEnemyCharacter* Duelist = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(150.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Close-range Duelist spawned"), Duelist);
 	if (Duelist && FrontArch)
 	{
 		Knight->GetAttributeSet()->SetMaxHealth(10000.f);
@@ -3924,6 +3926,71 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		}
 		TestTrue(TEXT("Close-range Frontliner executes melee attacks"), bSawAnyMelee);
 		TestFalse(TEXT("Frontliner never uses DashAttack at close melee range (150cm)"), bSawDashInCloseRange);
+
+		// 4f. Long-range gap-closer (450cm): Frontliner with GapCloserWeight=1.0 fires DashAttack and stays within 360cm warp clamp
+		UAshenEnemyArchetype* DashArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_LongRangeDash"));
+		TestNotNull(TEXT("Long-range Dash test archetype cloned"), DashArch);
+		if (DashArch)
+		{
+			DashArch->Aggression = 1.0f;
+			DashArch->GapCloserWeight = 1.0f;
+			DashArch->Defense = 0.0f;
+			DashArch->BlockWeight = 0.0f;
+			Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Knight->GetCharacterMovement()->StopMovementImmediately();
+			Knight->GetCombatComponent()->ResetCombatState();
+			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 450cm long-range band
+			Duelist->ApplyArchetype(DashArch, 0);
+			Duelist->SetActorLocation(FVector(450.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Duelist->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+			Duelist->GetCharacterMovement()->StopMovementImmediately();
+			Duelist->GetCombatComponent()->ResetCombatState();
+			if (AAshenAIController* AI = Cast<AAshenAIController>(Duelist->GetController()))
+			{
+				AI->SetAISeed(7);
+				AI->ResetBrain();
+				AI->SetRequireLineOfSightToAggro(false);
+				AI->AlertAggro(false, Knight);
+			}
+			bool bFiredDashAtLongRange = false;
+			bool bWarpWithin360 = false;
+			float MeasuredWarpDist = -1.f;
+			EAshenAttackVector FirstLongRangeVec = EAshenAttackVector::None;
+			FVector DashStartLoc = Duelist->GetActorLocation();
+			for (int32 i = 0; i < 120; ++i)
+			{
+				if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Idle)
+				{
+					DashStartLoc = Duelist->GetActorLocation();
+				}
+				WorldWrapper.TickTestWorld(0.02f);
+				if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup)
+				{
+					if (FirstLongRangeVec == EAshenAttackVector::None)
+					{
+						FirstLongRangeVec = Duelist->GetCombatComponent()->GetCurrentAttack();
+					}
+					if (Duelist->GetCombatComponent()->GetCurrentAttack() == EAshenAttackVector::DashAttack)
+					{
+						bFiredDashAtLongRange = true;
+						if (const UMotionWarpingComponent* MW = Duelist->GetMotionWarpingComponent())
+						{
+							if (const FMotionWarpingTarget* WT = MW->FindWarpTarget(FName(TEXT("AttackTarget"))))
+							{
+								MeasuredWarpDist = FVector::Dist2D(DashStartLoc, WT->GetLocation());
+								bWarpWithin360 = (MeasuredWarpDist <= 361.f);
+							}
+						}
+						break;
+					}
+				}
+			}
+			TestTrue(FString::Printf(TEXT("Long-range Frontliner (450cm) selects DashAttack gap-closer (firstVec=%d dist=%.0f)"),
+				static_cast<int32>(FirstLongRangeVec), FVector::Dist2D(Knight->GetActorLocation(), Duelist->GetActorLocation())),
+				bFiredDashAtLongRange);
+			TestTrue(FString::Printf(TEXT("DashAttack MotionWarping target stays within 360cm total warp clamp (warpDist=%.1f)"), MeasuredWarpDist),
+				bWarpWithin360);
+		}
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
