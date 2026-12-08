@@ -4012,6 +4012,186 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		}
 	}
 
+	// 5. Systemic caster friendly-fire discipline, multi-spell clearance, active sightline-seeking, and planted casting
+	{
+		UAshenEnemyArchetype* MageArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FireballMagePath);
+		TestNotNull(TEXT("DA_Archetype_FireballMage loads for caster friendly-fire checks"), MageArch);
+		if (MageArch)
+		{
+			TestTrue(TEXT("FireballMage respects friendly fire by default"), MageArch->bRespectsFriendlyFire);
+			const FAshenArchetypeAttack* FireballAtk = nullptr;
+			const FAshenArchetypeAttack* FireBoltAtk = nullptr;
+			for (const FAshenArchetypeAttack& Atk : MageArch->Attacks)
+			{
+				if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball)
+				{
+					FireballAtk = &Atk;
+				}
+				else if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_FireBolt)
+				{
+					FireBoltAtk = &Atk;
+				}
+			}
+			TestNotNull(TEXT("FireballMage defines Skill.Elementalist.Fireball attack"), FireballAtk);
+			TestNotNull(TEXT("FireballMage defines single-target Skill.Elementalist.FireBolt fallback"), FireBoltAtk);
+			if (FireballAtk)
+			{
+				TestTrue(FString::Printf(TEXT("Fireball FriendlyFireSplashRadiusCm >= 200 (actual=%.1f)"), FireballAtk->FriendlyFireSplashRadiusCm),
+					FireballAtk->FriendlyFireSplashRadiusCm >= 200.f);
+				TestTrue(FString::Printf(TEXT("Fireball ProjectileCorridorRadiusCm >= 80 (actual=%.1f)"), FireballAtk->ProjectileCorridorRadiusCm),
+					FireballAtk->ProjectileCorridorRadiusCm >= 80.f);
+				TestTrue(TEXT("Fireball requires clear sightline"), FireballAtk->bRequiresClearSightline);
+			}
+			if (FireBoltAtk)
+			{
+				TestEqual(TEXT("FireBolt has 0 cm splash radius (ally-safe in melee)"), FireBoltAtk->FriendlyFireSplashRadiusCm, 0.f);
+				TestTrue(FString::Printf(TEXT("FireBolt ProjectileCorridorRadiusCm >= 60 (actual=%.1f)"), FireBoltAtk->ProjectileCorridorRadiusCm),
+					FireBoltAtk->ProjectileCorridorRadiusCm >= 60.f);
+				TestTrue(TEXT("FireBolt requires clear sightline"), FireBoltAtk->bRequiresClearSightline);
+			}
+
+			// 5a. Pure 2D spell lane & multi-spell kit selection checks
+			const FVector CasterPos(700.f, 0.f, 100.f);
+			const FVector TargetPos(0.f, 0.f, 100.f);
+			const TArray<FVector> AllyInSplashOnly = { FVector(100.f, 140.f, 100.f) }; // 172 cm from target (<215 splash), 140 cm off ray (>75 corridor)
+			const TArray<FVector> AllyInCorridor = { FVector(320.f, 20.f, 100.f) };    // directly blocking projectile corridor
+			const TArray<FVector> AllyClear = { FVector(350.f, 420.f, 100.f) };
+
+			TestFalse(TEXT("IsSpellLaneClearOfAllies rejects ally inside target splash radius"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyInSplashOnly, 90.f, 215.f));
+			TestFalse(TEXT("IsSpellLaneClearOfAllies rejects ally inside projectile corridor"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyInCorridor, 90.f, 215.f));
+			TestTrue(TEXT("IsSpellLaneClearOfAllies accepts laterally clear ally"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyClear, 90.f, 215.f));
+
+			bool bBlockedByAlly = false;
+			const FAshenArchetypeAttack* IsolatedPick = AshenAIBrain::PickClearRangedSpell(
+				MageArch, 700.f, true, CasterPos, TargetPos, AllyClear, bBlockedByAlly);
+			TestTrue(TEXT("PickClearRangedSpell picks AoE Fireball when target is isolated"),
+				IsolatedPick && IsolatedPick->AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball && !bBlockedByAlly);
+
+			const FAshenArchetypeAttack* MeleeClutterPick = AshenAIBrain::PickClearRangedSpell(
+				MageArch, 700.f, true, CasterPos, TargetPos, AllyInSplashOnly, bBlockedByAlly);
+			TestTrue(TEXT("PickClearRangedSpell falls back to single-target FireBolt when ally is inside Fireball splash but off corridor"),
+				MeleeClutterPick && MeleeClutterPick->AttackTag == AshenGameplayTags::Skill_Elementalist_FireBolt && bBlockedByAlly);
+
+			TestNull(TEXT("PickClearRangedSpell holds all direct spells when ally blocks projectile corridor"),
+				AshenAIBrain::PickClearRangedSpell(MageArch, 700.f, true, CasterPos, TargetPos, AllyInCorridor, bBlockedByAlly));
+			TestTrue(TEXT("PickClearRangedSpell reports bBlockedByAlly=true when corridor is blocked"), bBlockedByAlly);
+
+			// 5b. Live RivalPyromancer: holds fire & seeks sightline while ally blocks corridor, casts FireBolt in melee clutter & Fireball when isolated, stays planted
+			Knight->SetActorLocation(TargetPos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Duelist)
+			{
+				if (AAshenAIController* DAI = Cast<AAshenAIController>(Duelist->GetController()))
+				{
+					if (UStateTreeAIComponent* DST = DAI->GetStateTreeAIComponent())
+					{
+						DST->StopLogic(TEXT("FriendlyFireTestAnchor"));
+					}
+					DAI->HaltMovement();
+				}
+				Duelist->SetActorLocation(AllyInCorridor[0], false, nullptr, ETeleportType::TeleportPhysics);
+			}
+
+			FActorSpawnParameters PyroSpawnParams;
+			PyroSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AAshenEnemyCharacter* Pyro = World->SpawnActor<AAshenEnemyCharacter>(
+				AAshenEnemyCharacter::StaticClass(), CasterPos, FRotator(0.f, 180.f, 0.f), PyroSpawnParams);
+			TestNotNull(TEXT("Spawned live RivalPyromancer for caster discipline test"), Pyro);
+			if (Pyro)
+			{
+				Pyro->ApplyArchetype(MageArch, 0);
+				Pyro->SetActorLocation(CasterPos, false, nullptr, ETeleportType::TeleportPhysics);
+				AAshenAIController* PyroAI = Cast<AAshenAIController>(Pyro->GetController());
+				TestNotNull(TEXT("RivalPyromancer has AAshenAIController"), PyroAI);
+				if (PyroAI)
+				{
+					PyroAI->SetAISeed(11);
+					PyroAI->ResetBrain();
+					PyroAI->SetRequireLineOfSightToAggro(false);
+					PyroAI->AlertAggro(false, Knight);
+					PyroAI->GetCombatContext().RangedCastCooldownRemaining = 0.f;
+
+					// Tick 15 frames (0.30 s) while Frontliner directly blocks the projectile corridor between Pyro and Knight
+					for (int32 i = 0; i < 15; ++i)
+					{
+						if (Duelist)
+						{
+							const FVector MidCorridor = FMath::Lerp(Pyro->GetActorLocation(), TargetPos, 0.5f);
+							Duelist->SetActorLocation(MidCorridor, false, nullptr, ETeleportType::TeleportPhysics);
+						}
+						WorldWrapper.TickTestWorld(0.02f);
+					}
+					TestEqual(TEXT("Live Pyromancer holds fire while Frontliner blocks projectile corridor (0 casts)"),
+						PyroAI->GetBrainTelemetry().RangedCastsStarted, 0);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer records friendly-fire hold (%d >= 1)"),
+						PyroAI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire),
+						PyroAI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire >= 1);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer actively seeks open sightline vantage (%d >= 1)"),
+						PyroAI->GetBrainTelemetry().RangedSightlineRepositions),
+						PyroAI->GetBrainTelemetry().RangedSightlineRepositions >= 1);
+
+					// Move Frontliner into melee splash off the corridor -> Pyro should cast single-target FireBolt (NOT AoE Fireball) and stay planted!
+					if (Duelist)
+					{
+						Duelist->SetActorLocation(AllyInSplashOnly[0], false, nullptr, ETeleportType::TeleportPhysics);
+					}
+					Pyro->SetActorLocation(CasterPos, false, nullptr, ETeleportType::TeleportPhysics);
+					if (UCharacterMovementComponent* PyroMove = Pyro->GetCharacterMovement())
+					{
+						PyroMove->Velocity = FVector(0.f, 240.f, 0.f);
+					}
+					PyroAI->GetCombatContext().RangedCastCooldownRemaining = 0.f;
+
+					bool bObservedCast = false;
+					float MaxCastSpeed2D = 0.f;
+					float MaxCastWalkSpeed = 0.f;
+					for (int32 i = 0; i < 60; ++i)
+					{
+						if (Duelist)
+						{
+							Duelist->SetActorLocation(AllyInSplashOnly[0], false, nullptr, ETeleportType::TeleportPhysics);
+						}
+						WorldWrapper.TickTestWorld(0.02f);
+						if (Pyro->IsCastingEmber())
+						{
+							bObservedCast = true;
+							MaxCastSpeed2D = FMath::Max(MaxCastSpeed2D, Pyro->GetVelocity().Size2D());
+							if (const UCharacterMovementComponent* PyroMove = Pyro->GetCharacterMovement())
+							{
+								MaxCastWalkSpeed = FMath::Max(MaxCastWalkSpeed, PyroMove->MaxWalkSpeed);
+							}
+							break;
+						}
+					}
+					TestTrue(TEXT("Live Pyromancer casts once corridor is open despite ally in melee"), bObservedCast);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer selects single-target FireBolt in melee clutter (actual=%s)"), *Pyro->GetLastEmberSpellTag().ToString()),
+						Pyro->GetLastEmberSpellTag() == AshenGameplayTags::Skill_Elementalist_FireBolt);
+					TestTrue(FString::Printf(TEXT("Casting Pyromancer is planted (speed2D=%.2f < 1.0)"), MaxCastSpeed2D),
+						MaxCastSpeed2D < 1.f);
+					TestTrue(FString::Printf(TEXT("Casting Pyromancer clamps MaxWalkSpeed=0 (actual=%.2f)"), MaxCastWalkSpeed),
+						MaxCastWalkSpeed <= 0.01f);
+
+					// Tick through cast completion and verify cast montage blends out instead of lingering
+					for (int32 i = 0; i < 90 && Pyro->IsCastingEmber(); ++i)
+					{
+						WorldWrapper.TickTestWorld(0.02f);
+					}
+					TestFalse(TEXT("Pyromancer completes Ember cast within 1.8 s"), Pyro->IsCastingEmber());
+					if (UAshenEnemyAnimInstance* PyroAnim = Pyro->GetEnemy3PAnimInstance())
+					{
+						if (UAnimMontage* CastMontage = Pyro->GetCastEmberMontage())
+						{
+							TestTrue(TEXT("Pyromancer blends out MontageCastEmber when cast finishes"),
+								PyroAnim->Montage_GetIsStopped(CastMontage));
+						}
+					}
+				}
+			}
+		}
+	}
+
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
 	return !HasAnyErrors();
