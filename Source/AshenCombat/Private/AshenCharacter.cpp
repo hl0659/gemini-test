@@ -1010,7 +1010,7 @@ void AAshenCharacter::Tick(float DeltaTime)
 	UpdateCameraAndFootsteps(DeltaTime);
 
 	LastLootToastAge += DeltaTime;
-	if (IsLocallyOwnedCharacter() || HasAuthority())
+	if (IsLocallyOwnedCharacter())
 	{
 		UpdateLootAndPickupFocus();
 	}
@@ -2509,13 +2509,13 @@ bool AAshenCharacter::OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse)
 		LootMenuWidget = SNew(SAshenLootMenuWidget)
 			.CorpseName(FText::FromString(Corpse->EnemyDisplayName))
 			.LootComponent(LootComp)
-			.OnTakeItem_Lambda([WeakSelf, WeakCorpse](int32 ItemIdx)
+			.OnTakeItem_Lambda([WeakSelf, WeakCorpse](int32 EntryId)
 			{
 				if (AAshenCharacter* Self = WeakSelf.Get())
 				{
 					if (AAshenEnemyCharacter* C = WeakCorpse.Get())
 					{
-						Self->ServerTakeCorpseLootItem(C, ItemIdx);
+						Self->ServerTakeCorpseLootItem(C, EntryId);
 					}
 				}
 			})
@@ -2617,8 +2617,9 @@ void AAshenCharacter::ServerTryPickupDroppedWeapon_Implementation(AAshenDroppedW
 	{
 		return;
 	}
-	if (FVector::Dist(GetActorLocation(), Pickup->GetActorLocation()) > 290.f)
+	if (FVector::Dist(GetActorLocation(), Pickup->GetActorLocation()) > 340.f)
 	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO PICK UP"));
 		return;
 	}
 
@@ -2629,7 +2630,7 @@ void AAshenCharacter::ServerTryPickupDroppedWeapon_Implementation(AAshenDroppedW
 	ClientNotifyLootToast(Toast);
 }
 
-void AAshenCharacter::ServerTakeCorpseLootItem_Implementation(AAshenEnemyCharacter* Corpse, int32 ItemIndex)
+void AAshenCharacter::ServerTakeCorpseLootItem_Implementation(AAshenEnemyCharacter* Corpse, int32 EntryId)
 {
 	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated() || !InventoryComponent)
 	{
@@ -2643,13 +2644,15 @@ void AAshenCharacter::ServerTakeCorpseLootItem_Implementation(AAshenEnemyCharact
 	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
 		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
 		: Corpse->GetActorLocation();
-	if (FVector::Dist(GetActorLocation(), CorpsePos) > 310.f)
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
 	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
 		return;
 	}
 
 	FAshenLootItem Taken;
-	if (LootComp->TakeItemByIndex(ItemIndex, Taken))
+	if (LootComp->TakeItemByEntryId(EntryId, Taken))
 	{
 		InventoryComponent->AddLootItem(Taken);
 		TArray<FAshenLootItem> Single;
@@ -2672,8 +2675,10 @@ void AAshenCharacter::ServerTakeAllCorpseLoot_Implementation(AAshenEnemyCharacte
 	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
 		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
 		: Corpse->GetActorLocation();
-	if (FVector::Dist(GetActorLocation(), CorpsePos) > 310.f)
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
 	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
 		return;
 	}
 
@@ -2699,8 +2704,10 @@ void AAshenCharacter::ServerQuickLootCorpseCurrencies_Implementation(AAshenEnemy
 	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
 		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
 		: Corpse->GetActorLocation();
-	if (FVector::Dist(GetActorLocation(), CorpsePos) > 310.f)
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
 	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
 		return;
 	}
 

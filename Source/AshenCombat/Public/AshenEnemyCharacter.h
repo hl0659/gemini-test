@@ -169,7 +169,7 @@ protected:
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
 	bool TryEvaluateAndApplyDismemberment(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
-	bool ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt);
+	bool ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt, bool bSpawnFlyingGibAndBurst = true);
 	void ReapplyHiddenSeveredBones();
 	void ClearAllDismembermentVisuals();
 	bool IsBoneOrAncestorSevered(FName BoneName) const;
@@ -303,6 +303,7 @@ protected:
 	FAshenSeveredImpulseEvent LastSeverEvent;
 
 	uint16 AppliedSeveredZoneMask = 0;
+	uint8 LastAppliedSeverSequence = 0;
 	bool bWeaponArmSevered = false;
 	bool bLegSeveredDowned = false;
 	float ActiveBleedDps = 0.f;

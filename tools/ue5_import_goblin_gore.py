@@ -128,7 +128,7 @@ def _import_static_mesh(fbx_rel: str, asset_name: str, with_collision: bool, mi_
     return sm
 
 
-def _import_skinned_gib(fbx_rel: str, asset_name: str, goblin_skeleton, goblin_phys_asset, mi_skin, m_flesh, m_bone):
+def _import_skinned_gib(fbx_rel: str, asset_name: str, hide_bone: str, goblin_skeleton, mi_skin, m_flesh, m_bone):
     src_path = str(repo_path(*fbx_rel.split("/")))
     if not os.path.exists(src_path):
         raise RuntimeError(f"Missing gore SkeletalMesh FBX: {src_path}")
@@ -162,7 +162,6 @@ def _import_skinned_gib(fbx_rel: str, asset_name: str, goblin_skeleton, goblin_p
     if not isinstance(skm, unreal.SkeletalMesh):
         raise RuntimeError(f"Failed importing SkeletalMesh {GORE_DEST}/{asset_name}")
 
-    skm.set_editor_property("physics_asset", goblin_phys_asset)
     skm_mats = list(skm.get_editor_property("materials"))
     new_mats = []
     for slot in skm_mats:
@@ -172,7 +171,11 @@ def _import_skinned_gib(fbx_rel: str, asset_name: str, goblin_skeleton, goblin_p
         new_mats.append(m)
     skm.set_editor_property("materials", new_mats)
     eal.save_loaded_asset(skm, only_if_is_dirty=False)
-    unreal.log(f"[GORE_SKM] {asset_name} mats={len(new_mats)} phys={goblin_phys_asset.get_name()}")
+
+    # Build a dedicated limb-only PhysicsAsset (ONLY hide_bone & descendants — zero phantom torso/head collision!)
+    if not unreal.AshenEnemyAnimBuilder.build_goblin_gib_physics_asset(skm, unreal.Name(hide_bone)):
+        raise RuntimeError(f"BuildGoblinGibPhysicsAsset FAILED for {asset_name} (root={hide_bone})")
+    unreal.log(f"[GORE_SKM] {asset_name} mats={len(new_mats)} limb_phys_root={hide_bone}")
     return skm
 
 
@@ -336,19 +339,21 @@ def main():
 
         ux, uy, uz = _build_ue_cut_basis(mz["cut_normal_ue"])
         t_cut_comp = _make_transform_from_axes(mz["cut_center_ue_cm"], ux, uy, uz)
-        # Tuck stump cap 1.4 cm back into the intact limb + trim XY radius to 0.76 so it seats flush inside collapsed skin
-        tuck_cm = 1.4
-        stump_loc_ue = [
-            float(mz["cut_center_ue_cm"][0]) - float(uz.x) * tuck_cm,
-            float(mz["cut_center_ue_cm"][1]) - float(uz.y) * tuck_cm,
-            float(mz["cut_center_ue_cm"][2]) - float(uz.z) * tuck_cm,
-        ]
-        t_stump_comp = _make_transform_from_axes(stump_loc_ue, ux, uy, uz)
         t_parent_comp = bone_comp_xforms[parent_bone]
         t_hide_comp = bone_comp_xforms[hide_bone]
 
+        # HideBoneByName collapses vertices toward HideBone's joint pivot (t_hide_comp.translation), NOT mid-bone cut_center!
+        # Seat the stump cap flush at the HideBone joint pivot tucked 0.8 cm into parent_bone so it never floats proud.
+        tuck_cm = 0.8
+        stump_loc_ue = [
+            float(t_hide_comp.translation.x) - float(uz.x) * tuck_cm,
+            float(t_hide_comp.translation.y) - float(uz.y) * tuck_cm,
+            float(t_hide_comp.translation.z) - float(uz.z) * tuck_cm,
+        ]
+        t_stump_comp = _make_transform_from_axes(stump_loc_ue, ux, uy, uz)
+
         stump_local = unreal.MathLibrary.make_relative_transform(t_stump_comp, t_parent_comp)
-        stump_local.scale3d = unreal.Vector(0.76, 0.76, 0.90)
+        stump_local.scale3d = unreal.Vector(0.74, 0.74, 0.88)
         rigid_gib_local = unreal.MathLibrary.make_relative_transform(t_cut_comp, t_hide_comp)
 
         zone_struct = unreal.AshenGoreZoneConfig()
@@ -364,7 +369,7 @@ def main():
 
         if z["gib_type"] == "SkeletalMesh":
             skm_gib = _import_skinned_gib(
-                mz["gib_fbx"], f"SKM_Goblin_Gib_{zid}", goblin_skel, goblin_phys,
+                mz["gib_fbx"], f"SKM_Goblin_Gib_{zid}", hide_bone, goblin_skel,
                 mi_skin=mi_skin, m_flesh=m_flesh, m_bone=m_bone,
             )
             zone_struct.set_editor_property("skinned_gib_mesh", skm_gib)

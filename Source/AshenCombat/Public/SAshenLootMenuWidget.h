@@ -8,7 +8,7 @@
 
 class SVerticalBox;
 
-DECLARE_DELEGATE_OneParam(FOnAshenLootTakeItem, int32 /*ItemIndex*/);
+DECLARE_DELEGATE_OneParam(FOnAshenLootTakeItem, int32 /*EntryId*/);
 DECLARE_DELEGATE(FOnAshenLootSimpleAction);
 
 /**

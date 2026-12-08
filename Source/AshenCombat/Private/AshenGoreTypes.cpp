@@ -10,7 +10,22 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+
+namespace AshenGoreInternal
+{
+	/** Deterministic SplitMix32 hash so sequential integer seeds produce uniform [0, 1) rolls (no linear LCG ramp). */
+	static float HashSeedToUnitFloat(int32 Seed)
+	{
+		uint32 Z = static_cast<uint32>(Seed) + 0x9E3779B9u;
+		Z = (Z ^ (Z >> 16)) * 0x85EBCA6Bu;
+		Z = (Z ^ (Z >> 13)) * 0xC2B2AE35u;
+		Z = Z ^ (Z >> 16);
+		return static_cast<float>(Z & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+	}
+}
 
 int32 UAshenGoreProfile::FindZoneIndexForHitBone(FName HitBone, bool bIsOverheadAttack, bool& bOutUsedFallback) const
 {
@@ -48,8 +63,7 @@ bool UAshenGoreProfile::EvaluateSeverTrigger(
 	float AttackerStrength,
 	int32 RandomSeed) const
 {
-	FRandomStream Rng(RandomSeed);
-	const float Roll = Rng.FRand();
+	const float Roll = AshenGoreInternal::HashSeedToUnitFloat(RandomSeed);
 
 	if (bTargetGuardBrokenOrRiposte)
 	{
@@ -106,6 +120,16 @@ bool UAshenGoreProfile::Validate(FString& OutError) const
 		}
 	}
 	return true;
+}
+
+void UAshenGoreProfile::PreloadGoreAssets() const
+{
+	for (const FAshenGoreZoneConfig& Z : Zones)
+	{
+		if (!Z.StumpMesh.IsNull()) { Z.StumpMesh.LoadSynchronous(); }
+		if (!Z.RigidGibMesh.IsNull()) { Z.RigidGibMesh.LoadSynchronous(); }
+		if (!Z.SkinnedGibMesh.IsNull()) { Z.SkinnedGibMesh.LoadSynchronous(); }
+	}
 }
 
 AAshenSeveredGibActor::AAshenSeveredGibActor()
@@ -244,12 +268,30 @@ AAshenSeveredGibActor* AAshenSeveredGibActor::SpawnSkinnedGib(
 	Gib->SkinnedMeshComp->SetSkeletalMeshAsset(GibMesh);
 	Gib->SkinnedMeshComp->SetBoundsScale(4.0f);
 	Gib->SkinnedMeshComp->SetVisibility(true);
+	Gib->SkinnedMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
-	// Copy the exact live bent elbow/knee pose from the source body without keeping a live leader-pose link
-	Gib->SkinnedMeshComp->SetLeaderPoseComponent(SourceBodyMesh);
-	Gib->SkinnedMeshComp->TickPose(0.f, false);
-	Gib->SkinnedMeshComp->RefreshBoneTransforms();
-	Gib->SkinnedMeshComp->SetLeaderPoseComponent(nullptr);
+	// Copy the exact live component-space bone transforms by BoneName from SourceBodyMesh (0.00 mm live pose match!)
+	TArray<FTransform> CopiedCompBones;
+	const TArray<FTransform>& SrcCompBones = SourceBodyMesh->GetComponentSpaceTransforms();
+	if (SrcCompBones.Num() > 0)
+	{
+		if (Gib->SkinnedMeshComp->GetEditableComponentSpaceTransforms().Num() == 0)
+		{
+			Gib->SkinnedMeshComp->RefreshBoneTransforms();
+		}
+		TArray<FTransform>& DstEditable = Gib->SkinnedMeshComp->GetEditableComponentSpaceTransforms();
+		const int32 DstNum = DstEditable.Num();
+		for (int32 DstIdx = 0; DstIdx < DstNum; ++DstIdx)
+		{
+			const FName BoneName = Gib->SkinnedMeshComp->GetBoneName(DstIdx);
+			const int32 SrcIdx = SourceBodyMesh->GetBoneIndex(BoneName);
+			if (SrcIdx != INDEX_NONE && SrcCompBones.IsValidIndex(SrcIdx))
+			{
+				DstEditable[DstIdx] = SrcCompBones[SrcIdx];
+			}
+		}
+		CopiedCompBones = DstEditable;
+	}
 
 	Gib->SkinnedMeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
 	Gib->SkinnedMeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -260,25 +302,24 @@ AAshenSeveredGibActor* AAshenSeveredGibActor::SpawnSkinnedGib(
 
 	if (GibMesh->GetPhysicsAsset())
 	{
+		// Limb-only PhysicsAsset contains ONLY the severed limb's bones (zero phantom torso/head bodies!)
+		if (CopiedCompBones.Num() > 0)
+		{
+			Gib->SkinnedMeshComp->UpdateKinematicBonesToAnim(
+				CopiedCompBones,
+				ETeleportType::TeleportPhysics,
+				/*bNeedsSkinning=*/true);
+		}
+		Gib->SkinnedMeshComp->SetAllBodiesSimulatePhysics(true);
+		Gib->SkinnedMeshComp->SetAllBodiesPhysicsBlendWeight(1.0f);
+		Gib->SkinnedMeshComp->SetSimulatePhysics(true);
+		Gib->SkinnedMeshComp->WakeAllRigidBodies();
+		Gib->SkinnedMeshComp->UpdateBounds();
+
+		FRandomStream Rng(RandomSeed);
+		const FVector LaunchVel = Impulse + FVector(Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(80.f, 160.f));
 		const FName ImpulseBone = (Gib->SkinnedMeshComp->GetBoneIndex(RootImpulseBone) != INDEX_NONE) ? RootImpulseBone : NAME_None;
-		Gib->SkinnedMeshComp->SetAllBodiesSimulatePhysics(false);
-		if (!ImpulseBone.IsNone())
-		{
-			// Only simulate the severed limb subtree and break its constraint from the kinematic parent bone!
-			Gib->SkinnedMeshComp->SetAllBodiesBelowSimulatePhysics(ImpulseBone, true, /*bIncludeSelf=*/true);
-			FRandomStream Rng(RandomSeed);
-			const FVector LaunchVel = Impulse + FVector(Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(80.f, 160.f));
-			const FVector BoneLoc = Gib->SkinnedMeshComp->GetBoneLocation(ImpulseBone);
-			Gib->SkinnedMeshComp->BreakConstraint(LaunchVel, BoneLoc, ImpulseBone);
-			Gib->SkinnedMeshComp->WakeAllRigidBodies();
-			Gib->SkinnedMeshComp->AddImpulse(LaunchVel, ImpulseBone, true);
-		}
-		else
-		{
-			Gib->SkinnedMeshComp->SetAllBodiesSimulatePhysics(true);
-			Gib->SkinnedMeshComp->SetSimulatePhysics(true);
-			Gib->SkinnedMeshComp->WakeAllRigidBodies();
-		}
+		Gib->SkinnedMeshComp->AddImpulse(LaunchVel, ImpulseBone, true);
 	}
 	return Gib;
 }

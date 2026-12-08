@@ -152,6 +152,7 @@ void UAshenLootComponent::PopulateForEnemyRole(EAshenEnemyRole Role, int32 Seed)
 	auto AddItem = [&](FName Id, const TCHAR* Name, EAshenLootCategory Cat, int32 Qty, int32 Val)
 	{
 		FAshenLootItem It;
+		It.EntryId = NextEntryId++;
 		It.ItemId = Id;
 		It.DisplayName = FText::FromString(Name);
 		It.Category = Cat;
@@ -199,20 +200,27 @@ void UAshenLootComponent::PopulateForEnemyRole(EAshenEnemyRole Role, int32 Seed)
 	OnLootChanged.Broadcast();
 }
 
-bool UAshenLootComponent::TakeItemByIndex(int32 Index, FAshenLootItem& OutTaken)
+bool UAshenLootComponent::TakeItemByEntryId(int32 EntryId, FAshenLootItem& OutTaken)
 {
 	if (GetOwner() && !GetOwner()->HasAuthority())
 	{
 		return false;
 	}
-	if (!LootItems.IsValidIndex(Index))
+	if (EntryId <= 0)
 	{
 		return false;
 	}
-	OutTaken = LootItems[Index];
-	LootItems.RemoveAt(Index);
-	OnLootChanged.Broadcast();
-	return true;
+	for (int32 i = 0; i < LootItems.Num(); ++i)
+	{
+		if (LootItems[i].EntryId == EntryId)
+		{
+			OutTaken = LootItems[i];
+			LootItems.RemoveAt(i);
+			OnLootChanged.Broadcast();
+			return true;
+		}
+	}
+	return false;
 }
 
 int32 UAshenLootComponent::TakeAll(TArray<FAshenLootItem>& OutTaken)
@@ -275,10 +283,10 @@ UAshenInventoryComponent::UAshenInventoryComponent()
 void UAshenInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(UAshenInventoryComponent, Coins);
-	DOREPLIFETIME(UAshenInventoryComponent, MonsterCores);
-	DOREPLIFETIME(UAshenInventoryComponent, Crystals);
-	DOREPLIFETIME(UAshenInventoryComponent, Items);
+	DOREPLIFETIME_CONDITION(UAshenInventoryComponent, Coins, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UAshenInventoryComponent, MonsterCores, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UAshenInventoryComponent, Crystals, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UAshenInventoryComponent, Items, COND_OwnerOnly);
 }
 
 void UAshenInventoryComponent::AddLootItem(const FAshenLootItem& Item)

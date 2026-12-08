@@ -173,8 +173,8 @@ void AAshenHUD::DrawHUD()
 	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  [X]: Loot / Pick Up  |  [C]: Quick-Loot / Push"),
-		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [C]: Quick-Loot/Push | [H]: Inspect"),
+		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.90f);
 	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, 170.f, GEngine->GetSmallFont(), 0.90f);

@@ -197,7 +197,7 @@ void SAshenLootMenuWidget::RefreshItems()
 	for (int32 i = 0; i < Items.Num(); ++i)
 	{
 		const FAshenLootItem& Item = Items[i];
-		const int32 CapturedIdx = i;
+		const int32 CapturedEntryId = Item.EntryId;
 		const FString Badge = GetCategoryBadge(Item.Category);
 		const FLinearColor BadgeCol = GetCategoryColor(Item.Category);
 		const FString QtyStr = (Item.Quantity > 1) ? FString::Printf(TEXT("  x%d"), Item.Quantity) : FString();
@@ -210,9 +210,9 @@ void SAshenLootMenuWidget::RefreshItems()
 			SNew(SButton)
 			.ButtonColorAndOpacity(FLinearColor(0.11f, 0.11f, 0.13f, 0.96f))
 			.ContentPadding(FMargin(10.f, 7.f))
-			.OnClicked_Lambda([this, CapturedIdx]() -> FReply
+			.OnClicked_Lambda([this, CapturedEntryId]() -> FReply
 			{
-				OnTakeItemDelegate.ExecuteIfBound(CapturedIdx);
+				OnTakeItemDelegate.ExecuteIfBound(CapturedEntryId);
 				return FReply::Handled();
 			})
 			[

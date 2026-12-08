@@ -30,6 +30,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinPhysicsAssetAndVerifyGoreBones(class USkeletalMesh* SkelMesh);
 
+	/** Builds a limb-only PhysicsAsset containing ONLY RootLimbBone and its descendants (zero phantom torso/head bodies). */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BuildGoblinGibPhysicsAsset(class USkeletalMesh* GibSkelMesh, FName RootLimbBone);
+
 	/** Bakes a smooth Hermite-cubic +Y forward root-motion lunge strictly during [StartSec..EndSec] (holding flat after EndSec so Active/Recovery have 0 overrun). */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BakeWindupRootMotionLunge(class UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm);

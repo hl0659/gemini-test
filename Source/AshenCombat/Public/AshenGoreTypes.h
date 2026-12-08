@@ -143,6 +143,9 @@ public:
 		int32 RandomSeed) const;
 
 	bool Validate(FString& OutError) const;
+
+	/** Preloads all stump & gib soft references on enemy spawn to avoid mid-combat synchronous hitches. */
+	void PreloadGoreAssets() const;
 };
 
 /**

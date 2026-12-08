@@ -1184,6 +1184,104 @@ bool UAshenEnemyAnimBuilder::BuildGoblinPhysicsAssetAndVerifyGoreBones(USkeletal
 	return true;
 }
 
+bool UAshenEnemyAnimBuilder::BuildGoblinGibPhysicsAsset(USkeletalMesh* GibSkelMesh, FName RootLimbBone)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!GibSkelMesh || !GibSkelMesh->GetSkeleton() || RootLimbBone.IsNone())
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset: invalid GibSkelMesh or RootLimbBone"));
+		return false;
+	}
+
+	const FString SkmPkg = GibSkelMesh->GetOutermost()->GetName();
+	const FString AssetName = FPackageName::GetShortName(SkmPkg);
+	const FString PaPkgName = FString::Printf(TEXT("%s_PhysicsAsset"), *SkmPkg);
+	const FString PaAssetName = FString::Printf(TEXT("%s_PhysicsAsset"), *AssetName);
+
+	UPackage* Pkg = CreatePackage(*PaPkgName);
+	if (!Pkg) { return false; }
+	UPhysicsAsset* PhysAsset = FindObject<UPhysicsAsset>(Pkg, *PaAssetName);
+	if (!PhysAsset)
+	{
+		PhysAsset = NewObject<UPhysicsAsset>(Pkg, FName(*PaAssetName), RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(PhysAsset);
+	}
+
+	FPhysAssetCreateParams Params;
+	Params.MinBoneSize = 2.0f;
+	Params.GeomType = EFG_Sphyl;
+	Params.VertWeight = EVW_DominantWeight;
+	Params.bAutoOrientToBone = true;
+	Params.bCreateConstraints = true;
+	Params.bWalkPastSmall = false;
+	Params.bBodyForAll = false;
+	Params.AngularConstraintMode = ACM_Limited;
+
+	FText ErrMsg;
+	if (!FPhysicsAssetUtils::CreateFromSkeletalMesh(PhysAsset, GibSkelMesh, Params, ErrMsg, true, false))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset(%s): CreateFromSkeletalMesh failed: %s"), *AssetName, *ErrMsg.ToString());
+		return false;
+	}
+
+	// Strictly prune any body or constraint outside RootLimbBone's subtree so zero phantom torso/head bodies can exist!
+	const FReferenceSkeleton& RefSkel = GibSkelMesh->GetRefSkeleton();
+	const int32 RootIdx = RefSkel.FindBoneIndex(RootLimbBone);
+	TSet<FName> AllowedBones;
+	if (RootIdx != INDEX_NONE)
+	{
+		for (int32 i = 0; i < RefSkel.GetNum(); ++i)
+		{
+			int32 Cur = i;
+			while (Cur != INDEX_NONE)
+			{
+				if (Cur == RootIdx)
+				{
+					AllowedBones.Add(RefSkel.GetBoneName(i));
+					break;
+				}
+				Cur = RefSkel.GetParentIndex(Cur);
+			}
+		}
+	}
+
+	for (int32 i = PhysAsset->SkeletalBodySetups.Num() - 1; i >= 0; --i)
+	{
+		const USkeletalBodySetup* BS = PhysAsset->SkeletalBodySetups[i];
+		if (!BS || !AllowedBones.Contains(BS->BoneName))
+		{
+			FPhysicsAssetUtils::DestroyBody(PhysAsset, i);
+		}
+	}
+	for (int32 i = PhysAsset->ConstraintSetup.Num() - 1; i >= 0; --i)
+	{
+		const UPhysicsConstraintTemplate* CT = PhysAsset->ConstraintSetup[i];
+		if (!CT || !AllowedBones.Contains(CT->DefaultInstance.ConstraintBone1) || !AllowedBones.Contains(CT->DefaultInstance.ConstraintBone2))
+		{
+			PhysAsset->ConstraintSetup.RemoveAt(i);
+		}
+	}
+	PhysAsset->UpdateBodySetupIndexMap();
+	PhysAsset->UpdateBoundsBodiesArray();
+
+	if (PhysAsset->SkeletalBodySetups.Num() == 0)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset(%s): 0 bodies left for subtree '%s'"), *AssetName, *RootLimbBone.ToString());
+		return false;
+	}
+
+	PhysAsset->MarkPackageDirty();
+	GibSkelMesh->SetPhysicsAsset(PhysAsset);
+	GibSkelMesh->MarkPackageDirty();
+	if (!SaveAssetPackage(PhysAsset) || !SaveAssetPackage(GibSkelMesh))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_GIB_PHYS_OK %s root=%s bodies=%d constraints=%d"),
+		*AssetName, *RootLimbBone.ToString(), PhysAsset->SkeletalBodySetups.Num(), PhysAsset->ConstraintSetup.Num());
+	return true;
+}
+
 bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm)
 {
 	using namespace AshenEnemyAnimBuilderInternal;

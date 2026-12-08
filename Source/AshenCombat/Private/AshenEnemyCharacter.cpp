@@ -129,6 +129,7 @@ void AAshenEnemyCharacter::BeginPlay()
 
 	BaseSpawnTransform = GetActorTransform();
 	InitialSpawnTransform = BaseSpawnTransform;
+	SeverSeedCounter = 1337 + static_cast<int32>(GetUniqueID() * 2654435761u & 0x7FFFFFFFu);
 
 	if (AbilitySystemComponent)
 	{
@@ -701,6 +702,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		else
 		{
 			ActiveGoreProfile = Gore;
+			ActiveGoreProfile->PreloadGoreAssets();
 		}
 	}
 	else
@@ -2287,7 +2289,15 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 
 	// Clear severed limbs, stumps, bleed state, and dropped-weapon state BEFORE RecreatePhysicsState()!
 	ClearAllDismembermentVisuals();
+	if (AAshenDroppedWeaponPickup* OldPickup = LastDroppedWeaponPickup.Get())
+	{
+		if (HasAuthority() && !OldPickup->IsActorBeingDestroyed())
+		{
+			OldPickup->Destroy();
+		}
+	}
 	SeveredZoneMask = 0;
+	LastAppliedSeverSequence = 0;
 	bWeaponDropped = false;
 	bWeaponArmSevered = false;
 	bLegSeveredDowned = false;
@@ -2402,6 +2412,25 @@ void AAshenEnemyCharacter::OnRep_IsDefeated()
 		if (GetCapsuleComponent()) { GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
 		ApplyLethalRagdollPhysics(FVector(0.f, 0.f, 0.35f));
 	}
+	else
+	{
+		if (GetMesh())
+		{
+			GetMesh()->bPauseAnims = false;
+			GetMesh()->SetSimulatePhysics(false);
+			GetMesh()->SetAllBodiesSimulatePhysics(false);
+			GetMesh()->ResetAllBodiesSimulatePhysics();
+			GetMesh()->SetCollisionProfileName(TEXT("CharacterMesh"));
+			GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+			GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+			GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, RoleMeshBaseZ), FRotator(0.f, RoleMeshBaseYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			GetMesh()->RecreatePhysicsState();
+			GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
+		}
+		if (GetCapsuleComponent()) { GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics); }
+		if (GetCharacterMovement()) { GetCharacterMovement()->SetMovementMode(MOVE_Walking); }
+	}
 }
 
 void AAshenEnemyCharacter::OnRep_SeveredZoneMask()
@@ -2409,26 +2438,34 @@ void AAshenEnemyCharacter::OnRep_SeveredZoneMask()
 	if (SeveredZoneMask == 0 && AppliedSeveredZoneMask != 0)
 	{
 		ClearAllDismembermentVisuals();
+		LastAppliedSeverSequence = 0;
 		return;
 	}
 	if (!ActiveGoreProfile)
 	{
 		return;
 	}
+	const bool bFreshSeverEvent = (LastSeverEvent.SequenceCounter != 0 && LastSeverEvent.SequenceCounter != LastAppliedSeverSequence);
 	const int32 ZoneCount = FMath::Min(ActiveGoreProfile->Zones.Num(), 16);
 	for (int32 i = 0; i < ZoneCount; ++i)
 	{
 		const uint16 Bit = static_cast<uint16>(1u << i);
 		if ((SeveredZoneMask & Bit) != 0 && (AppliedSeveredZoneMask & Bit) == 0)
 		{
-			FAshenSeveredImpulseEvent Evt = LastSeverEvent;
-			if (Evt.ZoneIndex != i)
+			const bool bIsNewestEventZone = bFreshSeverEvent && (LastSeverEvent.ZoneIndex == i);
+			FAshenSeveredImpulseEvent Evt = bIsNewestEventZone ? LastSeverEvent : FAshenSeveredImpulseEvent();
+			if (!bIsNewestEventZone)
 			{
 				Evt.ZoneIndex = static_cast<int8>(i);
 				Evt.ImpulseDir = GetActorForwardVector();
 			}
-			ApplySeveredZoneVisuals(i, Evt);
+			// Late-join / relevancy re-entry hides bone + attaches stump silently (no phantom flying gibs!).
+			ApplySeveredZoneVisuals(i, Evt, bIsNewestEventZone);
 		}
+	}
+	if (bFreshSeverEvent)
+	{
+		LastAppliedSeverSequence = LastSeverEvent.SequenceCounter;
 	}
 }
 
@@ -2685,9 +2722,10 @@ bool AAshenEnemyCharacter::TrySeverZone(int32 ZoneIndex, const FVector& ImpactPo
 	Evt.RandomSeed = RandomSeed;
 	Evt.SequenceCounter = ++SeverSequenceCounter;
 	LastSeverEvent = Evt;
+	LastAppliedSeverSequence = Evt.SequenceCounter;
 	SeveredZoneMask |= static_cast<uint16>(1u << ZoneIndex);
 
-	ApplySeveredZoneVisuals(ZoneIndex, Evt);
+	ApplySeveredZoneVisuals(ZoneIndex, Evt, /*bSpawnFlyingGibAndBurst=*/true);
 
 	// Authoritative gameplay consequences of survivable & lethal limb loss
 	FAshenMeleeHitInfo SynthHit;
@@ -2751,7 +2789,7 @@ bool AAshenEnemyCharacter::TrySeverZone(int32 ZoneIndex, const FVector& ImpactPo
 		{
 			CombatComponent->RecordCombatEvent(TEXT("LEG SEVERED — DOWNED!"));
 		}
-		if (!bIsDefeated && KnockdownState == EAshenKnockdownState::Standing)
+		if (!bIsDefeated && AttributeSet && AttributeSet->GetHealth() > 0.f && KnockdownState == EAshenKnockdownState::Standing)
 		{
 			SynthHit.bCanKnockdownRagdoll = true;
 			SynthHit.KnockdownForce = FMath::Max(SynthHit.KnockdownForce, KnockdownResistanceThreshold + 200.f);
@@ -2763,7 +2801,7 @@ bool AAshenEnemyCharacter::TrySeverZone(int32 ZoneIndex, const FVector& ImpactPo
 	return true;
 }
 
-bool AAshenEnemyCharacter::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt)
+bool AAshenEnemyCharacter::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt, bool bSpawnFlyingGibAndBurst)
 {
 	if (!ActiveGoreProfile || !GetMesh() || !ActiveGoreProfile->Zones.IsValidIndex(ZoneIndex) || ZoneIndex >= 16)
 	{
@@ -2795,20 +2833,23 @@ bool AAshenEnemyCharacter::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshen
 	const FVector SafeDir = FVector(Evt.ImpulseDir).IsNearlyZero() ? -GetActorForwardVector() : FVector(Evt.ImpulseDir).GetSafeNormal();
 	const FVector GibImpulse = (SafeDir + FVector(0.f, 0.f, 0.35f)).GetSafeNormal() * Zone.SeverImpulse;
 
-	if (UWorld* World = GetWorld())
+	if (bSpawnFlyingGibAndBurst)
 	{
-		if (SkinnedGibSKM)
+		if (UWorld* World = GetWorld())
 		{
-			LastSpawnedGibActor = AAshenSeveredGibActor::SpawnSkinnedGib(
-				World, SkinnedGibSKM, GetMesh(), Zone.HideBone, GibImpulse,
-				Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
-		}
-		else if (RigidGibSM)
-		{
-			const FTransform GibWorldXform = Zone.RigidGibLocalTransform * HideBoneWorldXform;
-			LastSpawnedGibActor = AAshenSeveredGibActor::SpawnRigidGib(
-				World, RigidGibSM, GibWorldXform, GibImpulse,
-				Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+			if (SkinnedGibSKM)
+			{
+				LastSpawnedGibActor = AAshenSeveredGibActor::SpawnSkinnedGib(
+					World, SkinnedGibSKM, GetMesh(), Zone.HideBone, GibImpulse,
+					Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+			}
+			else if (RigidGibSM)
+			{
+				const FTransform GibWorldXform = Zone.RigidGibLocalTransform * HideBoneWorldXform;
+				LastSpawnedGibActor = AAshenSeveredGibActor::SpawnRigidGib(
+					World, RigidGibSM, GibWorldXform, GibImpulse,
+					Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+			}
 		}
 	}
 
@@ -2856,17 +2897,20 @@ bool AAshenEnemyCharacter::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshen
 		ZoneToStumpComp.Add(ZoneIndex, StumpComp);
 	}
 
-	// Arterial blood burst & floor pool decal at the stump
-	if (UWorld* World = GetWorld())
+	// Arterial blood burst & floor pool decal at the stump (only on live sever, never on late-join catch-up)
+	if (bSpawnFlyingGibAndBurst)
 	{
-		if (UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+		if (UWorld* World = GetWorld())
 		{
-			const FVector CutWorldLoc = StumpComp ? StumpComp->GetComponentLocation() : HideBoneWorldXform.GetLocation();
-			const FVector SprayDir = (SafeDir + FVector(0.f, 0.f, 0.25f)).GetSafeNormal();
-			VfxSub->SpawnNiagaraBurst(
-				TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Blood_Hit.NS_Ashen_Blood_Hit"))),
-				CutWorldLoc, SprayDir, 0.35f);
-			VfxSub->SpawnPersistentBloodDecal(CutWorldLoc, SprayDir, Evt.RandomSeed, true, this, 48.f, true);
+			if (UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+			{
+				const FVector CutWorldLoc = StumpComp ? StumpComp->GetComponentLocation() : HideBoneWorldXform.GetLocation();
+				const FVector SprayDir = (SafeDir + FVector(0.f, 0.f, 0.25f)).GetSafeNormal();
+				VfxSub->SpawnNiagaraBurst(
+					TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_Blood_Hit.NS_Ashen_Blood_Hit"))),
+					CutWorldLoc, SprayDir, 0.35f);
+				VfxSub->SpawnPersistentBloodDecal(CutWorldLoc, SprayDir, Evt.RandomSeed, true, this, 48.f, true);
+			}
 		}
 	}
 

@@ -29,6 +29,10 @@ struct ASHENCOMBAT_API FAshenLootItem
 {
 	GENERATED_BODY()
 
+	/** Unique per-corpse entry ID for atomic co-op looting (prevents stale-index item shifts). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Loot")
+	int32 EntryId = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Loot")
 	FName ItemId = NAME_None;
 
@@ -135,8 +139,8 @@ public:
 	/** Deterministic seeded loot roll per enemy role (called on server when enemy spawns/initializes). */
 	void PopulateForEnemyRole(EAshenEnemyRole Role, int32 Seed);
 
-	/** Atomic server-authoritative take of a single item by index. Returns false if already taken or invalid. */
-	bool TakeItemByIndex(int32 Index, FAshenLootItem& OutTaken);
+	/** Atomic server-authoritative take of a single item by stable EntryId. Returns false if already taken by another player. */
+	bool TakeItemByEntryId(int32 EntryId, FAshenLootItem& OutTaken);
 
 	/** Atomic server-authoritative take of all remaining items on the corpse. */
 	int32 TakeAll(TArray<FAshenLootItem>& OutTaken);
@@ -159,6 +163,8 @@ protected:
 
 	UPROPERTY(Replicated)
 	bool bLootPopulated = false;
+
+	int32 NextEntryId = 1;
 };
 
 /**

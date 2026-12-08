@@ -138,7 +138,7 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerTryPickupDroppedWeapon(AAshenDroppedWeaponPickup* Pickup);
 	UFUNCTION(Server, Reliable)
-	void ServerTakeCorpseLootItem(AAshenEnemyCharacter* Corpse, int32 ItemIndex);
+	void ServerTakeCorpseLootItem(AAshenEnemyCharacter* Corpse, int32 EntryId);
 	UFUNCTION(Server, Reliable)
 	void ServerTakeAllCorpseLoot(AAshenEnemyCharacter* Corpse);
 	UFUNCTION(Server, Reliable)
