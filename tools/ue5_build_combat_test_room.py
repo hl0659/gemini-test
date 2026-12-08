@@ -121,18 +121,20 @@ def main() -> None:
         raise RuntimeError("Missing /Engine/BasicShapes Cube or Cylinder")
 
     master = _ensure_studio_master()
-    mi_floor   = _ensure_mi(master, "MI_TestRoom_Floor",     (0.24, 0.25, 0.27), 0.84, 0.0)
-    mi_wall    = _ensure_mi(master, "MI_TestRoom_Wall",      (0.52, 0.50, 0.47), 0.82, 0.0)
+    mi_floor   = _ensure_mi(master, "MI_TestRoom_Floor",     (0.22, 0.23, 0.25), 0.82, 0.0)
+    mi_wall    = _ensure_mi(master, "MI_TestRoom_Wall",      (0.44, 0.43, 0.41), 0.85, 0.0)
     mi_ceiling = _ensure_mi(master, "MI_TestRoom_Ceiling",   (0.68, 0.68, 0.70), 0.90, 0.0)
     mi_trim    = _ensure_mi(master, "MI_TestRoom_Trim",      (0.32, 0.34, 0.38), 0.65, 0.05)
-    mi_grid    = _ensure_mi(master, "MI_TestRoom_GridLine",  (0.78, 0.76, 0.70), 0.75, 0.0)
-    mi_pad_a   = _ensure_mi(master, "MI_TestRoom_PadStrike", (0.18, 0.34, 0.52), 0.70, 0.0)
-    mi_pad_b   = _ensure_mi(master, "MI_TestRoom_PadSpar",   (0.64, 0.24, 0.16), 0.70, 0.0)
-    mi_pillar  = _ensure_mi(master, "MI_TestRoom_ScaleRef",  (0.72, 0.58, 0.22), 0.55, 0.1)
+    mi_grid    = _ensure_mi(master, "MI_TestRoom_GridLine",  (0.84, 0.82, 0.76), 0.75, 0.0)
+    mi_pad_a   = _ensure_mi(master, "MI_TestRoom_PadStrike", (0.20, 0.40, 0.62), 0.70, 0.0)
+    mi_pad_b   = _ensure_mi(master, "MI_TestRoom_PadSpar",   (0.74, 0.24, 0.16), 0.70, 0.0)
+    mi_pillar  = _ensure_mi(master, "MI_TestRoom_ScaleRef",  (0.76, 0.62, 0.24), 0.55, 0.1)
 
     # 1. Enclosed 24m x 24m x 7m bright training hall (floor top exactly at Z=0)
     _spawn_box(actor_sub, cube, mi_floor,   "Room_Floor",      (0.0, 0.0, -25.0),    (24.0, 24.0, 0.5), collision=True)
-    _spawn_box(actor_sub, cube, mi_ceiling, "Room_Ceiling",    (0.0, 0.0, 725.0),    (24.0, 24.0, 0.5), collision=True)
+    ceil_act = _spawn_box(actor_sub, cube, mi_ceiling, "Room_Ceiling", (0.0, 0.0, 725.0), (24.0, 24.0, 0.5), collision=True)
+    # Allow KeyDirectionalLight to pass cleanly through ceiling while keeping bright bounce roof visible
+    ceil_act.static_mesh_component.set_editor_property("cast_shadow", False)
     _spawn_box(actor_sub, cube, mi_wall,    "Room_Wall_North", (1225.0, 0.0, 350.0), (0.5, 25.0, 7.5),  collision=True)
     _spawn_box(actor_sub, cube, mi_wall,    "Room_Wall_South", (-1225.0, 0.0, 350.0),(0.5, 25.0, 7.5),  collision=True)
     _spawn_box(actor_sub, cube, mi_wall,    "Room_Wall_East",  (0.0, 1225.0, 350.0), (25.0, 0.5, 7.5),  collision=True)
@@ -162,50 +164,82 @@ def main() -> None:
     _spawn_box(actor_sub, cube, mi_wall,   "WallClipTestWall", (-420.0, -860.0, 150.0), (3.0, 0.35, 3.0), collision=True)
 
     # 3. Neutral 6500K bright fixed-exposure studio/training-hall lighting
+    # Match L_LookDevStudio's locked 1.0x linear exposure (AEM_HISTOGRAM min==max==1.0) so physical
+    # camera defaults (EV100~10) never crush the enclosed hall into a dark basement.
     ppv = actor_sub.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0.0, 0.0, 150.0), unreal.Rotator(0.0, 0.0, 0.0))
     ppv.set_actor_label("TestRoom_PostProcess")
     ppv.set_editor_property("unbound", True)
     pp = ppv.get_editor_property("settings")
     pp.set_editor_property("override_auto_exposure_method", True)
-    pp.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
-    pp.set_editor_property("override_auto_exposure_bias", True)
-    pp.set_editor_property("auto_exposure_bias", 0.0)
+    pp.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
     pp.set_editor_property("override_auto_exposure_min_brightness", True)
     pp.set_editor_property("auto_exposure_min_brightness", 1.0)
     pp.set_editor_property("override_auto_exposure_max_brightness", True)
     pp.set_editor_property("auto_exposure_max_brightness", 1.0)
+    pp.set_editor_property("override_auto_exposure_bias", True)
+    pp.set_editor_property("auto_exposure_bias", -0.45)
+    pp.set_editor_property("override_vignette_intensity", True)
+    pp.set_editor_property("vignette_intensity", 0.0)
     pp.set_editor_property("override_bloom_intensity", True)
-    pp.set_editor_property("bloom_intensity", 0.45)
+    pp.set_editor_property("bloom_intensity", 0.35)
     ppv.set_editor_property("settings", pp)
 
-    # 4 overhead 6500K softbox RectLights illuminating every angle cleanly
-    for idx, (lx, ly) in enumerate([(-450.0, -350.0), (-450.0, 350.0), (250.0, -350.0), (250.0, 350.0)]):
-        rl = actor_sub.spawn_actor_from_class(unreal.RectLight, unreal.Vector(lx, ly, 640.0), unreal.Rotator(0.0, -90.0, 0.0))
+    # 6 overhead 6500K softbox RectLights (CANDELAS calibrated against L_LookDevStudio's 1.0x exposure)
+    overhead_coords = [
+        (-520.0, -320.0), (-520.0, 320.0),
+        (-160.0, -320.0), (-160.0, 320.0),
+        (200.0,  -320.0), (200.0,  320.0),
+    ]
+    for idx, (lx, ly) in enumerate(overhead_coords):
+        rl = actor_sub.spawn_actor_from_class(unreal.RectLight, unreal.Vector(lx, ly, 600.0), unreal.Rotator(0.0, -90.0, 0.0))
         rl.set_actor_label(f"OverheadSoftbox_{idx + 1}")
         lc = rl.rect_light_component
-        lc.set_editor_property("intensity", 12000.0)
-        lc.set_editor_property("attenuation_radius", 2800.0)
-        lc.set_editor_property("source_width", 520.0)
-        lc.set_editor_property("source_height", 520.0)
+        lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+        lc.set_intensity_units(unreal.LightUnits.CANDELAS)
+        lc.set_intensity(85.0)
+        lc.set_attenuation_radius(2800.0)
+        lc.set_source_width(380.0)
+        lc.set_source_height(380.0)
         lc.set_editor_property("use_temperature", True)
         lc.set_editor_property("temperature", 6500.0)
-        lc.set_editor_property("cast_shadows", idx in (0, 2))
+        lc.set_editor_property("cast_shadows", idx in (2, 3))
 
-    # Gentle angled key DirectionalLight for crisp blade edge & armor specular modeling
-    dl = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0.0, 0.0, 620.0), unreal.Rotator(0.0, -52.0, -35.0))
+    # 2 angled front-fill softboxes behind player so dark gambesons, faces, and 1P gauntlets/swords never crush to black
+    front_fills = [
+        ("FrontFill_StationA", unreal.Vector(-680.0, -260.0, 260.0), unreal.Vector(0.0, -220.0, 120.0)),
+        ("FrontFill_StationB", unreal.Vector(-680.0,  260.0, 260.0), unreal.Vector(0.0,  220.0, 120.0)),
+    ]
+    for label, pos, aim in front_fills:
+        rot = unreal.MathLibrary.find_look_at_rotation(pos, aim)
+        fl = actor_sub.spawn_actor_from_class(unreal.RectLight, pos, rot)
+        fl.set_actor_label(label)
+        flc = fl.rect_light_component
+        flc.set_mobility(unreal.ComponentMobility.MOVABLE)
+        flc.set_intensity_units(unreal.LightUnits.CANDELAS)
+        flc.set_intensity(42.0)
+        flc.set_attenuation_radius(2200.0)
+        flc.set_source_width(320.0)
+        flc.set_source_height(240.0)
+        flc.set_editor_property("use_temperature", True)
+        flc.set_editor_property("temperature", 6300.0)
+        flc.set_editor_property("cast_shadows", False)
+
+    # Angled key DirectionalLight (ceiling has cast_shadow=False) for crisp blade bevels & grounded shadows
+    dl = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0.0, 0.0, 620.0), unreal.Rotator(0.0, -48.0, -32.0))
     dl.set_actor_label("KeyDirectionalLight")
     dlc = dl.light_component
-    dlc.set_editor_property("intensity", 2.2)
+    dlc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    dlc.set_editor_property("intensity", 3.2)
     dlc.set_editor_property("use_temperature", True)
     dlc.set_editor_property("temperature", 6200.0)
     dlc.set_editor_property("cast_shadows", True)
 
-    # Neutral fill SkyLight so dark sides of armor/swords never crush to black
+    # Neutral fill SkyLight so shadow undersides remain readable
     sl = actor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0.0, 0.0, 500.0), unreal.Rotator(0.0, 0.0, 0.0))
     sl.set_actor_label("NeutralFillSkyLight")
     slc = sl.light_component
     slc.set_editor_property("real_time_capture", False)
-    slc.set_editor_property("intensity", 0.75)
+    slc.set_editor_property("intensity", 1.2)
 
     # 4. PlayerStart facing +X straight between Station A (left) and Station B (right)
     ps = actor_sub.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(-420.0, 0.0, 96.0), unreal.Rotator(0.0, 0.0, 0.0))
@@ -236,12 +270,12 @@ def main() -> None:
     dummy_b.set_editor_property("spar_disengage_radius_cm", 270.0)
     dummy_b.set_editor_property("spar_swing_interval_seconds", 2.3)
 
-    # 7. Station C: 4 Destructible Chaos Crates on far-right for cleave/shatter testing
+    # 7. Station C: 4 Destructible Chaos Crates on far-right (all grounded at Z=52) for cleave/shatter testing
     for ci, (cx, cy, cz) in enumerate([
         (240.0, 560.0, 52.0),
-        (340.0, 560.0, 52.0),
-        (240.0, 660.0, 52.0),
-        (290.0, 610.0, 140.0),
+        (345.0, 560.0, 52.0),
+        (240.0, 665.0, 52.0),
+        (345.0, 665.0, 52.0),
     ]):
         crate = actor_sub.spawn_actor_from_class(
             unreal.AshenDestructibleProp,

@@ -1212,6 +1212,28 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			? (GetOwner() ? GetOwner()->GetActorLocation() + FVector(0.f, 0.f, 35.f) : FVector::ZeroVector)
 			: HitInfo.HitLocation;
 		const FVector ImpactNorm = HitInfo.SwingDirection.IsNearlyZero() ? FVector::UpVector : -HitInfo.SwingDirection.GetSafeNormal();
+		auto SpawnFloorBloodSplat = [&](const FVector& OriginLoc, const FVector& SwingDir)
+		{
+			FVector FloorLoc = OriginLoc;
+			if (UWorld* W = GetWorld())
+			{
+				FHitResult FloorHit;
+				FCollisionQueryParams QP(SCENE_QUERY_STAT(AshenBloodFloorTrace), false, GetOwner());
+				if (W->LineTraceSingleByChannel(
+					FloorHit,
+					OriginLoc + FVector(0.f, 0.f, 20.f),
+					OriginLoc - FVector(0.f, 0.f, 260.f),
+					ECC_WorldStatic,
+					QP))
+				{
+					FloorLoc = FloorHit.ImpactPoint + FVector(0.f, 0.f, 2.f);
+				}
+			}
+			FVector FlatDir = SwingDir;
+			FlatDir.Z = 0.f;
+			if (FlatDir.IsNearlyZero()) { FlatDir = FVector::ForwardVector; }
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, FloorLoc, FlatDir.GetSafeNormal());
+		};
 
 		if (bIsGuardBreakMove)
 		{
@@ -1223,20 +1245,20 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			PlayWeaponSFX(EquippedWeapon->SFX_PostureBreak, 0.98f, 0.94f, 1.04f);
 			SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, ImpactNorm);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
-			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
+			SpawnFloorBloodSplat(ImpactLoc, HitInfo.SwingDirection);
 		}
 		else if (HitInfo.ArmorPierceRatio >= 1.1f || HitInfo.bIsHeavy)
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_HitArmor, 0.92f, 0.92f, 1.06f);
 			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, ImpactNorm, 0.35f);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
-			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
+			SpawnFloorBloodSplat(ImpactLoc, HitInfo.SwingDirection);
 		}
 		else
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_HitFlesh, 0.88f, 0.94f, 1.08f);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
-			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
+			SpawnFloorBloodSplat(ImpactLoc, HitInfo.SwingDirection);
 		}
 	}
 
