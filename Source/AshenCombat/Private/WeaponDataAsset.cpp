@@ -148,7 +148,11 @@ const FAshenAttackProfile& UWeaponDataAsset::GetAttackProfile(EAshenAttackVector
 	case EAshenAttackVector::Overhead:   return OverheadProfile;
 	case EAshenAttackVector::Kick:       return KickProfile;
 	case EAshenAttackVector::Push:       return KickProfile;
-	default:                             return SlashLeftProfile;
+	case EAshenAttackVector::DashAttack: return DashAttackProfile;
+	default:
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::GetAttackProfile: unhandled EAshenAttackVector %d on '%s'."),
+			static_cast<int32>(Vector), *GetName());
+		return SlashLeftProfile;
 	}
 }
 

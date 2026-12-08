@@ -1484,6 +1484,7 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 				case EAshenAttackVector::Overhead:   RecordCombatEvent(TEXT("OVERHEAD CHOP")); break;
 				case EAshenAttackVector::Kick:       RecordCombatEvent(TEXT("GUARD-BREAK KICK")); break;
 				case EAshenAttackVector::Push:       RecordCombatEvent(TEXT("PUSH")); break;
+				case EAshenAttackVector::DashAttack: RecordCombatEvent(TEXT("DASH ATTACK")); break;
 				default: break;
 				}
 			}
@@ -1601,6 +1602,11 @@ void UAshenCombatComponent::ComputeActiveSweepSegmentWorld(const FAshenComboNode
 	else if (AttackVector == EAshenAttackVector::Thrust)
 	{
 		LocalDir = FVector::ForwardVector;
+	}
+	else if (AttackVector == EAshenAttackVector::DashAttack)
+	{
+		const float YawDeg = FMath::Lerp(-36.f, 40.f, Alpha);
+		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
 	}
 	else if (AttackVector == EAshenAttackVector::Push)
 	{

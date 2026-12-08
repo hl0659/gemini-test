@@ -39,6 +39,7 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Kick,       "Combat.Attack.Kick");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_Push,       "Combat.Attack.Push");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_PushAttack, "Combat.Attack.PushAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_Attack_DashAttack, "Combat.Attack.DashAttack");
 
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Darkvision,   "Sense.Sight.Darkvision");
 	UE_DEFINE_GAMEPLAY_TAG(Sense_Sight_Zoom,         "Sense.Sight.Zoom");

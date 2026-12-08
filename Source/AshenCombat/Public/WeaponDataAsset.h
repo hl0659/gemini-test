@@ -20,7 +20,8 @@ enum class EAshenAttackVector : uint8
 	Thrust     UMETA(DisplayName = "Thrust"),
 	Overhead   UMETA(DisplayName = "Overhead"),
 	Kick       UMETA(DisplayName = "Kick"),
-	Push       UMETA(DisplayName = "Push")
+	Push       UMETA(DisplayName = "Push"),
+	DashAttack UMETA(DisplayName = "Dash Attack")
 };
 
 USTRUCT(BlueprintType)
@@ -546,6 +547,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
 	FAshenAttackProfile KickProfile;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
+	FAshenAttackProfile DashAttackProfile;
 
 	// --- Defense, Hold & Kinesthetics Tuning ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
