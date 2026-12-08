@@ -1715,8 +1715,8 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("AnimIdleFidget loads"), Weapon->AnimIdleFidget.LoadSynchronous());
 		UAnimSequence* PushAnim = Weapon->AnimPush.LoadSynchronous();
 		TestNotNull(TEXT("AnimPush loads"), PushAnim);
-		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->DefaultHeavyNodeIndex);
-		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->PushNodeIndex);
+		const FAshenComboNode* H1 = Weapon->GetComboNode(Weapon->GetDefaultHeavyNodeIndex());
+		const FAshenComboNode* Push = Weapon->GetComboNode(Weapon->GetPushNodeIndex());
 		TestNotNull(TEXT("H1 node valid"), H1);
 		TestNotNull(TEXT("Push node valid"), Push);
 		if (H1 && Push)

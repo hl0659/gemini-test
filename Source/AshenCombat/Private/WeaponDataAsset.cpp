@@ -98,8 +98,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = false;
 		N.SwingVector = EAshenAttackVector::SlashLeft;
 		N.AnimOverride1P = Anim1P_LightSlash_L1;
-		N.NextLightIndex = 1; // L2
-		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab) — iconic L1 -> H2 -> L3!
+		N.NextLightNodeId = TEXT("L2");
+		N.NextHeavyNodeId = TEXT("H2"); // Armor-Piercing Stab — iconic L1 -> H2 -> L3!
 		N.WindupTime = 0.21f;
 		N.ActiveTime = 0.14f;
 		N.RecoveryTime = 0.31f;
@@ -137,8 +137,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = false;
 		N.SwingVector = EAshenAttackVector::SlashRight;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L2_SlashLR.A_John_1P_Exouch_L2_SlashLR")));
-		N.NextLightIndex = 2; // L3
-		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
+		N.NextLightNodeId = TEXT("L3");
+		N.NextHeavyNodeId = TEXT("H3"); // Heavy Sweep
 		N.WindupTime = 0.20f;
 		N.ActiveTime = 0.16f;
 		N.RecoveryTime = 0.24f;
@@ -175,8 +175,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = false;
 		N.SwingVector = EAshenAttackVector::SlashLeft;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L3_SweepRL.A_John_1P_Exouch_L3_SweepRL")));
-		N.NextLightIndex = 0; // L1 loop
-		N.NextHeavyIndex = 3; // H1 (Heavy Sweep)
+		N.NextLightNodeId = TEXT("L1");
+		N.NextHeavyNodeId = TEXT("H1"); // Heavy Sweep
 		N.WindupTime = 0.23f;
 		N.ActiveTime = 0.18f;
 		N.RecoveryTime = 0.28f;
@@ -213,8 +213,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = true;
 		N.SwingVector = EAshenAttackVector::SlashLeft;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H1_HeavySweepRL.A_John_1P_Exouch_H1_HeavySweepRL")));
-		N.NextLightIndex = 1; // L2
-		N.NextHeavyIndex = 4; // H2 (Armor-Piercing Stab)
+		N.NextLightNodeId = TEXT("L2");
+		N.NextHeavyNodeId = TEXT("H2"); // Armor-Piercing Stab
 		N.WindupTime = 0.30f;
 		N.ActiveTime = 0.20f;
 		N.RecoveryTime = 0.32f;
@@ -252,8 +252,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = true;
 		N.SwingVector = EAshenAttackVector::Thrust;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H2_HeavyStab.A_John_1P_Exouch_H2_HeavyStab")));
-		N.NextLightIndex = 2; // L3 (Horizontal Sweep) — iconic L1 -> H2 -> L3!
-		N.NextHeavyIndex = 5; // H3 (Heavy Sweep)
+		N.NextLightNodeId = TEXT("L3"); // Horizontal Sweep — iconic L1 -> H2 -> L3!
+		N.NextHeavyNodeId = TEXT("H3"); // Heavy Sweep
 		N.WindupTime = 0.28f;
 		N.ActiveTime = 0.18f;
 		N.RecoveryTime = 0.30f;
@@ -291,8 +291,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = true;
 		N.SwingVector = EAshenAttackVector::SlashRight;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H3_HeavySweepLR.A_John_1P_Exouch_H3_HeavySweepLR")));
-		N.NextLightIndex = 0;          // L1
-		N.NextHeavyIndex = INDEX_NONE; // -1 intentional reset -> neutral H1!
+		N.NextLightNodeId = TEXT("L1");
+		N.NextHeavyNodeId = NAME_None; // intentional reset -> neutral H1!
 		N.WindupTime = 0.32f;
 		N.ActiveTime = 0.20f;
 		N.RecoveryTime = 0.34f;
@@ -331,8 +331,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.SwingVector = EAshenAttackVector::Push;
 		N.AnimOverride = AnimPush;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_Push.A_John_1P_Exouch_Push")));
-		N.NextLightIndex = 7; // PushAttack
-		N.NextHeavyIndex = 7; // PushAttack
+		N.NextLightNodeId = TEXT("PushAttack");
+		N.NextHeavyNodeId = TEXT("PushAttack");
 		N.WindupTime = 0.17f;
 		N.ActiveTime = 0.14f;
 		N.RecoveryTime = 0.30f;
@@ -370,8 +370,8 @@ UWeaponDataAsset::UWeaponDataAsset()
 		N.bIsHeavyNode = false;
 		N.SwingVector = EAshenAttackVector::Thrust;
 		N.AnimOverride1P = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_PushAttack_Stab.A_John_1P_Exouch_PushAttack_Stab")));
-		N.NextLightIndex = 2; // L3 (Light Horizontal Slash)
-		N.NextHeavyIndex = 5; // H3 (Heavy Cleaving Slash)
+		N.NextLightNodeId = TEXT("L3"); // Light Horizontal Slash
+		N.NextHeavyNodeId = TEXT("H3"); // Heavy Cleaving Slash
 		N.WindupTime = 0.25f;
 		N.ActiveTime = 0.18f;
 		N.RecoveryTime = 0.32f;
@@ -400,10 +400,10 @@ UWeaponDataAsset::UWeaponDataAsset()
 		ComboNodes.Add(MoveTemp(N));
 	}
 
-	DefaultLightNodeIndex = 0; // L1
-	DefaultHeavyNodeIndex = 3; // H1
-	PushNodeIndex = 6;         // Push
-	PushAttackNodeIndex = 7;   // PushAttack
+	DefaultLightNodeId = TEXT("L1");
+	DefaultHeavyNodeId = TEXT("H1");
+	PushNodeId = TEXT("Push");
+	PushAttackNodeId = TEXT("PushAttack");
 
 	// --- Legacy / AI Vector Profiles (preserved cleanly for Enemy Swordsman waves) ---
 	SlashLeftProfile.WindupTime = 0.35f;
@@ -463,6 +463,11 @@ UWeaponDataAsset::UWeaponDataAsset()
 	KickProfile.KnockdownForcePerStrength = 36.f;
 }
 
+FPrimaryAssetId UWeaponDataAsset::GetPrimaryAssetId() const
+{
+	return FPrimaryAssetId(TEXT("Weapon"), GetFName());
+}
+
 const FAshenAttackProfile& UWeaponDataAsset::GetAttackProfile(EAshenAttackVector Vector) const
 {
 	switch (Vector)
@@ -482,16 +487,41 @@ const FAshenComboNode* UWeaponDataAsset::GetComboNode(int32 NodeIndex) const
 	return ComboNodes.IsValidIndex(NodeIndex) ? &ComboNodes[NodeIndex] : nullptr;
 }
 
+int32 UWeaponDataAsset::GetDefaultLightNodeIndex() const
+{
+	return FindNodeIndexById(DefaultLightNodeId);
+}
+
+int32 UWeaponDataAsset::GetDefaultHeavyNodeIndex() const
+{
+	return FindNodeIndexById(DefaultHeavyNodeId);
+}
+
+int32 UWeaponDataAsset::GetPushNodeIndex() const
+{
+	return FindNodeIndexById(PushNodeId);
+}
+
+int32 UWeaponDataAsset::GetPushAttackNodeIndex() const
+{
+	return FindNodeIndexById(PushAttackNodeId);
+}
+
 int32 UWeaponDataAsset::ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const
 {
-	const int32 NeutralFallback = bHeavy ? DefaultHeavyNodeIndex : DefaultLightNodeIndex;
+	const int32 NeutralFallback = bHeavy ? GetDefaultHeavyNodeIndex() : GetDefaultLightNodeIndex();
 	if (!ComboNodes.IsValidIndex(FromNodeIndex))
 	{
 		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
 	}
 
 	const FAshenComboNode& Node = ComboNodes[FromNodeIndex];
-	const int32 EdgeTarget = bHeavy ? Node.NextHeavyIndex : Node.NextLightIndex;
+	const FName EdgeNodeId = bHeavy ? Node.NextHeavyNodeId : Node.NextLightNodeId;
+	if (EdgeNodeId.IsNone())
+	{
+		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
+	}
+	const int32 EdgeTarget = FindNodeIndexById(EdgeNodeId);
 	if (EdgeTarget == INDEX_NONE || !ComboNodes.IsValidIndex(EdgeTarget))
 	{
 		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
@@ -755,6 +785,42 @@ bool FAshen1PSwingPath::Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1
 	OutSample.BladeUpCam = OutSample.WeaponCamRot.GetAxisZ().GetSafeNormal();
 	OutSample.BladeEdgeCam = OutSample.WeaponCamRot.GetAxisX().GetSafeNormal();
 	return true;
+}
+
+float FAshen1PSwingPath::ComputePeakTipSpeedActiveAlpha(float BladeLengthCm) const
+{
+	if (!bEnabled || Keys.Num() < 2)
+	{
+		return 0.25f;
+	}
+	const float SafeLen = FMath::Max(10.f, BladeLengthCm);
+	constexpr int32 Steps = 20;
+	FAshen1PSwingSample PrevSample;
+	if (!Sample(EAshenSwingPhase::Active, 0.f, PrevSample))
+	{
+		return 0.25f;
+	}
+	FVector PrevTip = PrevSample.HandCam + PrevSample.BladeUpCam * SafeLen;
+	float BestSpeedSq = -1.f;
+	float BestAlpha = 0.25f;
+	for (int32 Step = 1; Step <= Steps; ++Step)
+	{
+		const float A = static_cast<float>(Step) / static_cast<float>(Steps);
+		FAshen1PSwingSample CurSample;
+		if (!Sample(EAshenSwingPhase::Active, A, CurSample))
+		{
+			continue;
+		}
+		const FVector CurTip = CurSample.HandCam + CurSample.BladeUpCam * SafeLen;
+		const float SpeedSq = (CurTip - PrevTip).SizeSquared();
+		if (SpeedSq > BestSpeedSq)
+		{
+			BestSpeedSq = SpeedSq;
+			BestAlpha = (static_cast<float>(Step) - 0.5f) / static_cast<float>(Steps);
+		}
+		PrevTip = CurTip;
+	}
+	return FMath::Clamp(BestAlpha, 0.f, 0.85f);
 }
 
 bool UWeaponDataAsset::ComputeBladeSweepSampleCam(const FAshenComboNode& Node, float ActiveAlpha, FVector& OutHiltCam, FVector& OutTipCam) const

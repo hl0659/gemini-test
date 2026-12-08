@@ -183,12 +183,18 @@ struct ASHENCOMBAT_API FAshen1PSwingPath
 
 	/** Evaluates centripetal Catmull-Rom HandCam/ElbowPoleCam + shortest-arc Slerp weapon rotation. Returns false if Keys is empty. */
 	bool Sample(EAshenSwingPhase Phase, float PhaseAlpha, FAshen1PSwingSample& OutSample) const;
+
+	/**
+	 * Finds the Active-phase normalized alpha [0..1] where blade-tip speed in camera space peaks.
+	 * Returns 0.25f if the path is disabled or has fewer than 2 keys.
+	 */
+	float ComputePeakTipSpeedActiveAlpha(float BladeLengthCm = 76.f) const;
 };
 
 /**
  * Single node in a weapon's Vermintide-style Branching Combo Graph.
- * NextLightIndex / NextHeavyIndex define explicit transition edges;
- * INDEX_NONE (-1) intentionally resets back to neutral Light/Heavy opener.
+ * NextLightNodeId / NextHeavyNodeId define order-independent transition edges by FName NodeId;
+ * NAME_None intentionally resets back to the weapon's neutral Light/Heavy opener.
  */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenComboNode
@@ -215,13 +221,13 @@ struct ASHENCOMBAT_API FAshenComboNode
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation|FirstPerson")
 	TSoftObjectPtr<UAnimSequence> AnimOverride1P;
 
-	/** Next node on LMB Tap (-1 resets to DefaultLightNodeIndex). */
+	/** Next node ID on LMB Tap (NAME_None resets to DefaultLightNodeId). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
-	int32 NextLightIndex = INDEX_NONE;
+	FName NextLightNodeId = NAME_None;
 
-	/** Next node on LMB Hold (-1 resets to DefaultHeavyNodeIndex). */
+	/** Next node ID on LMB Hold (NAME_None resets to DefaultHeavyNodeId). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
-	int32 NextHeavyIndex = INDEX_NONE;
+	FName NextHeavyNodeId = NAME_None;
 
 	// --- Timing & Cadence ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
@@ -283,6 +289,14 @@ struct ASHENCOMBAT_API FAshenComboNode
 	/** Clip time (seconds) at which a held heavy attack freezes at peak Windup apex. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Timing")
 	float HeavyApexHoldSeconds = 0.30f;
+
+	/** Lead time (seconds) before peak blade-tip speed when this node's swing whoosh SFX fires (0 = exact peak). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	float SwingSfxLeadSeconds = 0.035f;
+
+	/** Scale multiplier for the VT2-style blade swing trail ribbon during Active (0 = disabled, e.g. Push). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	float TrailWidthScale = 1.0f;
 
 	/** Optional data-driven 1P camera-space swing recipe (T1 visuals + T2 unified server-safe hit sweep). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")
@@ -372,6 +386,8 @@ class ASHENCOMBAT_API UWeaponDataAsset : public UPrimaryDataAsset
 public:
 	UWeaponDataAsset();
 
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
 	FText WeaponDisplayName;
 
@@ -439,21 +455,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
 	TSoftObjectPtr<UAnimSequence> Anim1P_BlockHit_02;
 
-	// --- Data-Driven Branching Combo State Graph ---
+	// --- Data-Driven Branching Combo State Graph (order-independent FName NodeIds) ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
 	TArray<FAshenComboNode> ComboNodes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 DefaultLightNodeIndex = 0;
+	FName DefaultLightNodeId = TEXT("L1");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 DefaultHeavyNodeIndex = 3;
+	FName DefaultHeavyNodeId = TEXT("H1");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 PushNodeIndex = 6;
+	FName PushNodeId = TEXT("Push");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
-	int32 PushAttackNodeIndex = 7;
+	FName PushAttackNodeId = TEXT("PushAttack");
 
 	/** Grace window after returning to Idle where follow-up clicks still chain cleanly (0 = instant reset). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
@@ -550,6 +566,10 @@ public:
 	// --- Graph Helpers ---
 	const FAshenAttackProfile& GetAttackProfile(EAshenAttackVector Vector) const;
 	const FAshenComboNode* GetComboNode(int32 NodeIndex) const;
+	int32 GetDefaultLightNodeIndex() const;
+	int32 GetDefaultHeavyNodeIndex() const;
+	int32 GetPushNodeIndex() const;
+	int32 GetPushAttackNodeIndex() const;
 	int32 ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) const;
 	int32 FindNodeIndexById(FName NodeId) const;
 	UAnimSequence* ResolveAnimForNode(const FAshenComboNode& Node) const;

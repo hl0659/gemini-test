@@ -162,10 +162,21 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		return;
 	}
 
-	UWeaponDataAsset* EnemyWeapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon);
-	if (!EnemyWeapon)
+	UWeaponDataAsset* SrcWeapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon);
+	UWeaponDataAsset* EnemyWeapon = nullptr;
+	if (SrcWeapon && SrcWeapon->GetOuter() == this)
 	{
-		EnemyWeapon = NewObject<UWeaponDataAsset>(this, TEXT("EnemySwordsmanWeapon"));
+		// Already an enemy-owned runtime copy — safe to re-tune in place.
+		EnemyWeapon = SrcWeapon;
+	}
+	else if (SrcWeapon)
+	{
+		// Never mutate a shared on-disk WeaponDataAsset (e.g. DA_Weapon_ArmingSword) in place!
+		EnemyWeapon = DuplicateObject<UWeaponDataAsset>(SrcWeapon, this, MakeUniqueObjectName(this, UWeaponDataAsset::StaticClass(), TEXT("EnemySwordsmanWeapon")));
+	}
+	else
+	{
+		EnemyWeapon = NewObject<UWeaponDataAsset>(this, MakeUniqueObjectName(this, UWeaponDataAsset::StaticClass(), TEXT("EnemySwordsmanWeapon")));
 	}
 
 	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword"));

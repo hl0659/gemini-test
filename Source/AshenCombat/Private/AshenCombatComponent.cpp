@@ -212,7 +212,7 @@ FString UAshenCombatComponent::GetCurrentComboDisplayName() const
 
 bool UAshenCombatComponent::IsPushAttackActive() const
 {
-	return bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->PushAttackNodeIndex;
+	return bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->GetPushAttackNodeIndex();
 }
 
 void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -293,7 +293,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 				bBufferedComboIsHeavy = true;
 			}
 		}
-		if (bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex && AttackButtonHoldSeconds >= 0.13f)
+		if (bUsingComboGraphAttack && EquippedWeapon && CurrentComboNodeIndex == EquippedWeapon->GetPushNodeIndex() && AttackButtonHoldSeconds >= 0.13f)
 		{
 			// Vermintide 2 RMB + Hold LMB automatically chains Push -> Push-Attack!
 			bBufferedPushAttack = true;
@@ -374,13 +374,13 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 		if (PhaseElapsed >= PhaseDuration * CancelFrac)
 		{
-			if (bBufferedPushAttack && EquippedWeapon && EquippedWeapon->PushAttackNodeIndex != INDEX_NONE)
+			if (bBufferedPushAttack && EquippedWeapon && EquippedWeapon->GetPushAttackNodeIndex() != INDEX_NONE)
 			{
 				const int32 Origin = CurrentComboNodeIndex;
 				bBufferedPushAttack = false;
 				bBufferedComboAttack = false;
 				bBufferedComboIsHeavy = false;
-				BeginComboNode(EquippedWeapon->PushAttackNodeIndex, Origin, false);
+				BeginComboNode(EquippedWeapon->GetPushAttackNodeIndex(), Origin, false);
 				return;
 			}
 			else if (bBufferedComboAttack && EquippedWeapon)
@@ -467,10 +467,11 @@ void UAshenCombatComponent::RequestAttackPressed()
 	// 1. RMB + LMB while Blocking -> Push from the sword guard (hold LMB to chain automatically into Push-Attack!)
 	if (CurrentPhase == EAshenCombatPhase::Blocking)
 	{
-		if (EquippedWeapon->PushNodeIndex != INDEX_NONE && EquippedWeapon->GetComboNode(EquippedWeapon->PushNodeIndex))
+		const int32 PushIdx = EquippedWeapon->GetPushNodeIndex();
+		if (PushIdx != INDEX_NONE && EquippedWeapon->GetComboNode(PushIdx))
 		{
 			bBufferedPushAttack = false;
-			BeginComboNode(EquippedWeapon->PushNodeIndex, INDEX_NONE, false);
+			BeginComboNode(PushIdx, INDEX_NONE, false);
 			return;
 		}
 	}
@@ -488,7 +489,7 @@ void UAshenCombatComponent::RequestAttackPressed()
 	}
 
 	// 3. Mid-Push -> pressing LMB again buffers Push-Attack!
-	if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+	if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->GetPushNodeIndex())
 	{
 		bBufferedPushAttack = true;
 		return;
@@ -541,7 +542,7 @@ bool UAshenCombatComponent::RequestLightAttack()
 
 	if (CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
 	{
-		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->GetPushNodeIndex())
 		{
 			bBufferedPushAttack = true;
 			return true;
@@ -581,7 +582,7 @@ bool UAshenCombatComponent::RequestHeavyAttack()
 
 	if (CurrentPhase == EAshenCombatPhase::Active || CurrentPhase == EAshenCombatPhase::Recovery)
 	{
-		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+		if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->GetPushNodeIndex())
 		{
 			bBufferedPushAttack = true;
 			return true;
@@ -601,7 +602,8 @@ bool UAshenCombatComponent::RequestPushOrBash()
 	{
 		return false;
 	}
-	if (EquippedWeapon->PushNodeIndex == INDEX_NONE || !EquippedWeapon->GetComboNode(EquippedWeapon->PushNodeIndex))
+	const int32 PushIdx = EquippedWeapon->GetPushNodeIndex();
+	if (PushIdx == INDEX_NONE || !EquippedWeapon->GetComboNode(PushIdx))
 	{
 		return false;
 	}
@@ -609,7 +611,7 @@ bool UAshenCombatComponent::RequestPushOrBash()
 		(CurrentPhase == EAshenCombatPhase::Recovery && PhaseElapsed >= PhaseDuration * 0.35f))
 	{
 		bBufferedPushAttack = false;
-		return BeginComboNode(EquippedWeapon->PushNodeIndex, INDEX_NONE, false);
+		return BeginComboNode(PushIdx, INDEX_NONE, false);
 	}
 	return false;
 }
@@ -620,12 +622,14 @@ bool UAshenCombatComponent::RequestPushAttack()
 	{
 		return false;
 	}
-	if (EquippedWeapon->PushAttackNodeIndex == INDEX_NONE || !EquippedWeapon->GetComboNode(EquippedWeapon->PushAttackNodeIndex))
+	const int32 PushIdx = EquippedWeapon->GetPushNodeIndex();
+	const int32 PushAtkIdx = EquippedWeapon->GetPushAttackNodeIndex();
+	if (PushAtkIdx == INDEX_NONE || !EquippedWeapon->GetComboNode(PushAtkIdx))
 	{
 		return false;
 	}
 
-	if (bUsingComboGraphAttack && CurrentComboNodeIndex == EquippedWeapon->PushNodeIndex)
+	if (bUsingComboGraphAttack && CurrentComboNodeIndex == PushIdx)
 	{
 		bBufferedPushAttack = true;
 		return true;
@@ -633,7 +637,7 @@ bool UAshenCombatComponent::RequestPushAttack()
 
 	if (CurrentPhase == EAshenCombatPhase::Idle || CurrentPhase == EAshenCombatPhase::Blocking)
 	{
-		return BeginComboNode(EquippedWeapon->PushAttackNodeIndex, EquippedWeapon->PushNodeIndex, false);
+		return BeginComboNode(PushAtkIdx, PushIdx, false);
 	}
 	return false;
 }
