@@ -145,12 +145,12 @@ namespace AshenEnemyAnimBuilderInternal
 
 		struct FSampleSpec { const TCHAR* Clip; float DirDeg; float Speed; };
 		const TArray<FSampleSpec> Specs = {
-			// Speed 0: Idle across heading ring
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"), -180.f, 0.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),  -90.f, 0.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),    0.f, 0.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),   90.f, 0.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),  180.f, 0.f },
+			// Speed 0: 1H sword-only combat idle across full heading ring (replaces AniBearlee shield-arm idle; Hayden 2026-12-08)
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"), -180.f, 0.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),  -90.f, 0.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),    0.f, 0.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),   90.f, 0.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),  180.f, 0.f },
 			// Speed 180: 8-direction Combat Walk
 			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B"),  -180.f, 180.f },
 			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BL"), -135.f, 180.f },
