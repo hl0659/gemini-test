@@ -289,9 +289,9 @@ def main():
     if not goblin_skel or not goblin_phys:
         raise RuntimeError(f"Goblin SKM missing skeleton ({goblin_skel}) or physics_asset ({goblin_phys})")
 
-    # 1. Create glossy wet gore flesh & bone materials (both bUsedWithSkeletalMesh=True)
-    m_flesh = _create_gore_material("M_Ashen_GoreFlesh", (0.22, 0.011, 0.009), roughness=0.14, specular=0.68)
-    m_bone = _create_gore_material("M_Ashen_GoreBone", (0.74, 0.67, 0.54), roughness=0.38, specular=0.45)
+    # 1. Create dark wet arterial gore flesh & damp bone materials (both bUsedWithSkeletalMesh=True)
+    m_flesh = _create_gore_material("M_Ashen_GoreFlesh", (0.085, 0.004, 0.004), roughness=0.11, specular=0.78)
+    m_bone = _create_gore_material("M_Ashen_GoreBone", (0.58, 0.51, 0.40), roughness=0.42, specular=0.40)
 
     # 2. Ensure droppable weapons have simple collision hulls
     _ensure_dropped_weapon_collision()
@@ -336,10 +336,19 @@ def main():
 
         ux, uy, uz = _build_ue_cut_basis(mz["cut_normal_ue"])
         t_cut_comp = _make_transform_from_axes(mz["cut_center_ue_cm"], ux, uy, uz)
+        # Tuck stump cap 1.4 cm back into the intact limb + trim XY radius to 0.76 so it seats flush inside collapsed skin
+        tuck_cm = 1.4
+        stump_loc_ue = [
+            float(mz["cut_center_ue_cm"][0]) - float(uz.x) * tuck_cm,
+            float(mz["cut_center_ue_cm"][1]) - float(uz.y) * tuck_cm,
+            float(mz["cut_center_ue_cm"][2]) - float(uz.z) * tuck_cm,
+        ]
+        t_stump_comp = _make_transform_from_axes(stump_loc_ue, ux, uy, uz)
         t_parent_comp = bone_comp_xforms[parent_bone]
         t_hide_comp = bone_comp_xforms[hide_bone]
 
-        stump_local = unreal.MathLibrary.make_relative_transform(t_cut_comp, t_parent_comp)
+        stump_local = unreal.MathLibrary.make_relative_transform(t_stump_comp, t_parent_comp)
+        stump_local.scale3d = unreal.Vector(0.76, 0.76, 0.90)
         rigid_gib_local = unreal.MathLibrary.make_relative_transform(t_cut_comp, t_hide_comp)
 
         zone_struct = unreal.AshenGoreZoneConfig()
