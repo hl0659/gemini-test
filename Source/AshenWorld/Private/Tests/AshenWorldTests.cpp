@@ -17,6 +17,8 @@
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenTestRoomGameMode.h"
+#include "AshenTrainingDummy.h"
 #include "AshenLookDevRig.h"
 #include "AshenShrineActor.h"
 #include "AshenSkillComponent.h"
@@ -37,6 +39,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
@@ -52,6 +55,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "NiagaraSystem.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Tests/AutomationCommon.h"
@@ -3973,6 +3977,319 @@ namespace AshenPIETestInternal
 		TWeakObjectPtr<USkeletalMesh> ArmoredBodyMesh;
 		TWeakObjectPtr<USkeletalMesh> ArmoredArmsMesh;
 	};
+	class FAshenCombatTestRoomShowcaseCommand : public IAutomationLatentCommand
+	{
+	public:
+		explicit FAshenCombatTestRoomShowcaseCommand(FAutomationTestBase* InTest)
+			: Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			UWorld* PIEWorld = nullptr;
+			if (GEngine)
+			{
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if ((Ctx.WorldType == EWorldType::PIE || Ctx.WorldType == EWorldType::Game) && Ctx.World())
+					{
+						PIEWorld = Ctx.World();
+						break;
+					}
+				}
+			}
+			if (!PIEWorld)
+			{
+				if (++WaitTicks > 180)
+				{
+					Test->AddError(TEXT("CombatTestRoomShowcase: PIE world never became active"));
+					return true;
+				}
+				return false;
+			}
+
+			if (!bSetupDone)
+			{
+				APlayerController* PC = PIEWorld->GetFirstPlayerController();
+				AAshenCharacter* Char = PC ? Cast<AAshenCharacter>(PC->GetPawn()) : nullptr;
+				if (!PC || !Char || !Char->GetCombatComponent())
+				{
+					if (++WaitTicks > 240)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Timed out waiting for AAshenCharacter"));
+						return true;
+					}
+					return false;
+				}
+				if (++WarmupTicks < 45)
+				{
+					return false;
+				}
+
+				PlayerChar = Char;
+				PC->SetIgnoreLookInput(true);
+				PC->SetIgnoreMoveInput(true);
+
+				// Verify TestRoomGameMode + 2 Training Dummies + 0 rogue Gauntlet duelists
+				AAshenTestRoomGameMode* GM = PIEWorld->GetAuthGameMode<AAshenTestRoomGameMode>();
+				Test->TestNotNull(TEXT("CombatTestRoom uses AAshenTestRoomGameMode"), GM);
+				if (GM)
+				{
+					Test->TestNull(TEXT("CombatTestRoom spawns 0 Gauntlet duelists"), GM->GetActiveDuelist());
+				}
+
+				int32 DummyCount = 0;
+				for (TActorIterator<AAshenTrainingDummy> It(PIEWorld); It; ++It)
+				{
+					DummyCount++;
+					if (It->DummyMode == EAshenDummyMode::PassiveStrike) { StrikeDummy = *It; }
+					else if (It->DummyMode == EAshenDummyMode::ParrySparring) { SparDummy = *It; }
+				}
+				Test->TestEqual(TEXT("CombatTestRoom has 2 Training Dummies"), DummyCount, 2);
+				Test->TestNotNull(TEXT("CombatTestRoom has PassiveStrike dummy"), StrikeDummy.Get());
+				Test->TestNotNull(TEXT("CombatTestRoom has ParrySparring dummy"), SparDummy.Get());
+
+				ShotDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("CombatTestRoom"));
+				IFileManager::Get().DeleteDirectory(*ShotDir, false, true);
+				IFileManager::Get().MakeDirectory(*ShotDir, true);
+
+				bSetupDone = true;
+				Step = 0;
+				StepTicks = 0;
+				return false;
+			}
+
+			APlayerController* PC = PIEWorld->GetFirstPlayerController();
+			AAshenCharacter* Char = PlayerChar.Get();
+			if (!PC || !Char || !Char->GetCombatComponent())
+			{
+				Test->AddError(TEXT("CombatTestRoomShowcase: Lost player during capture"));
+				return true;
+			}
+
+			UAshenCombatComponent* Combat = Char->GetCombatComponent();
+			const UWeaponDataAsset* Weapon = Combat->GetEquippedWeapon();
+			USkeletalMeshComponent* ArmsM = Char->GetFirstPersonArmsMesh();
+			UAshenAnimInstance* ArmsAnim = ArmsM ? Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()) : nullptr;
+			UAshenAnimInstance* BodyAnim = Char->GetMesh() ? Cast<UAshenAnimInstance>(Char->GetMesh()->GetAnimInstance()) : nullptr;
+
+			auto SnapShot = [&](const TCHAR* FileName)
+			{
+				const FString FullPath = FPaths::Combine(ShotDir, FileName);
+				ExpectedShots.Add(FullPath);
+				PendingShotPath = FullPath;
+				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
+				{
+					if (GVC->Viewport)
+					{
+						// Immediately render the PIE GameViewport so the Editor viewport never steals the screenshot request.
+						GVC->Viewport->Draw(true);
+					}
+				}
+			};
+			auto IsShotLanded = [&]() -> bool
+			{
+				return !PendingShotPath.IsEmpty()
+					&& !FScreenshotRequest::IsScreenshotRequested()
+					&& IFileManager::Get().FileExists(*PendingShotPath)
+					&& IFileManager::Get().FileSize(*PendingShotPath) > 0;
+			};
+
+			// Wait for any in-flight screenshot to land on disk before advancing to the next pose (prevents overwrite/drop)
+			if (!PendingShotPath.IsEmpty())
+			{
+				if (IsShotLanded() || ++ShotWaitTicks >= 60)
+				{
+					PendingShotPath.Reset();
+					ShotWaitTicks = 0;
+					Step++;
+					StepTicks = 0;
+				}
+				return false;
+			}
+
+			// Step sequence: pose/trigger -> settle ticks -> capture PIE GameViewport -> wait for file write
+			if (Step == 0)
+			{
+				// 01: Spawn overview (Exouch GuardIdle + bright room + both dummies + red spar ring)
+				if (StepTicks == 0)
+				{
+					Char->UnsheatheWeaponForCombat();
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					// Pre-load Fab VFX so first-time Niagara compilation settles cleanly before combat shots
+					if (Weapon)
+					{
+						Weapon->VFX_BloodHit.LoadSynchronous();
+						Weapon->VFX_BloodSplat.LoadSynchronous();
+						Weapon->VFX_SparksParry.LoadSynchronous();
+						Weapon->VFX_SparksMetal.LoadSynchronous();
+					}
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("01_TestRoom_SpawnOverview.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 1)
+			{
+				// 02: Exouch L1 Active slash in front of Strike Dummy + Vefects Blood Hit
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-175.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-10.f, 0.f, 0.f));
+					if (ArmsAnim && Weapon && Weapon->Anim1P_LightSlash_L1.LoadSynchronous())
+					{
+						ArmsAnim->PlayCombatAction(Weapon->Anim1P_LightSlash_L1.LoadSynchronous(), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.48f);
+					}
+					// Trigger real hit on StrikeDummy so Vefects Blood Splat + mid-air spray fire in-frame!
+					FAshenMeleeHitInfo HitInfo;
+					HitInfo.Attacker = Char;
+					HitInfo.AttackerCombat = Combat;
+					HitInfo.AttackVector = EAshenAttackVector::SlashLeft;
+					HitInfo.BaseDamage = 24.f;
+					HitInfo.PostureDamage = 20.f;
+					HitInfo.HitLocation = TargetLoc + FVector(-20.f, 0.f, 24.f);
+					HitInfo.SwingDirection = FVector(1.f, -0.4f, -0.1f).GetSafeNormal();
+					StrikeDummy->GetCombatComponent()->ReceiveMeleeHit(HitInfo);
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("02_TestRoom_L1_BloodHit.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 2)
+			{
+				// 03: Exouch H2 Armor-Pierce Stab
+				if (StepTicks == 0 && ArmsAnim && Weapon)
+				{
+					const FAshenComboNode* H2 = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("H2")));
+					if (H2 && Weapon->ResolveFirstPersonAnimForNode(*H2))
+					{
+						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*H2), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.52f);
+					}
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("03_TestRoom_H2_Stab.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 3)
+			{
+				// 04: Exouch BlockLoop raised guard + Timed Parry CGHOW Sparks vs Parry Sparring Dummy
+				if (StepTicks == 0 && SparDummy.IsValid())
+				{
+					const FVector TargetLoc = SparDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-145.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-2.f, 0.f, 0.f));
+					if (ArmsAnim && Weapon && Weapon->Anim1P_BlockLoop.LoadSynchronous())
+					{
+						ArmsAnim->UnlockPrimaryActionTime();
+						ArmsAnim->PlayCombatAction(Weapon->Anim1P_BlockLoop.LoadSynchronous(), 0.f, 0.f, true, 1.f, false);
+					}
+					// Enter Parry window and receive a strike from SparDummy to ignite CGHOW NS_Sparks08!
+					Combat->StartBlock();
+					FAshenMeleeHitInfo SparHit;
+					SparHit.Attacker = SparDummy.Get();
+					SparHit.AttackerCombat = SparDummy->GetCombatComponent();
+					SparHit.AttackVector = EAshenAttackVector::SlashRight;
+					SparHit.BaseDamage = 14.f;
+					SparHit.PostureDamage = 18.f;
+					SparHit.HitLocation = Char->GetActorLocation() + FVector(95.f, 0.f, 44.f);
+					SparHit.SwingDirection = FVector(-1.f, 0.f, 0.f);
+					Combat->ReceiveMeleeHit(SparHit);
+				}
+				if (StepTicks == 6) { SnapShot(TEXT("04_TestRoom_BlockAndParrySparks.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 4)
+			{
+				// 05: Exouch Push guard shove
+				if (StepTicks == 0 && ArmsAnim && Weapon)
+				{
+					Combat->StopBlock();
+					const FAshenComboNode* PushN = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("Push")));
+					if (PushN && Weapon->ResolveFirstPersonAnimForNode(*PushN))
+					{
+						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*PushN), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.30f);
+					}
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("05_TestRoom_PushShove.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 5)
+			{
+				// 06: Motifect 1P Front Kick (boot in lower-center view with local-only pitch dip)
+				if (StepTicks == 0 && BodyAnim && ArmsAnim && Weapon && Weapon->Anim1P_Kick.LoadSynchronous())
+				{
+					ArmsAnim->UnlockPrimaryActionTime();
+					ArmsAnim->ReturnToLocomotion(0.f);
+					BodyAnim->PlayCombatAction(Weapon->Anim1P_Kick.LoadSynchronous(), 0.f, 0.f, false, 1.f, false);
+					BodyAnim->SetPrimaryActionTimeLocked(0.30f);
+					PC->SetControlRotation(FRotator(-12.f, 0.f, 0.f));
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("06_TestRoom_MotifectKick.png")); }
+				++StepTicks;
+				return false;
+			}
+
+			// Verify all 6 screenshots were written to disk (fail-closed)
+			if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); }
+			if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
+			if (++FinishTicks < 6)
+			{
+				return false;
+			}
+			int32 Missing = 0;
+			for (const FString& Path : ExpectedShots)
+			{
+				if (!IFileManager::Get().FileExists(*Path) || IFileManager::Get().FileSize(*Path) <= 0)
+				{
+					Test->AddError(FString::Printf(TEXT("CombatTestRoomShowcase: Missing screenshot %s"), *Path));
+					Missing++;
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("COMBAT_TEST_ROOM_SHOWCASE: shots=%d missing=%d dir=%s"), ExpectedShots.Num(), Missing, *ShotDir);
+			return true;
+		}
+
+	private:
+		FAutomationTestBase* Test = nullptr;
+		bool bSetupDone = false;
+		int32 WaitTicks = 0;
+		int32 WarmupTicks = 0;
+		int32 Step = 0;
+		int32 StepTicks = 0;
+		int32 ShotWaitTicks = 0;
+		int32 FinishTicks = 0;
+		FString ShotDir;
+		FString PendingShotPath;
+		TArray<FString> ExpectedShots;
+		TWeakObjectPtr<AAshenCharacter> PlayerChar;
+		TWeakObjectPtr<AAshenTrainingDummy> StrikeDummy;
+		TWeakObjectPtr<AAshenTrainingDummy> SparDummy;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenCombatTestRoomShowcaseTest,
+	"AshenPIE.CombatTestRoomShowcase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenCombatTestRoomShowcaseTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_CombatTestRoom")))
+	{
+		AddError(TEXT("Failed to open /Game/Maps/L_CombatTestRoom for Combat Test Room PIE showcase"));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(AshenPIETestInternal::FAshenCombatTestRoomShowcaseCommand(this));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

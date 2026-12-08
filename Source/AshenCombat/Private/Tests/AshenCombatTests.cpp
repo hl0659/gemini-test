@@ -16,6 +16,8 @@
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "AshenGameMode.h"
+#include "AshenTestRoomGameMode.h"
+#include "AshenTrainingDummy.h"
 #include "AshenGameplayAbility.h"
 #include "AshenGameplayTags.h"
 #include "AshenSkillComponent.h"
@@ -2717,6 +2719,165 @@ bool FAshenSwingPathAndUnifiedSweepTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("L1 T2 sweep arcs R->L (firstY=%.1f > 20, lastY=%.1f < -40)"), FirstTipY, LastTipY),
 		FirstTipY > 20.f && LastTipY < -40.f && bCrossedCenter);
 
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenFab1PAnimsSwayCutAndDummyTest,
+	"AshenCombat.Combat.Fab1PAnimsSwayCutAndDummy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
+{
+	// 1. All 8 Arming Sword combo nodes have Exouch 1P AnimOverride1P + enabled SwingPath (>=9 keys) + Fab SFX/VFX load cleanly
+	UWeaponDataAsset* Weapon = NewObject<UWeaponDataAsset>();
+	USkeleton* JohnSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman"));
+	TestNotNull(TEXT("SK_Ashen_MetaHuman loads"), JohnSkel);
+
+	TestEqual(TEXT("Arming sword has 8 combo nodes"), Weapon->ComboNodes.Num(), 8);
+	for (const FAshenComboNode& Node : Weapon->ComboNodes)
+	{
+		UAnimSequence* Seq1P = Weapon->ResolveFirstPersonAnimForNode(Node);
+		TestNotNull(FString::Printf(TEXT("Node %s resolves 1P Exouch AnimSequence"), *Node.NodeId.ToString()), Seq1P);
+		if (Seq1P && JohnSkel)
+		{
+			TestTrue(FString::Printf(TEXT("Node %s 1P anim targets SK_Ashen_MetaHuman"), *Node.NodeId.ToString()), Seq1P->GetSkeleton() == JohnSkel);
+			TestTrue(FString::Printf(TEXT("Node %s 1P anim recognized by IsFirstPersonAuthoredAnim"), *Node.NodeId.ToString()), Weapon->IsFirstPersonAuthoredAnim(Seq1P));
+		}
+		TestTrue(FString::Printf(TEXT("Node %s has enabled SwingPath with >=9 keys"), *Node.NodeId.ToString()),
+			Node.SwingPath.bEnabled && Node.SwingPath.Keys.Num() >= 9);
+	}
+
+	// Verify 1P Idle, Block, BlockHit, ParrySnap, Kick clips + Fab SFX/VFX load cleanly
+	TestNotNull(TEXT("Anim1P_GuardIdle loads"), Weapon->Anim1P_GuardIdle.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_Kick loads"), Weapon->Anim1P_Kick.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockStart loads"), Weapon->Anim1P_BlockStart.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockLoop loads"), Weapon->Anim1P_BlockLoop.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_ParrySnap loads"), Weapon->Anim1P_ParrySnap.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockHit_01 loads"), Weapon->Anim1P_BlockHit_01.LoadSynchronous());
+	TestNotNull(TEXT("Anim1P_BlockHit_02 loads"), Weapon->Anim1P_BlockHit_02.LoadSynchronous());
+
+	TestNotNull(TEXT("Fab SFX_SwingLight loads"), Weapon->SFX_SwingLight.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_SwingHeavy loads"), Weapon->SFX_SwingHeavy.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_ParryRing loads"), Weapon->SFX_ParryRing.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_HitArmor loads"), Weapon->SFX_HitArmor.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_BlockThud loads"), Weapon->SFX_BlockThud.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_WeaponInspect loads"), Weapon->SFX_WeaponInspect.LoadSynchronous());
+	TestNotNull(TEXT("CGHOW VFX_SparksParry loads"), Weapon->VFX_SparksParry.LoadSynchronous());
+	TestNotNull(TEXT("Mid-air VFX_BloodHit loads"), Weapon->VFX_BloodHit.LoadSynchronous());
+	TestNotNull(TEXT("Vefects VFX_BloodSplat loads"), Weapon->VFX_BloodSplat.LoadSynchronous());
+
+	// 2. Test Room GameMode + S2 Active Sway Cut + PassiveStrike & Stationary Proximity-Gated ParrySparring Dummies
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		AddError(TEXT("Failed to create test world"));
+		return false;
+	}
+
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>();
+	TestNotNull(TEXT("AAshenTestRoomGameMode spawns"), TestGM);
+
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(FVector(-400.f, 0.f, 96.f), FRotator::ZeroRotator);
+	TestNotNull(TEXT("AAshenCharacter spawns"), Player);
+	AAshenTrainingDummy* StrikeDummy = World->SpawnActor<AAshenTrainingDummy>(FVector(0.f, -200.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	AAshenTrainingDummy* SparDummy = World->SpawnActor<AAshenTrainingDummy>(FVector(0.f, 200.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	if (!Player || !StrikeDummy || !SparDummy)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		AddError(TEXT("Failed to spawn Player or TrainingDummies"));
+		return false;
+	}
+
+	StrikeDummy->DummyMode = EAshenDummyMode::PassiveStrike;
+	StrikeDummy->AutoRespawnSeconds = 0.6f;
+	SparDummy->DummyMode = EAshenDummyMode::ParrySparring;
+	SparDummy->SparEngageRadiusCm = 240.f;
+	SparDummy->SparDisengageRadiusCm = 270.f;
+	SparDummy->SparSwingIntervalSeconds = 0.6f;
+
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (TestGM)
+	{
+		TestNull(TEXT("TestRoomGameMode spawns 0 Gauntlet duelists on BeginPlay"), TestGM->GetActiveDuelist());
+	}
+
+	TestTrue(TEXT("StrikeDummy reports IsTrainingDummy=true"), StrikeDummy->IsTrainingDummy());
+	TestTrue(TEXT("SparDummy reports IsTrainingDummy=true"), SparDummy->IsTrainingDummy());
+	TestNull(TEXT("SparDummy has no AIController"), SparDummy->GetController());
+
+	// 2a. SparDummy MUST NOT swing while player is outside SparEngageRadiusCm (dist ~447 cm > 240 cm)
+	const FVector SparStartLoc = SparDummy->GetActorLocation();
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("SparDummy is NOT engaged when player is 447 cm away"), SparDummy->IsPlayerInSparRing());
+	TestTrue(TEXT("SparDummy stays Idle (never swings at thin air)"),
+		SparDummy->GetCombatComponent() && SparDummy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Idle);
+
+	// 2b. Move player inside 240 cm sparring ring -> SparDummy starts swinging while staying rooted in place!
+	Player->SetActorLocation(FVector(-120.f, 200.f, 96.f));
+	bool bSparSwung = false;
+	for (int32 i = 0; i < 45; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+		if (SparDummy->GetCombatComponent() && SparDummy->GetCombatComponent()->GetPhase() != EAshenCombatPhase::Idle)
+		{
+			bSparSwung = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("SparDummy engages when player steps inside 240cm ring"), SparDummy->IsPlayerInSparRing());
+	TestTrue(TEXT("SparDummy throws telegraphed swing when player is in ring"), bSparSwung);
+	TestTrue(TEXT("SparDummy stays rooted in place (zero chasing)"),
+		FVector::Dist2D(SparStartLoc, SparDummy->GetActorLocation()) < 1.f);
+
+	// 2c. StrikeDummy absorbs lethal hit and auto-respawns cleanly after AutoRespawnSeconds
+	FAshenMeleeHitInfo LethalHit;
+	LethalHit.Attacker = Player;
+	LethalHit.AttackerCombat = Player->GetCombatComponent();
+	LethalHit.AttackVector = EAshenAttackVector::SlashLeft;
+	LethalHit.BaseDamage = 500.f;
+	LethalHit.PostureDamage = 100.f;
+	LethalHit.HitLocation = StrikeDummy->GetActorLocation();
+	LethalHit.SwingDirection = FVector::ForwardVector;
+	const EAshenHitOutcome Outcome = StrikeDummy->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+	TestEqual(TEXT("StrikeDummy registers LethalHit"), Outcome, EAshenHitOutcome::LethalHit);
+	TestTrue(TEXT("StrikeDummy enters Defeated state"), StrikeDummy->IsDefeated());
+	for (int32 i = 0; i < 20; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("StrikeDummy auto-respawns after AutoRespawnSeconds"), StrikeDummy->IsDefeated());
+	TestTrue(TEXT("StrikeDummy restores full HP on auto-respawn"),
+		StrikeDummy->GetAttributeSet() && StrikeDummy->GetAttributeSet()->GetHealth() >= 179.f);
+
+	// 2d. S2 Active Sway Cut: passive sway/bob on Arms1PRigPivot eases near zero during Active sword swing
+	if (UAshenCombatComponent* PCombat = Player->GetCombatComponent())
+	{
+		PCombat->RequestLightAttack();
+		for (int32 i = 0; i < 25 && PCombat->GetPhase() != EAshenCombatPhase::Active; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.016f);
+		}
+		TestEqual(TEXT("Player reaches Active phase for S2 check"), PCombat->GetPhase(), EAshenCombatPhase::Active);
+		for (int32 i = 0; i < 6; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.016f);
+		}
+		if (USceneComponent* Pivot = Player->GetFirstPersonArmsPivot())
+		{
+			const FVector PivotRel = Pivot->GetRelativeLocation();
+			TestTrue(FString::Printf(TEXT("S2 eases passive Arms1PRigPivot Y/Z near 0 during Active (Y=%.2f Z=%.2f)"), PivotRel.Y, PivotRel.Z),
+				FMath::Abs(PivotRel.Y) < 0.25f && FMath::Abs(PivotRel.Z) < 0.25f);
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
 	return !HasAnyErrors();
 }
 
