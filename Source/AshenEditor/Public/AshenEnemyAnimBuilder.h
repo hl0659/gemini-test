@@ -21,4 +21,8 @@ class ASHENEDITOR_API UAshenEnemyAnimBuilder : public UBlueprintFunctionLibrary
 public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildEnemy3PAnimFoundation();
+
+	/** Bakes a smooth Hermite-cubic +Y forward root-motion lunge strictly during [StartSec..EndSec] (holding flat after EndSec so Active/Recovery have 0 overrun). */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BakeWindupRootMotionLunge(class UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm);
 };

@@ -10,8 +10,8 @@
       "windup_end_s": 0.313,
       "active_end_s": 0.453,
       "recovery_end_s": 0.953,
-      "blend_in_s": 0.12,
-      "blend_out_s": 0.18
+      "blend_in_s": 0.14,
+      "blend_out_s": 0.36
     },
     {
       "name": "AM_Enemy3P_SlashLeft",
@@ -21,8 +21,8 @@
       "windup_end_s": 0.18,
       "active_end_s": 0.32,
       "recovery_end_s": 0.82,
-      "blend_in_s": 0.12,
-      "blend_out_s": 0.18
+      "blend_in_s": 0.14,
+      "blend_out_s": 0.36
     },
     {
       "name": "AM_Enemy3P_Overhead",
@@ -33,18 +33,18 @@
       "active_end_s": 0.604,
       "recovery_end_s": 1.104,
       "blend_in_s": 0.14,
-      "blend_out_s": 0.2
+      "blend_out_s": 0.38
     },
     {
       "name": "AM_Enemy3P_Thrust",
       "clip": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Thrust",
       "is_attack": true,
       "motion_warp_windup": true,
-      "windup_end_s": 0.437,
-      "active_end_s": 0.586,
-      "recovery_end_s": 1.086,
+      "windup_end_s": 0.64,
+      "active_end_s": 0.78,
+      "recovery_end_s": 1.28,
       "blend_in_s": 0.14,
-      "blend_out_s": 0.2
+      "blend_out_s": 0.38
     },
     {
       "name": "AM_Enemy3P_HeavySlash",
@@ -55,7 +55,7 @@
       "active_end_s": 0.478,
       "recovery_end_s": 0.978,
       "blend_in_s": 0.14,
-      "blend_out_s": 0.2
+      "blend_out_s": 0.38
     },
     {
       "name": "AM_Enemy3P_DashAttack",
@@ -66,7 +66,7 @@
       "active_end_s": 0.713,
       "recovery_end_s": 1.213,
       "blend_in_s": 0.14,
-      "blend_out_s": 0.2
+      "blend_out_s": 0.38
     },
     {
       "name": "AM_Enemy3P_Hit_Front",

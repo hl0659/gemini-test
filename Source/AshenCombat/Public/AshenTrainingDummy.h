@@ -58,7 +58,7 @@ public:
 
 	/** Pause (s) between rhythmic telegraphed sparring swings while the player stands inside the ring. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TrainingDummy|Sparring", meta = (ClampMin = "0.6"))
-	float SparSwingIntervalSeconds = 1.25f;
+	float SparSwingIntervalSeconds = 1.00f;
 
 	/** True when a player is currently inside the ParrySparring engagement ring. */
 	bool IsPlayerInSparRing() const { return bPlayerInSparRing; }

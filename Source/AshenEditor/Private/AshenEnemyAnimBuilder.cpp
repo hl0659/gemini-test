@@ -356,7 +356,9 @@ namespace AshenEnemyAnimBuilderInternal
 
 		Montage->SetCompositeLength(SeqLen);
 		Montage->BlendIn.SetBlendTime(Spec.BlendInSec);
+		Montage->BlendIn.SetBlendOption(EAlphaBlendOption::HermiteCubic);
 		Montage->BlendOut.SetBlendTime(Spec.BlendOutSec);
+		Montage->BlendOut.SetBlendOption(EAlphaBlendOption::HermiteCubic);
 		Montage->BlendOutTriggerTime = -1.f;
 		Montage->bEnableAutoBlendOut = true;
 
@@ -905,5 +907,84 @@ bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
 	}
 
 	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || ForwardDistCm <= 0.f || EndSec <= StartSec)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: invalid arguments"));
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: null DataModel on %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+
+	const int32 NumKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	if (NumKeys < 2 || Rate.AsDecimal() <= 0.0)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: invalid key count/rate on %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+
+	const FName RootBoneName(TEXT("root"));
+	TArray<FVector> PosKeys;
+	TArray<FQuat> RotKeys;
+	TArray<FVector> ScaleKeys;
+	PosKeys.Reserve(NumKeys);
+	RotKeys.Reserve(NumKeys);
+	ScaleKeys.Reserve(NumKeys);
+
+	const bool bHasRootTrack = Model->IsValidBoneTrackName(RootBoneName);
+	const FVector BasePos = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetTranslation() : FVector::ZeroVector;
+	const FQuat BaseRot   = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetRotation().GetNormalized() : FQuat::Identity;
+
+	for (int32 K = 0; K < NumKeys; ++K)
+	{
+		const float TimeSec = static_cast<float>(Rate.AsSeconds(FFrameTime(K)));
+		float Alpha = 0.f;
+		if (TimeSec >= EndSec)
+		{
+			Alpha = 1.f;
+		}
+		else if (TimeSec > StartSec)
+		{
+			const float U = FMath::Clamp((TimeSec - StartSec) / FMath::Max(0.01f, EndSec - StartSec), 0.f, 1.f);
+			Alpha = U * U * (3.f - 2.f * U); // Smooth Hermite cubic ease-in-out
+		}
+		// On SK_Ashen_MetaHuman (-90 deg mesh yaw), +Y mesh space is +X actor forward
+		PosKeys.Add(BasePos + FVector(0.f, ForwardDistCm * Alpha, 0.f));
+		RotKeys.Add(BaseRot);
+		ScaleKeys.Add(FVector::OneVector);
+	}
+
+	Sequence->Modify();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Bake Windup Root-Motion Lunge")), false);
+	if (!bHasRootTrack)
+	{
+		Ctrl.AddBoneCurve(RootBoneName, false);
+	}
+	const bool bOk = Ctrl.SetBoneTrackKeys(RootBoneName, PosKeys, RotKeys, ScaleKeys, false);
+	Ctrl.CloseBracket(false);
+
+	Sequence->bEnableRootMotion = true;
+	Sequence->bForceRootLock = false;
+	Sequence->RootMotionRootLock = ERootMotionRootLock::AnimFirstFrame;
+	Sequence->PostEditChange();
+
+	if (!bOk || !SaveAssetPackage(Sequence))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: failed saving %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_LUNGE_BAKED %s dist=%.1fcm window=[%.2f..%.2fs] keys=%d"),
+		*GetNameSafe(Sequence), ForwardDistCm, StartSec, EndSec, NumKeys);
 	return true;
 }

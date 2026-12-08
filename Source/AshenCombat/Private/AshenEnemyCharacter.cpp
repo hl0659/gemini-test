@@ -227,7 +227,7 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
 
 	EnemyWeapon->ThrustProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.48f, 0.52f, 0.20f, 0.38f, 210.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.50f, 0.52f, 0.20f, 0.38f, 210.f);
 	EnemyWeapon->ThrustProfile.BaseDamage = 22.f;
 	EnemyWeapon->ThrustProfile.PostureDamage = 22.f;
 	EnemyWeapon->ThrustProfile.ReachCm = 195.f;
@@ -311,7 +311,7 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 		}
 	};
 	// Map SlashLeft -> HeavySlash (0.338s windup -> ~0.73x natural speed; avoids 0.18s combo-hit slow-mo) and Thrust -> AM_Enemy3P_Thrust
-	// (upright root-motion AniBearlee StraightCut lunge, 0.437s windup -> ~0.91x natural speed, Windup MotionWarping closes up to 220 cm).
+	// (horizontal chest-height forward sword thrust with baked 130 cm Windup-only root-motion lunge, warped up to 220 cm via MotionWarping).
 	// AM_Enemy3P_SlashLeft (combo follow-up) and AM_Enemy3P_DashAttack (3.2m gap-closer) stay loaded for Branch 2 StateTree variety.
 	CacheAttackTimings(EAshenAttackVector::SlashRight, MontageSlashRight);
 	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
@@ -1407,7 +1407,8 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			ClearAttackMotionWarpTarget();
 			if (ActiveAttackMontage.IsValid())
 			{
-				EnemyAnim->StopEnemyMontages(0.18f);
+				// Smooth Hermite-cubic return to guard/idle (0.42s) so attacks don't snap back; chained attacks cross-fade cleanly in 0.14s.
+				EnemyAnim->StopEnemyMontages(0.42f);
 				ActiveAttackMontage.Reset();
 				ActiveMontageVector = EAshenAttackVector::None;
 			}

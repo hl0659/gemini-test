@@ -208,8 +208,8 @@ void AAshenTrainingDummy::Tick(float DeltaTime)
 		{
 			static const EAshenAttackVector Pattern[4] = {
 				EAshenAttackVector::SlashRight,
-				EAshenAttackVector::SlashLeft,
 				EAshenAttackVector::Thrust,
+				EAshenAttackVector::SlashLeft,
 				EAshenAttackVector::Overhead
 			};
 			const EAshenAttackVector NextVec = Pattern[SparPatternIndex % 4];

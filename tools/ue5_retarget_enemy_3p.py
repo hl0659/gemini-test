@@ -67,7 +67,6 @@ KNIGHT_CLIPS = [
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_01",            "A_Enemy3P_SlashRight",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_02",            "A_Enemy3P_SlashLeft",    True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_03",            "A_Enemy3P_Overhead",     True),
-    (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_StraightCut",         "A_Enemy3P_Thrust",       True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_05",            "A_Enemy3P_HeavySlash",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_DashAttack",          "A_Enemy3P_DashAttack",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_Smash",               "A_Enemy3P_HeavySmash",   False),
@@ -88,7 +87,9 @@ KNIGHT_CLIPS = [
 
 SOER_CLIPS = [
     (f"{SOER_ROOT}/Animations/AS_Heavyttack",    "A_Enemy3P_Soer_HeavyAttack",  False),
-    (f"{SOER_ROOT}/Animations/AS_LungeForward",  "A_Enemy3P_Soer_LungeForward", False),
+    # Unmistakable chest-height horizontal forward sword thrust (+0.99 blade_fwd, 181cm reach);
+    # we bake a smooth 130cm Windup-only +Y root-motion lunge onto it right after retargeting so live frontliners gap-close!
+    (f"{SOER_ROOT}/Animations/AS_LungeForward",  "A_Enemy3P_Thrust",            True),
 ]
 
 ATTACK_NAMES = {
@@ -100,7 +101,6 @@ ATTACK_NAMES = {
     "A_Enemy3P_DashAttack",
     "A_Enemy3P_HeavySmash",
     "A_Enemy3P_Soer_HeavyAttack",
-    "A_Enemy3P_Soer_LungeForward",
 }
 
 # Clips that genuinely start kneeling or in a deep sprinter's crouch (verified grounded boots >= -15cm, pelvis >= 30cm, head >= 60cm).
@@ -378,7 +378,13 @@ def main() -> None:
     for src_pkg, out_name, want_rm in KNIGHT_CLIPS:
         clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, knight_skm, john_skm, john_skel, rtg_knight)
     for src_pkg, out_name, want_rm in SOER_CLIPS:
-        clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, soer_skm, john_skm, john_skel, rtg_soer)
+        seq = _retarget_one(src_pkg, out_name, want_rm, soer_skm, john_skm, john_skel, rtg_soer)
+        if out_name == "A_Enemy3P_Thrust":
+            # Bake smooth 130 cm Windup-only +Y root-motion lunge (0.10..0.64 s, 0.0 cm in Active/Recovery)
+            # so live frontliners gap-close cleanly via MotionWarping while sidesteps stay honest!
+            if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(seq, 0.10, 0.64, 130.0):
+                raise RuntimeError("BakeWindupRootMotionLunge failed for A_Enemy3P_Thrust")
+        clips[out_name] = seq
 
     report = _measure_root_and_strike(clips, john_skm)
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -387,12 +393,12 @@ def main() -> None:
     # Emit Config/Animation/Enemy3P_MontageTimings.json as sole timing source consumed by AshenEnemyAnimBuilder
     montages_cfg = []
     attack_order = [
-        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight", 0.12, 0.18),
-        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",  0.12, 0.18),
-        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",   0.14, 0.20),
-        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Thrust",     0.14, 0.20),
-        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash", 0.14, 0.20),
-        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack", 0.14, 0.20),
+        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight", 0.14, 0.36),
+        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",  0.14, 0.36),
+        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",   0.14, 0.38),
+        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Thrust",     0.14, 0.38),
+        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash", 0.14, 0.38),
+        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack", 0.14, 0.38),
     ]
     for mname, cname, bin_s, bout_s in attack_order:
         r = report[cname]
