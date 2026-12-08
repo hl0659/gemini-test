@@ -5,7 +5,6 @@
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "AshenEnemyCharacter.h"
-#include "AshenGameMode.h"
 #include "AshenSkillComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -161,69 +160,19 @@ void AAshenHUD::DrawHUD()
 		}
 	}
 
-	AAshenGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AAshenGameMode>() : nullptr;
-	if (!GM && GetWorld())
-	{
-		for (TActorIterator<AAshenGameMode> It(GetWorld()); It; ++It)
-		{
-			GM = *It;
-			break;
-		}
-	}
-	const bool bIsGauntletMode = (GM && GM->GetTotalWaves() > 0);
-
 	// 4. Compact Top-Left one-handed sword + 4-Slot Skill Legend
 	const FLinearColor LegendBg(0.03f, 0.03f, 0.035f, 0.55f);
 	const FLinearColor LegendTxt(0.84f, 0.82f, 0.76f, 0.90f);
-	DrawRect(LegendBg, 24.f, 22.f, 455.f, bIsGauntletMode ? 224.f : 196.f);
+	DrawRect(LegendBg, 24.f, 22.f, 455.f, 196.f);
 	DrawText(TEXT("ASHEN SPIRE — VERTICAL SLICE (STAGE 2)"), FLinearColor(0.95f, 0.78f, 0.45f, 0.96f), 36.f, 30.f, GEngine->GetSmallFont(), 1.05f);
 	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(
-		bIsGauntletMode
-			? TEXT("Shift: Sprint  |  L-Alt: Dodge  |  C: Push  |  H: Inspect  |  G: Reset")
-			: TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  C: Quick Push  |  H: Inspect"),
+	DrawText(TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  C: Quick Push  |  H: Inspect"),
 		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
-	if (bIsGauntletMode)
-	{
-		DrawText(TEXT("Press [G] to Reset Enemy & Refresh Cooldowns / Mana"), FLinearColor(0.75f, 0.80f, 0.84f, 0.88f), 36.f, 166.f, GEngine->GetSmallFont(), 0.90f);
-	}
-
-	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, bIsGauntletMode ? 190.f : 170.f, GEngine->GetSmallFont(), 0.90f);
-
-	// 4b. Top-Center Gauntlet Wave Status & Transition / Victory Banners
-	if (bIsGauntletMode)
-	{
-		const FAshenDuelWaveConfig* WaveCfg = GM->GetCurrentWaveConfig();
-		const FString WaveTitle = WaveCfg ? WaveCfg->WaveTitle : TEXT("CHALLENGER");
-		const FString HeaderStr = FString::Printf(TEXT("WAVE %d / %d  —  %s"), GM->GetCurrentWaveNumber(), GM->GetTotalWaves(), *WaveTitle);
-
-		DrawRect(FLinearColor(0.03f, 0.03f, 0.035f, 0.62f), CX - 210.f, 22.f, 420.f, 48.f);
-		DrawText(HeaderStr, FLinearColor(0.95f, 0.78f, 0.45f, 0.98f), CX - 140.f, 29.f, GEngine->GetSmallFont(), 1.15f);
-
-		if (GM->GetGauntletState() == EAshenGauntletState::GauntletVictory)
-		{
-			DrawRect(FLinearColor(0.04f, 0.035f, 0.03f, 0.78f), CX - 260.f, 92.f, 520.f, 68.f);
-			DrawText(TEXT("GAUNTLET CONQUERED — ALL 3 WAVES DEFEATED!"), FLinearColor(1.0f, 0.82f, 0.30f, 1.0f), CX - 215.f, 102.f, GEngine->GetSmallFont(), 1.25f);
-			DrawText(TEXT("Press [G] to Restart Gauntlet"), FLinearColor(0.88f, 0.86f, 0.80f, 0.95f), CX - 108.f, 132.f, GEngine->GetSmallFont(), 1.0f);
-		}
-		else if (GM->GetGauntletState() == EAshenGauntletState::WaveTransition)
-		{
-			const FString TransStr = FString::Printf(TEXT("WAVE %d CLEARED — NEXT CHALLENGER IN %.1fs..."), GM->GetCurrentWaveNumber(), FMath::Max(0.f, GM->GetTransitionTimeRemaining()));
-			DrawRect(FLinearColor(0.03f, 0.03f, 0.035f, 0.70f), CX - 235.f, 92.f, 470.f, 40.f);
-			DrawText(TransStr, FLinearColor(0.96f, 0.82f, 0.48f, 0.98f), CX - 195.f, 104.f, GEngine->GetSmallFont(), 1.10f);
-		}
-		else if (GM->GetBannerTimeRemaining() > 0.f && WaveCfg)
-		{
-			const float Alpha = FMath::Clamp(GM->GetBannerTimeRemaining() / 0.8f, 0.f, 1.f);
-			DrawRect(FLinearColor(0.03f, 0.03f, 0.035f, 0.65f * Alpha), CX - 250.f, 92.f, 500.f, 56.f);
-			DrawText(WaveCfg->EnemyDisplayName, FLinearColor(0.98f, 0.78f, 0.38f, Alpha), CX - 125.f, 100.f, GEngine->GetSmallFont(), 1.20f);
-			DrawText(WaveCfg->TacticalHint, FLinearColor(0.84f, 0.82f, 0.76f, 0.92f * Alpha), CX - 220.f, 124.f, GEngine->GetSmallFont(), 0.95f);
-		}
-	}
+	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, 170.f, GEngine->GetSmallFont(), 0.90f);
 
 	// 5. Projected Enemy Health / Posture / Parry-Tell / Posture-Break Bars
 	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)

@@ -28,11 +28,7 @@ AAshenDungeonGameMode::AAshenDungeonGameMode()
 
 void AAshenDungeonGameMode::BeginPlay()
 {
-	// Skip AAshenGameMode::BeginPlay() so we do NOT spawn the flat Gauntlet duelist waves here!
-	AGameModeBase::BeginPlay();
-
-	// Keep DuelWaveData empty so base AAshenHUD does not draw Gauntlet Wave banners over Dungeon HUD
-	DuelWaveData = nullptr;
+	Super::BeginPlay();
 
 	StartExpeditionWithSeed(DefaultDungeonSeed, false);
 }

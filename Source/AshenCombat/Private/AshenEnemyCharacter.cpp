@@ -8,6 +8,8 @@
 #include "AshenAIController.h"
 #include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
+#include "AshenAudioSubsystem.h"
+#include "AshenCombatAudioConfig.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEquipmentComponent.h"
@@ -25,6 +27,7 @@
 #include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "MotionWarpingComponent.h"
+#include "Perception/AISense_Damage.h"
 #include "Sound/SoundBase.h"
 #include "WeaponDataAsset.h"
 
@@ -41,7 +44,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	bUseControllerRotationRoll = false;
 
 	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->bUseControllerDesiredRotation = false; // AAshenAIController::FaceTargetSmoothly locks enemy onto player cleanly!
+	GetCharacterMovement()->bUseControllerDesiredRotation = false; // AAshenAIController::FaceActorSmoothly keeps the enemy squared to its target
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
 	GetCharacterMovement()->MaxWalkSpeed = 300.f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 1800.f;
@@ -120,7 +123,7 @@ void AAshenEnemyCharacter::BeginPlay()
 	if (AttributeSet)
 	{
 		AttributeSet->InitializeKnightDefaults();
-		// Balanced baseline duelist pool (overridden when ApplyWaveConfig runs)
+		// Unconfigured baseline pool (overridden when ApplyArchetype / ApplyEnemyRole runs)
 		AttributeSet->SetMaxHealth(150.f);
 		AttributeSet->SetHealth(150.f);
 		AttributeSet->SetHealthRegen(0.f);
@@ -141,9 +144,9 @@ void AAshenEnemyCharacter::BeginPlay()
 		CombatComponent->OnReceivedHit.AddUObject(this, &AAshenEnemyCharacter::HandleReceivedHit);
 	}
 
-	if (bHasWaveConfig)
+	if (ActiveArchetype)
 	{
-		ApplyStoredWaveConfig();
+		ApplyStoredArchetype();
 	}
 
 	if (!bUseEnemyAnimBP)
@@ -399,8 +402,9 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 
 	if (CombatComponent)
 	{
-		CombatComponent->bHasMetalHelm = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
-		CombatComponent->bHasMetalArmor = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
+		const bool bArchetypeHelm = ActiveArchetype && ActiveArchetype->bShowHelm;
+		CombatComponent->bHasMetalHelm = !IsTrainingDummy() && bArchetypeHelm;
+		CombatComponent->bHasMetalArmor = !IsTrainingDummy() && bArchetypeHelm;
 	}
 
 	if (WeaponMeshComp)
@@ -768,19 +772,63 @@ void AAshenEnemyCharacter::ClearAttackMotionWarpTarget()
 	}
 }
 
-void AAshenEnemyCharacter::ApplyWaveConfig(const FAshenDuelWaveConfig& Config, int32 WaveNumber)
+void AAshenEnemyCharacter::ApplyArchetype(const UAshenEnemyArchetype* Archetype, int32 DifficultyTier)
 {
-	ActiveWaveConfig = Config;
-	ActiveWaveConfig.WaveNumber = WaveNumber;
-	ActiveWaveNumber = WaveNumber;
-	bHasWaveConfig = true;
-
-	if (!HasActorBegunPlay())
+	if (!Archetype)
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyArchetype: null archetype on '%s' (no silent fallback)."), *GetName());
+		return;
+	}
+	FString Err;
+	if (!Archetype->Validate(Err))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyArchetype: archetype '%s' on '%s' failed Validate(): %s"),
+			*GetNameSafe(Archetype), *GetName(), *Err);
 		return;
 	}
 
-	ApplyStoredWaveConfig();
+	ActiveArchetype = const_cast<UAshenEnemyArchetype*>(Archetype);
+	ActiveDifficultyTier = FMath::Clamp(DifficultyTier, 0, 5);
+	EnemyRole = Archetype->EnemyRole;
+	ApplyRoleIdentity(EnemyRole, ActiveDifficultyTier);
+
+	if (!HasActorBegunPlay())
+	{
+		LoadRoleVisualAssets();
+		return;
+	}
+
+	ApplyStoredArchetype();
+	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
+	{
+		AI->ResetBrain();
+	}
+}
+
+const UAshenEnemyArchetype* AAshenEnemyCharacter::ResolveBrainArchetype()
+{
+	if (ActiveArchetype)
+	{
+		return ActiveArchetype;
+	}
+	if (!BrainDefaultArchetype)
+	{
+		BrainDefaultArchetype = UAshenEnemyArchetype::LoadDefaultForRole(EnemyRole);
+	}
+	return BrainDefaultArchetype;
+}
+
+void AAshenEnemyCharacter::MulticastPlayOffScreenTell_Implementation()
+{
+	// Cosmetic per-client directional whoosh at the attacker (spatialized, so it reads as "behind/left of you").
+	if (UWorld* World = GetWorld())
+	{
+		if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+		{
+			const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
+			Audio->PlayCombatSoundAtLocation(Weapon, EAshenCombatSoundEvent::SwingHeavy, GetActorLocation() + FVector(0.f, 0.f, 40.f), 1.0f, 0.82f, 0.90f);
+		}
+	}
 }
 
 void AAshenEnemyCharacter::ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint)
@@ -807,7 +855,7 @@ void AAshenEnemyCharacter::ApplyMaterialTintToMesh(UMeshComponent* MeshComp, con
 			MID = MeshComp->CreateAndSetMaterialInstanceDynamic(MatIdx);
 			if (MID)
 			{
-				CachedWaveMIDs.AddUnique(MID);
+				CachedTintMIDs.AddUnique(MID);
 			}
 		}
 		if (!MID)
@@ -829,12 +877,18 @@ void AAshenEnemyCharacter::ApplyMaterialTintToMesh(UMeshComponent* MeshComp, con
 	}
 }
 
-void AAshenEnemyCharacter::ApplyStoredWaveConfig()
+void AAshenEnemyCharacter::ApplyStoredArchetype()
 {
-	EnemyDisplayName = ActiveWaveConfig.EnemyDisplayName;
+	const UAshenEnemyArchetype* Arch = ActiveArchetype;
+	if (!Arch)
+	{
+		return;
+	}
+	const float TierScale = 1.0f + static_cast<float>(ActiveDifficultyTier) * 0.14f;
+	EnemyDisplayName = Arch->DisplayName;
 
-	// Apply wave scale with foot-grounded Z adjustment relative to unscaled BaseSpawnTransform
-	const float Scale = FMath::Clamp(ActiveWaveConfig.MeshScale, 0.75f, 1.35f);
+	// Apply archetype scale with foot-grounded Z adjustment relative to unscaled BaseSpawnTransform
+	const float Scale = FMath::Clamp(Arch->MeshScale, 0.75f, 1.35f);
 	SetActorScale3D(FVector(Scale));
 	if (!BaseSpawnTransform.GetLocation().IsZero() || BaseSpawnTransform.GetRotation() != FQuat::Identity)
 	{
@@ -849,35 +903,39 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 
 	if (AttributeSet)
 	{
-		AttributeSet->SetMaxHealth(ActiveWaveConfig.MaxHealth);
-		AttributeSet->SetHealth(ActiveWaveConfig.MaxHealth);
+		AttributeSet->SetMaxHealth(Arch->MaxHealth * TierScale);
+		AttributeSet->SetHealth(Arch->MaxHealth * TierScale);
 		AttributeSet->SetHealthRegen(0.f);
-		AttributeSet->SetMaxPosture(ActiveWaveConfig.MaxPosture);
-		AttributeSet->SetPosture(ActiveWaveConfig.MaxPosture);
-		AttributeSet->SetPostureRegen(ActiveWaveConfig.PostureRegen);
-		AttributeSet->SetStrength(ActiveWaveConfig.Strength);
-		AttributeSet->SetDexterity(ActiveWaveConfig.Dexterity);
+		AttributeSet->SetMaxPosture(Arch->MaxPosture * TierScale);
+		AttributeSet->SetPosture(Arch->MaxPosture * TierScale);
+		AttributeSet->SetPostureRegen(Arch->PostureRegen);
+		AttributeSet->SetMaxStamina(Arch->MaxStamina);
+		AttributeSet->SetStamina(Arch->MaxStamina);
+		AttributeSet->SetStrength(Arch->Strength);
+		AttributeSet->SetDexterity(Arch->Dexterity);
 	}
+	DesiredMoveSpeed = Arch->ChaseSpeed;
 
 	// Switch visual assets/rigs FIRST so bUseEnemyAnimBP reflects monster vs humanoid before SetupEnemyWeaponProfiles() runs!
 	LoadRoleVisualAssets();
 	SetupEnemyWeaponProfiles();
 	if (CombatComponent)
 	{
-		CombatComponent->PostureBreakDurationOverride = ActiveWaveConfig.PostureBreakDuration;
-		CombatComponent->ConfigureTimingAndPoise(ActiveWaveConfig.TellLeadSeconds, ActiveWaveConfig.bLightHitsFlinch,
-			ActiveWaveConfig.FlinchBudget, ActiveWaveConfig.FlinchWindowSeconds, ActiveWaveConfig.PoiseSeconds);
+		CombatComponent->PostureBreakDurationOverride = Arch->PostureBreakDuration;
+		CombatComponent->ConfigureTimingAndPoise(Arch->TellLeadSec, Arch->PoisePolicy.bFlinchesOnLight,
+			Arch->PoisePolicy.MaxConsecutiveFlinches, Arch->PoisePolicy.FlinchWindowSec, Arch->PoisePolicy.PoiseSec);
 		if (UWeaponDataAsset* Weapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon))
 		{
 			// AttackSpeedScale shortens Active/Recovery only. Windup is scaled once (Dexterity) inside
-			// UAshenCombatComponent::ComputeWindupDuration and floored by TellLeadSeconds, so the tell stays readable.
-			const float SpeedScale = FMath::Clamp(ActiveWaveConfig.AttackSpeedScale, 0.5f, 2.0f);
+			// UAshenCombatComponent::ComputeWindupDuration and floored by TellLeadSec, so the tell stays readable.
+			const float SpeedScale = FMath::Clamp(Arch->AttackSpeedScale, 0.5f, 2.0f);
+			const float DamageScale = Arch->DamageMultiplier * TierScale;
 			auto ScaleProfile = [&](FAshenAttackProfile& Prof)
 			{
 				Prof.ActiveTime = FMath::Max(0.08f, Prof.ActiveTime / SpeedScale);
 				Prof.RecoveryTime = FMath::Max(0.12f, Prof.RecoveryTime / SpeedScale);
-				Prof.BaseDamage *= ActiveWaveConfig.DamageMultiplier;
-				Prof.PostureDamage *= ActiveWaveConfig.PostureDamageMultiplier;
+				Prof.BaseDamage *= DamageScale;
+				Prof.PostureDamage *= Arch->PostureDamageMultiplier;
 			};
 			ScaleProfile(Weapon->SlashLeftProfile);
 			ScaleProfile(Weapon->SlashRightProfile);
@@ -886,59 +944,35 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 		}
 	}
 
-	if (ActiveWaveConfig.bUseArmorTint)
+	if (Arch->bUseArmorTint)
 	{
-		ApplyMaterialTintToMesh(GetMesh(), ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
+		ApplyMaterialTintToMesh(GetMesh(), Arch->ArmorTint, Arch->TrimTint, true);
 	}
 
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
 	{
-		AI->ApplyWaveConfig(ActiveWaveConfig);
 		AI->SetRequireLineOfSightToAggro(bUseDungeonLOSAggro);
 	}
 }
 
 void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 DifficultyTier, bool bDungeonLOSAggro)
 {
-	EnemyRole = InRole;
 	bUseDungeonLOSAggro = bDungeonLOSAggro;
+	EnemyRole = InRole;
+	UAshenEnemyArchetype* Arch = UAshenEnemyArchetype::LoadDefaultForRole(InRole);
+	if (!Arch)
+	{
+		return; // LoadDefaultForRole already logged the missing/invalid DataAsset (Rule 6).
+	}
+	ApplyArchetype(Arch, DifficultyTier);
+}
 
-	const float TierScale = 1.0f + FMath::Clamp(DifficultyTier, 0, 5) * 0.14f;
-	FAshenDuelWaveConfig Cfg;
-	Cfg.WaveNumber = FMath::Max(1, DifficultyTier + 1);
-	Cfg.bUseArmorTint = false; // Native monsters use dedicated 2K Meshy PBR MIs; Rival Climbers opt into armor tints below
-
+void AAshenEnemyCharacter::ApplyRoleIdentity(EAshenEnemyRole InRole, int32 DifficultyTier)
+{
+	// Rig-family identity constants that are not AI/stat config (knockdown physics, soul-shard rewards, rival class).
 	switch (InRole)
 	{
 	case EAshenEnemyRole::PackSwarmer:
-		Cfg.WaveTitle = TEXT("FLOOR 1 BEAST");
-		Cfg.EnemyDisplayName = TEXT("ASH HOUND");
-		Cfg.TacticalHint = TEXT("Feral highland pack stalker — fast flanker; parry its lunge bite or kick it off-balance!");
-		Cfg.MaxHealth = 52.f * TierScale;
-		Cfg.MaxPosture = 38.f * TierScale;
-		Cfg.PostureRegen = 6.f;
-		Cfg.Strength = 9.f;
-		Cfg.Dexterity = 15.f;
-		Cfg.DamageMultiplier = 0.90f * TierScale;
-		Cfg.PostureDamageMultiplier = 0.85f;
-		Cfg.AttackSpeedScale = 1.08f; // Readable lunge windup hold!
-		Cfg.PostureBreakDuration = 2.1f;
-		Cfg.MeshScale = 1.0f;         // Native 94 cm quadruped rig!
-		Cfg.bShowHelm = false;
-		Cfg.ApproachSpeed = 475.f;
-		Cfg.CircleSpeed = 350.f;
-		Cfg.IdealDuelRangeCm = 135.f;
-		Cfg.MaxAttackRangeCm = 178.f;
-		Cfg.AttackCooldownMin = 0.24f;
-		Cfg.AttackCooldownMax = 0.50f;
-		Cfg.ReactiveBlockChance = 0.0f;
-		Cfg.PostAttackBlockChance = 0.0f;
-		Cfg.ComboChainChance = 0.55f;
-		Cfg.MaxComboLength = 2;
-		Cfg.FeintChance = 0.0f;
-		Cfg.AggressiveCloseChance = 0.88f;
-
-		BaseMoveSpeed = 475.f;
 		KnockdownResistanceThreshold = 230.f;
 		bHyperArmorAttacks = false;
 		bIsRivalClimber = false;
@@ -948,34 +982,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		break;
 
 	case EAshenEnemyRole::HeavyBrute:
-		Cfg.WaveTitle = TEXT("FLOOR 1 BRUTE");
-		Cfg.EnemyDisplayName = TEXT("HIGHLAND TROLL");
-		Cfg.TacticalHint = TEXT("Massive horned brute — heavy telegraphed stone-maul slams; dodge, parry the glint, or shatter posture!");
-		Cfg.MaxHealth = 185.f * TierScale;
-		Cfg.MaxPosture = 145.f * TierScale;
-		Cfg.PostureRegen = 9.f;
-		Cfg.Strength = 17.f;
-		Cfg.Dexterity = 9.f;
-		Cfg.DamageMultiplier = 1.65f * TierScale;
-		Cfg.PostureDamageMultiplier = 1.75f;
-		Cfg.AttackSpeedScale = 0.88f;
-		Cfg.PostureBreakDuration = 2.4f;
-		Cfg.MeshScale = 1.0f;         // Native 232 cm Highland Troll rig!
-		Cfg.bShowHelm = false;
-		Cfg.ApproachSpeed = 265.f;
-		Cfg.CircleSpeed = 165.f;
-		Cfg.IdealDuelRangeCm = 195.f;
-		Cfg.MaxAttackRangeCm = 245.f;
-		Cfg.AttackCooldownMin = 0.65f;
-		Cfg.AttackCooldownMax = 1.05f;
-		Cfg.ReactiveBlockChance = 0.0f;
-		Cfg.PostAttackBlockChance = 0.0f;
-		Cfg.ComboChainChance = 0.40f;
-		Cfg.MaxComboLength = 2;
-		Cfg.FeintChance = 0.0f;
-		Cfg.AggressiveCloseChance = 0.78f;
-
-		BaseMoveSpeed = 265.f;
 		KnockdownResistanceThreshold = 820.f;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
@@ -985,34 +991,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		break;
 
 	case EAshenEnemyRole::DungeonMiniBoss:
-		Cfg.WaveTitle = TEXT("CRYPT VAULT BOSS");
-		Cfg.EnemyDisplayName = TEXT("CAIRN VAULT GUARDIAN");
-		Cfg.TacticalHint = TEXT("Ancient horned crypt colossus — read its halberd windup glint, parry heavy cleaves, and punish recovery!");
-		Cfg.MaxHealth = 275.f * TierScale;
-		Cfg.MaxPosture = 180.f * TierScale;
-		Cfg.PostureRegen = 11.f;
-		Cfg.Strength = 19.f;
-		Cfg.Dexterity = 13.f;
-		Cfg.DamageMultiplier = 1.72f * TierScale;
-		Cfg.PostureDamageMultiplier = 1.68f;
-		Cfg.AttackSpeedScale = 0.96f;
-		Cfg.PostureBreakDuration = 2.3f;
-		Cfg.MeshScale = 1.0f;         // Native 268 cm Vault Guardian rig!
-		Cfg.bShowHelm = false;
-		Cfg.ApproachSpeed = 285.f;
-		Cfg.CircleSpeed = 205.f;
-		Cfg.IdealDuelRangeCm = 215.f;
-		Cfg.MaxAttackRangeCm = 270.f;
-		Cfg.AttackCooldownMin = 0.48f;
-		Cfg.AttackCooldownMax = 0.80f;
-		Cfg.ReactiveBlockChance = 0.0f;
-		Cfg.PostAttackBlockChance = 0.0f;
-		Cfg.ComboChainChance = 0.72f;
-		Cfg.MaxComboLength = 3;
-		Cfg.FeintChance = 0.20f;
-		Cfg.AggressiveCloseChance = 0.82f;
-
-		BaseMoveSpeed = 285.f;
 		KnockdownResistanceThreshold = 940.f;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
@@ -1022,37 +1000,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		break;
 
 	case EAshenEnemyRole::RivalPyromancer:
-		Cfg.WaveTitle = TEXT("RIVAL CLIMBER");
-		Cfg.EnemyDisplayName = TEXT("RIVAL PYROMANCER");
-		Cfg.TacticalHint = TEXT("Hostile Climber — weaves ember bolts at mid-range; kill to claim their Pyromancer Class Soul-Shard!");
-		Cfg.MaxHealth = 92.f * TierScale;
-		Cfg.MaxPosture = 68.f * TierScale;
-		Cfg.PostureRegen = 8.f;
-		Cfg.Strength = 10.f;
-		Cfg.Dexterity = 14.f;
-		Cfg.DamageMultiplier = 1.15f * TierScale;
-		Cfg.PostureDamageMultiplier = 1.05f;
-		Cfg.AttackSpeedScale = 1.05f;
-		Cfg.PostureBreakDuration = 2.1f;
-		Cfg.MeshScale = 1.0f;
-		Cfg.bShowHelm = true; // Shares canonical Knight helm until approved shared mage gear is built
-		Cfg.bUseArmorTint = false; // Uses dedicated calibrated MI_Ashen_RivalPyroArmor on all slots!
-		Cfg.ArmorTint = FLinearColor(0.28f, 0.11f, 0.10f, 1.f);
-		Cfg.TrimTint = FLinearColor(0.86f, 0.42f, 0.14f, 1.f);
-		Cfg.ApproachSpeed = 355.f;
-		Cfg.CircleSpeed = 285.f;
-		Cfg.IdealDuelRangeCm = 155.f;
-		Cfg.MaxAttackRangeCm = 195.f;
-		Cfg.AttackCooldownMin = 0.34f;
-		Cfg.AttackCooldownMax = 0.64f;
-		Cfg.ReactiveBlockChance = 0.18f;
-		Cfg.PostAttackBlockChance = 0.12f;
-		Cfg.ComboChainChance = 0.45f;
-		Cfg.MaxComboLength = 2;
-		Cfg.FeintChance = 0.18f;
-		Cfg.AggressiveCloseChance = 0.55f;
-
-		BaseMoveSpeed = 355.f;
 		KnockdownResistanceThreshold = 380.f;
 		bHyperArmorAttacks = false;
 		bIsRivalClimber = true;
@@ -1063,37 +1010,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 
 	case EAshenEnemyRole::RivalSwordsman:
 	default:
-		Cfg.WaveTitle = TEXT("RIVAL CLIMBER");
-		Cfg.EnemyDisplayName = TEXT("RIVAL KNIGHT");
-		Cfg.TacticalHint = TEXT("Hostile Climber — blocks, feints & counter-slashes; kill to claim their Knight Class Soul-Shard!");
-		Cfg.MaxHealth = 108.f * TierScale;
-		Cfg.MaxPosture = 85.f * TierScale;
-		Cfg.PostureRegen = 9.f;
-		Cfg.Strength = 12.f;
-		Cfg.Dexterity = 13.f;
-		Cfg.DamageMultiplier = 1.25f * TierScale;
-		Cfg.PostureDamageMultiplier = 1.18f;
-		Cfg.AttackSpeedScale = 1.00f;
-		Cfg.PostureBreakDuration = 2.0f;
-		Cfg.MeshScale = 1.0f;
-		Cfg.bShowHelm = true;
-		Cfg.bUseArmorTint = true;
-		Cfg.ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
-		Cfg.TrimTint = FLinearColor(0.76f, 0.60f, 0.30f, 1.f);
-		Cfg.ApproachSpeed = 220.f;
-		Cfg.CircleSpeed = 155.f;
-		Cfg.IdealDuelRangeCm = 152.f;
-		Cfg.MaxAttackRangeCm = 190.f;
-		Cfg.AttackCooldownMin = 0.36f;
-		Cfg.AttackCooldownMax = 0.68f;
-		Cfg.ReactiveBlockChance = 0.52f;
-		Cfg.PostAttackBlockChance = 0.38f;
-		Cfg.ComboChainChance = 0.50f;
-		Cfg.MaxComboLength = 3;
-		Cfg.FeintChance = 0.22f;
-		Cfg.AggressiveCloseChance = 0.72f;
-
-		BaseMoveSpeed = 220.f;
 		NaturalWalkSpeedCmS = 148.f;
 		KnockdownResistanceThreshold = 460.f;
 		bHyperArmorAttacks = false;
@@ -1102,34 +1018,6 @@ void AAshenEnemyCharacter::ApplyEnemyRole(EAshenEnemyRole InRole, int32 Difficul
 		RivalClassDisplayName = TEXT("KNIGHT");
 		AshShardReward = 32 + DifficultyTier * 8;
 		break;
-	}
-
-	// A1 honest timing & poise per archetype (struct defaults = rival duellist: lights flinch, budget 2, 0.42 s tell).
-	switch (InRole)
-	{
-	case EAshenEnemyRole::PackSwarmer:
-		Cfg.TellLeadSeconds = 0.38f;
-		Cfg.bLightHitsFlinch = true;
-		Cfg.FlinchBudget = 3;
-		break;
-	case EAshenEnemyRole::HeavyBrute:
-		Cfg.TellLeadSeconds = 0.55f;
-		Cfg.bLightHitsFlinch = false; // Only heavies, guard-breaks and posture breaks stagger a troll
-		Cfg.FlinchBudget = 0;
-		break;
-	case EAshenEnemyRole::DungeonMiniBoss:
-		Cfg.TellLeadSeconds = 0.50f;
-		Cfg.bLightHitsFlinch = false;
-		Cfg.FlinchBudget = 0;
-		break;
-	default:
-		break;
-	}
-
-	ApplyWaveConfig(Cfg, Cfg.WaveNumber);
-	if (!HasActorBegunPlay())
-	{
-		LoadRoleVisualAssets();
 	}
 }
 
@@ -1192,7 +1080,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 
 	if (GetCharacterMovement())
 	{
-		const float TargetSpeed = CombatComponent->IsChilled() ? (BaseMoveSpeed * 0.60f) : BaseMoveSpeed;
+		const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
 		GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
 	}
 
@@ -1204,7 +1092,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 			AnimInst->ConsumeRootMotionDelta();
 
 			const float Speed2D = GetVelocity().Size2D();
-			const float MaxSpd = GetCharacterMovement() ? FMath::Max(100.f, GetCharacterMovement()->MaxWalkSpeed) : BaseMoveSpeed;
+			const float MaxSpd = GetCharacterMovement() ? FMath::Max(100.f, GetCharacterMovement()->MaxWalkSpeed) : DesiredMoveSpeed;
 			const float MoveNorm = (CombatComponent->GetPhase() == EAshenCombatPhase::Idle && FlinchTimer <= 0.f && EmberCastRemaining <= 0.f)
 				? FMath::Clamp(Speed2D / MaxSpd, 0.f, 1.f)
 				: 0.f;
@@ -1698,14 +1586,19 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		return;
 	}
 
-	// Taking any hit alerts this enemy and nearby dungeon pack allies immediately
+	// Taking any hit alerts this enemy (AI Damage sense + direct aggro) and nearby dungeon pack allies immediately
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
 	{
-		AI->AlertAggro(true);
+		AI->AlertAggro(true, HitInfo.Attacker);
 		if (Outcome == EAshenHitOutcome::Blocked)
 		{
-			AI->NotifyBlockedPlayerHit();
+			AI->NotifyBlockedHit();
 		}
+	}
+	if (HitInfo.Attacker && GetWorld())
+	{
+		UAISense_Damage::ReportDamageEvent(GetWorld(), this, HitInfo.Attacker, FMath::Max(0.f, HitInfo.BaseDamage),
+			HitInfo.Attacker->GetActorLocation(), GetActorLocation());
 	}
 
 	if (Outcome == EAshenHitOutcome::LethalHit)
@@ -1925,9 +1818,9 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		MoveComp->SetMovementMode(MOVE_Walking);
 	}
 
-	if (bHasWaveConfig)
+	if (ActiveArchetype)
 	{
-		ApplyStoredWaveConfig();
+		ApplyStoredArchetype();
 	}
 
 	if (CombatComponent)
@@ -1937,7 +1830,7 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
 	{
-		AI->OnDuelRespawned();
+		AI->ResetBrain();
 	}
 
 	if (bUseEnemyAnimBP)

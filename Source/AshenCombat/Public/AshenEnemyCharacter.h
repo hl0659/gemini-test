@@ -6,7 +6,7 @@
 #include "AbilitySystemInterface.h"
 #include "AshenAnimNotifies.h"
 #include "AshenCombatComponent.h"
-#include "AshenDuelWaveDataAsset.h"
+#include "AshenEnemyArchetype.h"
 #include "GameFramework/Character.h"
 #include "AshenEnemyCharacter.generated.h"
 
@@ -28,16 +28,6 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 UENUM(BlueprintType)
-enum class EAshenEnemyRole : uint8
-{
-	RivalSwordsman  UMETA(DisplayName = "Rival Knight"),
-	RivalPyromancer UMETA(DisplayName = "Rival Pyromancer"),
-	PackSwarmer     UMETA(DisplayName = "Ash Hound (Pack Swarmer)"),
-	HeavyBrute      UMETA(DisplayName = "Highland Troll (Heavy Brute)"),
-	DungeonMiniBoss UMETA(DisplayName = "Cairn Vault Guardian (Mini-Boss)")
-};
-
-UENUM(BlueprintType)
 enum class EAshenKnockdownState : uint8
 {
 	Standing,
@@ -48,11 +38,9 @@ enum class EAshenKnockdownState : uint8
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenEnemyDefeatedEvent, class AAshenEnemyCharacter* /*DefeatedEnemy*/);
 
 /**
- * Milestone 1 Combat Gauntlet Enemy Archetype #1: Humanoid Gothic Swordsman.
- * Driven by GAS (UAshenAttributeSet), shared UAshenCombatComponent (directional
- * Slash/Thrust/Overhead, Weapon Block, Parry/Clash, Kick Guard-Break), 10 60 FPS
- * Skeletal Animations, directional hit-reacts, Posture Break riposte window,
- * and lethal Physics Asset Ragdoll + clean Head/Sword-Arm Dismemberment!
+ * Server-authoritative enemy pawn (humanoid Rival Climbers on ABP_Ashen_Enemy3P; legacy Floor-1 monsters until A3/A4).
+ * Driven by GAS (UAshenAttributeSet) + shared UAshenCombatComponent; configured solely by a UAshenEnemyArchetype
+ * DataAsset (ApplyArchetype / ApplyEnemyRole) and brained by AAshenAIController's ST_Ashen_HumanoidCombat StateTree.
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenEnemyCharacter : public ACharacter, public IAbilitySystemInterface
@@ -72,14 +60,14 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
-	/** Display name rendered above enemy in the Combat Gauntlet HUD. */
+	/** Display name rendered above the enemy in the HUD (from UAshenEnemyArchetype::DisplayName). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Identity")
-	FString EnemyDisplayName = TEXT("IRON GAUNTLET SWORDSMAN");
+	FString EnemyDisplayName = TEXT("RIVAL KNIGHT");
 
 	/** True when currently in a lethal ragdoll / defeated state. */
 	bool IsDefeated() const { return bIsDefeated; }
 
-	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of Gauntlet/AI loops). */
+	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of AI loops). */
 	virtual bool IsTrainingDummy() const { return false; }
 
 	/** Live knockdown ragdoll & get-up recovery state queries. */
@@ -90,9 +78,26 @@ public:
 	bool CanBeKnockedDownBy(const FAshenMeleeHitInfo& HitInfo, float* OutEffectiveThreshold = nullptr, bool bTreatAsPostureBroken = false) const;
 	void TriggerKnockdownRagdoll(const FAshenMeleeHitInfo& HitInfo);
 
-	/** Configures this enemy as one of the Floor 1 dungeon roles (Ash Hound, Highland Troll, Vault Guardian, Rival Knight, Rival Pyromancer). */
+	/**
+	 * Configures this enemy from its role's default on-disk archetype (/Game/Data/AI/DA_Archetype_*):
+	 * RivalSwordsman -> Frontliner, RivalPyromancer -> FireballMage, legacy monsters -> their own DataAssets.
+	 * Logs an error and leaves the enemy unconfigured if the DataAsset is missing (Rule 6).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Enemy")
 	void ApplyEnemyRole(EAshenEnemyRole InRole, int32 DifficultyTier = 0, bool bDungeonLOSAggro = true);
+
+	/** Sole enemy config entry point: vitals, poise/timing, scaling, visuals, role identity & AI temperament. */
+	void ApplyArchetype(const UAshenEnemyArchetype* Archetype, int32 DifficultyTier = 0);
+	const UAshenEnemyArchetype* GetArchetype() const { return ActiveArchetype; }
+	/** Archetype the brain should use: the applied one, else the role default (lazy-loaded, logged if missing). */
+	const UAshenEnemyArchetype* ResolveBrainArchetype();
+	/** AI-requested locomotion speed (interpolated in Tick; Chill still applies). */
+	void SetAIDesiredMoveSpeed(float SpeedCmPerSec) { DesiredMoveSpeed = FMath::Max(0.f, SpeedCmPerSec); }
+	float GetAIDesiredMoveSpeed() const { return DesiredMoveSpeed; }
+
+	/** Cosmetic per-client directional whoosh warning for attacks starting outside the target's view cone. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayOffScreenTell();
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -122,14 +127,8 @@ public:
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;
 
-	/** Cleanly resets/respawns this duelist at its original arena transform for another round. */
+	/** Cleanly resets/respawns this enemy at its original transform (re-applies its archetype). */
 	void RespawnForNewDuel();
-
-	/** Applies wave stats, weapon cadence/damage scaling, scale, helm visibility, armor tint & AI config. */
-	void ApplyWaveConfig(const FAshenDuelWaveConfig& Config, int32 WaveNumber);
-	bool HasWaveConfig() const { return bHasWaveConfig; }
-	const FAshenDuelWaveConfig& GetWaveConfig() const { return ActiveWaveConfig; }
-	int32 GetActiveWaveNumber() const { return ActiveWaveNumber; }
 
 	FTransform GetInitialSpawnTransform() const { return InitialSpawnTransform; }
 	USkeletalMeshComponent* GetRivalHeadMeshComp() const { return RivalHeadMeshComp; }
@@ -143,7 +142,8 @@ protected:
 	void UpdateAttackMotionWarpTarget();
 	void ClearAttackMotionWarpTarget();
 	void ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint);
-	void ApplyStoredWaveConfig();
+	void ApplyStoredArchetype();
+	void ApplyRoleIdentity(EAshenEnemyRole InRole, int32 DifficultyTier);
 	UAshenAnimInstance* EnsureLegacyMonsterAnimInstance();
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
@@ -182,7 +182,7 @@ protected:
 	TObjectPtr<UPointLightComponent> PyroCastLight;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> CachedWaveMIDs;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> CachedTintMIDs;
 
 	// --- A2 Enemy 3P AnimBP + Montages (humanoid Rival Climbers & Training Dummies) ---
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashRight;
@@ -225,16 +225,23 @@ protected:
 
 	FTransform BaseSpawnTransform;
 	FTransform InitialSpawnTransform;
-	FAshenDuelWaveConfig ActiveWaveConfig;
-	int32 ActiveWaveNumber = 1;
-	bool bHasWaveConfig = false;
+
+	/** Applied archetype (sole config source). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAshenEnemyArchetype> ActiveArchetype;
+
+	/** Role-default archetype resolved for the brain when no archetype was applied (bare-spawned test pawns). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAshenEnemyArchetype> BrainDefaultArchetype;
+
+	int32 ActiveDifficultyTier = 0;
 	bool bIsDefeated = false;
 	bool bPlayingLocomotionWalk = false;
 	float FlinchTimer = 0.f;
 
 	// --- Stage 1 Enemy Role & Live Knockdown Ragdoll Tuning ---
 	EAshenEnemyRole EnemyRole = EAshenEnemyRole::RivalSwordsman;
-	float BaseMoveSpeed = 300.f;
+	float DesiredMoveSpeed = 300.f;
 	float NaturalWalkSpeedCmS = 165.f;
 	float KnockdownResistanceThreshold = 460.f;
 	bool bHyperArmorAttacks = false;
