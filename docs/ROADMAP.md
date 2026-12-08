@@ -121,13 +121,10 @@ slice (A3.5).
       `SpawnSeveredPhysicsChunk`, phantom-helm bone hiding) leaving clean full-body ragdoll on death; fixed unblocking Push/Kick
       and heavy flesh hits from spawning bogus guard-break/metal sparks. Next active task (Hayden Option A): **A2 — AI architecture rebuild (Enemy 3P Fab Anims + StateTree AI + Combat Director)**, then **A3 Goblin slice + real live Dismemberment + in-hand physical drops / Skyrim-style body looting**.
 - [ ] **A2 — AI architecture rebuild (ACTIVE)** (phase 3 — humanoid swordsmen / Rival Climbers + Fireball Mage only;
-      3 branches: `a2/enemy-anim-foundation` → `a2/statetree-brain` → `a2/squad-barks-testroom`, Hayden-approved 2026-12-08):
-      AniBearlee + SoerGame 3P retarget onto `SK_Ashen_MetaHuman`, minimal enemy AnimBP (`DefaultSlot` montages + CMC root
-      motion + Windup-only `MotionWarping`), replicated attack state, parry spark glint removed; UE 5.9 StateTree + C++
-      tasks + Detour Crowd + any-player perception replacing the `Tick` switch; `UAshenCombatDirectorSubsystem` wired with
-      data-driven `Aggression`/`Defense` `UAshenEnemyArchetype` DataAssets (deleting legacy `L_CombatGauntlet` /
-      `FAshenDuelWaveConfig`); DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in
-      `/Game/Maps/L_CombatTestRoom`.
+      3 branches: **`a2/enemy-anim-foundation` (Hayden-approved & merged 2026-12-08)** → **`a2/statetree-brain` (ACTIVE NEXT)** → `a2/squad-barks-testroom`, Hayden-approved 2026-12-08):
+      - [x] **Branch 1 (`a2/enemy-anim-foundation`, Hayden-approved 2026-12-08):** 37 AniBearlee + SoerGame 3P clips retargeted onto `SK_Ashen_MetaHuman` (strict grounded height gate + baked `130 cm` Windup-only root-motion horizontal `A_Enemy3P_Thrust`), `BS_Enemy3P_CombatLocomotion` (23 samples), 14 `HermiteCubic` `AM_Enemy3P_*` Montages from `Enemy3P_MontageTimings.json`, `A_Enemy3P_HandPose_Combat` + post-`DefaultSlot` `LayeredBoneBlend` dual-hand finger grip (`2.20–2.84 cm` hilt wrap), `ABP_Ashen_Enemy3P`, CMC root motion + Windup-only `MotionWarping`, standing Timed Parry recoil vs kneeling Posture Break, replicated attack state + `MulticastPlayHitReaction`, parry spark glint deleted.
+      - [ ] **Branch 2 (`a2/statetree-brain`, ACTIVE):** UE 5.9 StateTree + C++ tasks/evaluators + Detour Crowd + any-player perception replacing legacy `EAshenDuelAIState` `Tick` switch; `UAshenCombatDirectorSubsystem` wired with data-driven `Aggression`/`Defense` `UAshenEnemyArchetype` DataAssets; delete legacy `L_CombatGauntlet` / `FAshenDuelWaveConfig` / `UAshenDuelWaveDataAsset`.
+      - [ ] **Branch 3 (`a2/squad-barks-testroom`):** DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in `/Game/Maps/L_CombatTestRoom` + render presets.
       *Foundation merged 2026-12-07 (unwired):* `docs/research/RPG_PARTY_AI_DESIGN.md`, `UAshenCombatDirectorSubsystem`,
       `UAshenEnemyArchetype`, 12-enemy 120 s soak test, deterministic `FRandomStream` on legacy duel AI (`fix/ai-combo-flake`).
 - [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend;

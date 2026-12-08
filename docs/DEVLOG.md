@@ -6,7 +6,7 @@
 
 ## 2026-12-08 — Gemini — A2 Branch 1: Enemy 3P Anim Foundation (AniBearlee/SoerGame, AnimBP, Montages, MotionWarping)   (branch: a2/enemy-anim-foundation, commits: 72af896..HEAD)
 
-Status: Checked (Hayden PIE #2 approved dual-hand grip & standing parry recoil; addressed PIE #2 polish: true horizontal `AS_LungeForward` thrust with baked `130 cm` Windup-only root motion, `HermiteCubic` `0.42 s` return-to-guard blend, and `1.00 s` dummy pacing; awaiting final PIE nod to merge Branch 1 → `main`)
+Status: Hayden-approved (live PIE sign-off 2026-12-08: dual-hand grip fixed, standing parry recoil vs kneeling posture break works, horizontal Thrust lunge & 1.00 s pacing approved, Rule-5 test commits 85498eb/5356178/3250618 approved; merged to `main`, starting Branch 2 `a2/statetree-brain`)
 
 Changed:
 - `AshenSpire.uproject`, `Source/AshenCombat/AshenCombat.Build.cs`, `Source/AshenEditor/AshenEditor.Build.cs`: enabled built-in UE 5.9 `MotionWarping` plugin and AnimGraph/BlueprintGraph editor dependencies.
@@ -29,10 +29,10 @@ Known problems / still broken:
 - Legacy AI brain (`EAshenDuelAIState` `Tick()` switch) and legacy `L_CombatGauntlet` / `FAshenDuelWaveConfig` remain until Branch 2 (`a2/statetree-brain`).
 
 Needs from Hayden:
-- Quick PIE nod on `Thrust` lunge, smooth return-to-guard blend, and `1.00 s` pacing + Rule-5 sign-off on `85498eb`, `5356178`, `3250618` to merge Branch 1 → `main` and start Branch 2 (`a2/statetree-brain`, Claude builds).
+- Nothing — Branch 1 signed off and merged to `main`.
 
 Next step:
-- Hayden live PIE sign-off on `a2/enemy-anim-foundation` → merge to `main` → start Branch 2 (`a2/statetree-brain`, Claude builds, Gemini reviews).
+- Start Branch 2 (`a2/statetree-brain`, Claude builds, Gemini cold-reviews): UE 5.9 StateTree + C++ tasks/evaluators, Detour Crowd, any-player perception, `UAshenCombatDirectorSubsystem` + `Aggression`/`Defense` archetypes, delete legacy `EAshenDuelAIState` `Tick` switch & `L_CombatGauntlet` / `FAshenDuelWaveConfig`.
 
 ---
 
