@@ -102,8 +102,14 @@ slice (A3.5).
       nodes (`L1–L3`, `H1–H3`, Block-based `Push`, `PushAttack`) + `GuardIdle` + `Block`/`ParrySnap`/`BlockHit_01/02`,
       swapped 1P Kick to Motifect `front_kick.fbx`, exported all 8 `SwingPath`s (`l1_live_sweep_align_max_deg=2.03°`, S2
       active sway cut enabled), wired `cplomedia` SFX + CGHOW `NS_Sparks08` + floor-projected Vefects blood splat, and
-      built well-lit `/Game/Maps/L_CombatTestRoom` (`AAshenTrainingDummy` Strike + 240 cm Parry Sparring stations). Next:
-      Hayden live PIE sign-off in `L_CombatTestRoom`.
+      built well-lit `/Game/Maps/L_CombatTestRoom` (`AAshenTrainingDummy` Strike + 240 cm Parry Sparring stations). Branch 4
+      (`a16/combat-foundations-and-kruber-1p`, Checked 2026-12-08): adopted Hayden's Real UE5 Foundations Standard
+      (`UAshenAudioSubsystem` + SoundMix/Attenuation/Concurrency + 14 curated `cplomedia` SoundCues + `DA_CombatAudioConfig`,
+      `UAshenCombatVFXSubsystem` + outward blood spray + bounded persistent Fab `BloodDecals`, `UAshenBladeTrailComponent`,
+      on-disk `DA_Weapon_ArmingSword` with `FName` NodeIds & AssetManager registration, enemy weapon `DuplicateObject`
+      isolation), mapped Arming Sword to Kruber's 7-node 1H Sword (`L1/L2/L3 Overhead AP`, `H1<->H2` sweeps, Sasuke
+      open-palm blade-brace `Push`, `PushAttack`), and centered Motifect `A_John_1P_Kick` (`peak_x=-0.033 m`). Next:
+      Hayden live PIE sign-off in `L_CombatTestRoom` + follow-up on 1P blade trail rendering visibility.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

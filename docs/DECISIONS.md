@@ -21,6 +21,7 @@ build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.m
 - **Docs and chat:** rules live in `AGENTS.md` rule 10 (doc length, chat brevity, agents maintain docs, design choices
   raised to Hayden in chat).
 - **Asset sources** (FBX, `.blend`, Meshy downloads) may stay on Hayden's PC; list each in `docs/ASSET_SOURCES.md`.
+- **Real UE5 Foundations Standard (Hayden, 2026-12-08):** No band-aid runtime hacks (`LoadSynchronous` at hit time, hardcoded C++ weapon DataAssets, or legacy placeholder synth MetaSounds mixed into real combat). Every combat subsystem uses real UE5 architecture: `UAshenAudioSubsystem` (SoundMix/SoundClass/Attenuation/Concurrency + `DA_CombatAudioConfig` + curated `cplomedia` SoundCues), `UAshenCombatVFXSubsystem` (preloaded Niagara + bounded persistent `BloodDecals` ring buffer, `bReceivesDecals=false` on characters), and on-disk `UPrimaryDataAsset`s registered in `AssetManagerSettings` (`CookRule=AlwaysCook`) as the sole source of truth with fail-loud error logging (no silent C++ fallback).
 - **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
@@ -36,7 +37,7 @@ One one-handed sword, first person only, so the early gates test melee feel and 
 | Free off-hand | Loose fist near the chest in guard, out of frame during swings | It can't hang at the side in first person. |
 | Third-person camera | Not in Milestone A | Combat is always first person; an exploration-only 3P camera comes later. |
 
-- **One-handed Sword moveset (VT2-style):** H1 = heavy horizontal sweep (replacing Shield Bash), Push = shove out from the raised sword guard, Push-Attack = blockable lunge stab; `bUnblockable` reserved for spells.
+- **One-handed Sword moveset (VT2 Kruber 1H Sword — Hayden, 2026-12-08):** 7-node branching flowchart stored on disk in `DA_Weapon_ArmingSword` using `FName` NodeIds: `L1` (diag R→L) → `L2` (diag L→R) → `L3` (single-target armor-piercing vertical overhead chop) → `L1`; `H1` ↔ `H2` (wide horizontal heavy sweeps R→L / L→R); mixups `L1→H2`, `L2→H1`, `H1→L2`, `H2→L3`; `Push` = Sasuke-style open-left-palm flat against the horizontal blade shoving forward (while `BlockLoop` stays right-hand-only with left hand out of frame); `PushAttack` = fast diagonal sweep chaining into `L3` or `H1`; `bUnblockable` reserved for spells.
 - **Base warrior kit** (Q/E, any one-handed melee weapon; the base kit carries players for a long time):
   **Kick (Q, replaces Shield Charge)** — left-leg teep front kick to belly/lower-sternum height (`1.18–1.34 m`, works
   with anything in the right hand), authored in **FK on the kicking leg** as knee-lift chamber (`0.18 s` windup, knee

@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-12-08 — Gemini — Real Combat Foundations (Audio/VFX/DA/Decals) & Kruber 1H Sword 1P Set   (branch: a16/combat-foundations-and-kruber-1p, commits: 589f999..HEAD)
+
+Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `Source/AshenCombat/{Public,Private}/{AshenCombatAudioConfig,AshenAudioSubsystem,AshenCombatVFXSubsystem,AshenBladeTrailComponent}.{h,cpp}`, `AshenCombat.Build.cs`, `Config/DefaultGame.ini`: built real UE5 `UWorldSubsystem`s for Audio (SoundMix/SoundClass/Attenuation `NonSpatializedRadiusStart=150cm`/Concurrency `bLimitToOwner=true` on swings, `EPhysicalSurface` routing, preloaded `DA_CombatAudioConfig`) and VFX (preloaded Niagara, explicit `+SwingDirection` outward blood spray vs `-SwingDirection` spark bounce, local-viewer near-plane push, bounded 24-slot persistent `BloodDecals` ring buffer); added `UAshenBladeTrailComponent`; registered `Weapon` & `CombatAudioConfig` in `AssetManagerSettings` (`CookRule=AlwaysCook`).
+- `Source/AshenCombat/{Public,Private}/{WeaponDataAsset,AshenCombatComponent,AshenCharacter,AshenEnemyCharacter,AshenDestructibleProp,AshenHUD}.{h,cpp}`, `Content/Data/Weapons/DA_Weapon_ArmingSword.uasset`: isolated enemy `EquippedWeapon` via `DuplicateObject`, migrated combo graph to `FName` NodeIds (7-node VT2 Kruber 1H Sword: `L1`/`L2`/`L3 Overhead AP`, `H1<->H2` wide sweeps, `Push`, `PushAttack`), moved all Arming Sword data to on-disk `DA_Weapon_ArmingSword` (deleted ~450-line hardcoded C++ constructor; fail-loud missing asset errors), added peak-tip-speed whoosh timing keyed strictly on move weight/type, set `bReceivesDecals=false` on characters, updated HUD legend.
+- `tools/ue5_build_combat_foundations_assets.py`, `tools/ue5_export_1p_swing_path.py`, `tools/blender/{retarget_motifect_kick,author_1p_kruber_and_push}.py`, `Content/{Audio,Art/VFX/Materials,Art/Animations/JohnAshenSpire/FirstPerson,BloodDecals}/`: built 9 Mix/Concurrency/Attenuation assets, 14 curated `cplomedia` SoundCues (47 WAVs, zero legacy `MS_Ashen_*` refs), `DA_CombatAudioConfig`, `M_Ashen_BladeTrail`, migrated `BloodDecals` (`0` missing deps, demo map deleted), authored Sasuke open-palm `A_John_1P_Exouch_Push` (`shove_delta=34.6cm`, `palm_dots=0.992`) & `A_John_1P_Kruber_L3_Overhead`, centered Motifect `A_John_1P_Kick` (`peak_x=-0.033m`), and switched `ue5_export_1p_swing_path.py` to read/write `DA_Weapon_ArmingSword` directly.
+- Flagged Rule-5 test commit (`cf27c9a`): updated `AshenCombatTests.cpp` & `AshenWorldTests.cpp` (`CombatTestRoomShowcase` 8 shots + `BLADE_TRAIL_1P_LOCK`), added `AshenCombat.Foundations.AudioVFXDataAssetAndTrail` & updated `tools/expected_tests.txt` (28).
+- `docs/{DECISIONS,ROADMAP,ASSET_SOURCES,DEVLOG}.md`: recorded Real UE5 Foundations Standard, Kruber 1H Sword flowchart, Sasuke Push, and derived asset sources.
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=81.6, Moved=140.2cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)` (`A15_PIE_CAPTURE`: `l1_live_sweep_align_max_deg=1.46`; `BLADE_TRAIL_1P_LOCK`: `samples=11 head_tip_err_cm=0.000`; `COMBAT_TEST_ROOM_SHOWCASE`: `shots=8 missing=0`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 701 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+- Visually inspected `Saved/QA/CombatTestRoom/01..08*.png` (Sasuke Push, centered Kick, outward floor BloodDecals, Kruber L3 Overhead, Block+ParrySparks read cleanly; **blade trail ribbon did not render visually in `03_TestRoom_H1_HeavySweepAndTrail.png`** — see Known problems).
+
+Not checked:
+- Live interactive PIE audio feel (all 14 `cplomedia` cues, peak-speed whoosh sync, `SA_Combat_3D` attenuation & `SConc_CombatSwing` voice limiting), full Kruber 7-node combo chaining feel, and `NM_Client` co-op multicast audio/VFX replication.
+
+Known problems / still broken:
+- **1P blade trail ribbon not visible in PIE (`03_TestRoom_H1_HeavySweepAndTrail.png`) — stopped at Two-Attempt Cap (`AGENTS.md` rule 3):** `UAshenBladeTrailComponent` builds live geometry (`samples=11, head_tip_err_cm=0.000`), `M_Ashen_BladeTrail` pins are verified & compiled (`[TRAIL_MAT_OK]`), and `SetBoundsScale(4.0f)` + high-contrast vertex colors were applied across 2 attempts, yet 0 ribbon pixels appear on screen. Likely UE 5.9 cause: `UProceduralMeshComponent` + `EFirstPersonPrimitiveType::FirstPerson` + `BLEND_TRANSLUCENT` pass incompatibility (needs a follow-up test comparing `EFirstPersonPrimitiveType::None` vs `UDynamicMeshComponent` / Niagara ribbon).
+- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio still fire on server authority only until co-op multicast pass; `AshenPIE.A0GripAndReadability` flaked once on missing screenshots under heavy load before passing cleanly on re-run (untouched, pre-existing).
+
+Needs from Hayden:
+- Live PIE playtest & sign-off in `/Game/Maps/L_CombatTestRoom` (Kruber 7-node moveset, Sasuke open-palm Push, centered Kick, outward blood spray + floor BloodDecals, new `cplomedia` audio system), Rule-5 sign-off on commit `cf27c9a`, and call on follow-up route for 1P blade trail rendering.
+
+Next step:
+- Claude cold review on `a16/combat-foundations-and-kruber-1p`, then Hayden live PIE playtest in `L_CombatTestRoom`.
+
+---
+
 ## 2026-12-07 — Gemini — Exouch 1P Sword, Motifect Kick, Fab VFX/SFX, S2 Sway Cut & Well-Lit Test Room   (branch: a15/fab-1p-and-testroom, commits: 1321587..HEAD)
 
 Status: Checked (build + 27/27 logic + 6/6 real DX12 PIE render + repo checks passed; Claude cold review #1–#11 addressed; visual sign-off needs Hayden-approved in live PIE)
@@ -57,35 +88,3 @@ Needs from Hayden:
 
 Next step:
 - In next chat: retarget **Exouch 1P Sword** (`SwordAnimationPack/Animations/UE5_MannequinRetartged`, 63 clips) onto `SK_Ashen_MetaHuman` (`Arms1P` on `a16/split-rig`), export `SwingPath`s, and migrate a starter slice of `cplomedia` swing/clash/armor SFX.
-
----
-
-## 2026-12-07 — Gemini — Split-Rig 1P camera arms, runtime IK removal & phase-locked clip sweep   (branch: a16/split-rig, commits: 87cbffa..HEAD)
-
-Status: Checked (build + 26/26 logic + 5/5 real DX12 PIE render + 5s PIE MP4 + SwingPath export + repo checks passed; Claude cold review B1/S1/S3-S6/N1-N5 addressed; visual sign-off needs Hayden-approved in live PIE)
-
-Changed:
-- `Source/AshenCombat/{Public,Private}/AshenAnimInstance.{h,cpp}`: deleted runtime 1P arm Two-Bone IK and spine-pitch hacks (`FAshen1PViewLayerState`, `ApplyFirstPersonViewLayer`, `SetFirstPersonViewLayer`, `TwoBoneIK.h`); added `SetPrimaryActionTimeLocked()` / `UnlockPrimaryActionTime()` so 1P combo playback locks to `CombatComponent`'s authoritative `(Phase, PhaseAlpha)` clock under variable FPS, Chill, Battle Surge, and heavy-apex hold.
-- `Source/AshenCombat/{Public,Private}/AshenCharacter.{h,cpp}`: wired Split-Rig (`Arms1PRigPivot` + owner-only `FirstPersonArmsMesh` + `FirstPersonWeaponMeshComp` + `FireballGatherMesh` with UE 5.9 `EFirstPersonPrimitiveType::FirstPerson`, `FirstPersonFieldOfView=84°`, `FirstPersonScale=0.45`); gated 3P `head`/`upperarm_l/r` bone hiding and `FullBodyHeadMeshComp->SetOwnerNoSee()` strictly on `IsLocalFirstPersonViewer()` so remote co-op teammates & external views keep full 3P head/arms (B1); bound Mutable `Arms1P` and `AlwaysTickPoseAndRefreshBones` only when locally owned via `PossessedBy`/`UnPossessed`/`OnRep_Controller` (S4); remapped Heavy Windup hold→Active start cleanly for zero 1-frame pop (S3); removed silent `FirstPersonWeaponMeshComp` skip (S5) and unused `GetActiveDisplayWeaponMeshComp` (N1).
-- `Source/AshenCombat/Private/AshenEquipmentComponent.cpp`: addressed `a16/mutable-arms1p` deferred S5 (`MakeUniqueObjectName` on `MutableArms1PComp` + re-attach/re-sync fallback slots when `LeaderMesh` changes).
-- `tools/ue5_export_1p_swing_path.py`, `Source/AshenCombat/Private/WeaponDataAsset.cpp`: added reusable UE Python exporter (fail-closed on missing `weapon_r_socket`/`lowerarm_r` or skeleton mismatch, S6) and exported `A_John_1P_LightSlash_L1` into `L1.SwingPath` (linear ease `1.0f`).
-- Flagged Rule-5 test commits (`d2d5ad3` + review follow-up): updated `AshenCombatTests.cpp` (remote co-op unhidden + locally possessed 1P hidden + external ViewTarget unhidden + S3 Heavy Windup→Active continuity + S4 no remote Mutable `Arms1P` + S5 re-registration) and `AshenWorldTests.cpp` (removed silent `BodyM` fallbacks, renamed gate to socket-space blade tip, always-run `MutableArms1PVerification` `ViewTarget` cleanup, `VisualHarnessTier1` combat/anim reset).
-- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/DEVLOG.md`: updated Split-Rig notes, retired `hand_r <= 5.0 cm` IK gate, aligned `DECISIONS.md:11` with Hayden's $25 Fab budget, and logged shadow gap.
-
-Checked (command → result):
-- `UnrealEditor-Cmd ... -Run=PythonScript -NullRHI -Script=.../tools/ue5_export_1p_swing_path.py` → `Python script executed successfully` (`0 error(s)`, 9 monotonic `L1.SwingPath` keys exported from `A_John_1P_LightSlash_L1` with bone/skeleton fail-closed checks).
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS` (0 warnings/errors, incl. B1 remote/local/external + S3 Heavy Windup→Active continuity + S4 local-only `Arms1P`), Render `5/5 PASS` (`FPS=87.5, Moved=133.9cm, Mutable=True`; `A15_PIE_CAPTURE`: `15/15` shots + `100/100` MP4 frames, socket-space `l1_live_sweep_align_max_deg=0.27 <= 6.0` [0.27°–4.70° range across runs is sampling-phase noise across 4–5 discrete PIE frames between 0.25-spaced knots]; `VISUAL_HARNESS_TIER1`: `4/4` shots, `camera_clearance_signed_cm=20.81/21.09/22.85`, `inside_mesh_rays=0/0/0/0`).
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK` (`627 game-path refs, 33 catalog refs, 78 python files, 31 listed tests, 101 doc links, 0 problems`; `9/9` planted violations caught).
-- Visual observations (`Saved/QA/VisualHarness/01..04*.png`, `Saved/QA/A15PIE/{01,04,05,06,09}*.png`, `Saved/QA/A15PIE/a16_split_rig_pie.mp4` — needs Hayden PIE sign-off): bare MetaHuman collarbone cape no longer appears on `-60°`/`-80°` look-down; wall-adjacent blade did not intersect stone in `01_1P_Level_Drawn.png`; external 3/4 view retains full head/arms/weapon.
-
-Not checked:
-- Live interactive PIE playtest & feel (sway/bob/sprint tuck, pitch-up/down swings, LMB-hold Heavy apex hold, TSR ghosting/motion blur under `FirstPersonScale=0.45`, `NM_Client` two-player PIE); screen-space projection offset between `84°` 1P FOV and `92°` world FOV (socket-space gate only); `Arms1PRigPivot` sway/bob offset under live mouse motion during Active; `L2/L3/H1-H3` `SwingPath` exports. Noticed, not touched: slight hollow inner-collar sliver at bottom edge of `-80°` look-down (`03_1P_LookDown80_Drawn.png`); `LiveDungeonGymSmoke` leaves an active slash running across sequential PIE tests (`VisualHarnessTier1` now resets combat/anim as a precondition).
-
-Known problems / still broken:
-- Local owner's world shadow is armless while `WeaponMeshComp->bCastHiddenShadow` casts the 3P-posed sword shadow (owner 1P arm-shadow proxy deferred out of Milestone A); underlying `A_John_1P_LightSlash_L1` & `A_John_1P_Kick` clips are pre-Fab Blender placeholders; `L2/L3/H1-H3` still use 3P clips on `Arms1P` until Fab/GEM-X 1P clips are retargeted; `ue5_export_1p_swing_path.py` `_phase_fraction` is linear and does not yet mirror Heavy `[HoldSec, ActiveEnd]` remapping (update before exporting Heavy H1–H3 nodes); `L1.SwingPath` durations/offsets are hand-copied between `WeaponDataAsset.cpp` and `ue5_export_1p_swing_path.py` (follow-up: load JSON or add drift test when scaling to full combo).
-
-Needs from Hayden:
-- Live PIE visual sign-off on `a16/split-rig` + Rule-5 sign-off on the flagged test commits + S2 decision (damp sway/bob to 0 during Active vs keep subtle sway) + confirm `DECISIONS.md:11` $25 Fab budget wording + final Fab pack picks.
-
-Next step:
-- Retarget Hayden's chosen Fab (or GEM-X) 1P sword clips onto `Arms1P` and export each node's `SwingPath` via `tools/ue5_export_1p_swing_path.py`.

@@ -27,7 +27,9 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 | `ArtSource/Exports/Anims/A15_Winner/A_John_1P_LightSlash_L1.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner) | `tools/ue5_import_1p_anims.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1` | derived | — |
 | `ArtSource/Exports/Anims/A15_Winner/A_John_1P_Kick.fbx` | generated | `tools/blender/author_1p_winner.py` (Hybrid Winner, superseded by Fab Motifect kick) | archived pre-Fab kick | derived | — |
 | `ArtSource/Motion/Fab/Motifect/Combat/front_kick.fbx` | source mocap | Motifect Combat Motion Pack (Fab free pack, mirrored from `AshenFabVault`) | `tools/blender/retarget_motifect_kick.py` | Fab Standard EULA (verify sharing terms) | — |
-| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Kick.fbx` | generated | `tools/blender/retarget_motifect_kick.py` (left-leg teep from Motifect `front_kick.fbx`) | `tools/ue5_setup_fab_1p_vfx_sfx.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick` | derived | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Kick.fbx` | generated | `tools/blender/retarget_motifect_kick.py` (centered left-leg teep from Motifect `front_kick.fbx`, `peak_x=-0.033 m`) | `tools/ue5_setup_fab_1p_vfx_sfx.py` → `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick` | derived | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Exouch_Push.fbx` | generated | `tools/blender/author_1p_kruber_and_push.py` (Sasuke open-palm blade-brace shove anchored to `BlockLoop`) | `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_Push` | derived | — |
+| `ArtSource/Exports/Anims/Fab1P/A_John_1P_Kruber_L3_Overhead.fbx` | generated | `tools/blender/author_1p_kruber_and_push.py` (Kruber L3 single-target overhead chop anchored to `GuardIdle`) | `/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kruber_L3_Overhead` | derived | — |
 | `ArtSource/Mutable/ClipHulls/SM_ClipHull_1PBodyMask.fbx` | generated | `tools/blender/build_mutable_clip_hulls.py --only SM_ClipHull_1PBodyMask` | `tools/ue5_sync_gear_catalog.py --mutable-only` → `/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PBodyMask` (Split-Rig `Arms1P`) | derived | — |
 
 All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.
@@ -45,7 +47,7 @@ Strategy (Hayden 2026-12-07): stage raw Fab packs in the external UE 5.9 project
 | **AniBearlee — One-Handed Sword Action RPG Animation Pack** | **$18.99** | `KnightAnimation` | Core 3P Rival Climbers & co-op: 106 clips (`BasicAttack_01..05`, 10 skills, `Guard` in/loop/out, `Parrying`, 4-way hit reacts, `Groggy`/`Stun`/`Fall`/`Die`/`Revive`, 10-dir combat walk + 8-dir run, draw/sheathe, climb/sit/talk). | https://www.fab.com/listings/2bf3c1bd-1660-4980-aa8b-3a570cf07e6d |
 | **SoerGame — Sword Combat Animations** | **$2.49** *(sale)* | `SwordCombatAnimations` | 28 3P mocap sword clips (light/heavy/lunge/reversal, blocks, hit reacts, deaths, stealth kills). | https://www.fab.com/listings/fc9d9ff0-457f-4726-8d2a-f6f0f7e38e4b |
 | **SoerGame — Monsters Animations** | **$2.49** *(sale)* | `MonsterAnims` | 49 creature mocap clips on Epic Skeleton (26 base + 11 InPlace + 12 RootMotion — arm strikes, `HitTheGroundL/R` slams, bites, rips, screams, knockdowns). | https://www.fab.com/listings/0cacf99d-cff5-4c1c-9d99-e372da07435d |
-| **cplomedia — Ultimate Medieval Weapons & Combat SFX** | **$2.49** *(sale)* | `cplomedia_UltimateMedievalWeapons` | 1,213 WAVs + 1,213 SoundCues (`SwingingBlade`, `SwordBladesClash`, `HittingArmor`, `HittingAShield`, `DrawingTheSword`, bows/arrows/knives). | https://www.fab.com/listings/c8dd1b53-5dca-4dff-b91e-6f1af8e1a9c6 |
+| **cplomedia — Ultimate Medieval Weapons & Combat SFX** | **$2.49** *(sale)* | `cplomedia_UltimateMedievalWeapons` | 1,213 WAVs + 1,213 SoundCues (47 curated WAVs → 14 SoundCues migrated into `Content/Audio/Combat/Fab/`). | https://www.fab.com/listings/c8dd1b53-5dca-4dff-b91e-6f1af8e1a9c6 |
 
 ### Free Packs ($0 — Staged into `AshenFabVault` via UE 5.9 Fab MCP)
 | Pack | Category / Scope | URL |
@@ -61,6 +63,6 @@ Strategy (Hayden 2026-12-07): stage raw Fab packs in the external UE 5.9 project
 | **Animal Variety Pack** | Wolves / highland & dungeon fauna + anims | https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c |
 | **Quadruped Fantasy Creatures (Barghest)** | Quadruped beast enemy + anims (Ash Hound anim reference) | https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767 |
 | **Vefects Free Blood VFX** | Gore / hit blood Niagara VFX | https://www.fab.com/listings/e91427a9-d3dd-448e-96ce-357a7c233107 |
-| **4K Blood Decals** | Floor / wall battle splatter, drip & pool decals | https://www.fab.com/listings/a4ffffd4-faa8-4e50-9ccd-278f1e7ec45c |
+| **4K Blood Decals** | Floor / wall battle splatter, drip & pool decals (migrated into `Content/BloodDecals/`, demo map stripped) | https://www.fab.com/listings/a4ffffd4-faa8-4e50-9ccd-278f1e7ec45c |
 | **CGHOW Sparks & Embers** | Parry sparks / torch embers VFX | https://www.fab.com/listings/48e20eb7-0812-4670-b206-44d3b5aa8a01 |
 | **Game Animation Sample** *(Epic Games, pre-existing)* | 500+ AAA 3P locomotion/traversal clips (`D:\UE5\fabs\GameAnimationSample`) | https://www.fab.com/listings/880e319a-a59e-4ed2-b268-b32dac7fa016 |
