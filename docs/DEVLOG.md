@@ -4,6 +4,40 @@
 
 ---
 
+## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, DashAttack, 1P/3P Idle Cleanup & Live TestRoom 1v1/1v3 Arenas   (branch: a2/squad-barks-testroom, commits: 8d234d1..c65fa71)
+
+Status: Checked (built, rebuilt assets, 30/30 logic + 6/6 render PASS; awaiting Claude cold review + Hayden combined A2 live PIE sign-off)
+
+Changed:
+- `WeaponDataAsset.{h,cpp}`, `AshenGameplayTags.{h,cpp}`, `AshenCombatComponent.cpp`, `AshenEnemyCharacter.cpp`, `AshenEnemyStateTree.cpp`, `AshenEnemyAIBuilder.cpp`, `Content/Data/AI/DA_Archetype_{Frontliner,Skirmisher}.uasset`: added `EAshenAttackVector::DashAttack` + `Combat.Attack.DashAttack` (`AM_Enemy3P_DashAttack`, `IdealStopDistCm=195`, `MaxTotalWarpCm=360`) strictly as a long-range gap-closer (`340..580 cm`, never in combos/feints) alongside medium-range `Thrust` (`195..340 cm`).
+- `AshenCombatDirectorSubsystem.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenEnemyStateTree.cpp`, `AshenEnemyAIBuilder.{h,cpp}`, `Content/Data/AI/DT_AshenSquadBarks.uasset`, `AshenHUD.{h,cpp}`: added `/Game/Data/AI/DT_AshenSquadBarks` (10 rows), server-side per-squad cooldown throttle (`TrySelectSquadBarkRow`), `FName`-only `MulticastPlaySquadBark`, and bottom-center HUD subtitle stack (cap 3).
+- `AshenCharacter.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenEnemyStateTree.cpp`: replaced `MulticastPlayOffScreenTell` with targeted-player-only `ClientNotifyOffScreenThreat` (VT2-style directional screen-edge darkening vignette + quiet `0.24` positional cue for both melee and Fireball off-screen attacks).
+- `AshenCharacter.cpp`, `AshenEnemyAnimBuilder.cpp`, `Content/Art/Animations/Enemy3P/*`: removed crouched 3P combat idle & 3P idle fidget from local 1P viewer (`IsLocalFirstPersonViewer()` keeps upright `A_John_Neutral_Stand_Idle_Loop` while co-op peers keep armed 3P idle; Rule-6 error log on missing `Anim1P_GuardIdle`); switched all 5 speed-0 samples in `BS_Enemy3P_CombatLocomotion` to 1H sword-only `A_John_Combat_Idle_01`.
+- `AshenTestRoomGameMode.{h,cpp}`, `tools/ue5_build_combat_test_room.py`, `Content/Maps/L_CombatTestRoom.umap`: added full-hall `NavMeshBoundsVolume` (dynamic NavMesh), `spar_swing_interval_seconds=1.0`, Station D (1v1 Duel) & Station E (1v3 RPG Party: Frontliner + Skirmisher + Fireball Mage) pads + `[V]`/`[N]`/`[X]`/`[G]` arena lifecycle + HUD prompts (still 0 non-dummy enemies on BeginPlay).
+- `[RULE-5 REVIEW]` (`c65fa71`): added `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (30) and included `EAshenAttackVector::DashAttack` in `MontageNotifiesWarpAndReplication`.
+
+Checked (command → result):
+- `tools/ue5_build_enemy_ai_assets.py` → `AI_BUILD_EXIT=0`, `ENEMY_AI_BUILD ALL_OK (archetypes=1 statetree=1 barks=1)` (`DT_AshenSquadBarks rows=10`).
+- `tools/ue5_build_enemy_3p_anim_assets.py` → `ANIM_BUILD_EXIT=0`, `ENEMY_ANIM_BS_OK samples=23`, `ENEMY_ANIM_ABP_OK class=ABP_Ashen_Enemy3P_C status=3`.
+- `tools/ue5_build_combat_test_room.py` → `TESTROOM_BUILD_EXIT=0`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (30/30 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=75.1, Moved=156.6cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 692 game-path refs, 33 catalog refs, 87 python files, 36 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+
+Not checked:
+- Live interactive PIE feel of Station D (1v1), Station E (1v3 RPG Party on real NavMesh), `DashAttack` long-range lunge blend-in, VT2 directional screen-edge vignette brightness/width, squad bark subtitle readability, and `A_John_Combat_Idle_01` NPC sword stance; real multi-client `NM_Client` co-op RPC execution; Claude cold review (pending next).
+
+Known problems / still broken:
+- `A_Enemy3P_DashAttack` starts from a crouched sprint pose (may show a brief blend-in transition from upright idle — judge in live PIE).
+- Test Room `[V]`/`[N]`/`[X]`/`[G]` arena triggers currently fire locally via `OnDungeonInputAction` (fine for solo/listen-server PIE; remote co-op clients would need server RPCs if Test Room is ever used in networked multi-client sessions).
+
+Needs from Hayden:
+- Combined live PIE sign-off on A2 Branches 2 + 3 in `/Game/Maps/L_CombatTestRoom` (1v1 & 1v3 live arenas) + Rule-5 sign-off on `079b8cd`, `1cf138f`, and `c65fa71`.
+
+Next step:
+- Peer Claude cold review of `a2/squad-barks-testroom`, then Hayden live PIE playtest in `L_CombatTestRoom` and merge of Branches 2 + 3 into `main` to close A2.
+
+---
+
 ## 2026-12-08 — Claude + Gemini (Review) — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..1cf138f)
 
 Status: Checked (Claude built, Gemini cold-reviewed + built assets + verified; awaiting Hayden live PIE & Rule-5 sign-off)
@@ -67,32 +101,3 @@ Needs from Hayden:
 
 Next step:
 - Start Branch 2 (`a2/statetree-brain`, Claude builds, Gemini cold-reviews): UE 5.9 StateTree + C++ tasks/evaluators, Detour Crowd, any-player perception, `UAshenCombatDirectorSubsystem` + `Aggression`/`Defense` archetypes, delete legacy `EAshenDuelAIState` `Tick` switch & `L_CombatGauntlet` / `FAshenDuelWaveConfig`.
-
----
-
-## 2026-12-08 — Gemini — Remove Legacy Dismemberment & Fix Bogus Push/Heavy Sparks   (branch: a16/remove-legacy-dismemberment, commits: 0a3c812..HEAD)
-
-Status: Hayden-approved (live PIE sign-off 2026-12-08: Push/Heavy sparks fixed, +35% CameraFeel good, Sasuke Push good, clean full-body ragdoll death confirmed; A1.5 closed, ready for A2)
-
-Changed:
-- `Source/AshenCombat/{Public,Private}/AshenEnemyCharacter.{h,cpp}`, `Content/Art/Meshes/Dismemberment/` (deleted 6 static chunk `.uasset`s): deleted legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, phantom `SM_Enemy_SeveredHelm_01`, `SeveredHelmMesh`/`SeveredArmRMesh`/`SpawnedDebrisActors`/`LastSeveredBone`, hardcoded `UnHideBoneByName` list); replaced with clean full-body `TriggerLethalRagdoll` until real A3 dismemberment & in-hand physical drops land.
-- `Source/AshenCombat/Private/{AshenCombatComponent,AshenCombatVFXSubsystem}.cpp`: fixed unblocking Push/Kick hits from passing `bIsGuardBreak=true` (stopped golden guard-break spark showers when pushing unblocking enemies from any angle) and restricted `VFX_SparksMetal` strictly to `HitArmor` (no metal sparks on heavy hits against unarmored flesh).
-- Flagged Rule-5 test commit (`547267c`): replaced `AshenCombat.Dismemberment.BodyTermAndRespawn` with `AshenCombat.Death.RagdollAndRespawn` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (28), and positioned `CombatTestRoomShowcase` Step 5 (`06_TestRoom_SasukePushShove.png`) clear of Station B's sparring ring (`StrikeDummy + (-220, 0, 0)`) so Step 4's parry sparks don't contaminate shot 06.
-- `docs/{DECISIONS,ROADMAP,DEVLOG}.md`: recorded Hayden live-PIE sign-off (**A1.5** closed), non-lethal live dismemberment + separable Meshy limbs + bloody stumps/pools, in-hand-only physical drops + Skyrim-style body looting, legacy dismemberment deletion, and Option A build order (**A2** Enemy AI/3P Fab anims active next → **A3** Goblin slice + real Dismemberment/Drops).
-
-Checked (command → result):
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=84.8, Moved=129.0cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`; after the Step 5 camera-position tweak in `AshenWorldTests.cpp`, `.\tools\run_checks.ps1 -Render` → `[BUILD] PASS`, `PIE telemetry OK (FPS=84.9, Moved=128.3cm, Mutable=True)` & `PASS (6/6 render tests succeeded, 0 automation warnings/errors)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 693 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
-- Hayden live PIE sign-off in `/Game/Maps/L_CombatTestRoom` (sparks fixed, `+35%` CameraFeel good, Sasuke Push good, clean full-body death).
-
-Not checked:
-- Claude cold review on `a16/remove-legacy-dismemberment` and explicit merge of the `a16/*` chain into `main`.
-
-Known problems / still broken:
-- Enemy full-body death ragdoll falls stiff ("rigor mortis", Hayden PIE 2026-12-08 — physics-asset joint/damping tuning parked in Polish list, not urgent); enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass.
-
-Needs from Hayden:
-- Explicit Rule-5 sign-off on `547267c` (and whether to merge `a16/remove-legacy-dismemberment` into `main` or branch A2 directly from it) at the start of the next chat.
-
-Next step:
-- Start **A2** in a fresh chat: retarget AniBearlee/SoerGame 3P combat clips onto the enemy rig + minimal AnimBP montage slot/Motion Warping + StateTree AI + `UAshenCombatDirectorSubsystem` wiring.
