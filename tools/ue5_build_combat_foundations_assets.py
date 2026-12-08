@@ -66,12 +66,14 @@ def _build_audio_mix_assets():
     att_cfg.set_editor_property("attenuation_shape", unreal.AttenuationShape.SPHERE)
     att_cfg.set_editor_property("attenuation_shape_extents", unreal.Vector(160.0, 0.0, 0.0))
     att_cfg.set_editor_property("falloff_distance", 2400.0)
-    for prop, val in (("non_spatialized_radius_start", 150.0), ("non_spatialized_radius_end", 80.0)):
-        try:
-            att_cfg.set_editor_property(prop, val)
-        except Exception as ex:
-            print(f"[AUDIO_WARN] SoundAttenuationSettings.{prop}: {ex}")
+    att_cfg.set_editor_property("non_spatialized_radius_start", 150.0)
+    att_cfg.set_editor_property("non_spatialized_radius_end", 80.0)
     atten.set_editor_property("attenuation", att_cfg)
+    rb = atten.get_editor_property("attenuation")
+    r_start = float(rb.get_editor_property("non_spatialized_radius_start"))
+    r_end = float(rb.get_editor_property("non_spatialized_radius_end"))
+    if abs(r_start - 150.0) > 0.1 or abs(r_end - 80.0) > 0.1:
+        raise RuntimeError(f"SA_Combat_3D non_spatialized_radius readback mismatch: start={r_start}, end={r_end}")
     eal.save_loaded_asset(atten, only_if_is_dirty=False)
 
     # Per-owner swing concurrency (bLimitToOwner=True so one fighter never cuts off another fighter's swings!)

@@ -262,9 +262,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> SFX_FootstepStone;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
-	TSoftObjectPtr<USoundBase> SFX_DodgeWhoosh;
-
 	// --- Programmatic EnhancedInput Assets ---
 	UPROPERTY()
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;

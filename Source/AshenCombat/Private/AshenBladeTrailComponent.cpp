@@ -93,12 +93,6 @@ void UAshenBladeTrailComponent::ClearTrailImmediate()
 {
 	bEmitting = false;
 	Samples.Reset();
-	if (bHasSection)
-	{
-		ClearAllMeshSections();
-		bHasSection = false;
-		LastSectionVertexCount = 0;
-	}
 	SetVisibility(false);
 	SetComponentTickEnabled(false);
 }
@@ -111,6 +105,15 @@ bool UAshenBladeTrailComponent::GetLatestHeadTipWorld(FVector& OutTipWorld) cons
 	}
 	OutTipWorld = Samples.Last().TipWorld;
 	return true;
+}
+
+float UAshenBladeTrailComponent::ComputeCurrentTipSpanCm() const
+{
+	if (Samples.Num() < 2)
+	{
+		return 0.f;
+	}
+	return FVector::Dist(Samples[0].TipWorld, Samples.Last().TipWorld);
 }
 
 bool UAshenBladeTrailComponent::SampleCurrentBladeSegment(FVector& OutHiltWorld, FVector& OutTipWorld) const
@@ -161,6 +164,10 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		{
 			if (Samples.Num() == 0 || FVector::DistSquared(Samples.Last().TipWorld, TipW) > 1.5f * 1.5f)
 			{
+				if (Samples.Num() >= MaxTrailSamples)
+				{
+					Samples.RemoveAt(0);
+				}
 				Samples.Add({ HiltW, TipW, NowSec });
 			}
 			else
@@ -186,11 +193,9 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		{
 			ClearTrailImmediate();
 		}
-		else if (bHasSection)
+		else
 		{
-			ClearAllMeshSections();
-			bHasSection = false;
-			LastSectionVertexCount = 0;
+			SetVisibility(false);
 		}
 		return;
 	}
@@ -201,25 +206,17 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 {
 	const FTransform InvCompXf = GetComponentTransform().Inverse();
-	const int32 NumRaw = Samples.Num();
-	constexpr int32 SubDivs = 4;
+	const int32 NumRaw = FMath::Min(Samples.Num(), MaxTrailSamples);
+	const int32 ActiveRows = (NumRaw - 1) * SubDivisionsPerSegment + 1;
+	const int32 FixedVertCount = FixedRibbonRows * 2;
 
-	TArray<FVector> Vertices;
-	TArray<int32> Triangles;
-	TArray<FVector> Normals;
-	TArray<FVector2D> UV0;
-	TArray<FLinearColor> Colors;
-	TArray<FProcMeshTangent> Tangents;
-
-	const int32 TotalRows = (NumRaw - 1) * SubDivs + 1;
-	Vertices.Reserve(TotalRows * 2);
-	Normals.Reserve(TotalRows * 2);
-	UV0.Reserve(TotalRows * 2);
-	Colors.Reserve(TotalRows * 2);
-	Triangles.Reserve((TotalRows - 1) * 6);
+	VerticesBuffer.Reset(FixedVertCount);
+	NormalsBuffer.Reset(FixedVertCount);
+	UV0Buffer.Reset(FixedVertCount);
+	ColorsBuffer.Reset(FixedVertCount);
 
 	// Grounded VT2 steel-air wind-slash palette:
-	// Subtle dark-slate air-wake along the inner blade (reads on bright studio walls/sky) + bright crisp steel edge at the tip (reads in dark dungeons)!
+	// Subtle dark-slate air-wake along the inner blade + bright crisp steel edge at the tip
 	const FLinearColor TipColor = bHeavyStyle
 		? FLinearColor(1.00f, 0.96f, 0.88f, 0.88f)
 		: FLinearColor(0.90f, 0.95f, 1.00f, 0.68f);
@@ -228,6 +225,8 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 		: FLinearColor(0.24f, 0.30f, 0.38f, 0.40f);
 
 	int32 RowIdx = 0;
+	FVector LastHiltL = FVector::ZeroVector;
+	FVector LastTipL = FVector::ZeroVector;
 	for (int32 i = 0; i < NumRaw - 1; ++i)
 	{
 		const FTrailSample& S0 = Samples[FMath::Max(0, i - 1)];
@@ -235,63 +234,76 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 		const FTrailSample& S2 = Samples[i + 1];
 		const FTrailSample& S3 = Samples[FMath::Min(NumRaw - 1, i + 2)];
 
-		const int32 EndStep = (i == NumRaw - 2) ? SubDivs : (SubDivs - 1);
+		const int32 EndStep = (i == NumRaw - 2) ? SubDivisionsPerSegment : (SubDivisionsPerSegment - 1);
 		for (int32 Step = 0; Step <= EndStep; ++Step)
 		{
-			const float U = static_cast<float>(Step) / static_cast<float>(SubDivs);
+			const float U = static_cast<float>(Step) / static_cast<float>(SubDivisionsPerSegment);
 			const FVector HiltW = EvalCatmullRom(S0.HiltWorld, S1.HiltWorld, S2.HiltWorld, S3.HiltWorld, U);
 			const FVector TipW  = EvalCatmullRom(S0.TipWorld,  S1.TipWorld,  S2.TipWorld,  S3.TipWorld,  U);
 			const double SampleTime = FMath::Lerp(S1.TimeSec, S2.TimeSec, static_cast<double>(U));
 
 			const float AgeFrac = FMath::Clamp(static_cast<float>(NowSec - SampleTime) / FMath::Max(0.01f, TrailLifetimeSeconds), 0.f, 1.f);
-			const float ArcFrac = static_cast<float>(RowIdx) / static_cast<float>(FMath::Max(1, TotalRows - 1));
+			const float ArcFrac = static_cast<float>(RowIdx) / static_cast<float>(FMath::Max(1, ActiveRows - 1));
 			const float LifeFade = FMath::Pow(1.0f - AgeFrac, 1.45f);
 			const float Envelope = LifeFade * (0.30f + 0.70f * ArcFrac);
 
 			const FVector HiltL = InvCompXf.TransformPosition(HiltW);
 			const FVector TipL  = InvCompXf.TransformPosition(TipW);
+			LastHiltL = HiltL;
+			LastTipL = TipL;
 
-			Vertices.Add(HiltL);
-			Vertices.Add(TipL);
-
-			Normals.Add(FVector::UpVector);
-			Normals.Add(FVector::UpVector);
-
-			UV0.Add(FVector2D(ArcFrac, 0.0f));
-			UV0.Add(FVector2D(ArcFrac, 1.0f));
-
-			Colors.Add(FLinearColor(InnerColor.R, InnerColor.G, InnerColor.B, InnerColor.A * Envelope));
-			Colors.Add(FLinearColor(TipColor.R, TipColor.G, TipColor.B, TipColor.A * Envelope));
-
-			if (RowIdx > 0)
-			{
-				const int32 PrevBase = (RowIdx - 1) * 2;
-				const int32 CurBase  = RowIdx * 2;
-				Triangles.Add(PrevBase);
-				Triangles.Add(CurBase);
-				Triangles.Add(PrevBase + 1);
-
-				Triangles.Add(PrevBase + 1);
-				Triangles.Add(CurBase);
-				Triangles.Add(CurBase + 1);
-			}
+			VerticesBuffer.Add(HiltL);
+			VerticesBuffer.Add(TipL);
+			NormalsBuffer.Add(FVector::UpVector);
+			NormalsBuffer.Add(FVector::UpVector);
+			UV0Buffer.Add(FVector2D(ArcFrac, 0.0f));
+			UV0Buffer.Add(FVector2D(ArcFrac, 1.0f));
+			ColorsBuffer.Add(FLinearColor(InnerColor.R, InnerColor.G, InnerColor.B, InnerColor.A * Envelope));
+			ColorsBuffer.Add(FLinearColor(TipColor.R, TipColor.G, TipColor.B, TipColor.A * Envelope));
 			++RowIdx;
 		}
 	}
 
-	if (!bHasSection || Vertices.Num() != LastSectionVertexCount)
+	// Collapse unused tail rows into zero-area degenerate triangles at the head so section vertex count stays constant (no per-tick proxy recreation!)
+	while (RowIdx < FixedRibbonRows)
 	{
-		CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV0, Colors, Tangents, false);
+		VerticesBuffer.Add(LastHiltL);
+		VerticesBuffer.Add(LastTipL);
+		NormalsBuffer.Add(FVector::UpVector);
+		NormalsBuffer.Add(FVector::UpVector);
+		UV0Buffer.Add(FVector2D(1.0f, 0.0f));
+		UV0Buffer.Add(FVector2D(1.0f, 1.0f));
+		ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
+		ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
+		++RowIdx;
+	}
+
+	if (!bHasSection)
+	{
+		TArray<int32> Triangles;
+		Triangles.Reserve((FixedRibbonRows - 1) * 6);
+		for (int32 R = 1; R < FixedRibbonRows; ++R)
+		{
+			const int32 PrevBase = (R - 1) * 2;
+			const int32 CurBase  = R * 2;
+			Triangles.Add(PrevBase);
+			Triangles.Add(CurBase);
+			Triangles.Add(PrevBase + 1);
+			Triangles.Add(PrevBase + 1);
+			Triangles.Add(CurBase);
+			Triangles.Add(CurBase + 1);
+		}
+		CreateMeshSection_LinearColor(0, VerticesBuffer, Triangles, NormalsBuffer, UV0Buffer, ColorsBuffer, TangentsBuffer, false);
 		if (TrailMaterial)
 		{
 			SetMaterial(0, TrailMaterial);
 		}
 		bHasSection = true;
-		LastSectionVertexCount = Vertices.Num();
+		++SectionCreateCount;
 	}
 	else
 	{
-		UpdateMeshSection_LinearColor(0, Vertices, Normals, UV0, Colors, Tangents);
+		UpdateMeshSection_LinearColor(0, VerticesBuffer, NormalsBuffer, UV0Buffer, ColorsBuffer, TangentsBuffer);
 	}
 	SetVisibility(true);
 }

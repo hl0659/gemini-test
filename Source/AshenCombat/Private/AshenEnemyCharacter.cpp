@@ -191,6 +191,7 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 
 	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword"));
 	EnemyWeapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")));
+	EnemyWeapon->BladeLengthCm = 92.f;
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
 	// Reset to canonical 60 FPS exact-length Pillar 3 baseline profiles (deliberate parry-readable windup holds!)

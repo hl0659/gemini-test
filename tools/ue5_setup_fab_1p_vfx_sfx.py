@@ -29,18 +29,19 @@ SOUND_CUE_SPECS = {
     "SC_Ashen_Fab_SwingLight": (
         0.92, 1.08, 0.90, 1.05,
         [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade002",
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade004",
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade005",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade006",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade009",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade014",
         ],
     ),
     "SC_Ashen_Fab_SwingHeavy": (
         0.84, 0.96, 0.95, 1.08,
         [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade001",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade003",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade007",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade053",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade060",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade061",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade062",
         ],
     ),
     "SC_Ashen_Fab_ParryClash": (

@@ -41,11 +41,15 @@ public:
 	/** Immediately clears all trail geometry and stops ticking. */
 	void ClearTrailImmediate();
 
-	/** Returns the latest sampled world-space blade tip (for PIE screen-space alignment verification). */
+	/** Returns the latest sampled world-space blade tip. */
 	bool GetLatestHeadTipWorld(FVector& OutTipWorld) const;
+
+	/** Returns the chord distance (cm) from oldest to newest active blade tip sample (0 if <2 samples). */
+	float ComputeCurrentTipSpanCm() const;
 
 	bool IsTrailActiveOrFading() const { return bEmitting || Samples.Num() >= 2; }
 	int32 GetSampleCount() const { return Samples.Num(); }
+	int32 GetSectionCreateCount() const { return SectionCreateCount; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -67,7 +71,16 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> TrailMaterial = nullptr;
 
+	static constexpr int32 MaxTrailSamples = 24;
+	static constexpr int32 SubDivisionsPerSegment = 4;
+	static constexpr int32 FixedRibbonRows = (MaxTrailSamples - 1) * SubDivisionsPerSegment + 1;
+
 	TArray<FTrailSample> Samples;
+	TArray<FVector> VerticesBuffer;
+	TArray<FVector> NormalsBuffer;
+	TArray<FVector2D> UV0Buffer;
+	TArray<FLinearColor> ColorsBuffer;
+	TArray<FProcMeshTangent> TangentsBuffer;
 	float BladeLengthCm = 76.f;
 	float TrailLifetimeSeconds = 0.14f;
 	float WidthScale = 1.0f;
@@ -75,5 +88,5 @@ private:
 	bool bEmitting = false;
 	bool bFirstPersonMode = false;
 	bool bHasSection = false;
-	int32 LastSectionVertexCount = 0;
+	int32 SectionCreateCount = 0;
 };

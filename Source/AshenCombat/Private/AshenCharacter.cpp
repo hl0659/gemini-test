@@ -187,9 +187,8 @@ AAshenCharacter::AAshenCharacter()
 	FrostAuraLight->SetCastShadows(false);
 	FrostAuraLight->SetVisibility(false);
 
-	// Stage 2 MetaSound Movement Foley SFX
+	// Stage 2 MetaSound Movement Foley SFX (dodge routed via UAshenAudioSubsystem)
 	SFX_FootstepStone = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_FootstepStone.MS_Ashen_FootstepStone")));
-	SFX_DodgeWhoosh   = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_DodgeWhoosh.MS_Ashen_DodgeWhoosh")));
 }
 
 void AAshenCharacter::BeginPlay()

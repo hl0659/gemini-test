@@ -16,7 +16,7 @@ class UWeaponDataAsset;
  * World-scoped combat VFX & persistent Blood Decal manager.
  * - Preloads weapon Niagara assets & Fab BloodDecals materials on init/equip (zero runtime LoadSynchronous during combat).
  * - Explicit SprayDirection (outward along swing) vs SparkNormal (deflected back off steel) math with unit-testable helpers.
- * - Bounded ring buffer of persistent floor/wall blood decals (MaxActiveBloodDecals = 24) with seeded variation (co-op rule 11).
+ * - Bounded ring buffer of timed fading floor/wall blood decals (MaxActiveBloodDecals = 24, 18 s hold + 4 s fade = 22 s) with seeded variation (co-op rule 11).
  * - Local-viewer-safe camera near-plane push (no GetFirstPlayerController assumptions).
  * - Fails loudly (UE_LOG Error) on missing VFX/decal assets (Honesty rule 6).
  */
@@ -61,7 +61,9 @@ public:
 		bool bIsHeavy,
 		const AActor* IgnoredActor = nullptr);
 
-	/** Pure unit-testable orientation helpers. */
+	/** Pure unit-testable orientation & placement helpers. */
+	static FVector ComputeOutwardBloodSprayDirection(const FVector& SwingDirection, const FVector& AttackerLocation, const FVector& ImpactLocation);
+	static FVector ComputeFloorDecalDropPoint(const FVector& ImpactLocation, const FVector& SprayDirection, float ForwardOffsetCm);
 	static FRotator ComputeSprayRotation(const FVector& SprayDirection, float LocalYawOffsetDeg = 0.f);
 	static FRotator ComputeSparkRotation(const FVector& SparkNormal);
 	static FRotator ComputeFloorDecalRotation(const FVector& SurfaceNormal, const FVector& SprayDirection, float JitterDeg = 0.f);

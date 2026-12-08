@@ -561,10 +561,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
 	TSoftObjectPtr<UNiagaraSystem> VFX_BloodHit;
 
-	/** Directional Vefects blood splat burst paired alongside VFX_BloodHit on clean flesh/armor hits. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
-	TSoftObjectPtr<UNiagaraSystem> VFX_BloodSplat;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
 	TSoftObjectPtr<UNiagaraSystem> VFX_GuardBreak;
 

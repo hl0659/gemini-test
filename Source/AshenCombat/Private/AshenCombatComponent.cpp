@@ -1059,8 +1059,9 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		Cue.SoundEvent = SoundEv;
 		Cue.Location = Loc;
 		const FVector SafeSwing = HitInfo.SwingDirection.IsNearlyZero() ? FVector::ForwardVector : HitInfo.SwingDirection.GetSafeNormal();
-		// Blood sprays OUTWARD along +SwingDirection (away from struck body); sparks deflect BACK along -SwingDirection!
-		Cue.SprayDirection = SafeSwing;
+		const FVector AttackerLoc = HitInfo.Attacker ? HitInfo.Attacker->GetActorLocation() : (Loc - SafeSwing * 100.f);
+		// Blood sprays OUTWARD past the struck body away from the attacker while preserving slash sweep momentum; sparks deflect BACK along -SwingDirection!
+		Cue.SprayDirection = UAshenCombatVFXSubsystem::ComputeOutwardBloodSprayDirection(SafeSwing, AttackerLoc, Loc);
 		Cue.SparkNormal = -SafeSwing;
 		Cue.RandomSeed = static_cast<int32>(++ImpactSeedCounter);
 		Cue.bIsHeavy = HitInfo.bIsHeavy;

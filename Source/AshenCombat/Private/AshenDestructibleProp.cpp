@@ -40,8 +40,6 @@ AAshenDestructibleProp::AAshenDestructibleProp()
 		TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/DungeonV5/SM_DungeonV5_CrateDebris_03.SM_DungeonV5_CrateDebris_03"))),
 		TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/DungeonV5/SM_DungeonV5_CrateDebris_04.SM_DungeonV5_CrateDebris_04")))
 	};
-	HitSoundAsset = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_BlockThud.MS_Ashen_BlockThud")));
-	ShatterSoundAsset = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_PostureBreak.MS_Ashen_PostureBreak")));
 	ShatterVfxAsset = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Art/VFX/NS_Ashen_GuardBreak_Shock.NS_Ashen_GuardBreak_Shock")));
 }
 
@@ -247,22 +245,5 @@ void AAshenDestructibleProp::ShatterProp(const FVector& HitLocation, const FVect
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Sys, PropCenter, FRotator::ZeroRotator, FVector(0.55f));
 			}
 		}
-	}
-}
-
-void AAshenDestructibleProp::PlaySoftSound(const TSoftObjectPtr<USoundBase>& SoundRef, const FVector& Location, float Volume, float PitchMin, float PitchMax)
-{
-	if (!GetWorld() || IsRunningCommandlet() || SoundRef.IsNull())
-	{
-		return;
-	}
-	const FString Pkg = SoundRef.ToSoftObjectPath().GetLongPackageName();
-	if (Pkg.IsEmpty() || !FPackageName::DoesPackageExist(Pkg))
-	{
-		return;
-	}
-	if (USoundBase* Sound = SoundRef.LoadSynchronous())
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, Volume, FMath::FRandRange(PitchMin, PitchMax));
 	}
 }

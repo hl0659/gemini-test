@@ -130,6 +130,37 @@ UNiagaraSystem* UAshenCombatVFXSubsystem::ResolveNiagara(const TSoftObjectPtr<UN
 	return nullptr;
 }
 
+FVector UAshenCombatVFXSubsystem::ComputeOutwardBloodSprayDirection(const FVector& SwingDirection, const FVector& AttackerLocation, const FVector& ImpactLocation)
+{
+	const FVector SafeSwing = SwingDirection.IsNearlyZero() ? FVector::ForwardVector : SwingDirection.GetSafeNormal();
+	FVector Away2D = ImpactLocation - AttackerLocation;
+	Away2D.Z = 0.f;
+	if (Away2D.IsNearlyZero())
+	{
+		return SafeSwing;
+	}
+	Away2D.Normalize();
+
+	// Keep lateral slash momentum while guaranteeing blood always projects OUTWARD past the struck target (never back onto the attacker side)!
+	FVector Blended = SafeSwing * 0.65f + Away2D * 0.90f;
+	if (FVector::DotProduct(Blended.GetSafeNormal(), Away2D) < 0.45f)
+	{
+		Blended = Away2D + FVector(0.f, 0.f, SafeSwing.Z * 0.35f);
+	}
+	return Blended.GetSafeNormal(SMALL_NUMBER, Away2D);
+}
+
+FVector UAshenCombatVFXSubsystem::ComputeFloorDecalDropPoint(const FVector& ImpactLocation, const FVector& SprayDirection, float ForwardOffsetCm)
+{
+	FVector FlatSpray = SprayDirection;
+	FlatSpray.Z = 0.f;
+	if (!FlatSpray.IsNearlyZero())
+	{
+		FlatSpray.Normalize();
+	}
+	return ImpactLocation + FlatSpray * FMath::Max(1.f, ForwardOffsetCm) + FVector(0.f, 0.f, 24.f);
+}
+
 FRotator UAshenCombatVFXSubsystem::ComputeSprayRotation(const FVector& SprayDirection, float LocalYawOffsetDeg)
 {
 	const FVector SafeDir = SprayDirection.IsNearlyZero() ? FVector::ForwardVector : SprayDirection.GetSafeNormal();
@@ -295,17 +326,11 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 		bHasSurface = true;
 	}
 
-	// 2. Otherwise project downward slightly forward along SprayDirection onto the floor so the splatter lands AWAY from the struck body!
+	// 2. Otherwise project downward forward along SprayDirection onto the floor so the splatter lands on the exit side AWAY from the attacker!
 	if (!bHasSurface)
 	{
-		FVector FlatSpray = SafeSpray;
-		FlatSpray.Z = 0.f;
-		if (!FlatSpray.IsNearlyZero())
-		{
-			FlatSpray.Normalize();
-		}
 		const float ForwardOffsetCm = bIsHeavy ? Rng.FRandRange(48.f, 78.f) : Rng.FRandRange(34.f, 58.f);
-		const FVector DropStart = ImpactLocation + FlatSpray * ForwardOffsetCm + FVector(0.f, 0.f, 24.f);
+		const FVector DropStart = ComputeFloorDecalDropPoint(ImpactLocation, SafeSpray, ForwardOffsetCm);
 		const FVector DropEnd = DropStart - FVector(0.f, 0.f, 280.f);
 		bHasSurface = World->LineTraceSingleByChannel(SurfaceHit, DropStart, DropEnd, ECC_WorldStatic, QP);
 	}

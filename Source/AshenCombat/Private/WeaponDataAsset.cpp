@@ -86,8 +86,41 @@ bool UWeaponDataAsset::ValidateAssetReferences(TArray<FString>& OutErrors) const
 		OutErrors.Add(FString::Printf(TEXT("%s.ComboNodes is empty"), *GetName()));
 		bAllOk = false;
 	}
+	auto CheckEntryId = [&](const TCHAR* SlotName, FName TargetId)
+	{
+		if (TargetId.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s is None"), *GetName(), SlotName));
+			bAllOk = false;
+		}
+		else if (FindNodeIndexById(TargetId) == INDEX_NONE)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s.%s '%s' does not match any ComboNode"), *GetName(), SlotName, *TargetId.ToString()));
+			bAllOk = false;
+		}
+	};
+	CheckEntryId(TEXT("DefaultLightNodeId"), DefaultLightNodeId);
+	CheckEntryId(TEXT("DefaultHeavyNodeId"), DefaultHeavyNodeId);
+	CheckEntryId(TEXT("PushNodeId"), PushNodeId);
+	CheckEntryId(TEXT("PushAttackNodeId"), PushAttackNodeId);
+
+	TSet<FName> SeenNodeIds;
 	for (const FAshenComboNode& Node : ComboNodes)
 	{
+		if (Node.NodeId.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s contains a ComboNode with None NodeId"), *GetName()));
+			bAllOk = false;
+		}
+		else if (SeenNodeIds.Contains(Node.NodeId))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s contains duplicate ComboNode NodeId '%s'"), *GetName(), *Node.NodeId.ToString()));
+			bAllOk = false;
+		}
+		else
+		{
+			SeenNodeIds.Add(Node.NodeId);
+		}
 		const FString NLabel = FString::Printf(TEXT("ComboNode[%s].AnimOverride1P"), *Node.NodeId.ToString());
 		CheckRef(*NLabel, Node.AnimOverride1P.ToSoftObjectPath(), Node.AnimOverride1P.LoadSynchronous());
 		if (!Node.NextLightNodeId.IsNone() && FindNodeIndexById(Node.NextLightNodeId) == INDEX_NONE)
@@ -161,6 +194,8 @@ int32 UWeaponDataAsset::ResolveNextNodeIndex(int32 FromNodeIndex, bool bHeavy) c
 	const int32 EdgeTarget = FindNodeIndexById(EdgeNodeId);
 	if (EdgeTarget == INDEX_NONE || !ComboNodes.IsValidIndex(EdgeTarget))
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UWeaponDataAsset::ResolveNextNodeIndex(%s): Dangling %s edge '%s' from node '%s' (no matching ComboNode)."),
+			*GetName(), bHeavy ? TEXT("NextHeavyNodeId") : TEXT("NextLightNodeId"), *EdgeNodeId.ToString(), *Node.NodeId.ToString());
 		return ComboNodes.IsValidIndex(NeutralFallback) ? NeutralFallback : INDEX_NONE;
 	}
 	return EdgeTarget;

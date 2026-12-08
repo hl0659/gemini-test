@@ -178,7 +178,7 @@ void AAshenHUD::DrawHUD()
 	DrawRect(LegendBg, 24.f, 22.f, 455.f, bIsGauntletMode ? 224.f : 196.f);
 	DrawText(TEXT("ASHEN SPIRE — VERTICAL SLICE (STAGE 2)"), FLinearColor(0.95f, 0.78f, 0.45f, 0.96f), 36.f, 30.f, GEngine->GetSmallFont(), 1.05f);
 	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Mixups: L1 -> H2 | L2 -> H1  |  RMB: Block-Cancel / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(
 		bIsGauntletMode
