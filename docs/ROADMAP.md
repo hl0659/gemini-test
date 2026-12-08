@@ -97,8 +97,13 @@ slice (A3.5).
       deleted runtime arm IK/spine-pitch (`FAshen1PViewLayerState`), gated 3P `upperarm_l/r`+`head` hiding & split-head
       `OwnerNoSee` strictly on `IsLocalFirstPersonViewer()` (uncontrolled NullRHI pawn stays unhidden, look-down clearance
       `20.81/21.09/22.85 cm`, `inside_mesh_rays=0`), exported `L1.SwingPath` via `tools/ue5_export_1p_swing_path.py`, and
-      phase-locked `Arms1P` combo playback (`l1_live_sweep_align_max_deg <= 6.0°`, socket-space). Next: Hayden PIE sign-off
-      on `a16/split-rig` + retarget chosen Fab/GEM-X 1P sword & creature packs onto Split-Rig.
+      phase-locked `Arms1P` combo playback (`l1_live_sweep_align_max_deg <= 6.0°`, socket-space). Branch 3
+      (`a15/fab-1p-and-testroom`, Checked 2026-12-07): retargeted Exouch 1P Sword onto `Arms1P` for all 8 Arming Sword
+      nodes (`L1–L3`, `H1–H3`, Block-based `Push`, `PushAttack`) + `GuardIdle` + `Block`/`ParrySnap`/`BlockHit_01/02`,
+      swapped 1P Kick to Motifect `front_kick.fbx`, exported all 8 `SwingPath`s (`l1_live_sweep_align_max_deg=2.33°`),
+      wired `cplomedia` SFX + CGHOW `NS_Sparks08` + floor-projected Vefects blood splat, added S2 active sway cut, and
+      built well-lit `/Game/Maps/L_CombatTestRoom` (`AAshenTrainingDummy` Strike + 240 cm Parry Sparring stations). Next:
+      Hayden live PIE sign-off in `L_CombatTestRoom`.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-07 — Gemini — Exouch 1P Sword, Motifect Kick, Fab VFX/SFX, S2 Sway Cut & Well-Lit Test Room   (branch: a15/fab-1p-and-testroom, commits: 1321587..HEAD)
+
+Status: Checked (build + 27/27 logic + 6/6 real DX12 PIE render + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `tools/ashen_paths.py`, `tools/ue5_retarget_exouch_1p.py`, `tools/blender/retarget_motifect_kick.py`, `tools/ue5_setup_fab_1p_vfx_sfx.py`, `tools/ue5_export_1p_swing_path.py`: added `ASHEN_FAB_VAULT` path helper; retargeted 12 Exouch UE5 clips onto `SK_Ashen_MetaHuman` (`A_John_1P_Exouch_*`) + synthesized Exouch-anchored `GuardIdle` (`err=0.0063 cm`) & Block-based `Push` (`+13.75 cm`); retargeted Motifect `front_kick.fbx` to left-leg teep `A_John_1P_Kick` (`peak_z=1.204 m`); migrated 6 randomized `cplomedia` combat `SoundCue`s, CGHOW `NS_Sparks08`, & Vefects `NS_Blood_Splat_Directional_01_Floor_Once` (`0` missing deps); batch-exported all 8 `FAshen1PSwingPath`s with Heavy hold parity.
+- `Source/AshenCombat/{Public,Private}/{WeaponDataAsset,AshenCharacter,AshenCombatComponent}.{h,cpp}`: wired per-node `AnimOverride1P`, all 8 Exouch clips & `SwingPath`s, 1P `BlockStart`/`BlockLoop`/`ParrySnap`/`BlockHit_01/02` (resuming held block after react), calibrated `FirstPersonArmsBaseOffsetCm=(-9,0,-163)`, implemented S2 passive-pivot zero-ease during `Active` sword swings (keeping hit-rattle & bash punch), paired floor-traced Vefects blood splat with mid-air spray, and added `AutoDeactivateSeconds` burst caps on continuous `NS_Sparks08`.
+- `Source/AshenCombat/{Public,Private}/{AshenTrainingDummy,AshenTestRoomGameMode,AshenEnemyCharacter,AshenGameMode,AshenAIController}.{h,cpp}`, `tools/ue5_build_combat_test_room.py`, `Content/Maps/L_CombatTestRoom.umap`: added well-lit locked-exposure (`1.0x`) `/Game/Maps/L_CombatTestRoom` with killable 3 s-respawn Strike Dummy (Station A), stationary proximity-gated 240 cm Parry/Block Sparring Dummy (Station B), grounded Chaos crates (Station C), and `[G]` room reset (dummies filtered out of Gauntlet/AI aggro).
+- Flagged Rule-5 test commit (`ff72fff`): added `AshenCombat.Combat.Fab1PAnimsSwayCutAndDummy`, `AshenPIE.CombatTestRoomShowcase`, and updated `tools/expected_tests.txt` (27) & `tools/expected_render_tests.txt` (6).
+- `docs/{DECISIONS,ASSET_SOURCES,ROADMAP,DEVLOG}.md`: recorded Hayden's 2026-12-07 calls and Motifect kick source entries.
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (27/27 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=79.8, Moved=135.3cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)` (`A15_PIE_CAPTURE`: `l1_live_sweep_align_max_deg=2.33 <= 6.0`; `COMBAT_TEST_ROOM_SHOWCASE`: `shots=6 missing=0`).
+- `python tools/check_repo.py` & `python tools/test_check_repo.py` → `[CHECK_REPO] OK - 684 game-path refs, 33 catalog refs, 82 python files, 33 listed tests, 103 doc links, 0 problems`; `9/9 planted violations caught`.
+- Visually inspected `Saved/QA/CombatTestRoom/01..06*.png` & `Saved/QA/A15PIE/14_Ext_Kick_StudioLit.png` (needs Hayden live PIE sign-off).
+
+Not checked:
+- Interactive live PIE feel (mouse combat, full L1–L3/H1–H3 combo cadence, Push/Push-Attack, timed parry sparks & cplomedia audio mix, Kick knockback, Station A death/3 s respawn, Station B 240 cm ring engage/disengage); `NM_Client` co-op replication of dummy states. Noticed, not touched: `03_TestRoom_H2_Stab.png` exposes the right `Arms1P` shoulder-cut rim slightly at deep stab extension (re-evaluate with Hayden in PIE).
+
+Known problems / still broken:
+- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted (dummies still use legacy 3P clips); `Arms1P` right shoulder-cut edge briefly visible on deep `H2` forward stab; `MutableArms1PVerification` `arms1p_armored` occasionally captures Editor viewport size (`1526x862`) if unfocused (existing test, untouched).
+
+Needs from Hayden:
+- Live PIE playtest & sign-off in `/Game/Maps/L_CombatTestRoom` + Rule-5 review sign-off on `ff72fff`.
+
+Next step:
+- Hayden live PIE review in `L_CombatTestRoom`; then retarget AniBearlee 3P sword set onto Rival/Enemy rig.
+
+---
+
 ## 2026-12-07 — Gemini — External Fab Vault (`AshenFabVault`, 18 packs staged)   (branch: assets/fab-imports, commits: 02ff9fe..HEAD)
 
 Status: Checked (18/18 Fab packs verified on disk in `D:\UE5\fabs\AshenFabVault\Content` + 195 Motifect `.fbx` archived in `ArtSource/Motion/Fab/Motifect/` + `check_repo.py` passed; no UE project `.uasset`s imported into `e:\AshenSpire\Content/` yet)
@@ -59,34 +89,3 @@ Needs from Hayden:
 
 Next step:
 - Retarget Hayden's chosen Fab (or GEM-X) 1P sword clips onto `Arms1P` and export each node's `SwingPath` via `tools/ue5_export_1p_swing_path.py`.
-
----
-
-## 2026-12-07 — Gemini — Split-Rig Mutable `Arms1P` component (`CO_Ashen_Hero_Base` + Equipment)   (branch: a16/mutable-arms1p, commits: cb8a274..37b0590)
-
-Status: Checked (Blender clip-hull audit + UE 5.9 Mutable two-component rebuild + build + 26/26 logic + 5/5 real DX12 PIE render + repo checks passed; Claude cold review addressed; no gameplay/camera visual changes yet — awaiting `a16/split-rig` wiring)
-
-Changed:
-- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/ASSET_SOURCES.md`: recorded Hayden's 2026-12-07 commitment to Split-Rig (`Arms1P` + arm/head-hidden 3P look-down body + 3P Kick), GEM-X 1P-staged video motion source (no paid packs), kept active `hand_r <= 5.0 cm` gate note until `a16/split-rig` deletes runtime IK, and logged `SM_ClipHull_1PBodyMask.fbx`.
-- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`: added watertight 28-tri stepped-prism `SM_ClipHull_1PBodyMask` (`x_upper=±31.2 cm`, `x_lower=±31.5 cm`, `y=±34 cm`, `z=[-15,215] cm`) with fail-closed BVHTree audit (`>= 99.5%` gate; raises on missing `upperarm_l/r`, missing `Gambeson`/`Gloves` FBX, or unmatched `--only`), and `--mutable-only` rebuild mode.
-- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Content/Art/Gear/Mutable/{CO_Ashen_Hero_Base,ClipHulls/SM_ClipHull_1PBodyMask}.uasset`: added second UE 5.9 Mutable component `"Arms1P"` merging `BaseBody + Chest + Hands + Shoulders` with isolated `_A1P` + `Arms1P_Mask` tags, root always-active `SM_ClipHull_1PBodyMask` modifier, and `_A1P` copies of gear-vs-skin/sleeve clip modifiers.
-- `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`: added `RegisterFirstPersonArmsMesh()` + `TeardownArms1PBindings()` + optional 3rd param on `InitializeForBodyMesh()` binding a second `UCustomizableSkeletalComponent("Arms1P")` to the shared `MutableInstance`, isolated `EnsurePostProcessAnimBP` body-drop flag + single `OnEquipmentChanged` broadcast per tick, and deduplicated `-NullRHI` fallback slots inheriting `OnlyOwnerSee`/`FirstPersonPrimitiveType`.
-- Flagged Rule-5 test commits (`79a9490`, `37b0590`): added NullRHI `Arms1P` fallback + unregister assertions in `AshenCombatTests.cpp` (`Step3MutableEquipmentScabbardAndClearance`) and real DX12 PIE `AshenPIE.MutableArms1PVerification` (`AshenWorldTests.cpp` + `tools/expected_render_tests.txt`).
-
-Checked (command → result):
-- `blender --background --python-exit-code 1 --python tools/blender/build_mutable_clip_hulls.py -- --only SM_ClipHull_1PBodyMask` → `tris=28 non_manifold_edges=0`; `BaseBody` `11721/11721 (100.0%)` clipped / `12118/12118 (100.0%)` kept; `Gambeson` `4531/4531 (100.0%)` / `936/936 (100.0%)`; `Gloves` torso `N/A (0/0)`, `10636/10636 (100.0%)` kept; `--only NoSuchHull` fails closed (`RuntimeError`).
-- `UnrealEditor-Cmd ... -ExecutePythonScript=.../tools/ue5_sync_gear_catalog.py --mutable-only` → `MUTABLE_BUILD_RESULT: state=2 compiled=1 saved=1`, `GEAR_CATALOG_SYNC_SUMMARY={"dt_ok": true, "mut_ok": true, "co_compiled": true}`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS`, Render `5/5 PASS` (`MUTABLE_ARMS1P_AUDIT`: `Body_4` 40062 verts / 8 mats; `Arms1P_4` armored 19081 verts / 3 mats `min_abs_x=25.5` `leaks=0/0/0 pp_abp=1`; `Arms1P_5` bare 14650 verts / 1 mat `min_abs_x=28.2` `leaks=0/0/0`).
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK` (`31 listed tests`, `0 problems`, `9/9` planted violations caught).
-
-Not checked:
-- Live gameplay 1P camera attachment, `FirstPersonPrimitiveType` TSR/motion-blur behavior, and hiding `upperarm_l/r` on `GetMesh()` (deferred by design to `a16/split-rig`); `Shoulders` group on `Arms1P` (no shoulder armor row in `GearCatalog.json` yet); runtime cost of generating `Arms1P` on AI/remote instances; bright PBR close-up lighting on `Saved/QA/MutableArms1P/arms1p_{armored,bare}.png` (silhouette-dark under `L_DungeonGym` exposure; vertex buffer audit checked geometry).
-
-Known problems / still broken:
-- `a16/mutable-arms1p` does not attach `Arms1P` to `AAshenCharacter` yet (zero gameplay change until `a16/split-rig`); `Arms1P` studio audit PNGs are under-exposed silhouettes.
-
-Needs from Hayden:
-- Rule-5 sign-off on flagged test commits + approve new gate thresholds (`|X|<25.0 cm` armored / `min_abs_x>=27.5 cm` bare / `Z<75` / `Z>165` / `|X|>55` / Blender `99.5%`) + Q1 shoulder-gap call (whether ~7.5 cm upper-deltoid cut needs to move medially when 3P `upperarm_l/r` is hidden on `a16/split-rig`); when home, 2-minute broomstick `L1`+`Kick` video in `ArtSource/Motion/hayden_gemx/`.
-
-Next step:
-- Start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
