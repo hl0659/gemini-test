@@ -8,8 +8,12 @@
 #include "AshenAnimInstance.h"
 #include "AshenHeadAnimInstance.h"
 #include "AshenAttributeSet.h"
+#include "AshenAudioSubsystem.h"
+#include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
+#include "AshenCombatAudioConfig.h"
 #include "AshenCombatComponent.h"
+#include "AshenCombatVFXSubsystem.h"
 #include "AshenDestructibleProp.h"
 #include "AshenDuelWaveDataAsset.h"
 #include "AshenEnemyCharacter.h"
@@ -759,39 +763,49 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 		return false;
 	}
 
-	// 1. Verify Vermintide 2 one-handed Sword combo graph static edges (including intentional -1 reset on H3->Heavy)
+	// 1. Verify Vermintide 2 Kruber 1H Sword 7-node combo graph static edges (FName NodeId transitions)
 	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
 	const int32 L2Idx = Weapon->FindNodeIndexById(TEXT("L2"));
 	const int32 L3Idx = Weapon->FindNodeIndexById(TEXT("L3"));
 	const int32 H1Idx = Weapon->FindNodeIndexById(TEXT("H1"));
 	const int32 H2Idx = Weapon->FindNodeIndexById(TEXT("H2"));
-	const int32 H3Idx = Weapon->FindNodeIndexById(TEXT("H3"));
 	const int32 PushIdx = Weapon->FindNodeIndexById(TEXT("Push"));
 	const int32 PushAtkIdx = Weapon->FindNodeIndexById(TEXT("PushAttack"));
 
-	TestTrue(TEXT("All 8 V2 Sword combo nodes exist"),
+	TestTrue(TEXT("All 7 VT2 Kruber 1H Sword combo nodes exist"),
 		L1Idx != INDEX_NONE && L2Idx != INDEX_NONE && L3Idx != INDEX_NONE &&
-		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE && H3Idx != INDEX_NONE &&
+		H1Idx != INDEX_NONE && H2Idx != INDEX_NONE &&
 		PushIdx != INDEX_NONE && PushAtkIdx != INDEX_NONE);
+	TestEqual(TEXT("H3 retired in 7-node Kruber graph"), Weapon->FindNodeIndexById(TEXT("H3")), INDEX_NONE);
 
-	TestEqual(TEXT("L1 -> Light == L2"), Weapon->ResolveNextNodeIndex(L1Idx, false), L2Idx);
-	TestEqual(TEXT("L1 -> Heavy == H2 (Armor-Pierce Stab)"), Weapon->ResolveNextNodeIndex(L1Idx, true), H2Idx);
-	TestEqual(TEXT("H2 -> Light == L3 (Horizontal Sweep)"), Weapon->ResolveNextNodeIndex(H2Idx, false), L3Idx);
-	TestEqual(TEXT("L2 -> Heavy == H3 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(L2Idx, true), H3Idx);
-	TestEqual(TEXT("H3 -> Heavy (-1 intentional reset) == H1"), Weapon->ResolveNextNodeIndex(H3Idx, true), H1Idx);
-	TestEqual(TEXT("PushAttack -> Light == L3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
-	TestEqual(TEXT("PushAttack -> Heavy == H3"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H3Idx);
+	TestEqual(TEXT("L1 -> Light == L2 (Diagonal Cross)"), Weapon->ResolveNextNodeIndex(L1Idx, false), L2Idx);
+	TestEqual(TEXT("L1 -> Heavy == H2 (Heavy Sweep L->R)"), Weapon->ResolveNextNodeIndex(L1Idx, true), H2Idx);
+	TestEqual(TEXT("L2 -> Light == L3 (Overhead AP Chop)"), Weapon->ResolveNextNodeIndex(L2Idx, false), L3Idx);
+	TestEqual(TEXT("L2 -> Heavy == H1 (Heavy Sweep R->L)"), Weapon->ResolveNextNodeIndex(L2Idx, true), H1Idx);
+	TestEqual(TEXT("L3 -> Light == L1"), Weapon->ResolveNextNodeIndex(L3Idx, false), L1Idx);
+	TestEqual(TEXT("H1 -> Heavy == H2"), Weapon->ResolveNextNodeIndex(H1Idx, true), H2Idx);
+	TestEqual(TEXT("H2 -> Heavy == H1 (2-hit heavy sweep loop)"), Weapon->ResolveNextNodeIndex(H2Idx, true), H1Idx);
+	TestEqual(TEXT("H2 -> Light == L1"), Weapon->ResolveNextNodeIndex(H2Idx, false), L1Idx);
+	TestEqual(TEXT("PushAttack -> Light == L3 (Overhead AP snipe)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
+	TestEqual(TEXT("PushAttack -> Heavy == H1 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H1Idx);
 
-	// 1b. Shield removed 2026-12-06: no node uses the Push vector except Push itself, and H1 is a heavy sweep.
+	// 1b. Kruber profile sanity: H1 & H2 are wide horizontal sweeps, L3 is single-target AP overhead, Push breaks guard.
 	if (const FAshenComboNode* H1Node = Weapon->GetComboNode(H1Idx))
 	{
 		TestEqual(TEXT("H1 is the heavy sweep (SlashLeft), not a bash"), H1Node->SwingVector, EAshenAttackVector::SlashLeft);
-		TestTrue(TEXT("H1 cleaves several targets"), H1Node->MaxCleaveTargets >= 3);
+		TestTrue(TEXT("H1 cleaves several targets"), H1Node->MaxCleaveTargets >= 4);
 		TestFalse(TEXT("H1 does not break guard (the Kick and Push do)"), H1Node->bBreaksGuard);
 	}
 	else
 	{
 		AddError(TEXT("H1 node missing"));
+	}
+	if (const FAshenComboNode* L3Node = Weapon->GetComboNode(L3Idx))
+	{
+		TestEqual(TEXT("L3 is Kruber Overhead chop"), L3Node->SwingVector, EAshenAttackVector::Overhead);
+		TestFalse(TEXT("L3 is a Light node (must play Light whoosh, not Heavy)"), L3Node->bIsHeavyNode);
+		TestEqual(TEXT("L3 is single-target (MaxCleaveTargets==1)"), L3Node->MaxCleaveTargets, 1);
+		TestTrue(TEXT("L3 has armor-piercing ratio >= 1.2"), L3Node->ArmorPierceRatio >= 1.2f);
 	}
 	for (int32 i = 0; i < Weapon->ComboNodes.Num(); ++i)
 	{
@@ -815,7 +829,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 		return Combat->GetPhase() == TargetPhase;
 	};
 
-	// 2. Runtime Branching Combo Execution: L1 -> H2 -> L3
+	// 2. Runtime Branching Combo Execution: L1 -> H2 -> L1 (and L1 -> L2 -> L3)
 	Combat->ResetCombatState();
 	TestTrue(TEXT("Start L1 light attack"), Combat->RequestLightAttack());
 	TestEqual(TEXT("Active node is L1"), Combat->GetCurrentComboNodeId(), FName(TEXT("L1")));
@@ -825,9 +839,9 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Branched cleanly to H2"), Combat->GetCurrentComboNodeId(), FName(TEXT("H2")));
 	TestTrue(TEXT("H2 is Heavy"), Combat->IsHeavyAttack());
 	TestTrue(TEXT("H2 reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
-	TestTrue(TEXT("Buffer Light follow-up (L3) during H2 Active"), Combat->RequestLightAttack());
-	TestTrue(TEXT("H2 chains into L3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
-	TestEqual(TEXT("Branched cleanly to L3"), Combat->GetCurrentComboNodeId(), FName(TEXT("L3")));
+	TestTrue(TEXT("Buffer Heavy follow-up (H1) during H2 Active"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("H2 loops cleanly into H1 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("Branched cleanly back to H1"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
 
 	// 3. Runtime LMB Hold Promotion from Neutral (L1 -> promotes to H1 Heavy Sweep when held past threshold!)
 	Combat->ResetCombatState();
@@ -846,7 +860,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("Block-cancel enters Blocking"), Combat->IsBlocking());
 	TestTrue(TEXT("Block-cancel opens Timed Parry window"), Combat->IsInParryWindow());
 
-	// 5. RMB + Hold LMB -> Push from the guard auto-chains into PushAttack -> chains into H3!
+	// 5. RMB + Hold LMB -> Push from the guard auto-chains into PushAttack -> chains into L3 Overhead or H1 Heavy Sweep!
 	Combat->RequestAttackPressed();
 	TestEqual(TEXT("RMB + LMB enters Push node"), Combat->GetCurrentComboNodeId(), FName(TEXT("Push")));
 	bool bEnteredPushAttack = false;
@@ -862,9 +876,9 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	Combat->RequestAttackReleased();
 	TestTrue(TEXT("Holding LMB during Push auto-chains into PushAttack"), bEnteredPushAttack);
 	TestTrue(TEXT("PushAttack reaches Active"), AdvanceUntilPhase(EAshenCombatPhase::Active));
-	TestTrue(TEXT("Buffer Heavy after PushAttack (PushAttack -> H3 Heavy Slash)"), Combat->RequestHeavyAttack());
-	TestTrue(TEXT("PushAttack chains into H3 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
-	TestEqual(TEXT("PushAttack -> Heavy resolves to H3"), Combat->GetCurrentComboNodeId(), FName(TEXT("H3")));
+	TestTrue(TEXT("Buffer Heavy after PushAttack (PushAttack -> H1 Heavy Sweep)"), Combat->RequestHeavyAttack());
+	TestTrue(TEXT("PushAttack chains into H1 Windup"), AdvanceUntilPhase(EAshenCombatPhase::Windup));
+	TestEqual(TEXT("PushAttack -> Heavy resolves to H1"), Combat->GetCurrentComboNodeId(), FName(TEXT("H1")));
 
 	// 6. Against a held guard (no shields any more): the PushAttack stab is a normal blockable hit, the Push bashes the guard open.
 	UAshenCombatComponent* EnemyCombat = Enemy->GetCombatComponent();
@@ -2658,8 +2672,10 @@ bool FAshenSwingPathAndUnifiedSweepTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Unsorted keys match sorted WeaponCamRot"), S1.WeaponCamRot.Equals(S2.WeaponCamRot, 0.001f));
 	}
 
-	// 2. Default L1 SwingPath: bounded centripetal Catmull-Rom (no near-plane overshoot), shortest-arc continuity, exact endpoints
-	UWeaponDataAsset* Weapon = NewObject<UWeaponDataAsset>();
+	// 2. On-disk DA_Weapon_ArmingSword L1 SwingPath: bounded centripetal Catmull-Rom, shortest-arc continuity, exact endpoints
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("On-disk DA_Weapon_ArmingSword loads"), Weapon);
+	if (!Weapon) { return false; }
 	const int32 L1Idx = Weapon->FindNodeIndexById(TEXT("L1"));
 	const FAshenComboNode* L1 = Weapon->GetComboNode(L1Idx);
 	TestNotNull(TEXT("Default weapon has L1 combo node"), L1);
@@ -2729,16 +2745,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
 {
-	// 1. All 8 Arming Sword combo nodes have Exouch 1P AnimOverride1P + enabled SwingPath (>=9 keys) + Fab SFX/VFX load cleanly
-	UWeaponDataAsset* Weapon = NewObject<UWeaponDataAsset>();
+	// 1. All 7 Kruber Arming Sword combo nodes on DA_Weapon_ArmingSword have 1P AnimOverride1P + SwingPath (>=9 keys) + Fab SFX/VFX
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("DA_Weapon_ArmingSword loads"), Weapon);
+	if (!Weapon) { return false; }
 	USkeleton* JohnSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman"));
 	TestNotNull(TEXT("SK_Ashen_MetaHuman loads"), JohnSkel);
 
-	TestEqual(TEXT("Arming sword has 8 combo nodes"), Weapon->ComboNodes.Num(), 8);
+	TestEqual(TEXT("Kruber arming sword has 7 combo nodes"), Weapon->ComboNodes.Num(), 7);
 	for (const FAshenComboNode& Node : Weapon->ComboNodes)
 	{
 		UAnimSequence* Seq1P = Weapon->ResolveFirstPersonAnimForNode(Node);
-		TestNotNull(FString::Printf(TEXT("Node %s resolves 1P Exouch AnimSequence"), *Node.NodeId.ToString()), Seq1P);
+		TestNotNull(FString::Printf(TEXT("Node %s resolves 1P AnimSequence"), *Node.NodeId.ToString()), Seq1P);
 		if (Seq1P && JohnSkel)
 		{
 			TestTrue(FString::Printf(TEXT("Node %s 1P anim targets SK_Ashen_MetaHuman"), *Node.NodeId.ToString()), Seq1P->GetSkeleton() == JohnSkel);
@@ -2759,13 +2777,16 @@ bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
 
 	TestNotNull(TEXT("Fab SFX_SwingLight loads"), Weapon->SFX_SwingLight.LoadSynchronous());
 	TestNotNull(TEXT("Fab SFX_SwingHeavy loads"), Weapon->SFX_SwingHeavy.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_HitFlesh loads"), Weapon->SFX_HitFlesh.LoadSynchronous());
 	TestNotNull(TEXT("Fab SFX_ParryRing loads"), Weapon->SFX_ParryRing.LoadSynchronous());
 	TestNotNull(TEXT("Fab SFX_HitArmor loads"), Weapon->SFX_HitArmor.LoadSynchronous());
 	TestNotNull(TEXT("Fab SFX_BlockThud loads"), Weapon->SFX_BlockThud.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_Push loads"), Weapon->SFX_Push.LoadSynchronous());
+	TestNotNull(TEXT("Fab SFX_PostureBreak loads"), Weapon->SFX_PostureBreak.LoadSynchronous());
 	TestNotNull(TEXT("Fab SFX_WeaponInspect loads"), Weapon->SFX_WeaponInspect.LoadSynchronous());
 	TestNotNull(TEXT("CGHOW VFX_SparksParry loads"), Weapon->VFX_SparksParry.LoadSynchronous());
 	TestNotNull(TEXT("Mid-air VFX_BloodHit loads"), Weapon->VFX_BloodHit.LoadSynchronous());
-	TestNotNull(TEXT("Vefects VFX_BloodSplat loads"), Weapon->VFX_BloodSplat.LoadSynchronous());
+	TestNotNull(TEXT("VFX_GuardBreak loads"), Weapon->VFX_GuardBreak.LoadSynchronous());
 
 	// 2. Test Room GameMode + S2 Active Sway Cut + PassiveStrike & Stationary Proximity-Gated ParrySparring Dummies
 	FTestWorldWrapper WorldWrapper;
@@ -2888,6 +2909,135 @@ bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
 			const FVector PivotRel = Pivot->GetRelativeLocation();
 			TestTrue(FString::Printf(TEXT("S2 eases passive Arms1PRigPivot Y/Z near 0 during Active despite airborne lift (Y=%.2f Z=%.2f)"), PivotRel.Y, PivotRel.Z),
 				FMath::Abs(PivotRel.Y) < 0.25f && FMath::Abs(PivotRel.Z) < 0.25f);
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenFoundationsAudioVFXDataAssetAndTrailTest,
+	"AshenCombat.Foundations.AudioVFXDataAssetAndTrail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenFoundationsAudioVFXDataAssetAndTrailTest::RunTest(const FString& Parameters)
+{
+	// 1. Single-source-of-truth DataAsset soft-ref integrity (closes check_repo.py binary .uasset blind spot)
+	UWeaponDataAsset* Weapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	TestNotNull(TEXT("DA_Weapon_ArmingSword loads cleanly"), Weapon);
+	if (!Weapon) { return false; }
+
+	TArray<FString> WeaponErrors;
+	TestTrue(TEXT("DA_Weapon_ArmingSword all soft refs & FName combo edges resolve"), Weapon->ValidateAssetReferences(WeaponErrors));
+	for (const FString& Err : WeaponErrors)
+	{
+		AddError(Err);
+	}
+
+	// Ensure zero legacy procedural MetaSounds remain on the Arming Sword weapon DataAsset
+	auto AssertNoLegacyMetaSound = [&](const TCHAR* SlotName, const TSoftObjectPtr<USoundBase>& Ptr)
+	{
+		const FString PathStr = Ptr.ToSoftObjectPath().ToString();
+		TestFalse(FString::Printf(TEXT("Weapon.%s does not reference legacy MS_Ashen MetaSound (%s)"), SlotName, *PathStr),
+			PathStr.Contains(TEXT("/Audio/MetaSounds/MS_Ashen_")));
+	};
+	AssertNoLegacyMetaSound(TEXT("SFX_SwingLight"), Weapon->SFX_SwingLight);
+	AssertNoLegacyMetaSound(TEXT("SFX_SwingHeavy"), Weapon->SFX_SwingHeavy);
+	AssertNoLegacyMetaSound(TEXT("SFX_HitFlesh"), Weapon->SFX_HitFlesh);
+	AssertNoLegacyMetaSound(TEXT("SFX_HitArmor"), Weapon->SFX_HitArmor);
+	AssertNoLegacyMetaSound(TEXT("SFX_ParryRing"), Weapon->SFX_ParryRing);
+	AssertNoLegacyMetaSound(TEXT("SFX_BlockThud"), Weapon->SFX_BlockThud);
+	AssertNoLegacyMetaSound(TEXT("SFX_Push"), Weapon->SFX_Push);
+	AssertNoLegacyMetaSound(TEXT("SFX_PostureBreak"), Weapon->SFX_PostureBreak);
+	AssertNoLegacyMetaSound(TEXT("SFX_WeaponInspect"), Weapon->SFX_WeaponInspect);
+	AssertNoLegacyMetaSound(TEXT("SFX_IdleFidget"), Weapon->SFX_IdleFidget);
+
+	// 2. DA_CombatAudioConfig integrity (Mix, SoundClasses, Attenuation, per-owner SwingConcurrency, all 15 SoundEvents)
+	UAshenCombatAudioConfig* AudioCfg = LoadObject<UAshenCombatAudioConfig>(nullptr, UAshenAudioSubsystem::DefaultAudioConfigPath);
+	TestNotNull(TEXT("DA_CombatAudioConfig loads cleanly"), AudioCfg);
+	if (!AudioCfg) { return false; }
+
+	TArray<FString> AudioErrors;
+	TestTrue(TEXT("DA_CombatAudioConfig all Mix/Routing/Sound soft refs resolve"), AudioCfg->ValidateAssetReferences(AudioErrors));
+	for (const FString& Err : AudioErrors)
+	{
+		AddError(Err);
+	}
+	TestEqual(TEXT("DA_CombatAudioConfig covers all 15 EAshenCombatSoundEvent entries"), AudioCfg->DefaultEventSounds.Num(), 15);
+	for (const TPair<EAshenCombatSoundEvent, TSoftObjectPtr<USoundBase>>& Pair : AudioCfg->DefaultEventSounds)
+	{
+		TestFalse(FString::Printf(TEXT("DA_CombatAudioConfig event %d uses Fab cue (not legacy MS_Ashen)"), static_cast<int32>(Pair.Key)),
+			Pair.Value.ToSoftObjectPath().ToString().Contains(TEXT("/Audio/MetaSounds/MS_Ashen_")));
+	}
+
+	// 3. Peak blade-tip speed whoosh alpha & blood/spark 180-deg opposite orientation math
+	for (const TCHAR* NodeName : { TEXT("L1"), TEXT("L2"), TEXT("L3"), TEXT("H1"), TEXT("H2") })
+	{
+		const FAshenComboNode* Node = Weapon->GetComboNode(Weapon->FindNodeIndexById(NodeName));
+		TestNotNull(FString::Printf(TEXT("Node %s exists for peak-speed check"), NodeName), Node);
+		if (Node)
+		{
+			const float PeakAlpha = Node->SwingPath.ComputePeakTipSpeedActiveAlpha(Weapon->BladeLengthCm);
+			TestTrue(FString::Printf(TEXT("Node %s peak tip-speed alpha in [0..0.85] (got %.3f)"), NodeName, PeakAlpha),
+				PeakAlpha >= 0.f && PeakAlpha <= 0.85f);
+		}
+	}
+
+	const FVector SwingDir = FVector(0.8f, -0.6f, 0.f).GetSafeNormal();
+	const FVector BloodAxis = UAshenCombatVFXSubsystem::ComputeSprayRotation(SwingDir).Vector();
+	const FVector SparkAxis = UAshenCombatVFXSubsystem::ComputeSparkRotation(-SwingDir).Vector();
+	TestTrue(TEXT("Blood spray points outward along +SwingDirection (dot > 0.99)"), FVector::DotProduct(BloodAxis, SwingDir) > 0.99f);
+	TestTrue(TEXT("Sparks deflect opposite blood spray along -SwingDirection (dot < -0.99)"), FVector::DotProduct(BloodAxis, SparkAxis) < -0.99f);
+
+	const FRotator DecalRot = UAshenCombatVFXSubsystem::ComputeFloorDecalRotation(FVector::UpVector, FVector::ForwardVector, 0.f);
+	const FMatrix DecalMat = FRotationMatrix(DecalRot);
+	TestTrue(TEXT("Floor decal +X projects downward into floor (-Z)"), FVector::DotProduct(DecalMat.GetScaledAxis(EAxis::X), -FVector::UpVector) > 0.99f);
+	TestTrue(TEXT("Floor decal +Y aligns outward along +SwingDirection"), FVector::DotProduct(DecalMat.GetScaledAxis(EAxis::Y), FVector::ForwardVector) > 0.99f);
+
+	// 4. World subsystems + Enemy weapon copy isolation (Blocker #1 regression gate!) + character bReceivesDecals=false
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+
+	UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>();
+	UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>();
+	TestNotNull(TEXT("UAshenAudioSubsystem initialized"), AudioSub);
+	TestNotNull(TEXT("UAshenCombatVFXSubsystem initialized"), VfxSub);
+	if (VfxSub)
+	{
+		TArray<FString> VfxErrors;
+		TestTrue(TEXT("VFX subsystem default BloodDecal materials valid"), VfxSub->ValidateDefaultAssets(VfxErrors));
+		for (const FString& Err : VfxErrors) { AddError(Err); }
+	}
+
+	const float OrigParryWindow = Weapon->BaseParryWindowSeconds;
+	const FString OrigDisplayName = Weapon->WeaponDisplayName.ToString();
+
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(FVector(-250.f, 0.f, 96.f), FRotator::ZeroRotator);
+	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(FVector(250.f, 0.f, 96.f), FRotator(0.f, 180.f, 0.f));
+	WorldWrapper.BeginPlayInTestWorld();
+	WorldWrapper.TickTestWorld(0.05f);
+
+	TestNotNull(TEXT("Player spawned"), Player);
+	TestNotNull(TEXT("Enemy spawned"), Enemy);
+	if (Player && Enemy)
+	{
+		TestEqual(TEXT("Player equips shared DA_Weapon_ArmingSword"), Player->GetCombatComponent()->GetEquippedWeapon(), static_cast<const UWeaponDataAsset*>(Weapon));
+		TestNotEqual(TEXT("Enemy duplicates its own WeaponDataAsset copy (never mutates shared DA)"),
+			Enemy->GetCombatComponent()->GetEquippedWeapon(), static_cast<const UWeaponDataAsset*>(Weapon));
+		TestEqual(TEXT("Shared DA BaseParryWindowSeconds untouched after enemy spawn"), Weapon->BaseParryWindowSeconds, OrigParryWindow);
+		TestEqual(TEXT("Shared DA WeaponDisplayName untouched after enemy spawn"), Weapon->WeaponDisplayName.ToString(), OrigDisplayName);
+
+		TestFalse(TEXT("Player 3P body mesh disables decal projection (no blood decals on John)"), Player->GetMesh()->bReceivesDecals);
+		TestFalse(TEXT("Enemy 3P body mesh disables decal projection"), Enemy->GetMesh()->bReceivesDecals);
+		TestNotNull(TEXT("Player has FirstPersonBladeTrail component"), Player->GetFirstPersonBladeTrail());
+		if (Player->GetFirstPersonBladeTrail())
+		{
+			TestEqual(TEXT("FirstPersonBladeTrail uses UE 5.9 FirstPerson primitive type"),
+				Player->GetFirstPersonBladeTrail()->FirstPersonPrimitiveType, EFirstPersonPrimitiveType::FirstPerson);
 		}
 	}
 

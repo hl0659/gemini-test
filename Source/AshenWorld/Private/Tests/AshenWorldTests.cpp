@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AshenAttributeSet.h"
+#include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "AshenEquipmentComponent.h"
@@ -4161,23 +4162,69 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 2)
 			{
-				// 03: Exouch H2 Armor-Pierce Stab
-				if (StepTicks == 0 && ArmsAnim && Weapon)
+				// 03: LIVE ticking Kruber H1 Heavy Sweep R->L + 1P FirstPerson Blade Trail alignment & visibility!
+				if (StepTicks == 0 && StrikeDummy.IsValid())
 				{
-					const FAshenComboNode* H2 = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("H2")));
-					if (H2 && Weapon->ResolveFirstPersonAnimForNode(*H2))
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-200.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
+					Combat->ResetCombatState();
+					Combat->RequestHeavyAttack();
+				}
+				if (Combat->GetPhase() == EAshenCombatPhase::Active)
+				{
+					++ActiveTrailTicks;
+					if (Combat->GetPhaseAlpha() >= 0.48f || ActiveTrailTicks >= 16)
 					{
-						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*H2), 0.f, 0.f, false, 1.f, false);
-						ArmsAnim->SetPrimaryActionTimeLocked(0.52f);
+						if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
+						{
+							FVector TrailTipW;
+							const bool bHasHead = Trail->GetLatestHeadTipWorld(TrailTipW);
+							Test->TestTrue(TEXT("1P BladeTrail active & recording samples during H1 Active"), bHasHead && Trail->GetSampleCount() >= 2);
+							if (bHasHead && Char->GetFirstPersonWeaponMeshComp())
+							{
+								const FTransform WXf = Char->GetFirstPersonWeaponMeshComp()->GetComponentTransform();
+								const FVector LiveTipW = WXf.GetLocation() + WXf.GetUnitAxis(EAxis::Z) * Weapon->BladeLengthCm;
+								const float HeadErrCm = FVector::Dist(TrailTipW, LiveTipW);
+								UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_LOCK: samples=%d head_tip_err_cm=%.3f"), Trail->GetSampleCount(), HeadErrCm);
+								Test->TestTrue(FString::Printf(TEXT("1P BladeTrail head locked to live blade tip (%.2f <= 4.0 cm)"), HeadErrCm), HeadErrCm <= 4.0f);
+							}
+						}
+						SnapShot(TEXT("03_TestRoom_H1_HeavySweepAndTrail.png"));
+						ActiveTrailTicks = 0;
+						return false;
 					}
 				}
-				if (StepTicks == 4) { SnapShot(TEXT("03_TestRoom_H2_Stab.png")); }
+				if (StepTicks > 80)
+				{
+					Test->AddError(TEXT("CombatTestRoomShowcase: H1 Heavy Sweep failed to reach Active for BladeTrail capture"));
+					return true;
+				}
 				++StepTicks;
 				return false;
 			}
 			if (Step == 3)
 			{
-				// 04: Exouch BlockLoop raised guard + Timed Parry CGHOW Sparks vs Parry Sparring Dummy
+				// 04: Kruber L3 Single-Target Overhead Chop mid-Active down center crosshair
+				if (StepTicks == 0 && ArmsAnim && Weapon)
+				{
+					Combat->ResetCombatState();
+					const FAshenComboNode* L3 = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("L3")));
+					if (L3 && Weapon->ResolveFirstPersonAnimForNode(*L3))
+					{
+						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*L3), 0.f, 0.f, false, 1.f, false);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.31f);
+					}
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("04_TestRoom_Kruber_L3_Overhead.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 4)
+			{
+				// 05: Exouch BlockLoop raised guard (no left hand!) + Timed Parry CGHOW Sparks vs Parry Sparring Dummy
 				if (StepTicks == 0 && SparDummy.IsValid())
 				{
 					const FVector TargetLoc = SparDummy->GetActorLocation();
@@ -4189,7 +4236,6 @@ namespace AshenPIETestInternal
 						ArmsAnim->UnlockPrimaryActionTime();
 						ArmsAnim->PlayCombatAction(Weapon->Anim1P_BlockLoop.LoadSynchronous(), 0.f, 0.f, true, 1.f, false);
 					}
-					// Enter Parry window and receive a strike from SparDummy to ignite CGHOW NS_Sparks08!
 					Combat->StartBlock();
 					FAshenMeleeHitInfo SparHit;
 					SparHit.Attacker = SparDummy.Get();
@@ -4201,13 +4247,13 @@ namespace AshenPIETestInternal
 					SparHit.SwingDirection = FVector(-1.f, 0.f, 0.f);
 					Combat->ReceiveMeleeHit(SparHit);
 				}
-				if (StepTicks == 6) { SnapShot(TEXT("04_TestRoom_BlockAndParrySparks.png")); }
+				if (StepTicks == 6) { SnapShot(TEXT("05_TestRoom_BlockAndParrySparks.png")); }
 				++StepTicks;
 				return false;
 			}
-			if (Step == 4)
+			if (Step == 5)
 			{
-				// 05: Exouch Push guard shove
+				// 06: Sasuke-style Open-Left-Palm Blade-Brace Shove at peak extension!
 				if (StepTicks == 0 && ArmsAnim && Weapon)
 				{
 					Combat->StopBlock();
@@ -4215,16 +4261,16 @@ namespace AshenPIETestInternal
 					if (PushN && Weapon->ResolveFirstPersonAnimForNode(*PushN))
 					{
 						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*PushN), 0.f, 0.f, false, 1.f, false);
-						ArmsAnim->SetPrimaryActionTimeLocked(0.30f);
+						ArmsAnim->SetPrimaryActionTimeLocked(0.32f);
 					}
 				}
-				if (StepTicks == 4) { SnapShot(TEXT("05_TestRoom_PushShove.png")); }
+				if (StepTicks == 4) { SnapShot(TEXT("06_TestRoom_SasukePushShove.png")); }
 				++StepTicks;
 				return false;
 			}
-			if (Step == 5)
+			if (Step == 6)
 			{
-				// 06: Motifect 1P Front Kick (boot in lower-center view with local-only pitch dip)
+				// 07: Centered Motifect 1P Front Kick (boot driving straight down center crosshair!)
 				if (StepTicks == 0 && BodyAnim && ArmsAnim && Weapon && Weapon->Anim1P_Kick.LoadSynchronous())
 				{
 					ArmsAnim->UnlockPrimaryActionTime();
@@ -4233,7 +4279,22 @@ namespace AshenPIETestInternal
 					BodyAnim->SetPrimaryActionTimeLocked(0.30f);
 					PC->SetControlRotation(FRotator(-12.f, 0.f, 0.f));
 				}
-				if (StepTicks == 4) { SnapShot(TEXT("06_TestRoom_MotifectKick.png")); }
+				if (StepTicks == 4) { SnapShot(TEXT("07_TestRoom_MotifectKick.png")); }
+				++StepTicks;
+				return false;
+			}
+			if (Step == 7)
+			{
+				// 08: Floor view beside Strike Dummy inspecting persistent Fab BloodDecal orientation (away from body!)
+				if (StepTicks == 0 && StrikeDummy.IsValid())
+				{
+					if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); BodyAnim->ReturnToLocomotion(0.f); }
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					Char->SetActorLocation(TargetLoc + FVector(-140.f, -80.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-34.f, 22.f, 0.f));
+				}
+				if (StepTicks == 4) { SnapShot(TEXT("08_TestRoom_BloodDecalsFloor.png")); }
 				++StepTicks;
 				return false;
 			}
@@ -4265,6 +4326,7 @@ namespace AshenPIETestInternal
 		int32 WarmupTicks = 0;
 		int32 Step = 0;
 		int32 StepTicks = 0;
+		int32 ActiveTrailTicks = 0;
 		int32 ShotWaitTicks = 0;
 		int32 FinishTicks = 0;
 		FString ShotDir;

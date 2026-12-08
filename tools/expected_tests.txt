@@ -15,6 +15,7 @@ AshenCombat.Director.ArchetypeValidation
 AshenCombat.Director.TwelveEnemySoak120s
 AshenCombat.Dismemberment.BodyTermAndRespawn
 AshenCombat.DuelWaves.DefaultConfigValidation
+AshenCombat.Foundations.AudioVFXDataAssetAndTrail
 AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory
 AshenCombat.JohnAshenSpireDualMeshAndPerspective
 AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses
