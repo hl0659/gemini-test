@@ -3927,7 +3927,7 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		TestTrue(TEXT("Close-range Frontliner executes melee attacks"), bSawAnyMelee);
 		TestFalse(TEXT("Frontliner never uses DashAttack at close melee range (150cm)"), bSawDashInCloseRange);
 
-		// 4f. Long-range gap-closer (450cm): Frontliner with GapCloserWeight=1.0 fires DashAttack and stays within 360cm warp clamp
+		// 4f. Long-range gap-closer (570cm): Frontliner with GapCloserWeight=1.0 fires DashAttack; raw stop (570-195=375cm) hits the 360cm warp clamp
 		UAshenEnemyArchetype* DashArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_LongRangeDash"));
 		TestNotNull(TEXT("Long-range Dash test archetype cloned"), DashArch);
 		if (DashArch)
@@ -3939,9 +3939,9 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 			Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			Knight->GetCharacterMovement()->StopMovementImmediately();
 			Knight->GetCombatComponent()->ResetCombatState();
-			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 450cm long-range band
+			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 570cm (inside 340..580cm DashAttack band, > 195+360cm so warp clamp engages)
 			Duelist->ApplyArchetype(DashArch, 0);
-			Duelist->SetActorLocation(FVector(450.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Duelist->SetActorLocation(FVector(570.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			Duelist->SetActorRotation(FRotator(0.f, 180.f, 0.f));
 			Duelist->GetCharacterMovement()->StopMovementImmediately();
 			Duelist->GetCombatComponent()->ResetCombatState();
@@ -3953,8 +3953,8 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 				AI->AlertAggro(false, Knight);
 			}
 			bool bFiredDashAtLongRange = false;
-			bool bWarpWithin360 = false;
 			float MeasuredWarpDist = -1.f;
+			float ClampedWarpDist = -1.f;
 			EAshenAttackVector FirstLongRangeVec = EAshenAttackVector::None;
 			FVector DashStartLoc = Duelist->GetActorLocation();
 			for (int32 i = 0; i < 120; ++i)
@@ -3978,18 +3978,26 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 							if (const FMotionWarpingTarget* WT = MW->FindWarpTarget(FName(TEXT("AttackTarget"))))
 							{
 								MeasuredWarpDist = FVector::Dist2D(DashStartLoc, WT->GetLocation());
-								bWarpWithin360 = (MeasuredWarpDist <= 361.f);
+							}
+							// Move target far away mid-windup (raw stop > 750cm) so UpdateAttackMotionWarpTarget must engage the exact 360cm clamp!
+							Knight->SetActorLocation(FVector(-500.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+							WorldWrapper.TickTestWorld(0.02f);
+							if (const FMotionWarpingTarget* WTClamped = MW->FindWarpTarget(FName(TEXT("AttackTarget"))))
+							{
+								ClampedWarpDist = FVector::Dist2D(DashStartLoc, WTClamped->GetLocation());
 							}
 						}
 						break;
 					}
 				}
 			}
-			TestTrue(FString::Printf(TEXT("Long-range Frontliner (450cm) selects DashAttack gap-closer (firstVec=%d dist=%.0f)"),
+			TestTrue(FString::Printf(TEXT("Long-range Frontliner (570cm) selects DashAttack gap-closer (firstVec=%d dist=%.0f)"),
 				static_cast<int32>(FirstLongRangeVec), FVector::Dist2D(Knight->GetActorLocation(), Duelist->GetActorLocation())),
 				bFiredDashAtLongRange);
-			TestTrue(FString::Printf(TEXT("DashAttack MotionWarping target stays within 360cm total warp clamp (warpDist=%.1f)"), MeasuredWarpDist),
-				bWarpWithin360);
+			TestTrue(FString::Printf(TEXT("DashAttack initial MotionWarping target valid (warpDist=%.1f <= 361)"), MeasuredWarpDist),
+				MeasuredWarpDist > 100.f && MeasuredWarpDist <= 361.f);
+			TestTrue(FString::Printf(TEXT("DashAttack MotionWarping clamps far target at 360cm (clamped=%.1f)"), ClampedWarpDist),
+				FMath::IsNearlyEqual(ClampedWarpDist, 360.f, 5.f));
 		}
 	}
 
