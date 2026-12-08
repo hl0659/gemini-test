@@ -4373,19 +4373,20 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	const int32 ThighZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("thigh_l")), false, bUsedFallback);
 	TestTrue(TEXT("Explicit thigh_l resolves to ThighL"), ThighZoneIdx != INDEX_NONE && GoreProfile->Zones[ThighZoneIdx].ZoneId == FName(TEXT("ThighL")));
 
-	// 3. Deterministic sever trigger gating (STR gate on live hits, non-zero lethal/heavy/riposte rolls)
+	// 3. Deterministic sever trigger gating & non-linear SplitMix32 distribution across 100 consecutive seeds
 	TestFalse(TEXT("Low-STR non-lethal hit without guard-break cannot live-sever"),
 		GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever - 2.f, 42));
-	bool bSawHeavyLiveSever = false;
-	for (int32 Seed = 1; Seed <= 40; ++Seed)
+	int32 LightLethalHits = 0;
+	int32 HeavyLiveHits = 0;
+	for (int32 Seed = 1337; Seed < 1437; ++Seed)
 	{
-		if (GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever + 4.f, Seed))
-		{
-			bSawHeavyLiveSever = true;
-			break;
-		}
+		if (GoreProfile->EvaluateSeverTrigger(true, false, false, 10.f, Seed)) { ++LightLethalHits; }
+		if (GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever + 4.f, Seed)) { ++HeavyLiveHits; }
 	}
-	TestTrue(TEXT("High-STR heavy live hit triggers sever deterministically across seeds"), bSawHeavyLiveSever);
+	TestTrue(FString::Printf(TEXT("Light lethal 25%% sever roll is non-degenerate across 100 sequential seeds (got %d/100)"), LightLethalHits),
+		LightLethalHits >= 12 && LightLethalHits <= 42);
+	TestTrue(FString::Printf(TEXT("Heavy live sever roll is non-degenerate across 100 sequential seeds (got %d/100)"), HeavyLiveHits),
+		HeavyLiveHits >= 35 && HeavyLiveHits <= 75);
 
 	// 4. Live world test: right-arm disarm + physical cleaver drop, leg downed bleed-out, head decapitation,
 	//    [X] weapon pickup, [C] currency quick-loot, Skyrim Take / Take All, and RespawnForNewDuel cleanup
@@ -4426,7 +4427,25 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	int32 DefeatedBroadcasts = 0;
 	Goblin->OnEnemyDefeated.AddLambda([&DefeatedBroadcasts](AAshenEnemyCharacter*) { ++DefeatedBroadcasts; });
 
+	// 4a-pre. Exercise the REAL ReceiveMeleeHit -> HandleReceivedHit -> TryEvaluateAndApplyDismemberment path:
+	//         Push/Kick and Blocked hits on upperarm_r must NEVER sever!
+	{
+		FAshenMeleeHitInfo PushHit;
+		PushHit.Attacker = Knight;
+		PushHit.AttackerCombat = Knight->GetCombatComponent();
+		PushHit.AttackVector = EAshenAttackVector::Push;
+		PushHit.BaseDamage = 1.f;
+		PushHit.PostureDamage = 5.f;
+		PushHit.bIsHeavy = true;
+		PushHit.HitBoneName = FName(TEXT("upperarm_r"));
+		PushHit.HitLocation = Goblin->GetActorLocation();
+		PushHit.SwingDirection = FVector(1.f, 0.f, 0.f);
+		Goblin->GetCombatComponent()->ReceiveMeleeHit(PushHit);
+		TestEqual(TEXT("Push hit never triggers dismemberment"), static_cast<int32>(Goblin->GetSeveredZoneMask()), 0);
+	}
+
 	// 4a. Live Right Arm sever -> physically drops Goblin Cleaver, hides upperarm_r, attaches stump, spawns gib, disarms & bleeds
+	const FVector PreSeverArmBoneLoc = Goblin->GetMesh()->GetBoneLocation(FName(TEXT("upperarm_r")));
 	const float HpBeforeArm = Goblin->GetAttributeSet()->GetHealth();
 	TestTrue(TEXT("TrySeverZone(UpperArmR) succeeds"), Goblin->TrySeverZone(ArmZoneIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 101));
 	TestFalse(TEXT("Goblin survives live Right Arm sever"), Goblin->IsDefeated());
@@ -4437,7 +4456,33 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	TestFalse(TEXT("Goblin held WeaponMeshComp hidden after drop"), Goblin->GetWeaponMeshComp()->IsVisible());
 	TestEqual(TEXT("Goblin has 1 bloody stump cap attached"), Goblin->GetAttachedStumpCount(), 1);
 	TestTrue(TEXT("Goblin hid upperarm_r bone"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
-	TestNotNull(TEXT("Right arm sever spawned articulated gib actor"), Goblin->GetLastSpawnedGibActor());
+	AAshenSeveredGibActor* ArmGib = Goblin->GetLastSpawnedGibActor();
+	TestNotNull(TEXT("Right arm sever spawned articulated gib actor"), ArmGib);
+	if (ArmGib && ArmGib->GetSkinnedMeshComp())
+	{
+		// Blocker 2 regression guard: articulated arm gib uses a limb-only PhysicsAsset (NO pelvis/head bodies exist!)
+		// AND its upperarm_r physics body teleports directly to the Goblin's live arm pose at spawn!
+		TestNull(TEXT("Articulated arm gib has NO phantom pelvis physics body"),
+			ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("pelvis"))));
+		TestNull(TEXT("Articulated arm gib has NO phantom head physics body"),
+			ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("head"))));
+		const FBodyInstance* ArmBI = ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("upperarm_r")));
+		TestNotNull(TEXT("Articulated arm gib retains its own upperarm_r physics body"), ArmBI);
+		if (ArmBI)
+		{
+			const float SpawnPoseErrCm = FVector::Dist(PreSeverArmBoneLoc, ArmBI->GetUnrealWorldTransform().GetLocation());
+			TestTrue(FString::Printf(TEXT("Articulated gib upperarm_r physics body spawns pose-matched to live arm (< 1.5 cm, got %.2f cm)"), SpawnPoseErrCm),
+				SpawnPoseErrCm < 1.5f);
+		}
+		const FVector PelvisWorld = Goblin->GetMesh()->GetBoneLocation(FName(TEXT("pelvis")));
+		FHitResult PhantomTraceHit;
+		FCollisionQueryParams PhantomParams(SCENE_QUERY_STAT(AshenGibPhantomCheck), false, Goblin);
+		PhantomParams.AddIgnoredActor(Knight);
+		const bool bHitPhantomGib = World->LineTraceSingleByChannel(
+			PhantomTraceHit, PelvisWorld - FVector(120.f, 0.f, 0.f), PelvisWorld + FVector(120.f, 0.f, 0.f), ECC_Visibility, PhantomParams)
+			&& PhantomTraceHit.GetActor() == ArmGib;
+		TestFalse(TEXT("Visibility trace through Goblin torso never hits severed arm gib"), bHitPhantomGib);
+	}
 	TestTrue(TEXT("Right arm sever added bleed DPS"), Goblin->GetActiveBleedDps() > 0.f);
 
 	AAshenDroppedWeaponPickup* DroppedCleaver = Goblin->GetLastDroppedWeaponPickup();
@@ -4495,16 +4540,22 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 		TestFalse(TEXT("Corpse has no remaining quick-loot currencies after [C]"), LootComp->HasQuickLootCurrencies());
 		TestTrue(TEXT("Non-currency trophies/materials remain on corpse after [C]"), LootComp->HasAnyLoot() && LootComp->GetLootItems().Num() < TotalBefore);
 
-		// 4f. Skyrim Loot Menu [X] -> single click Take + [R] Take All -> [EMPTY] + atomic duplicate-take guard
+		// 4f. Skyrim Loot Menu [X] -> EntryId atomic single click Take + stale EntryId rejection + [R] Take All -> [EMPTY]
 		TestTrue(TEXT("OpenCorpseLootMenu succeeds on defeated Goblin"), Knight->OpenCorpseLootMenu(Goblin));
 		TestTrue(TEXT("Loot menu reports open"), Knight->IsLootMenuOpen());
 		const int32 RemainingBeforeSingle = LootComp->GetLootItems().Num();
-		Knight->ServerTakeCorpseLootItem(Goblin, 0);
-		TestEqual(TEXT("Clicking row 0 atomically takes 1 item"), LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
+		const int32 FirstEntryId = LootComp->GetLootItems()[0].EntryId;
+		TestTrue(TEXT("Loot item has stable positive EntryId"), FirstEntryId > 0);
+		Knight->ServerTakeCorpseLootItem(Goblin, FirstEntryId);
+		TestEqual(TEXT("Clicking row EntryId atomically takes 1 item"), LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
+		// Stale co-op click on the already-taken EntryId must NOT take the shifted next item!
+		Knight->ServerTakeCorpseLootItem(Goblin, FirstEntryId);
+		TestEqual(TEXT("Stale co-op click on already-taken EntryId leaves remaining items untouched"),
+			LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
 		Knight->ServerTakeAllCorpseLoot(Goblin);
 		TestFalse(TEXT("[R] Take All empties corpse ([EMPTY])"), LootComp->HasAnyLoot());
 		FAshenLootItem DupOut;
-		TestFalse(TEXT("Atomic co-op take on empty corpse returns false"), LootComp->TakeItemByIndex(0, DupOut));
+		TestFalse(TEXT("Atomic co-op take on empty corpse returns false"), LootComp->TakeItemByEntryId(FirstEntryId, DupOut));
 		Knight->CloseCorpseLootMenu();
 		TestFalse(TEXT("CloseCorpseLootMenu closes menu cleanly"), Knight->IsLootMenuOpen());
 	}

@@ -4551,6 +4551,10 @@ namespace AshenPIETestInternal
 						PC->SetControlRotation(LookDir.Rotation());
 						Test->TestTrue(TEXT("Live DX12 PIE opened Skyrim corpse loot menu"), Char->OpenCorpseLootMenu(DeadGoblin));
 					}
+					else
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: No defeated Goblin found for Step 9 Skyrim loot menu capture"));
+					}
 				}
 				if (StepTicks == 28)
 				{
