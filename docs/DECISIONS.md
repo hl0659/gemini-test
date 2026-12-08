@@ -117,7 +117,11 @@ One one-handed sword, first person only, so the early gates test melee feel and 
   `tools/expected_render_tests.txt`); `tools/run_pie_verify.ps1` retired in favor of `tools/run_checks.ps1 -Render`;
   Kick STR / enemy poise-breakpoint stat tuning deferred until the stats pass; duel AI uses deterministic
   `FRandomStream` (fixed `1337` in tests; live PIE duelists may use run-time seed when touched).
-- **Goblin asset route:** Meshy (free concept preview first; confirm credits with Hayden before spending).
+- **Goblin asset, lore & A3 animation calls (Hayden, 2026-12-08):**
+  - **Identity & scale:** Floor 1 goblins are **grounded, primarily nocturnal** scavengers (~140–150 cm **Skaven-sized hunched** silhouette, Concept C `docs/concept/concept_goblin_v1.jpg`, *Moria / Dark Messiah / Elden Ring* tone — not cartoon green, not ankle-biter height). Regional folklore goblin variants (e.g., Goblin Redcap Assassins) are reserved for later reused highland floors so biome reuse stays fresh.
+  - **Model route:** Meshy `image_to_3d` (`meshy-7.1` + `2k` + `meshy-7` 2K PBR, unarmed A-pose, 35 credits confirmed; `task_id=01a25741-0360-7683-949a-43e09dc4fea2`) → Blender Cycles PBR bake + canonical UE5-compatible biped rig (so Fab vault retargeting and `Config/Gore/Goblin.json` dismemberment share one bone contract) + separate physical crude weapons on `weapon_r_socket` (rusty cleaver/shiv/hatchet) for in-hand physical drops.
+  - **Animation route:** Curated feral retarget from owned `AshenFabVault` packs (`SoerGame/MonsterAnims` + `SoerGame/SwordCombatAnimations` + `Motifect` crouch/panic/injured) + hunched Skaven posture layer in `ABP_Ashen_Goblin` (skipping Meshy's generic animations; surgical Blender/GEM-X tweaks only if needed after motion-reel review).
+  - **A3 3-branch split:** Branch 1 `a3/goblin-asset-and-anims` (model + rig + crude weapons + feral retarget + `ABP_Ashen_Goblin` + motion reel & Test Room preview for early visual sign-off) → Branch 2 `a3/live-dismemberment-and-drops` (plane-cut gibs/stumps, survivable limb loss, physical in-hand weapon drops, Skyrim-style body looting) → Branch 3 `a3/goblin-pack-ai-and-slice` (~8-goblin nocturnal pack AI, Director tokens, seeded 50/50 morale break, `L_DungeonGym` & `L_CombatTestRoom` encounter → A3.5 playtest).
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 
 ## Animation strategy
