@@ -3773,47 +3773,56 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 	if (BarkTable)
 	{
 		TestTrue(TEXT("DT_AshenSquadBarks uses FAshenSquadBarkRow"), BarkTable->GetRowStruct() == FAshenSquadBarkRow::StaticStruct());
-		bool bHasRush = false, bHasOpen = false, bHasGap = false, bHasAllyFell = false;
+		bool bHasRush = false, bHasOpen = false, bHasGap = false, bHasAllyFell = false, bHasLastSurvivor = false;
 		for (const FName& RowName : BarkTable->GetRowNames())
 		{
 			if (const FAshenSquadBarkRow* Row = BarkTable->FindRow<FAshenSquadBarkRow>(RowName, TEXT("Test"), false))
 			{
 				TestFalse(FString::Printf(TEXT("Bark row '%s' has non-empty text"), *RowName.ToString()), Row->SubtitleText.IsEmpty());
-				bHasRush |= (Row->EventKind == EAshenSquadEventKind::RushedBackliner);
-				bHasOpen |= (Row->EventKind == EAshenSquadEventKind::TargetOpened);
-				bHasGap  |= (Row->EventKind == EAshenSquadEventKind::GapCloser);
-				bHasAllyFell |= (Row->EventKind == EAshenSquadEventKind::AllyFell);
+				bHasRush         |= (Row->EventKind == EAshenSquadEventKind::RushedBackliner);
+				bHasOpen         |= (Row->EventKind == EAshenSquadEventKind::TargetOpened);
+				bHasGap          |= (Row->EventKind == EAshenSquadEventKind::GapCloser);
+				bHasAllyFell     |= (Row->EventKind == EAshenSquadEventKind::AllyFell);
+				bHasLastSurvivor |= (Row->EventKind == EAshenSquadEventKind::LastSurvivor);
 			}
 		}
 		TestTrue(TEXT("DT_AshenSquadBarks covers RushedBackliner"), bHasRush);
 		TestTrue(TEXT("DT_AshenSquadBarks covers TargetOpened"), bHasOpen);
 		TestTrue(TEXT("DT_AshenSquadBarks covers GapCloser"), bHasGap);
 		TestTrue(TEXT("DT_AshenSquadBarks covers AllyFell"), bHasAllyFell);
+		TestTrue(TEXT("DT_AshenSquadBarks covers LastSurvivor panic callouts"), bHasLastSurvivor);
 	}
 
-	// 3. DashAttack gap-closer-only archetype configuration
+	// 3. Differentiated gap-closer configuration: Frontliner owns Thrust lunge (no DashAttack); Skirmisher owns DashAttack (gap-closer only)
 	const UAshenEnemyArchetype* FrontArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FrontlinerPath);
 	const UAshenEnemyArchetype* SkirmArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::SkirmisherPath);
 	TestNotNull(TEXT("Frontliner archetype loaded"), FrontArch);
 	TestNotNull(TEXT("Skirmisher archetype loaded"), SkirmArch);
-	auto VerifyDashGapCloserOnly = [&](const UAshenEnemyArchetype* Arch, const TCHAR* Name)
+	if (FrontArch)
 	{
-		if (!Arch) { return; }
-		bool bHasDashGap = false;
-		bool bHasDashNonGap = false;
-		for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+		bool bFrontHasThrustGap = false, bFrontHasDash = false;
+		for (const FAshenArchetypeAttack& Atk : FrontArch->Attacks)
+		{
+			bFrontHasThrustGap |= (Atk.bIsGapCloser && Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust);
+			bFrontHasDash      |= (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack);
+		}
+		TestTrue(TEXT("Frontliner owns Thrust gap-closer"), bFrontHasThrustGap);
+		TestFalse(TEXT("Frontliner does not duplicate Skirmisher DashAttack"), bFrontHasDash);
+	}
+	if (SkirmArch)
+	{
+		bool bSkirmHasDashGap = false, bSkirmHasDashNonGap = false;
+		for (const FAshenArchetypeAttack& Atk : SkirmArch->Attacks)
 		{
 			if (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack)
 			{
-				if (Atk.bIsGapCloser && Atk.RangeMinCm >= 340.f) { bHasDashGap = true; }
-				else { bHasDashNonGap = true; }
+				if (Atk.bIsGapCloser && Atk.RangeMinCm >= 320.f) { bSkirmHasDashGap = true; }
+				else { bSkirmHasDashNonGap = true; }
 			}
 		}
-		TestTrue(FString::Printf(TEXT("%s has long-range DashAttack gap-closer (>=340cm)"), Name), bHasDashGap);
-		TestFalse(FString::Printf(TEXT("%s never lists DashAttack as a non-gap-closer combo hit"), Name), bHasDashNonGap);
-	};
-	VerifyDashGapCloserOnly(FrontArch, TEXT("Frontliner"));
-	VerifyDashGapCloserOnly(SkirmArch, TEXT("Skirmisher"));
+		TestTrue(TEXT("Skirmisher owns long-range DashAttack gap-closer (>=320cm)"), bSkirmHasDashGap);
+		TestFalse(TEXT("Skirmisher never lists DashAttack as a non-gap-closer combo hit"), bSkirmHasDashNonGap);
+	}
 
 	// 4. World checks: Director bark throttling, HUD subtitle cap, ClientNotifyOffScreenThreat, TestRoom 1v1/1v3 arenas,
 	//    and DashAttack never chosen at close melee range (150cm).
@@ -3859,10 +3868,12 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 	{
 		FAshenSquadConfig Cfg;
 		Director->RegisterSquad(FName(TEXT("BarkTestSquad")), Cfg);
-		FName Row1, Row2;
+		FName Row1, Row2, PanicRow;
 		TestTrue(TEXT("First squad bark allowed"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row1));
 		TestTrue(FString::Printf(TEXT("Ranged role matched Ranged bark row (got '%s')"), *Row1.ToString()), Row1.ToString().StartsWith(TEXT("Rush_Mage_")));
 		TestFalse(TEXT("Immediate duplicate squad bark throttled by cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row2));
+		TestTrue(TEXT("Urgent LastSurvivor panic bark bypasses normal cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::LastSurvivor, AshenGameplayTags::AI_Role_Frontliner, PanicRow, /*bBypassCooldown=*/true));
+		TestTrue(FString::Printf(TEXT("Frontliner matched Panic_Front_* bark row (got '%s')"), *PanicRow.ToString()), PanicRow.ToString().StartsWith(TEXT("Panic_Front_")));
 	}
 
 	// 4d. TestRoom 1v1 Duel & 1v3 RPG Party live arena spawn/reset lifecycle
@@ -3927,8 +3938,8 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		TestTrue(TEXT("Close-range Frontliner executes melee attacks"), bSawAnyMelee);
 		TestFalse(TEXT("Frontliner never uses DashAttack at close melee range (150cm)"), bSawDashInCloseRange);
 
-		// 4f. Long-range gap-closer (570cm): Frontliner with GapCloserWeight=1.0 fires DashAttack; raw stop (570-195=375cm) hits the 360cm warp clamp
-		UAshenEnemyArchetype* DashArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_LongRangeDash"));
+		// 4f. Long-range gap-closer (540cm): Skirmisher with GapCloserWeight=1.0 fires DashAttack and hits exact 360cm warp clamp against far target
+		UAshenEnemyArchetype* DashArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::SkirmisherPath, TEXT("Test_LongRangeDash"));
 		TestNotNull(TEXT("Long-range Dash test archetype cloned"), DashArch);
 		if (DashArch)
 		{
@@ -3939,9 +3950,9 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 			Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			Knight->GetCharacterMovement()->StopMovementImmediately();
 			Knight->GetCombatComponent()->ResetCombatState();
-			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 570cm (inside 340..580cm DashAttack band, > 195+360cm so warp clamp engages)
+			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 540cm (inside 320..560cm Skirmisher DashAttack band)
 			Duelist->ApplyArchetype(DashArch, 0);
-			Duelist->SetActorLocation(FVector(570.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Duelist->SetActorLocation(FVector(540.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			Duelist->SetActorRotation(FRotator(0.f, 180.f, 0.f));
 			Duelist->GetCharacterMovement()->StopMovementImmediately();
 			Duelist->GetCombatComponent()->ResetCombatState();
