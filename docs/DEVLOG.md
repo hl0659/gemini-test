@@ -6,30 +6,30 @@
 
 ## 2026-12-08 — Gemini — Remove Legacy Dismemberment & Fix Bogus Push/Heavy Sparks   (branch: a16/remove-legacy-dismemberment, commits: 0a3c812..HEAD)
 
-Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render + repo checks passed; Blood & Sasuke Push Hayden-approved)
+Status: Hayden-approved (live PIE sign-off 2026-12-08: Push/Heavy sparks fixed, +35% CameraFeel good, Sasuke Push good, clean full-body ragdoll death confirmed; A1.5 closed, ready for A2)
 
 Changed:
 - `Source/AshenCombat/{Public,Private}/AshenEnemyCharacter.{h,cpp}`, `Content/Art/Meshes/Dismemberment/` (deleted 6 static chunk `.uasset`s): deleted legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, phantom `SM_Enemy_SeveredHelm_01`, `SeveredHelmMesh`/`SeveredArmRMesh`/`SpawnedDebrisActors`/`LastSeveredBone`, hardcoded `UnHideBoneByName` list); replaced with clean full-body `TriggerLethalRagdoll` until real A3 dismemberment & in-hand physical drops land.
 - `Source/AshenCombat/Private/{AshenCombatComponent,AshenCombatVFXSubsystem}.cpp`: fixed unblocking Push/Kick hits from passing `bIsGuardBreak=true` (stopped golden guard-break spark showers when pushing unblocking enemies from any angle) and restricted `VFX_SparksMetal` strictly to `HitArmor` (no metal sparks on heavy hits against unarmored flesh).
-- Flagged Rule-5 test commit: replaced `AshenCombat.Dismemberment.BodyTermAndRespawn` with `AshenCombat.Death.RagdollAndRespawn` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (28), and positioned `CombatTestRoomShowcase` Step 5 (`06_TestRoom_SasukePushShove.png`) clear of Station B's sparring ring (`StrikeDummy + (-220, 0, 0)`) so Step 4's parry sparks don't contaminate shot 06.
-- `docs/{DECISIONS,ROADMAP,DEVLOG}.md`: recorded Sasuke Push **Hayden-approved**, non-lethal live dismemberment + separable Meshy limbs + bloody stumps/pools, in-hand-only physical drops + Skyrim-style body looting, legacy dismemberment deletion, and Option A build order (A2 Enemy AI/3P Fab anims next → A3 Goblin slice + real Dismemberment/Drops).
+- Flagged Rule-5 test commit (`547267c`): replaced `AshenCombat.Dismemberment.BodyTermAndRespawn` with `AshenCombat.Death.RagdollAndRespawn` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (28), and positioned `CombatTestRoomShowcase` Step 5 (`06_TestRoom_SasukePushShove.png`) clear of Station B's sparring ring (`StrikeDummy + (-220, 0, 0)`) so Step 4's parry sparks don't contaminate shot 06.
+- `docs/{DECISIONS,ROADMAP,DEVLOG}.md`: recorded Hayden live-PIE sign-off (**A1.5** closed), non-lethal live dismemberment + separable Meshy limbs + bloody stumps/pools, in-hand-only physical drops + Skyrim-style body looting, legacy dismemberment deletion, and Option A build order (**A2** Enemy AI/3P Fab anims active next → **A3** Goblin slice + real Dismemberment/Drops).
 
 Checked (command → result):
 - `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=84.8, Moved=129.0cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`; after the Step 5 camera-position tweak in `AshenWorldTests.cpp`, `.\tools\run_checks.ps1 -Render` → `[BUILD] PASS`, `PIE telemetry OK (FPS=84.9, Moved=128.3cm, Mutable=True)` & `PASS (6/6 render tests succeeded, 0 automation warnings/errors)`.
 - `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 693 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
-- Visually checked `Saved/QA/CombatTestRoom/06_TestRoom_SasukePushShove.png` (clean knuckle-facing Sasuke open-palm push, zero sparks; faint fading `STEEL CLASH!` HUD banner is leftover UI fade from Step 4's clash 4 ticks earlier).
+- Hayden live PIE sign-off in `/Game/Maps/L_CombatTestRoom` (sparks fixed, `+35%` CameraFeel good, Sasuke Push good, clean full-body death).
 
 Not checked:
-- Live interactive PIE check of unblocking Push/Kick & Heavy flesh hits (zero bogus sparks) and full-body ragdoll kills on Strike Dummy; Claude cold review on `a16/remove-legacy-dismemberment`.
+- Claude cold review on `a16/remove-legacy-dismemberment` and explicit merge of the `a16/*` chain into `main`.
 
 Known problems / still broken:
-- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass.
+- Enemy full-body death ragdoll falls stiff ("rigor mortis", Hayden PIE 2026-12-08 — physics-asset joint/damping tuning parked in Polish list, not urgent); enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass.
 
 Needs from Hayden:
-- Rule-5 sign-off on the flagged test commit (replacing `BodyTermAndRespawn` with `RagdollAndRespawn`) and go-ahead to begin **A2** (Enemy 3P Fab anims + StateTree AI + Combat Director).
+- Explicit Rule-5 sign-off on `547267c` (and whether to merge `a16/remove-legacy-dismemberment` into `main` or branch A2 directly from it) at the start of the next chat.
 
 Next step:
-- Start **A2** (retarget AniBearlee/SoerGame 3P combat clips onto enemy rig + StateTree & Combat Director wiring).
+- Start **A2** in a fresh chat: retarget AniBearlee/SoerGame 3P combat clips onto the enemy rig + minimal AnimBP montage slot/Motion Warping + StateTree AI + `UAshenCombatDirectorSubsystem` wiring.
 
 ---
 

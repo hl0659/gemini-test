@@ -77,7 +77,7 @@ slice (A3.5).
       "way too easy"); hit traces return the real bone
       (capsule currently eats the hit → `BoneName == None`). *(Current `UAshenAnimInstance` has no montages/notifies/root
       motion, so montage work and per-clip timestamp timing wait for A2.)*
-- [ ] **A1.5 — First-person combat set + base warrior kit:** a 1P set authored for the camera (VT2 clarity; replaces
+- [x] **A1.5 — First-person combat set + base warrior kit:** *(Hayden-approved 2026-12-08 in live PIE on `a16/remove-legacy-dismemberment`: "Sparks are fixed! The +35% feels pretty good, sasuke push is good... this is the best it has ever looked"; ready to begin **A2**)* a 1P set authored for the camera (VT2 clarity; replaces
       the hip-level Mixamo clips + IK in first person): guard idle, light combo, heavy, block, push, kick. Both agents
       try different authoring avenues, render footage, and visually critique motion quality before presenting to Hayden
       in PIE (`docs/DECISIONS.md` "Animation strategy"). Mocap stays for third person (enemy knights, player 3P).
@@ -117,10 +117,10 @@ slice (A3.5).
       fixed `HitArmor` clang-on-flesh with target armor checks + dual-layered meaty `HitFlesh`/`HitFleshHeavy` + ear-safe
       `90 ms` `PropShatter` throttle; upgraded floor blood decals to 60 s damage-scaled multi-splat clusters (wall-only
       `MI_Blood_Trail`, lethal-only pools — **Blood & Sasuke Push Hayden-approved 2026-12-08**). Branch 6
-      (`a16/remove-legacy-dismemberment`, Checked 2026-12-08): deleted legacy static-chunk dismemberment (`Content/Art/Meshes/Dismemberment/*`,
+      (`a16/remove-legacy-dismemberment`, **Hayden-approved 2026-12-08**): deleted legacy static-chunk dismemberment (`Content/Art/Meshes/Dismemberment/*`,
       `SpawnSeveredPhysicsChunk`, phantom-helm bone hiding) leaving clean full-body ragdoll on death; fixed unblocking Push/Kick
-      and heavy flesh hits from spawning bogus guard-break/metal sparks. Next (Hayden Option A): **A2 Enemy 3P Fab Anims + StateTree AI + Combat Director**, then **A3 Goblin slice + real live Dismemberment + in-hand physical drops / Skyrim-style body looting**.
-- [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
+      and heavy flesh hits from spawning bogus guard-break/metal sparks. Next active task (Hayden Option A): **A2 — AI architecture rebuild (Enemy 3P Fab Anims + StateTree AI + Combat Director)**, then **A3 Goblin slice + real live Dismemberment + in-hand physical drops / Skyrim-style body looting**.
+- [ ] **A2 — AI architecture rebuild (ACTIVE)** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.
       *Foundation merged 2026-12-07 (unwired):* `docs/research/RPG_PARTY_AI_DESIGN.md`, `UAshenCombatDirectorSubsystem`,
@@ -152,7 +152,9 @@ slice (A3.5).
 ## Polish list (not scheduled)
 - Gear mm-fit items from DEVLOG Session 31 (shield rear handle, crossguard seam/UVs, belt/scabbard, cuff flare),
   replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`),
-  `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07).
+  `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07),
+  enemy ragdoll physics-asset joint/damping tuning (Hayden PIE 2026-12-08: falls stiff / "rigor mortis", low priority),
+  and optional pre-final 1P `CameraFeel` + SFX mix fine-tuning.
 
 ## Open questions for Hayden
 - None blocking Milestone A right now (flag commits `5d97419`/`07c20f4`, Battle Surge tuning, and A1.5 render-and-critique workflow approved 2026-12-06).
