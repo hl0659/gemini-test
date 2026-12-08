@@ -4,28 +4,28 @@
 
 ---
 
-## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, DashAttack, 1P/3P Idle & Live TestRoom Arenas   (branch: a2/squad-barks-testroom, commits: 8d234d1..HEAD)
+## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, Flanking, Athletic 3P Loco & Live TestRoom Arenas   (branch: a2/squad-barks-testroom, commits: 8d234d1..HEAD)
 
-Status: Checked (built, assets rebuilt, 30/30 logic + 6/6 render PASS, Claude cold review 0 Blockers; awaiting Hayden combined A2 PIE sign-off)
+Status: Checked (built, assets rebuilt, 30/30 logic + 6/6 render PASS, Claude cold review 0 Blockers + Hayden PIE #1 fixes applied; awaiting Hayden live PIE sign-off)
 
 Changed:
-- `WeaponDataAsset`, `AshenGameplayTags`, `AshenCombatComponent`, `AshenEnemyCharacter`, `AshenEnemyStateTree`, `AshenEnemyAIBuilder`: `EAshenAttackVector::DashAttack` (`340..580 cm` gap-closer only, `IdealStop=195`, `MaxWarp=360`) + `/Game/Data/AI/DT_AshenSquadBarks` (10 rows, server-throttled `FName`-only multicast → `AAshenHUD` subtitles).
-- `AshenCharacter`, `AshenHUD`, `AshenEnemyAnimBuilder`: targeted-player `ClientNotifyOffScreenThreat` (VT2 directional edge dimming + quiet `0.24` cue); local-1P upright idle (`IsLocalFirstPersonViewer()` keeps co-op 3P armed idle); `BS_Enemy3P_CombatLocomotion` idle → 1H sword-only `A_John_Combat_Idle_01`.
+- `WeaponDataAsset`, `AshenGameplayTags`, `AshenCombatComponent`, `AshenEnemyCharacter`, `AshenEnemyStateTree`, `AshenCombatDirectorSubsystem`, `AshenEnemyAIBuilder`: differentiated gap-closers (`Frontliner`=`Thrust` `195..330 cm`, `Skirmisher`=`DashAttack` `320..560 cm` off-center flank gated) with per-agent (`4.5–5.0 s`) + squad (`2.8 s`) cooldowns; wide `±115°/±145°` flank slots (`AnchorFollow=45°/s`), curved Skirmisher orbital flanking arc (`395 cm/s`), variable Frontliner approach curves; living-ally-aware `DT_AshenSquadBarks` (15 rows incl. `LastSurvivor` panic & urgent `AllyFell` reactions).
+- `AshenCharacter`, `AshenHUD`, `AshenEnemyAnimBuilder`: targeted-player `ClientNotifyOffScreenThreat` (VT2 directional edge dimming + quiet `0.24` cue); local-1P upright idle + `LookDownEyeOffsetCm=(22,0,10)` clearing hollow collar; `BS_Enemy3P_CombatLocomotion` switched off AniBearlee shield-walk onto athletic 8-dir `A_John_Neutral_{Walk,Run}_Loop_*` legs + `spine_02` `A_John_Combat_Idle_01` sword-ready layer.
 - `AshenTestRoomGameMode`, `tools/ue5_build_combat_test_room.py`, `L_CombatTestRoom.umap`: fail-closed BSP `NavMeshBoundsVolume` (`4/4` verified points, `ppv=1 nav_vol=1`), `spar_swing_interval_seconds=1.0`, Station D (1v1) & Station E (1v3 RPG Party) + per-player `[X]`/`[V]`/`[N]`/`[G]` controls.
-- `[RULE-5 REVIEW]` (`c65fa71`, `102bcdd` + clamp fix): added `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` (`expected_tests.txt`=30; verifies `570 cm` `DashAttack` hitting `360 cm` warp clamp, Ranged bark match, VT2 classifier, TestRoom 1v1/1v3) & `DashAttack` montage check.
+- `[RULE-5 REVIEW]` (`c65fa71`, `102bcdd`, `b70d4d6`, PIE-fix test commit): `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` (`expected_tests.txt`=30; covers differentiated Frontliner/Skirmisher gap-closers, `360 cm` warp clamp, `LastSurvivor` panic bypass, VT2 classifier, TestRoom 1v1/1v3) & `DashAttack` montage check.
 
 Checked (command → result):
-- `ue5_build_enemy_ai_assets.py` / `ue5_build_enemy_3p_anim_assets.py` / `ue5_build_combat_test_room.py` → `AI_BUILD_EXIT=0` (`barks=1`), `ANIM_BUILD_EXIT=0` (`ABP status=3`), `TESTROOM_BUILD_EXIT=0` (`NAVMESH_BUILD_OK verified_points=4/4`, `ppv=1 nav_vol=1`).
-- `.\tools\run_checks.ps1 -All` & `check_repo.py` → `[BUILD] PASS`, `30/30 logic` & `6/6 render` PASS (`0` warnings/errors), `0 problems`, `9/9` selftest caught.
+- `ue5_build_enemy_ai_assets.py` / `ue5_build_enemy_3p_anim_assets.py` / `ue5_build_combat_test_room.py` → `AI_BUILD_EXIT=0` (`DT_AshenSquadBarks rows=15`), `ANIM_BUILD_EXIT=0` (`samples=23`, `ABP status=3`), `TESTROOM_BUILD_EXIT=0` (`NAVMESH_BUILD_OK verified_points=4/4`, `ppv=1 nav_vol=1`).
+- `.\tools\run_checks.ps1 -All` & `check_repo.py` → `[BUILD] PASS`, `30/30 logic` & `6/6 render` (`FPS=80.5`, `0` warnings/errors), `0 problems`, `9/9` selftest caught.
 
 Not checked:
-- Live PIE feel (Station D/E arenas, `DashAttack` crouch blend-in, VT2 vignette tuning, bark readability, NPC `A_John_Combat_Idle_01` stance); multi-client `NM_Client` RPCs.
+- Live PIE check of updated look-down collar clearance, athletic 3P locomotion blend, Skirmisher wide flanking orbit, differentiated gap-closers, and `LastSurvivor` panic callouts; multi-client `NM_Client` RPCs.
 
 Known problems / still broken:
-- `A_Enemy3P_DashAttack` starts crouched (judge in PIE); Test Room `[V]`/`[N]`/`[X]`/`[G]` & `GetAuthGameMode` HUD prompt are host/solo-only (tracked in `ROADMAP.md`).
+- `A_Enemy3P_DashAttack` starts crouched (judge on flanking Skirmisher in PIE); Test Room `[V]`/`[N]`/`[X]`/`[G]` & `GetAuthGameMode` HUD prompt are host/solo-only (tracked in `ROADMAP.md`).
 
 Needs from Hayden:
-- Combined live PIE sign-off on A2 Branches 2 + 3 in `L_CombatTestRoom` + Rule-5 sign-off on `079b8cd`, `1cf138f`, `c65fa71`, `102bcdd`, and the `570 cm` clamp test commit.
+- Combined live PIE sign-off on A2 Branches 2 + 3 in `L_CombatTestRoom` + Rule-5 sign-off on the flagged test commits.
 
 Next step:
 - Hayden live PIE playtest in `L_CombatTestRoom`, then merge `a2/statetree-brain` + `a2/squad-barks-testroom` to `main` to close A2.
