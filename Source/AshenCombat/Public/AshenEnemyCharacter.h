@@ -74,6 +74,9 @@ public:
 	/** True when currently in a lethal ragdoll / defeated state. */
 	bool IsDefeated() const { return bIsDefeated; }
 
+	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of Gauntlet/AI loops). */
+	virtual bool IsTrainingDummy() const { return false; }
+
 	/** Live knockdown ragdoll & get-up recovery state queries. */
 	bool IsKnockedDown() const { return KnockdownState != EAshenKnockdownState::Standing; }
 	bool IsRagdolling() const { return KnockdownState == EAshenKnockdownState::Ragdolling; }
