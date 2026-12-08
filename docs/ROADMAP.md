@@ -156,6 +156,7 @@ slice (A3.5).
   replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`),
   `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07),
   enemy ragdoll physics-asset joint/damping tuning (Hayden PIE 2026-12-08: falls stiff / "rigor mortis", low priority),
+  Test Room co-op client RPC + replicated arena HUD status (replace host-only `GetAuthGameMode` HUD prompt when multi-client Test Room is needed),
   and optional pre-final 1P `CameraFeel` + SFX mix fine-tuning.
 
 ## Open questions for Hayden

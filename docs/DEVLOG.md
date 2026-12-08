@@ -4,37 +4,34 @@
 
 ---
 
-## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, DashAttack, 1P/3P Idle Cleanup & Live TestRoom 1v1/1v3 Arenas   (branch: a2/squad-barks-testroom, commits: 8d234d1..c65fa71)
+## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, DashAttack, 1P/3P Idle & Live TestRoom Arenas   (branch: a2/squad-barks-testroom, commits: 8d234d1..HEAD)
 
-Status: Checked (built, rebuilt assets, 30/30 logic + 6/6 render PASS; awaiting Claude cold review + Hayden combined A2 live PIE sign-off)
+Status: Checked (built, rebuilt assets, 30/30 logic + 6/6 render PASS, Claude cold review resolved; awaiting Hayden combined A2 PIE sign-off)
 
 Changed:
-- `WeaponDataAsset.{h,cpp}`, `AshenGameplayTags.{h,cpp}`, `AshenCombatComponent.cpp`, `AshenEnemyCharacter.cpp`, `AshenEnemyStateTree.cpp`, `AshenEnemyAIBuilder.cpp`, `Content/Data/AI/DA_Archetype_{Frontliner,Skirmisher}.uasset`: added `EAshenAttackVector::DashAttack` + `Combat.Attack.DashAttack` (`AM_Enemy3P_DashAttack`, `IdealStopDistCm=195`, `MaxTotalWarpCm=360`) strictly as a long-range gap-closer (`340..580 cm`, never in combos/feints) alongside medium-range `Thrust` (`195..340 cm`).
-- `AshenCombatDirectorSubsystem.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenEnemyStateTree.cpp`, `AshenEnemyAIBuilder.{h,cpp}`, `Content/Data/AI/DT_AshenSquadBarks.uasset`, `AshenHUD.{h,cpp}`: added `/Game/Data/AI/DT_AshenSquadBarks` (10 rows), server-side per-squad cooldown throttle (`TrySelectSquadBarkRow`), `FName`-only `MulticastPlaySquadBark`, and bottom-center HUD subtitle stack (cap 3).
-- `AshenCharacter.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenEnemyStateTree.cpp`: replaced `MulticastPlayOffScreenTell` with targeted-player-only `ClientNotifyOffScreenThreat` (VT2-style directional screen-edge darkening vignette + quiet `0.24` positional cue for both melee and Fireball off-screen attacks).
-- `AshenCharacter.cpp`, `AshenEnemyAnimBuilder.cpp`, `Content/Art/Animations/Enemy3P/*`: removed crouched 3P combat idle & 3P idle fidget from local 1P viewer (`IsLocalFirstPersonViewer()` keeps upright `A_John_Neutral_Stand_Idle_Loop` while co-op peers keep armed 3P idle; Rule-6 error log on missing `Anim1P_GuardIdle`); switched all 5 speed-0 samples in `BS_Enemy3P_CombatLocomotion` to 1H sword-only `A_John_Combat_Idle_01`.
-- `AshenTestRoomGameMode.{h,cpp}`, `tools/ue5_build_combat_test_room.py`, `Content/Maps/L_CombatTestRoom.umap`: added full-hall `NavMeshBoundsVolume` (dynamic NavMesh), `spar_swing_interval_seconds=1.0`, Station D (1v1 Duel) & Station E (1v3 RPG Party: Frontliner + Skirmisher + Fireball Mage) pads + `[V]`/`[N]`/`[X]`/`[G]` arena lifecycle + HUD prompts (still 0 non-dummy enemies on BeginPlay).
-- `[RULE-5 REVIEW]` (`c65fa71`): added `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` in `AshenCombatTests.cpp` & `tools/expected_tests.txt` (30) and included `EAshenAttackVector::DashAttack` in `MontageNotifiesWarpAndReplication`.
+- `WeaponDataAsset.{h,cpp}`, `AshenGameplayTags.{h,cpp}`, `AshenCombatComponent.cpp`, `AshenEnemyCharacter.cpp`, `AshenEnemyStateTree.cpp`, `AshenEnemyAIBuilder.{h,cpp}`: added `EAshenAttackVector::DashAttack` (`AM_Enemy3P_DashAttack`, `340..580 cm` gap-closer only, `IdealStopDist=195`, `MaxWarp=360`) + `/Game/Data/AI/DT_AshenSquadBarks` (10 rows) with server-throttled `FName`-only multicast to `AAshenHUD` subtitles.
+- `AshenCharacter.{h,cpp}`, `AshenHUD.{h,cpp}`: targeted-player `ClientNotifyOffScreenThreat` (VT2 directional screen-edge dimming + quiet `0.24` cue for melee & Fireball); local-1P upright idle cleanup (`IsLocalFirstPersonViewer()` keeps co-op 3P armed idle; Rule-6 log on missing `Anim1P_GuardIdle`).
+- `AshenEnemyAnimBuilder.cpp`, `Content/Art/Animations/Enemy3P/*`: switched all 5 speed-0 `BS_Enemy3P_CombatLocomotion` idle samples to 1H sword-only `A_John_Combat_Idle_01`.
+- `AshenTestRoomGameMode.{h,cpp}`, `tools/ue5_build_combat_test_room.py`, `Content/Maps/L_CombatTestRoom.umap`: fail-closed BSP `NavMeshBoundsVolume` (`4/4` verified walkable points, `ppv=1 nav_vol=1`), `spar_swing_interval_seconds=1.0`, Station D (1v1 Duel) & Station E (1v3 RPG Party: Frontliner + Skirmisher + Fireball Mage) pads + per-player `[X]`/`[V]`/`[N]`/`[G]` triggers.
+- `[RULE-5 REVIEW]` (`c65fa71`, review fix): added `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` (`tools/expected_tests.txt` = 30; covers long-range `450 cm` `DashAttack` + `360 cm` warp clamp, role-matched bark throttle, VT2 classifier, TestRoom 1v1/1v3 lifecycle) & `DashAttack` montage check.
 
 Checked (command → result):
-- `tools/ue5_build_enemy_ai_assets.py` → `AI_BUILD_EXIT=0`, `ENEMY_AI_BUILD ALL_OK (archetypes=1 statetree=1 barks=1)` (`DT_AshenSquadBarks rows=10`).
-- `tools/ue5_build_enemy_3p_anim_assets.py` → `ANIM_BUILD_EXIT=0`, `ENEMY_ANIM_BS_OK samples=23`, `ENEMY_ANIM_ABP_OK class=ABP_Ashen_Enemy3P_C status=3`.
-- `tools/ue5_build_combat_test_room.py` → `TESTROOM_BUILD_EXIT=0`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (30/30 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=75.1, Moved=156.6cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 692 game-path refs, 33 catalog refs, 87 python files, 36 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+- `tools/ue5_build_enemy_ai_assets.py` & `ue5_build_enemy_3p_anim_assets.py` → `AI_BUILD_EXIT=0` (`archetypes=1 statetree=1 barks=1`), `ANIM_BUILD_EXIT=0` (`samples=23`, `ABP status=3`).
+- `tools/ue5_build_combat_test_room.py` → `TESTROOM_BUILD_EXIT=0`, `NAVMESH_BUILD_OK bounds=X=2350.000 Y=2350.000 Z=500.000 verified_points=4/4`, `ppv=1 nav_vol=1`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (30/30 logic, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=75.6, Moved=149.2cm, Mutable=True)` & `PASS (6/6 render, 0 warnings/errors)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `OK - 692 game-path refs, 36 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
 
 Not checked:
-- Live interactive PIE feel of Station D (1v1), Station E (1v3 RPG Party on real NavMesh), `DashAttack` long-range lunge blend-in, VT2 directional screen-edge vignette brightness/width, squad bark subtitle readability, and `A_John_Combat_Idle_01` NPC sword stance; real multi-client `NM_Client` co-op RPC execution; Claude cold review (pending next).
+- Live interactive PIE feel of Station D/E arenas, `DashAttack` crouch blend-in, VT2 edge vignette tuning, bark subtitles, `A_John_Combat_Idle_01` NPC stance; multi-client `NM_Client` co-op RPCs.
 
 Known problems / still broken:
-- `A_Enemy3P_DashAttack` starts from a crouched sprint pose (may show a brief blend-in transition from upright idle — judge in live PIE).
-- Test Room `[V]`/`[N]`/`[X]`/`[G]` arena triggers currently fire locally via `OnDungeonInputAction` (fine for solo/listen-server PIE; remote co-op clients would need server RPCs if Test Room is ever used in networked multi-client sessions).
+- `A_Enemy3P_DashAttack` starts crouched (judge blend-in in live PIE); Test Room `[V]`/`[N]`/`[X]`/`[G]` input & `GetAuthGameMode` HUD prompt are host/solo-only (co-op client RPC/replicated state tracked for co-op pass).
 
 Needs from Hayden:
-- Combined live PIE sign-off on A2 Branches 2 + 3 in `/Game/Maps/L_CombatTestRoom` (1v1 & 1v3 live arenas) + Rule-5 sign-off on `079b8cd`, `1cf138f`, and `c65fa71`.
+- Combined live PIE sign-off on A2 Branches 2 + 3 in `L_CombatTestRoom` + Rule-5 sign-off on `079b8cd`, `1cf138f`, `c65fa71`, and the Branch 3 test-coverage commit.
 
 Next step:
-- Peer Claude cold review of `a2/squad-barks-testroom`, then Hayden live PIE playtest in `L_CombatTestRoom` and merge of Branches 2 + 3 into `main` to close A2.
+- Hayden live PIE playtest in `L_CombatTestRoom`, then merge `a2/statetree-brain` + `a2/squad-barks-testroom` to `main` to close A2.
 
 ---
 
