@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-07 — Gemini — Voice-controlled GEM-X GPU webcam studio & 1P/3P evaluation   (branch: tools/gemx-webcam-studio, commits: 12a20cf..HEAD)
+
+Status: Checked (CUDA YOLOX 36.1 FPS + voice listener + headless 3.5 s end-to-end GPU GEM-X & Blender retarget + file-backed Popen + stick math + Tk GUI smoke + `check_repo.py` passed; Hayden tested live and confirmed GEM-X webcam works for **3P** [Kick/enemies/3P body], not 1P sword swings)
+
+Changed:
+- `tools/motion/webcam_studio.py`, `tools/run_webcam_studio.ps1`, `tools/motion/voice_listener.ps1`: built interactive Tkinter webcam studio with offline Windows `System.Speech` voice control (`Action`/`Cut`/`Cancel`/`Keep`/`1P`/`3P`/`Split`/`Overlay`), warm CUDA GEM-X + `onnxruntime-gpu` (`tools/local_ai/.venv`), mid-solve/preview disk-deleting Trash/Cancel, frame trim/cut FBX exporter, and Move Tag + Notes metadata catalog (`kept/takes_index.json`).
+- `tools/motion/stick_tracker.py`, `tools/blender/retarget_soma_to_john.py`: added colored-tip 2D HSV → 3D ray-sphere stick tracking, 70% hips + 30% shoulders heading calibration, and fast Blender Workbench 1P (`Arms1P`-clipped) + 3/4 side-by-side preview renderer + UE 5.9 slot-safe FBX export (`SK_Ashen_MetaHuman` + locked approved finger grips).
+- `docs/DECISIONS.md`, `docs/DEVLOG.md`: recorded Hayden's 2026-12-07 call — single-camera GEM-X webcam mocap is for **3P** (Kick, enemies, Rival Knights), not 1P sword swings.
+
+Checked (command → result):
+- CUDA YOLOX 100-frame benchmark (`onnxruntime-gpu` + PyTorch `cudnn64_9.dll`) → `100 frames YOLOX CUDA: 2.77s (36.1 FPS)`.
+- `.\tools\run_webcam_studio.ps1 -Video ...\selftest_3p5s.mp4` → exit 0 (`46.03s` total: `gemx_gpu=19.65s`, `npz_overlay=2.39s`, `blender_retarget_render=20.33s` on re-run); `PIPE_FIX_CHECK rc=0 elapsed=23.46s log_bytes=31912`.
+- Synthetic 3D stick ray-sphere test → `[STICK_MATH_TEST] OK pixel_err=0.26px ang_err=0.139 deg conf=0.91`; `retarget_soma_to_john.py` stick pass → `stick_tracked_pct=100.0`.
+- `python tools/motion/webcam_studio.py --smoke-gui --no-voice` → `[STUDIO_GUI_SMOKE] OK (3 frames displayed at 1163x654, bar_h=44, trim_h=42)`; `voice_listener.ps1` → `VOICE_READY:MS-1033-80-DESK`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK (80 python files, 0 problems)`, `9/9` planted violations caught.
+
+Not checked:
+- Importing any studio-exported `.fbx` into UE 5.9 PIE (`ue5_import_1p_anims.py` / `L_DungeonGym`) or running `run_checks.ps1` (no C++ or UE `.uasset` files changed).
+
+Known problems / still broken:
+- Single-camera GEM-X depth foreshortening and 1P eye-cone framing make raw webcam capture unsuitable for 1P sword swings (Hayden decision: use Fab 1P pack for `Arms1P`, keep studio for 3P Kick/enemies).
+
+Needs from Hayden:
+- Nothing for this branch (decide in next chat whether to merge `tools/gemx-webcam-studio` and which Fab 1P sword pack to retarget onto `a16/split-rig`).
+
+Next step:
+- In next chat: Hayden PIE sign-off on `a16/split-rig`, pick/retarget dedicated 1P sword pack onto `Arms1P`, and optionally import Hayden's GEM-X 3P Kick (`IMG_0710` `K04`) onto John's 3P legs.
+
+---
+
 ## 2026-12-07 — Gemini — Split-Rig 1P camera arms, runtime IK removal & phase-locked clip sweep   (branch: a16/split-rig, commits: 87cbffa..HEAD)
 
 Status: Checked (build + 26/26 logic + 5/5 real DX12 PIE render + 5s PIE MP4 + SwingPath export + repo checks passed; Claude cold review B1/S1/S3-S6/N1-N5 addressed; visual sign-off needs Hayden-approved in live PIE)
@@ -64,32 +94,3 @@ Needs from Hayden:
 
 Next step:
 - Start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
-
----
-
-## 2026-12-07 — Gemini — A1.5 T1/T2 1P SwingPath (L1) + Active-aligned flat-sole Kick & 7.5° dip   (branch: a15/1p-motion-pass, commits: a8e0d94..HEAD)
-
-Status: Checked (Blender FK Kick + UE 5.9 import + build + 26/26 logic + 4/4 real DX12 PIE render + 5s PIE MP4 + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
-
-Changed:
-- `WeaponDataAsset.{h,cpp}`, `AshenAnimInstance.{h,cpp}`, `AshenCharacter.{h,cpp}`: implemented T1 `FAshen1PSwingPath` (centripetal Catmull-Rom + shortest-arc Slerp on continuous `[0..3]` timeline) on `L1`, driving local-viewer right-arm IK directly (`bDirectWeights`, path-only `0.96` reach clamp, `LeftPosWeight=0` so underlying `A_John_1P_LightSlash_L1` keeps torso coil + off-hand brace/clear) with `0.10 s` smooth interrupt fade-out; added `AddTickPrerequisiteComponent(CombatComponent)` so visible 1P sword and Active sweep evaluate on the exact same tick (fixed `86.72° → 4.39°` live lag); moved hardcoded `0.30f` heavy hold to `FAshenComboNode::HeavyApexHoldSeconds`; added local-viewer-only `-7.5°` Kick camera pitch dip in `CalcCamera` (`SmoothedKickCameraPitchDipDeg`).
-- `AshenCombatComponent.{h,cpp}`: implemented T2 server-safe unified sweep (`ComputeActiveSweepSegmentWorld`) sampling `ActiveNode->SwingPath` from deterministic `FirstPersonCameraBaseWorldLocation` (per-weapon extended `ReachCm` kept, `165 cm` on arming sword `L1`, Hayden 2026-12-07).
-- `tools/blender/author_1p_winner.py`, `render_1p_anim_review.py`, `A_John_1P_Kick.uasset`: kept `GuardIdle` byte-identical; aligned FK Kick push to Active `f06→f09` (`foot_f09_z=1.317 m`, `push_bend=12.0°`, `hold_drift=0.0025 m`) and countered upward shin tilt (`foot_dorsi_deg=-16°`; flat-sole appearance is visual-only for Hayden in PIE).
-- Flagged Rule-5 commits (`742f871`, `be199a9`, `4110da3`, + Hayden-approved PIE gate commit): registered `AshenPIE.A15CombatMotionCapture` & `AshenCombat.Combat.SwingPathAndUnifiedSweep`; added `PlayerCameraManager` `-7.5°` 1P dip / `0°` external-target asserts + Hayden-approved live PIE `hand_r` tracking (`<= 5.0 cm`) and live rendered `weapon_r_socket` blade-tip vs T2 sweep ray alignment (`<= 6.0°`) checks.
-
-Checked (command → result):
-- `author_1p_winner.py` + `ue5_import_1p_anims.py` → exit 0 (`errors: []`, `worst_finger_3d_rot_err_deg: 0.0` on all 3 clips; Kick `foot_f09_z=1.317 m`, `ball_dipped_ndc_y=-0.463`).
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS` (incl. `SwingPathAndUnifiedSweep`), Render `4/4 PASS` (`FPS=87.9, Moved=121.5cm, Mutable=True`; `A15_PIE_CAPTURE`: `l1_active=12 kick_active=29 l1_path_samples=6 l1_path_max_err_cm=3.30 l1_live_sweep_align_max_deg=4.39`); `a15_1p_combat_pie.mp4` (`1,231,086 bytes`) & `a15_review_contact_sheet.png` visually inspected.
-- `python tools/check_repo.py` & `test_check_repo.py` → `OK` (`30 listed tests`, `0 problems`, `9/9` planted violations caught).
-
-Not checked:
-- Live interactive PIE playtest & feel of T1/T2 L1 + flat-sole Kick (needs Hayden, incl. LMB-hold promotion / mid-Kick interrupt ease-out and ±30° pitch swings); `L2/L3/H1–H3/Push/Block` recipes (deferred until L1 + Kick lock); `NM_Client` co-op replication. Noticed, not touched: `CameraPunchPitch`/`CameraPunchRoll` unwired in `CalcCamera`; `tools/peer_claude.ps1` lacks `%APPDATA%\npm` PATH fallback; remote 3P observer blade won't match local 1P `SwingPath` arc (cosmetic).
-
-Known problems / still broken:
-- Kick still has no 3P clip for remote observers; `a15/review-followups` STR Kick tuning (`Base=200, PerSTR=36`, blocking `HeavyBrute` knockdown) still awaiting Hayden PIE call.
-
-Needs from Hayden:
-- Live PIE visual sign-off on `a15/1p-motion-pass` (T1/T2 `L1` slash feel & hitbox alignment + flat-sole `[Q]` Kick + `-7.5°` dip) + Rule-5 sign-off on flagged test commits.
-
-Next step:
-- Hayden live PIE pass on `a15/1p-motion-pass`, then scale `FAshen1PSwingPath` or proceed to Step #2 (`a0/lookdown-collar`, `a3/gore-hitbone`).
