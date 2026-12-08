@@ -87,6 +87,14 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     `FAshenDuelWaveConfig` when Phase 3 wiring lands (deleting legacy copies); audible/subtitled Rival callouts on;
     broken goblin pack = seeded 50/50 coin flip (flee permanently vs regroup with reinforcements); placeholder caps
     `K=2, H=1, S=1, gap=0.35 s, lease=3.0 s` approved as starting point.
+- **A2 AI architecture rebuild calls (Hayden, 2026-12-08):**
+  - **Scope:** Humanoid swordsmen / Rival Climbers + Fireball Mage only in A2 (AniBearlee 1H Sword + SoerGame 3P Sword on `SK_Ashen_MetaHuman`); creature/goblin rigs wait for A3/A4.
+  - **MotionWarping:** Built-in UE 5.9 `MotionWarping` plugin approved (Windup-only warping; target locked at Active so sidesteps remain honest).
+  - **Parry tell & future screen indicator:** Cut parry spark glint completely in A2 (including on `L_CombatTestRoom` ParrySparring dummy) to judge pure 3P animation readability first; off-screen flank attacks satisfy the director tell via directional audio warning + `+0.15 s` windup. Future tell direction (if needed after PIE): subtle **VT2-style directional screen-edge incoming-attack indicator** (not sparks) across all angles.
+  - **Varied fighter temperaments:** Data-driven `Aggression` and `Defense` metrics on `UAshenEnemyArchetype` (pure-function evaluation with a clean hook for future world stats & skill loadouts) vary per-fighter block/parry/feint/dodge/pressure behavior.
+  - **Squad callouts & 1v3 party:** Unreliable-multicast HUD subtitle callouts from a DataTable wired to `UAshenCombatDirectorSubsystem` squad events; 1v3 party test uses Frontliner + Skirmisher + Fireball Mage.
+  - **Delete legacy Gauntlet & upgrade Test Room:** Remove obsolete 3-Wave Gauntlet (`L_CombatGauntlet`, `FAshenDuelWaveConfig`, `UAshenDuelWaveDataAsset`, obsolete wave spawners/assets) so `UAshenEnemyArchetype` is the sole enemy config; add **1v1 Duel** and **1v3 RPG Party** stations to `/Game/Maps/L_CombatTestRoom` alongside `L_DungeonGym`.
+  - **Git LFS (`Infra #3`):** Deferred until after A2.
 - **Dismemberment & Death Drops (updated Hayden, 2026-12-08):**
   - Legacy static-chunk dismemberment (`TriggerLethalRagdollAndDismember`, `SpawnSeveredPhysicsChunk`, and the 6 `Content/Art/Meshes/Dismemberment/*` static meshes) is **deleted completely** — clean full-body ragdoll on death until A3.
   - **Real Dismemberment (built in A3 on Option A roadmap order):** author Meshy/creature meshes with separable limb geometry + clean bloody stumps; both the severed limb and the body stump bleed and produce a big blood pool; **enemies can survive a limb dismemberment** (triggered by high Strength, guard-broken enemies, big heavy attacks, etc. — and sometimes on lethal hits, though not unconditionally on every death); explicit hit bones always win over `AttackVector == Overhead`; never spawn phantom helmets.
