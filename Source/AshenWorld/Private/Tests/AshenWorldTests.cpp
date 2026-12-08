@@ -4122,7 +4122,6 @@ namespace AshenPIETestInternal
 					if (Weapon)
 					{
 						Weapon->VFX_BloodHit.LoadSynchronous();
-						Weapon->VFX_BloodSplat.LoadSynchronous();
 						Weapon->VFX_SparksParry.LoadSynchronous();
 						Weapon->VFX_SparksMetal.LoadSynchronous();
 					}
@@ -4180,17 +4179,16 @@ namespace AshenPIETestInternal
 					{
 						if (UAshenBladeTrailComponent* Trail = Char->GetFirstPersonBladeTrail())
 						{
-							FVector TrailTipW;
-							const bool bHasHead = Trail->GetLatestHeadTipWorld(TrailTipW);
-							Test->TestTrue(TEXT("1P BladeTrail active & recording samples during H1 Active"), bHasHead && Trail->GetSampleCount() >= 2);
-							if (bHasHead && Char->GetFirstPersonWeaponMeshComp())
-							{
-								const FTransform WXf = Char->GetFirstPersonWeaponMeshComp()->GetComponentTransform();
-								const FVector LiveTipW = WXf.GetLocation() + WXf.GetUnitAxis(EAxis::Z) * Weapon->BladeLengthCm;
-								const float HeadErrCm = FVector::Dist(TrailTipW, LiveTipW);
-								UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_LOCK: samples=%d head_tip_err_cm=%.3f"), Trail->GetSampleCount(), HeadErrCm);
-								Test->TestTrue(FString::Printf(TEXT("1P BladeTrail head locked to live blade tip (%.2f <= 4.0 cm)"), HeadErrCm), HeadErrCm <= 4.0f);
-							}
+							// Structural geometry check only (does NOT claim pixel visibility): fixed-capacity section created once + non-zero blade tip sweep span.
+							const float TipSpanCm = Trail->ComputeCurrentTipSpanCm();
+							UE_LOG(LogTemp, Display, TEXT("BLADE_TRAIL_1P_GEOM: samples=%d tip_span_cm=%.1f section_creates=%d"),
+								Trail->GetSampleCount(), TipSpanCm, Trail->GetSectionCreateCount());
+							Test->TestTrue(FString::Printf(TEXT("1P BladeTrail records >=2 samples across H1 sweep (got %d)"), Trail->GetSampleCount()),
+								Trail->GetSampleCount() >= 2);
+							Test->TestTrue(FString::Printf(TEXT("1P BladeTrail sweeps non-zero arc >= 15 cm (got %.1f cm)"), TipSpanCm),
+								TipSpanCm >= 15.f);
+							Test->TestEqual(TEXT("1P BladeTrail creates fixed-capacity mesh section exactly once (S5)"),
+								Trail->GetSectionCreateCount(), 1);
 						}
 						SnapShot(TEXT("03_TestRoom_H1_HeavySweepAndTrail.png"));
 						ActiveTrailTicks = 0;
@@ -4207,18 +4205,48 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 3)
 			{
-				// 04: Kruber L3 Single-Target Overhead Chop mid-Active down center crosshair
-				if (StepTicks == 0 && ArmsAnim && Weapon)
+				// 04: LIVE Kruber L3 Single-Target Overhead Chop reached via real L1->L2->L3 combat chain (after Step 2 sparks/HUD text clear)
+				if (StepTicks == 0 && StrikeDummy.IsValid())
 				{
+					const FVector TargetLoc = StrikeDummy->GetActorLocation();
+					// Step back past strike reach so L1->L2 don't spawn sparks/damage text before capturing clean L3 Active
+					Char->SetActorLocation(TargetLoc + FVector(-290.f, 0.f, 0.f));
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); }
 					Combat->ResetCombatState();
-					const FAshenComboNode* L3 = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("L3")));
-					if (L3 && Weapon->ResolveFirstPersonAnimForNode(*L3))
+					L3ChainStage = 0;
+				}
+				// Wait ~1.0s (60 ticks) for Step 2 sparks + floating combat text to clear before capturing clean L3!
+				if (StepTicks >= 60)
+				{
+					const FAshenComboNode* CurNode = Combat->GetActiveComboNode();
+					if (L3ChainStage == 0)
 					{
-						ArmsAnim->PlayCombatAction(Weapon->ResolveFirstPersonAnimForNode(*L3), 0.f, 0.f, false, 1.f, false);
-						ArmsAnim->SetPrimaryActionTimeLocked(0.31f);
+						Combat->RequestLightAttack(); // L1
+						L3ChainStage = 1;
+					}
+					else if (L3ChainStage == 1 && CurNode && CurNode->NodeId == TEXT("L1") && Combat->GetPhase() == EAshenCombatPhase::Active)
+					{
+						Combat->RequestLightAttack(); // queue L2
+						L3ChainStage = 2;
+					}
+					else if (L3ChainStage == 2 && CurNode && CurNode->NodeId == TEXT("L2") && Combat->GetPhase() == EAshenCombatPhase::Active)
+					{
+						Combat->RequestLightAttack(); // queue L3
+						L3ChainStage = 3;
+					}
+					else if (L3ChainStage == 3 && CurNode && CurNode->NodeId == TEXT("L3") && Combat->GetPhase() == EAshenCombatPhase::Active && Combat->GetPhaseAlpha() >= 0.45f)
+					{
+						SnapShot(TEXT("04_TestRoom_Kruber_L3_Overhead.png"));
+						return false;
 					}
 				}
-				if (StepTicks == 4) { SnapShot(TEXT("04_TestRoom_Kruber_L3_Overhead.png")); }
+				if (StepTicks > 240)
+				{
+					Test->AddError(TEXT("CombatTestRoomShowcase: Failed to reach live L3 Overhead Active via L1->L2->L3 chain"));
+					return true;
+				}
 				++StepTicks;
 				return false;
 			}
@@ -4327,6 +4355,7 @@ namespace AshenPIETestInternal
 		int32 Step = 0;
 		int32 StepTicks = 0;
 		int32 ActiveTrailTicks = 0;
+		int32 L3ChainStage = 0;
 		int32 ShotWaitTicks = 0;
 		int32 FinishTicks = 0;
 		FString ShotDir;

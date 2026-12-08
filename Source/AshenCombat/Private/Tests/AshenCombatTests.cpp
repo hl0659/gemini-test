@@ -12,6 +12,7 @@
 #include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
 #include "AshenCombatAudioConfig.h"
+#include "Sound/SoundAttenuation.h"
 #include "AshenCombatComponent.h"
 #include "AshenCombatVFXSubsystem.h"
 #include "AshenDestructibleProp.h"
@@ -785,7 +786,7 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("L3 -> Light == L1"), Weapon->ResolveNextNodeIndex(L3Idx, false), L1Idx);
 	TestEqual(TEXT("H1 -> Heavy == H2"), Weapon->ResolveNextNodeIndex(H1Idx, true), H2Idx);
 	TestEqual(TEXT("H2 -> Heavy == H1 (2-hit heavy sweep loop)"), Weapon->ResolveNextNodeIndex(H2Idx, true), H1Idx);
-	TestEqual(TEXT("H2 -> Light == L1"), Weapon->ResolveNextNodeIndex(H2Idx, false), L1Idx);
+	TestEqual(TEXT("H2 -> Light == L3 (Kruber H1->H2->L3 AP elite combo)"), Weapon->ResolveNextNodeIndex(H2Idx, false), L3Idx);
 	TestEqual(TEXT("PushAttack -> Light == L3 (Overhead AP snipe)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, false), L3Idx);
 	TestEqual(TEXT("PushAttack -> Heavy == H1 (Heavy Sweep)"), Weapon->ResolveNextNodeIndex(PushAtkIdx, true), H1Idx);
 
@@ -2972,18 +2973,65 @@ bool FAshenFoundationsAudioVFXDataAssetAndTrailTest::RunTest(const FString& Para
 			Pair.Value.ToSoftObjectPath().ToString().Contains(TEXT("/Audio/MetaSounds/MS_Ashen_")));
 	}
 
-	// 3. Peak blade-tip speed whoosh alpha & blood/spark 180-deg opposite orientation math
+	// 2b. Verify SA_Combat_3D attenuation NonSpatializedRadiusStart=150cm & End=80cm (S4 fail-closed proof)
+	if (USoundAttenuation* Atten = AudioCfg->CombatAttenuation3D.LoadSynchronous())
+	{
+		TestTrue(FString::Printf(TEXT("SA_Combat_3D NonSpatializedRadiusStart == 150cm (got %.1f)"), Atten->Attenuation.NonSpatializedRadiusStart),
+			FMath::IsNearlyEqual(Atten->Attenuation.NonSpatializedRadiusStart, 150.f, 0.5f));
+		TestTrue(FString::Printf(TEXT("SA_Combat_3D NonSpatializedRadiusEnd == 80cm (got %.1f)"), Atten->Attenuation.NonSpatializedRadiusEnd),
+			FMath::IsNearlyEqual(Atten->Attenuation.NonSpatializedRadiusEnd, 80.f, 0.5f));
+	}
+
+	// 2c. Verify ValidateAssetReferences catches duplicate NodeIds and dangling entry/edge NodeIds (S2)
+	{
+		UWeaponDataAsset* BadCopy = DuplicateObject<UWeaponDataAsset>(Weapon, GetTransientPackage());
+		if (BadCopy && BadCopy->ComboNodes.Num() >= 2)
+		{
+			BadCopy->DefaultLightNodeId = TEXT("MissingDefault");
+			BadCopy->ComboNodes[1].NodeId = BadCopy->ComboNodes[0].NodeId; // duplicate
+			BadCopy->ComboNodes[0].NextHeavyNodeId = TEXT("MissingEdge");
+			TArray<FString> BadErrors;
+			TestFalse(TEXT("ValidateAssetReferences rejects duplicate/dangling NodeIds"), BadCopy->ValidateAssetReferences(BadErrors));
+			TestTrue(TEXT("ValidateAssetReferences reports >= 3 distinct graph errors"), BadErrors.Num() >= 3);
+		}
+	}
+
+	// 3. Peak blade-tip speed whoosh alpha (S6: assert SwingPath enabled & >=2 keys first!) & outward blood vs spark orientation + placement (S8)
+	{
+		FAshen1PSwingPath DisabledPath;
+		DisabledPath.bEnabled = false;
+		TestTrue(TEXT("Disabled SwingPath falls back to 0.25 alpha"),
+			FMath::IsNearlyEqual(DisabledPath.ComputePeakTipSpeedActiveAlpha(Weapon->BladeLengthCm), 0.25f, 0.001f));
+	}
 	for (const TCHAR* NodeName : { TEXT("L1"), TEXT("L2"), TEXT("L3"), TEXT("H1"), TEXT("H2") })
 	{
 		const FAshenComboNode* Node = Weapon->GetComboNode(Weapon->FindNodeIndexById(NodeName));
 		TestNotNull(FString::Printf(TEXT("Node %s exists for peak-speed check"), NodeName), Node);
 		if (Node)
 		{
+			TestTrue(FString::Printf(TEXT("Node %s has SwingPath enabled with >= 2 keys (not fallback)"), NodeName),
+				Node->SwingPath.bEnabled && Node->SwingPath.Keys.Num() >= 2);
 			const float PeakAlpha = Node->SwingPath.ComputePeakTipSpeedActiveAlpha(Weapon->BladeLengthCm);
 			TestTrue(FString::Printf(TEXT("Node %s peak tip-speed alpha in [0..0.85] (got %.3f)"), NodeName, PeakAlpha),
 				PeakAlpha >= 0.f && PeakAlpha <= 0.85f);
 		}
 	}
+
+	const FVector AttackerLoc(0.f, 0.f, 96.f);
+	const FVector ImpactLoc(140.f, 0.f, 110.f);
+	const FVector AwayFromAttacker2D = FVector(ImpactLoc.X - AttackerLoc.X, ImpactLoc.Y - AttackerLoc.Y, 0.f).GetSafeNormal();
+	// Even when a late-arc R->L slash curves slightly back toward the attacker (-X), outward blood spray MUST project away from attacker!
+	const FVector LateArcSwingDir = FVector(-0.35f, -0.94f, -0.05f).GetSafeNormal();
+	const FVector OutwardSpray = UAshenCombatVFXSubsystem::ComputeOutwardBloodSprayDirection(LateArcSwingDir, AttackerLoc, ImpactLoc);
+	TestTrue(TEXT("Outward blood spray always projects away from attacker (dot > 0.45)"),
+		FVector::DotProduct(OutwardSpray, AwayFromAttacker2D) > 0.45f);
+	const FVector DropPt = UAshenCombatVFXSubsystem::ComputeFloorDecalDropPoint(ImpactLoc, OutwardSpray, 48.f);
+	const FVector DecalDelta2D(DropPt.X - ImpactLoc.X, DropPt.Y - ImpactLoc.Y, 0.f);
+	const FVector FlatSpray(OutwardSpray.X, OutwardSpray.Y, 0.f);
+	TestTrue(TEXT("Floor blood decal lands forward along +FlatSpray ((Decal-Impact).FlatSpray > 0)"),
+		FVector::DotProduct(DecalDelta2D, FlatSpray.GetSafeNormal()) > 20.f);
+	TestTrue(TEXT("Floor blood decal lands on exit side away from attacker ((Decal-Impact).Away > 0)"),
+		FVector::DotProduct(DecalDelta2D, AwayFromAttacker2D) > 15.f);
 
 	const FVector SwingDir = FVector(0.8f, -0.6f, 0.f).GetSafeNormal();
 	const FVector BloodAxis = UAshenCombatVFXSubsystem::ComputeSprayRotation(SwingDir).Vector();
