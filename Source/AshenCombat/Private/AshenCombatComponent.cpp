@@ -33,6 +33,7 @@ void UAshenCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeEndServerTime);
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveDuration);
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveSpeedBonus);
+	DOREPLIFETIME_CONDITION(UAshenCombatComponent, ReplicatedAttackState, COND_SimulatedOnly);
 }
 
 void UAshenCombatComponent::BeginPlay()
@@ -78,6 +79,7 @@ void UAshenCombatComponent::InitializeCombat(UAbilitySystemComponent* InASC, UAs
 	ASC = InASC;
 	Attributes = InAttributes;
 	SyncCombatTags();
+	PublishReplicatedAttackState();
 	OnCombatPhaseChanged.Broadcast(CurrentPhase, CurrentAttack);
 }
 
@@ -121,6 +123,7 @@ void UAshenCombatComponent::ResetCombatState()
 	bIsHeavyAttack = false;
 	bInParryWindow = false;
 	bIsPostureBrokenStagger = false;
+	bIsParriedStagger = false;
 	bUsingComboGraphAttack = false;
 	bPendingHeavyPromotion = false;
 	bBufferedComboAttack = false;
@@ -471,6 +474,7 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		{
 			const bool bWasBroken = bIsPostureBrokenStagger;
 			bIsPostureBrokenStagger = false;
+			bIsParriedStagger = false;
 			if (bWasBroken && Attributes)
 			{
 				Attributes->SetPosture(Attributes->GetMaxPosture() * 0.75f);
@@ -754,6 +758,7 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 	bTellStartedThisSwing = false; // New, longer windup: its tell starts (and is measured) afresh
 
 	SyncCombatTags();
+	PublishReplicatedAttackState();
 	OnCombatPhaseChanged.Broadcast(EAshenCombatPhase::Windup, CurrentAttack);
 }
 
@@ -991,7 +996,7 @@ bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 	return true;
 }
 
-void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner)
+void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner, bool bFromParry)
 {
 	if (bIsDead)
 	{
@@ -1003,6 +1008,7 @@ void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureB
 	bIsHeavyAttack = false;
 	bInParryWindow = false;
 	bIsPostureBrokenStagger = bPostureBroken;
+	bIsParriedStagger = bFromParry;
 	bUsingComboGraphAttack = false;
 	bPendingHeavyPromotion = false;
 	bBufferedComboAttack = false;
@@ -1127,7 +1133,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			const float BreakDur = (HitInfo.AttackerCombat->PostureBreakDurationOverride > 0.f)
 				? HitInfo.AttackerCombat->PostureBreakDurationOverride
 				: 2.15f;
-			HitInfo.AttackerCombat->TriggerStagger(BreakDur, true, TEXT("PARRIED — POSTURE BROKEN!"));
+			HitInfo.AttackerCombat->TriggerStagger(BreakDur, true, TEXT("PARRIED — RIPOSTE OPEN!"), /*bFromParry=*/true);
 		}
 		OnReceivedHit.Broadcast(HitInfo, EAshenHitOutcome::Parried);
 		return EAshenHitOutcome::Parried;
@@ -1423,12 +1429,15 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 
 			if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 			{
-				bool bDrivenByAnimRootMotion = false;
-				if (const USkeletalMeshComponent* MeshComp = OwnerChar->GetMesh())
+				bool bDrivenByAnimRootMotion = bUseMontageRootMotion;
+				if (!bDrivenByAnimRootMotion)
 				{
-					if (const UAshenAnimInstance* AshenAnim = Cast<UAshenAnimInstance>(MeshComp->GetAnimInstance()))
+					if (const USkeletalMeshComponent* MeshComp = OwnerChar->GetMesh())
 					{
-						bDrivenByAnimRootMotion = AshenAnim->IsPrimaryActionUsingRootMotion();
+						if (const UAshenAnimInstance* AshenAnim = Cast<UAshenAnimInstance>(MeshComp->GetAnimInstance()))
+						{
+							bDrivenByAnimRootMotion = AshenAnim->IsPrimaryActionUsingRootMotion();
+						}
 					}
 				}
 				if (!bDrivenByAnimRootMotion && OwnerChar->GetCharacterMovement() && OwnerChar->GetCharacterMovement()->IsMovingOnGround())
@@ -1482,6 +1491,40 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 		}
 	}
 
+	SyncCombatTags();
+	PublishReplicatedAttackState();
+	OnCombatPhaseChanged.Broadcast(CurrentPhase, CurrentAttack);
+}
+
+void UAshenCombatComponent::PublishReplicatedAttackState()
+{
+	if (!HasCombatAuthority())
+	{
+		return;
+	}
+	ReplicatedAttackState.Phase = CurrentPhase;
+	ReplicatedAttackState.AttackVector = CurrentAttack;
+	ReplicatedAttackState.ComboNodeId = GetCurrentComboNodeId();
+	ReplicatedAttackState.ServerPhaseStartTime = GetCombatServerWorldTimeSeconds();
+	ReplicatedAttackState.PhaseDuration = PhaseDuration;
+	ReplicatedAttackState.bPostureBroken = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsPostureBrokenStagger;
+	ReplicatedAttackState.bParriedStagger = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsParriedStagger;
+	ReplicatedAttackState.SequenceId = static_cast<uint8>((ReplicatedAttackState.SequenceId % 255u) + 1u);
+}
+
+void UAshenCombatComponent::OnRep_ReplicatedAttackState()
+{
+	if (HasCombatAuthority())
+	{
+		return;
+	}
+	CurrentPhase = ReplicatedAttackState.Phase;
+	CurrentAttack = ReplicatedAttackState.AttackVector;
+	bIsPostureBrokenStagger = ReplicatedAttackState.bPostureBroken;
+	bIsParriedStagger = ReplicatedAttackState.bParriedStagger;
+	PhaseDuration = FMath::Max(0.f, ReplicatedAttackState.PhaseDuration);
+	const float Elapsed = GetCombatServerWorldTimeSeconds() - ReplicatedAttackState.ServerPhaseStartTime;
+	PhaseElapsed = (PhaseDuration > 0.f) ? FMath::Clamp(Elapsed, 0.f, PhaseDuration) : 0.f;
 	SyncCombatTags();
 	OnCombatPhaseChanged.Broadcast(CurrentPhase, CurrentAttack);
 }

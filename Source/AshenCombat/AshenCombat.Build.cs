@@ -27,6 +27,7 @@ public class AshenCombat : ModuleRules
 			"CustomizableObject",
 			"PhysicsCore",
 			"ProceduralMeshComponent",
+			"MotionWarping",
 			"AshenCore"
 		});
 

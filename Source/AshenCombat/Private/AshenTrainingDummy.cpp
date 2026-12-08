@@ -74,21 +74,18 @@ void AAshenTrainingDummy::ConfigureDummyStatsAndProfile()
 		}
 		CombatComponent->PostureBreakDurationOverride = 2.40f;
 
-		// Duplicate the weapon asset before tuning sparring timings so a shared DataAsset can never be mutated.
+		// Duplicate the weapon asset before tuning gentler sparring damage so a shared DataAsset can never be mutated.
+		// Phase timings (Windup/Active/Recovery) remain owned solely by the authored AM_Enemy3P_* montage notifies (Rule 7).
 		if (const UWeaponDataAsset* SrcWeapon = CombatComponent->GetEquippedWeapon())
 		{
 			if (UWeaponDataAsset* W = DuplicateObject<UWeaponDataAsset>(SrcWeapon, this))
 			{
-				W->SlashLeftProfile.WindupTime = 0.54f;
-				W->SlashLeftProfile.ActiveTime = 0.22f;
-				W->SlashLeftProfile.RecoveryTime = 0.42f;
 				W->SlashLeftProfile.BaseDamage = 14.f;
 				W->SlashLeftProfile.PostureDamage = 18.f;
-				W->SlashRightProfile = W->SlashLeftProfile;
-
-				W->OverheadProfile.WindupTime = 0.68f;
-				W->OverheadProfile.ActiveTime = 0.22f;
-				W->OverheadProfile.RecoveryTime = 0.48f;
+				W->SlashRightProfile.BaseDamage = 14.f;
+				W->SlashRightProfile.PostureDamage = 18.f;
+				W->ThrustProfile.BaseDamage = 14.f;
+				W->ThrustProfile.PostureDamage = 18.f;
 				W->OverheadProfile.BaseDamage = 20.f;
 				W->OverheadProfile.PostureDamage = 26.f;
 				CombatComponent->EquippedWeapon = W;
@@ -209,12 +206,13 @@ void AAshenTrainingDummy::Tick(float DeltaTime)
 		SparSwingCooldown -= DeltaTime;
 		if (SparSwingCooldown <= 0.f)
 		{
-			static const EAshenAttackVector Pattern[3] = {
+			static const EAshenAttackVector Pattern[4] = {
 				EAshenAttackVector::SlashRight,
+				EAshenAttackVector::Thrust,
 				EAshenAttackVector::SlashLeft,
 				EAshenAttackVector::Overhead
 			};
-			const EAshenAttackVector NextVec = Pattern[SparPatternIndex % 3];
+			const EAshenAttackVector NextVec = Pattern[SparPatternIndex % 4];
 			SparPatternIndex++;
 			CombatComponent->RequestAttackVector(NextVec);
 			SparSwingCooldown = SparSwingIntervalSeconds;

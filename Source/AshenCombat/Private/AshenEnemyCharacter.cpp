@@ -3,11 +3,13 @@
 #include "AshenEnemyCharacter.h"
 #include "AshenHeadAnimInstance.h"
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
 #include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenCombatModule.h"
+#include "AshenEnemyAnimInstance.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "Components/CapsuleComponent.h"
@@ -22,8 +24,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 #include "Misc/PackageName.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
+#include "MotionWarpingComponent.h"
 #include "Sound/SoundBase.h"
 #include "WeaponDataAsset.h"
 
@@ -52,23 +53,14 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetMesh()->SetCastShadow(true);
 	GetMesh()->bReceivesDecals = false;
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
-	auto MakeModularSlot = [this](const TCHAR* SlotName) -> TObjectPtr<USkeletalMeshComponent>
-	{
-		USkeletalMeshComponent* Comp = CreateDefaultSubobject<USkeletalMeshComponent>(SlotName);
-		Comp->SetupAttachment(GetMesh());
-		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Comp->SetCastShadow(true);
-		Comp->bReceivesDecals = false;
-		Comp->SetVisibility(false);
-		return Comp;
-	};
-
-	HelmMeshComp      = MakeModularSlot(TEXT("HelmMeshComp"));
-	CuirassMeshComp   = MakeModularSlot(TEXT("CuirassMeshComp"));
-	ArmsMeshComp      = MakeModularSlot(TEXT("ArmsMeshComp"));
-	GreavesMeshComp   = MakeModularSlot(TEXT("GreavesMeshComp"));
-	RivalHeadMeshComp = MakeModularSlot(TEXT("RivalHeadMeshComp"));
+	RivalHeadMeshComp = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("RivalHeadMeshComp"));
+	RivalHeadMeshComp->SetupAttachment(GetMesh());
+	RivalHeadMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RivalHeadMeshComp->SetCastShadow(true);
+	RivalHeadMeshComp->bReceivesDecals = false;
+	RivalHeadMeshComp->SetVisibility(false);
 
 	WeaponMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMeshComp"));
 	WeaponMeshComp->SetupAttachment(GetMesh());
@@ -89,10 +81,11 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	PyroCastLight->SetIntensity(0.f);
 	PyroCastLight->SetAttenuationRadius(320.f);
 	PyroCastLight->SetLightColor(FLinearColor(1.0f, 0.34f, 0.08f));
-
-	EquipmentComponent = CreateDefaultSubobject<UAshenEquipmentComponent>(TEXT("EquipmentComponent"));
 	PyroCastLight->SetCastShadows(false);
 	PyroCastLight->SetVisibility(false);
+
+	EquipmentComponent = CreateDefaultSubobject<UAshenEquipmentComponent>(TEXT("EquipmentComponent"));
+	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UAshenAttributeSet>(TEXT("AttributeSet"));
@@ -138,8 +131,8 @@ void AAshenEnemyCharacter::BeginPlay()
 		AttributeSet->SetDexterity(10.f);
 	}
 
-	SetupEnemyWeaponProfiles();
 	LoadEnemyAssets();
+	SetupEnemyWeaponProfiles();
 
 	if (CombatComponent)
 	{
@@ -153,9 +146,12 @@ void AAshenEnemyCharacter::BeginPlay()
 		ApplyStoredWaveConfig();
 	}
 
-	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+	if (!bUseEnemyAnimBP)
 	{
-		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
+		if (UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance())
+		{
+			AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
+		}
 	}
 }
 
@@ -194,40 +190,57 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	EnemyWeapon->BladeLengthCm = 92.f;
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
-	// Reset to canonical 60 FPS exact-length Pillar 3 baseline profiles (deliberate parry-readable windup holds!)
-	// SlashRight / SlashLeft: 72f (1.20s): 0.58s Windup (w/ 10f anticipation hold), 0.20s Active, 0.42s Recovery
+	// Humanoid enemies (Rival Climbers & Training Dummies) derive phase timings from authored AM_Enemy3P_* montage notifies
+	// and use CMC montage root motion + MotionWarping. Legacy Floor-1 monsters (Ash Hound / Troll / Vault Guardian) keep
+	// their legacy lunge impulses and timings untouched until A3/A4.
+	const bool bIsHumanoidAnimBP = bUseEnemyAnimBP && (IsTrainingDummy() || EnemyRole == EAshenEnemyRole::RivalSwordsman || EnemyRole == EAshenEnemyRole::RivalPyromancer);
+	auto ApplyMontageTimingsOrLegacy = [&](EAshenAttackVector Vec, FAshenAttackProfile& Prof, float MinReadableWindup, float LegacyWindup, float LegacyActive, float LegacyRecovery, float LegacyLunge)
+	{
+		if (bIsHumanoidAnimBP)
+		{
+			if (const FAshenMontagePhaseTimings* T = AttackMontageTimings.Find(Vec))
+			{
+				if (T->bValid)
+				{
+					Prof.WindupTime = FMath::Max(MinReadableWindup, T->GetWindupDuration());
+					Prof.ActiveTime = T->GetActiveDuration();
+					Prof.RecoveryTime = T->GetRecoveryDuration();
+					Prof.ForwardLungeImpulse = 0.f;
+					return;
+				}
+			}
+		}
+		Prof.WindupTime = LegacyWindup;
+		Prof.ActiveTime = LegacyActive;
+		Prof.RecoveryTime = LegacyRecovery;
+		Prof.ForwardLungeImpulse = LegacyLunge;
+	};
+
 	EnemyWeapon->SlashRightProfile = FAshenAttackProfile();
-	EnemyWeapon->SlashRightProfile.WindupTime = 0.58f;
-	EnemyWeapon->SlashRightProfile.ActiveTime = 0.20f;
-	EnemyWeapon->SlashRightProfile.RecoveryTime = 0.42f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
 	EnemyWeapon->SlashRightProfile.BaseDamage = 24.f;
 	EnemyWeapon->SlashRightProfile.PostureDamage = 26.f;
 	EnemyWeapon->SlashRightProfile.ReachCm = 175.f;
 	EnemyWeapon->SlashRightProfile.SweepRadiusCm = 28.f;
-	EnemyWeapon->SlashRightProfile.ForwardLungeImpulse = 140.f;
-	EnemyWeapon->SlashLeftProfile = EnemyWeapon->SlashRightProfile;
 
-	// Thrust: 66f (1.10s): 0.52s Windup (w/ 9f hold), 0.20s Active, 0.38s Recovery
+	EnemyWeapon->SlashLeftProfile = EnemyWeapon->SlashRightProfile;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
+
 	EnemyWeapon->ThrustProfile = FAshenAttackProfile();
-	EnemyWeapon->ThrustProfile.WindupTime = 0.52f;
-	EnemyWeapon->ThrustProfile.ActiveTime = 0.20f;
-	EnemyWeapon->ThrustProfile.RecoveryTime = 0.38f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.50f, 0.52f, 0.20f, 0.38f, 210.f);
 	EnemyWeapon->ThrustProfile.BaseDamage = 22.f;
 	EnemyWeapon->ThrustProfile.PostureDamage = 22.f;
 	EnemyWeapon->ThrustProfile.ReachCm = 195.f;
 	EnemyWeapon->ThrustProfile.SweepRadiusCm = 22.f;
-	EnemyWeapon->ThrustProfile.ForwardLungeImpulse = 210.f;
 
-	// Overhead: 84f (1.40s): 0.72s Windup (w/ 12f towering hold), 0.22s Active, 0.46s Recovery
 	EnemyWeapon->OverheadProfile = FAshenAttackProfile();
-	EnemyWeapon->OverheadProfile.WindupTime = 0.72f;
-	EnemyWeapon->OverheadProfile.ActiveTime = 0.22f;
-	EnemyWeapon->OverheadProfile.RecoveryTime = 0.46f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.58f, 0.72f, 0.22f, 0.46f, 170.f);
 	EnemyWeapon->OverheadProfile.BaseDamage = 36.f;
 	EnemyWeapon->OverheadProfile.PostureDamage = 44.f;
 	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
 	EnemyWeapon->OverheadProfile.SweepRadiusCm = 28.f;
-	EnemyWeapon->OverheadProfile.ForwardLungeImpulse = 170.f;
+
+	CombatComponent->SetUseMontageRootMotion(bIsHumanoidAnimBP);
 
 	if (EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
@@ -255,82 +268,107 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	CombatComponent->SetEquippedWeapon(EnemyWeapon);
 }
 
-bool AAshenEnemyCharacter::SetupModularSlot(USkeletalMeshComponent* SlotComp, const TCHAR* PackagePath, const TCHAR* ObjectPath)
+void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 {
-	if (!SlotComp)
+	bUseEnemyAnimBP = false;
+	AttackMontageTimings.Reset();
+
+	auto LoadRequiredMontage = [](const TCHAR* AssetPath) -> UAnimMontage*
 	{
-		return false;
+		UAnimMontage* M = LoadObject<UAnimMontage>(nullptr, AssetPath);
+		if (!M)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Missing required 3P AnimMontage '%s' (no silent fallback)."), AssetPath);
+		}
+		return M;
+	};
+
+	MontageSlashRight  = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_SlashRight.AM_Enemy3P_SlashRight"));
+	MontageSlashLeft   = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_SlashLeft.AM_Enemy3P_SlashLeft"));
+	MontageOverhead    = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Overhead.AM_Enemy3P_Overhead"));
+	MontageThrust      = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Thrust.AM_Enemy3P_Thrust"));
+	MontageHeavySlash  = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_HeavySlash.AM_Enemy3P_HeavySlash"));
+	MontageDashAttack  = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_DashAttack.AM_Enemy3P_DashAttack"));
+	MontageHitFront    = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Hit_Front.AM_Enemy3P_Hit_Front"));
+	MontageHitBack     = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Hit_Back.AM_Enemy3P_Hit_Back"));
+	MontageHitLeft     = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Hit_Left.AM_Enemy3P_Hit_Left"));
+	MontageHitRight    = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Hit_Right.AM_Enemy3P_Hit_Right"));
+	MontageParry       = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Parry.AM_Enemy3P_Parry"));
+	MontageGroggyStart = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Groggy_Start.AM_Enemy3P_Groggy_Start"));
+	MontageShout       = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Shout.AM_Enemy3P_Shout"));
+	MontageCastEmber   = LoadRequiredMontage(TEXT("/Game/Art/Animations/Enemy3P/Montages/AM_Enemy3P_Cast_Ember.AM_Enemy3P_Cast_Ember"));
+
+	auto CacheAttackTimings = [&](EAshenAttackVector Vec, UAnimMontage* Montage)
+	{
+		FAshenMontagePhaseTimings Timings;
+		if (UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(Montage, Timings))
+		{
+			AttackMontageTimings.Add(Vec, Timings);
+		}
+		else
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(Montage));
+		}
+	};
+	// Map SlashLeft -> HeavySlash (0.338s windup -> ~0.73x natural speed; avoids 0.18s combo-hit slow-mo) and Thrust -> AM_Enemy3P_Thrust
+	// (horizontal chest-height forward sword thrust with baked 130 cm Windup-only root-motion lunge, warped up to 220 cm via MotionWarping).
+	// AM_Enemy3P_SlashLeft (combo follow-up) and AM_Enemy3P_DashAttack (3.2m gap-closer) stay loaded for Branch 2 StateTree variety.
+	CacheAttackTimings(EAshenAttackVector::SlashRight, MontageSlashRight);
+	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
+	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
+	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageThrust);
+
+	UClass* EnemyABPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C"));
+	if (!EnemyABPClass)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Missing required AnimBlueprint '/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C' (no silent fallback)."));
+		return;
 	}
 
-	if (FPackageName::DoesPackageExist(PackagePath))
+	if (GetMesh())
 	{
-		if (USkeletalMesh* ModularSKM = LoadObject<USkeletalMesh>(nullptr, ObjectPath))
+		if (GetMesh()->GetAnimClass() != EnemyABPClass)
 		{
-			SlotComp->SetSkeletalMeshAsset(ModularSKM);
-			SlotComp->SetLeaderPoseComponent(GetMesh());
-			SlotComp->SetVisibility(true);
-			return true;
+			GetMesh()->SetAnimInstanceClass(EnemyABPClass);
+		}
+		GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		if (UAshenEnemyAnimInstance* EnemyAnim = Cast<UAshenEnemyAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			EnemyAnim->SetRootMotionMode(IsTrainingDummy() ? ERootMotionMode::IgnoreRootMotion : ERootMotionMode::RootMotionFromMontagesOnly);
+		}
+		bUseEnemyAnimBP = true;
+		if (CombatComponent)
+		{
+			CombatComponent->SetUseMontageRootMotion(true);
 		}
 	}
-
-	SlotComp->SetVisibility(false);
-	return false;
 }
 
 void AAshenEnemyCharacter::LoadEnemyAssets()
 {
-	// Step 2 Canonical MetaHuman Base Body + synchronized Head (John AshenSpire: 6'4" / 193 cm muscular male
-	// on SK_Ashen_MetaHuman with photorealistic skin & irises, driving natively retargeted A_John_Combat_* clips!)
-	bool bUsingJohnMetaHuman = false;
-	bool bUsingCanonicalManny = false;
-	if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body")))
+	// Canonical MetaHuman Base Body + synchronized Head (SK_Ashen_MetaHuman). Fail loudly if missing (AGENTS Rule 6).
+	USkeletalMesh* JohnBodySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body"));
+	if (!GetMesh() || !JohnBodySKM)
 	{
-		if (USkeletalMesh* JohnBodySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body")))
-		{
-			GetMesh()->SetSkeletalMeshAsset(JohnBodySKM);
-			bUsingJohnMetaHuman = true;
-			bUsingCanonicalManny = true;
-		}
-	}
-	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody")))
-	{
-		if (USkeletalMesh* JohnSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_FullBody.MHC_JohnAshenSpire_FullBody")))
-		{
-			GetMesh()->SetSkeletalMeshAsset(JohnSKM);
-			bUsingJohnMetaHuman = true;
-			bUsingCanonicalManny = true;
-		}
-	}
-	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")))
-	{
-		if (USkeletalMesh* MannySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")))
-		{
-			GetMesh()->SetSkeletalMeshAsset(MannySKM);
-			bUsingCanonicalManny = true;
-		}
-	}
-	else if (GetMesh() && FPackageName::DoesPackageExist(TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman")))
-	{
-		if (USkeletalMesh* EnemySKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Enemy_Swordsman.SKM_Enemy_Swordsman")))
-		{
-			GetMesh()->SetSkeletalMeshAsset(EnemySKM);
-		}
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required canonical body mesh '/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body' (no silent fallback)."));
+		return;
 	}
 
-	if (GetMesh() && GetMesh()->GetSkeletalMeshAsset() && GetMesh()->GetAnimClass() != UAshenAnimInstance::StaticClass())
-	{
-		GetMesh()->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
-	}
+	GetMesh()->SetSkeletalMeshAsset(JohnBodySKM);
+	GetMesh()->SetRenderInMainPass(true);
+	GetMesh()->SetCastShadow(true);
 
-	// Synchronize MetaHuman Head mesh onto Rival Climbers via SetLeaderPoseComponent
+	LoadEnemy3PMontagesAndAnimBP();
+
+	// Synchronize MetaHuman Head mesh onto Rival Climbers
 	if (RivalHeadMeshComp)
 	{
-		USkeletalMesh* HeadSKM = nullptr;
-		if (bUsingJohnMetaHuman && FPackageName::DoesPackageExist(TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head")))
+		USkeletalMesh* HeadSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head.MHC_JohnAshenSpire_Head"));
+		if (!HeadSKM)
 		{
-			HeadSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head.MHC_JohnAshenSpire_Head"));
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required MetaHuman Head '/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Head'."));
 		}
-		if (HeadSKM && GetMesh())
+		else
 		{
 			RivalHeadMeshComp->SetSkeletalMeshAsset(HeadSKM);
 			RivalHeadMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -342,7 +380,7 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 			RivalHeadMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 			RivalHeadMeshComp->SetVisibility(true);
 
-			// Step 3: Mount shared UE 5.9 Mutable + Hip Scabbard starter gear on Rival Climbers (Shared Gear Rule, zero ROG hacks).
+			// Shared UE 5.9 Mutable + Hip Scabbard starter gear on Rival Climbers (Shared Gear Rule)
 			if (EquipmentComponent && bIsRivalClimber)
 			{
 				FAshenEquipmentLoadout RivalLoadout;
@@ -355,139 +393,40 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 				RivalLoadout.bCloak = false;
 				RivalLoadout.bHipScabbard = true;
 				EquipmentComponent->InitializeForBodyMesh(GetMesh(), RivalLoadout);
-				if (UAshenAnimInstance* RivalAnim = EnsureEnemyAnimInstance())
-				{
-					RivalAnim->SetWeaponClearanceConfig(EquipmentComponent->GetShoulderClearanceBulk(), true);
-				}
 			}
 		}
-		else
-		{
-			RivalHeadMeshComp->SetLeaderPoseComponent(nullptr);
-			RivalHeadMeshComp->SetSkeletalMeshAsset(nullptr);
-			RivalHeadMeshComp->SetVisibility(false);
-		}
 	}
 
-	// Only attach legacy 22-bone modular armor slots when falling back to legacy SKM_Enemy_Swordsman
-	const bool bHasHelm    = !bUsingCanonicalManny && SetupModularSlot(HelmMeshComp,    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm"),    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Helm.SKM_Rival_Helm"));
-	const bool bHasCuirass = !bUsingCanonicalManny && SetupModularSlot(CuirassMeshComp, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass"), TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Cuirass.SKM_Rival_Cuirass"));
-	const bool bHasArms    = !bUsingCanonicalManny && SetupModularSlot(ArmsMeshComp,    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms"),    TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Arms.SKM_Rival_Arms"));
-	const bool bHasGreaves = !bUsingCanonicalManny && SetupModularSlot(GreavesMeshComp, TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves"), TEXT("/Game/Art/Characters/Enemy_Swordsman/SKM_Rival_Greaves.SKM_Rival_Greaves"));
-	if (bUsingCanonicalManny)
-	{
-		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
-		{
-			if (Slot) { Slot->SetVisibility(false); }
-		}
-	}
-
-	bUsingModularArmor = bHasHelm && bHasCuirass && bHasArms && bHasGreaves;
-	if (GetMesh())
-	{
-		// Keep GetMesh()->IsVisible() == true so TickPose() still drives LeaderPose follower slots!
-		GetMesh()->SetRenderInMainPass(!bUsingModularArmor);
-		GetMesh()->SetCastShadow(!bUsingModularArmor);
-	}
-	if (bHasHelm && HelmMeshComp && bHasWaveConfig)
-	{
-		HelmMeshComp->SetVisibility(ActiveWaveConfig.bShowHelm);
-	}
 	if (CombatComponent)
 	{
-		// Training dummies wear cloth starter gambeson (flesh/cloth impacts, NOT metal clang!); armored knights/helms trigger metal HitArmor!
 		CombatComponent->bHasMetalHelm = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
 		CombatComponent->bHasMetalArmor = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
 	}
 
-	if (WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
+	if (WeaponMeshComp)
 	{
-		if (UStaticMesh* SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")))
+		UStaticMesh* SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01"));
+		if (!SwordMesh)
 		{
-			if (!GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")))
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'weapon_r_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
-				WeaponMeshComp->SetStaticMesh(nullptr);
-				WeaponMeshComp->SetVisibility(false);
-			}
-			else
-			{
-				WeaponMeshComp->SetStaticMesh(SwordMesh);
-				WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
-				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-				WeaponMeshComp->SetVisibility(true);
-			}
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required weapon mesh '/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01'."));
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
 		}
-	}
-
-	auto SafeLoadAnim = [](const TCHAR* PkgPath, const TCHAR* ObjPath) -> UAnimSequence*
-	{
-		return FPackageName::DoesPackageExist(PkgPath) ? LoadObject<UAnimSequence>(nullptr, ObjPath) : nullptr;
-	};
-
-	if (bUsingJohnMetaHuman && FPackageName::DoesPackageExist(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04")))
-	{
-		// Step 2: 60 FPS 1H sword mocap (source pack was sword & shield; shield removed 2026-12-06) retargeted onto 6'4" SK_Ashen_MetaHuman!
-		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04.A_John_Combat_Idle_04"));
-		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01.A_John_Combat_Walk_01"));
-		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03.A_John_Combat_Slash_03"));
-		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05.A_John_Combat_Slash_05"));
-		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01"),  TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01.A_John_Combat_Slash_01"));
-		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04.A_John_Combat_Attack_04"));
-		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle.A_John_Combat_BlockIdle"));
-		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_01"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_01.A_John_Combat_Impact_01"));
-		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_02"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_02.A_John_Combat_Impact_02"));
-		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_03"), TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_03.A_John_Combat_Impact_03"));
-		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01"),   TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01.A_John_Combat_Cast_01"));
-
-		if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+		else if (!GetMesh()->DoesSocketExist(TEXT("weapon_r_socket")))
 		{
-			AnimInst->SetHandPoses(EAshenHandPose::OffhandReady, EAshenHandPose::SwordGrip, 1.0f);
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadEnemyAssets: Missing required socket 'weapon_r_socket' on %s."), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
 		}
-	}
-	else if (bUsingCanonicalManny)
-	{
-		// Validated 60 FPS Mixamo 1H Sword & Shield optical mocap retargeted via UE 5.9 native IKRig -> SK_Mannequin
-		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Idle_04.A_Manny_Idle_04"));
-		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Walk_01"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Walk_01.A_Manny_Walk_01"));
-		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_03"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_03.A_Manny_Slash_03"));
-		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_05"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_05.A_Manny_Slash_05"));
-		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_01"),  TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Slash_01.A_Manny_Slash_01"));
-		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Attack_04"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Attack_04.A_Manny_Attack_04"));
-		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_BlockIdle"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_BlockIdle.A_Manny_BlockIdle"));
-		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_01"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_01.A_Manny_Impact_01"));
-		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_02"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_02.A_Manny_Impact_02"));
-		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_03"), TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Impact_03.A_Manny_Impact_03"));
-		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Cast_01"),   TEXT("/Game/Art/Animations/Manny_SwordShield/A_Manny_Cast_01.A_Manny_Cast_01"));
-	}
-	else
-	{
-		AnimIdleGuard      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_IdleGuard.A_Enemy_IdleGuard"));
-		AnimWalkCombat     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_WalkCombat.A_Enemy_WalkCombat"));
-		AnimSlashRight     = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight"),     TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashRight.A_Enemy_SlashRight"));
-		AnimSlashLeft      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_SlashLeft.A_Enemy_SlashLeft"));
-		AnimOverhead       = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead"),       TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Overhead.A_Enemy_Overhead"));
-		AnimThrust         = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust"),         TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Thrust.A_Enemy_Thrust"));
-		AnimBlock          = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block"),          TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_Block.A_Enemy_Block"));
-		AnimHitFlinchLeft  = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft"),  TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchLeft.A_Enemy_HitFlinchLeft"));
-		AnimHitFlinchRight = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight"), TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_HitFlinchRight.A_Enemy_HitFlinchRight"));
-		AnimPostureBreak   = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak"),   TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_PostureBreak.A_Enemy_PostureBreak"));
-		AnimCastEmber      = SafeLoadAnim(TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber"),      TEXT("/Game/Art/Animations/Enemy_Swordsman/A_Enemy_CastEmber.A_Enemy_CastEmber"));
-	}
-
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Art/VFX/NS_Ashen_ParryTell_Glint")))
-	{
-		ParryTellNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Art/VFX/NS_Ashen_ParryTell_Glint.NS_Ashen_ParryTell_Glint"));
-	}
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Audio/MetaSounds/MS_Ashen_ParryGlint")))
-	{
-		ParryGlintSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/MetaSounds/MS_Ashen_ParryGlint.MS_Ashen_ParryGlint"));
-	}
-	else if (FPackageName::DoesPackageExist(TEXT("/Game/Audio/Combat/SFX_Combat_ParryGlint")))
-	{
-		ParryGlintSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Combat_ParryGlint.SFX_Combat_ParryGlint"));
+		else
+		{
+			WeaponMeshComp->SetStaticMesh(SwordMesh);
+			WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("weapon_r_socket"));
+			WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+			WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+			WeaponMeshComp->SetVisibility(true);
+		}
 	}
 }
 
@@ -523,16 +462,17 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			return false;
 		}
 
-		// Hide modular humanoid armor slots & MetaHuman Head — native Floor 1 monsters are cohesive single meshes!
-		bUsingModularArmor = false;
-		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get(), RivalHeadMeshComp.Get() })
+		// Hide MetaHuman Head — native Floor 1 monsters are cohesive single meshes (stay on legacy UAshenAnimInstance until A3/A4)
+		bUseEnemyAnimBP = false;
+		if (CombatComponent)
 		{
-			if (Slot)
-			{
-				Slot->SetLeaderPoseComponent(nullptr);
-				Slot->SetSkeletalMeshAsset(nullptr);
-				Slot->SetVisibility(false);
-			}
+			CombatComponent->SetUseMontageRootMotion(false);
+		}
+		if (RivalHeadMeshComp)
+		{
+			RivalHeadMeshComp->SetLeaderPoseComponent(nullptr);
+			RivalHeadMeshComp->SetSkeletalMeshAsset(nullptr);
+			RivalHeadMeshComp->SetVisibility(false);
 		}
 		if (HeadAccessoryMeshComp) { HeadAccessoryMeshComp->SetVisibility(false); }
 
@@ -599,7 +539,7 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 			}
 		}
 
-		if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+		if (UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance())
 		{
 			AnimInst->ResetAnimState();
 			AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
@@ -677,22 +617,18 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		if (EnemyRole == EAshenEnemyRole::RivalPyromancer)
 		{
 			// Rival Pyromancer shares canonical Knight armor/helm (no unapproved enemy-only conehead buckets!)
-			// differentiated via charred-iron crimson finish on ALL slots, PyroFocusBlade, and left-hand ember cast glow.
-			if (HelmMeshComp) { HelmMeshComp->SetVisibility(true); }
+			// differentiated via charred-iron crimson finish, PyroFocusBlade, and left-hand ember cast glow.
 			HeadAccessoryMeshComp->SetVisibility(false);
 
 			if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Materials/MI_Ashen_RivalPyroArmor")))
 			{
 				if (UMaterialInterface* PyroArmorMI = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/MI_Ashen_RivalPyroArmor.MI_Ashen_RivalPyroArmor")))
 				{
-					for (USkeletalMeshComponent* Slot : { GetMesh(), HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
+					if (GetMesh())
 					{
-						if (Slot)
+						for (int32 MatIdx = 0; MatIdx < GetMesh()->GetNumMaterials(); ++MatIdx)
 						{
-							for (int32 MatIdx = 0; MatIdx < Slot->GetNumMaterials(); ++MatIdx)
-							{
-								Slot->SetMaterial(MatIdx, PyroArmorMI);
-							}
+							GetMesh()->SetMaterial(MatIdx, PyroArmorMI);
 						}
 					}
 				}
@@ -727,13 +663,8 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		}
 		else if (EnemyRole == EAshenEnemyRole::RivalSwordsman)
 		{
-			if (HelmMeshComp) { HelmMeshComp->SetVisibility(false); }
 			if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
 			HeadAccessoryMeshComp->SetVisibility(false);
-			if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
-			{
-				AnimInst->SetHandPoses(EAshenHandPose::OffhandReady, EAshenHandPose::SwordGrip, 1.0f);
-			}
 		}
 		else
 		{
@@ -742,9 +673,9 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 	}
 }
 
-UAshenAnimInstance* AAshenEnemyCharacter::EnsureEnemyAnimInstance()
+UAshenAnimInstance* AAshenEnemyCharacter::EnsureLegacyMonsterAnimInstance()
 {
-	if (!GetMesh())
+	if (!GetMesh() || bUseEnemyAnimBP)
 	{
 		return nullptr;
 	}
@@ -753,6 +684,88 @@ UAshenAnimInstance* AAshenEnemyCharacter::EnsureEnemyAnimInstance()
 		GetMesh()->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
 	}
 	return Cast<UAshenAnimInstance>(GetMesh()->GetAnimInstance());
+}
+
+UAshenEnemyAnimInstance* AAshenEnemyCharacter::GetEnemy3PAnimInstance() const
+{
+	if (!bUseEnemyAnimBP || !GetMesh())
+	{
+		return nullptr;
+	}
+	return Cast<UAshenEnemyAnimInstance>(GetMesh()->GetAnimInstance());
+}
+
+UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector Vector) const
+{
+	switch (Vector)
+	{
+	case EAshenAttackVector::SlashRight: return MontageSlashRight;
+	case EAshenAttackVector::SlashLeft:  return MontageHeavySlash;
+	case EAshenAttackVector::Overhead:   return MontageOverhead;
+	case EAshenAttackVector::Thrust:     return MontageThrust;
+	default:                             return nullptr;
+	}
+}
+
+const FAshenMontagePhaseTimings* AAshenEnemyCharacter::GetAttackMontageTimings(EAshenAttackVector Vector) const
+{
+	return AttackMontageTimings.Find(Vector);
+}
+
+bool AAshenEnemyCharacter::PlayBarkShoutMontage()
+{
+	if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+	{
+		return EnemyAnim->PlayEnemyMontage(MontageShout, 1.0f, 0.f);
+	}
+	return false;
+}
+
+void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
+{
+	if (!bUseEnemyAnimBP || IsTrainingDummy() || !MotionWarpingComponent || !CombatComponent)
+	{
+		return;
+	}
+	const AActor* Target = CombatComponent->CombatTargetActor.Get();
+	if (!Target)
+	{
+		ClearAttackMotionWarpTarget();
+		return;
+	}
+
+	const FVector MyLoc = GetActorLocation();
+	FVector ToTarget = Target->GetActorLocation() - MyLoc;
+	ToTarget.Z = 0.f;
+	const float Dist = ToTarget.Size();
+	if (Dist <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FVector Dir = ToTarget / Dist;
+	const float IdealStopDistCm = 130.f;
+	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
+	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick) to <= 220 cm!
+	FVector TotalDelta = RawStopLoc - WindupStartLocation;
+	TotalDelta.Z = 0.f;
+	const float MaxTotalWarpCm = 220.f;
+	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
+	{
+		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
+	}
+	const FVector WarpLoc(WindupStartLocation.X + TotalDelta.X, WindupStartLocation.Y + TotalDelta.Y, MyLoc.Z);
+	const FRotator WarpRot(0.f, Dir.Rotation().Yaw, 0.f);
+
+	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(FName(TEXT("AttackTarget")), WarpLoc, WarpRot);
+}
+
+void AAshenEnemyCharacter::ClearAttackMotionWarpTarget()
+{
+	if (MotionWarpingComponent)
+	{
+		MotionWarpingComponent->RemoveWarpTarget(FName(TEXT("AttackTarget")));
+	}
 }
 
 void AAshenEnemyCharacter::ApplyWaveConfig(const FAshenDuelWaveConfig& Config, int32 WaveNumber)
@@ -846,6 +859,8 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 		AttributeSet->SetDexterity(ActiveWaveConfig.Dexterity);
 	}
 
+	// Switch visual assets/rigs FIRST so bUseEnemyAnimBP reflects monster vs humanoid before SetupEnemyWeaponProfiles() runs!
+	LoadRoleVisualAssets();
 	SetupEnemyWeaponProfiles();
 	if (CombatComponent)
 	{
@@ -871,22 +886,9 @@ void AAshenEnemyCharacter::ApplyStoredWaveConfig()
 		}
 	}
 
-	// Switch visual assets/rigs to match active Floor 1 native monster or Rival Climber archetype
-	LoadRoleVisualAssets();
-
-	// Only hide HelmMeshComp when modular SKM is loaded — never hide 'head' bone on monolithic SKM_Enemy_Swordsman!
-	if (HelmMeshComp && HelmMeshComp->GetSkeletalMeshAsset())
-	{
-		HelmMeshComp->SetVisibility(!bIsDefeated && ActiveWaveConfig.bShowHelm);
-	}
-
 	if (ActiveWaveConfig.bUseArmorTint)
 	{
 		ApplyMaterialTintToMesh(GetMesh(), ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
-		ApplyMaterialTintToMesh(HelmMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
-		ApplyMaterialTintToMesh(CuirassMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
-		ApplyMaterialTintToMesh(ArmsMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
-		ApplyMaterialTintToMesh(GreavesMeshComp, ActiveWaveConfig.ArmorTint, ActiveWaveConfig.TrimTint, true);
 	}
 
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
@@ -1158,19 +1160,29 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		FlinchTimer = FMath::Max(0.f, FlinchTimer - DeltaTime);
 	}
 
-	// Stage 2 Pillar 3: Trigger crisp 3D Parry-Window Glint Tell right at peak windup hold!
-	if (CombatComponent->GetPhase() == EAshenCombatPhase::Windup)
+	// Windup-only MotionWarping tracking (cleared at Active so sidesteps stay honest; never warps training dummies)
+	// and mid-phase Chill rate synchronization so montage stays locked to CombatComponent's phase clock.
+	if (bUseEnemyAnimBP)
 	{
-		if (!bParryGlintTriggeredThisSwing && CombatComponent->IsInParryableTell())
+		if (CombatComponent->GetPhase() == EAshenCombatPhase::Windup)
 		{
-			bParryGlintTriggeredThisSwing = true;
-			bParryTellActive = true;
-			TriggerParryGlintTell();
+			UpdateAttackMotionWarpTarget();
 		}
-	}
-	else if (CombatComponent->GetPhase() != EAshenCombatPhase::Active)
-	{
-		bParryTellActive = false;
+		else
+		{
+			ClearAttackMotionWarpTarget();
+		}
+
+		const bool bChilledNow = CombatComponent->IsChilled();
+		if (bChilledNow != bWasChilledDuringMontage && ActiveAttackMontage.IsValid())
+		{
+			bWasChilledDuringMontage = bChilledNow;
+			if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+			{
+				const float EffectiveRate = bChilledNow ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				EnemyAnim->SetEnemyMontagePlayRate(ActiveAttackMontage.Get(), EffectiveRate);
+			}
+		}
 	}
 
 	if (EmberCastRemaining > 0.f)
@@ -1184,57 +1196,28 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
 	}
 
-	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+	if (!bUseEnemyAnimBP)
 	{
-		// Apply grounded Root Motion lunge delta extracted from signature melee clips (Phase 2C)
-		const FTransform RMDelta = AnimInst->ConsumeRootMotionDelta();
-		if (!RMDelta.GetTranslation().IsNearlyZero(1e-3f) && GetMesh() && !bIsDefeated && !IsKnockedDown())
+		if (UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance())
 		{
-			FVector WorldDelta = GetMesh()->GetComponentTransform().TransformVectorNoScale(RMDelta.GetTranslation());
-			WorldDelta.Z = 0.f;
-			if (!WorldDelta.IsNearlyZero(1e-3f))
-			{
-				AddActorWorldOffset(WorldDelta, /*bSweep=*/true);
-			}
+			// Legacy monster locomotion (manual AddActorWorldOffset root motion deleted in A2)
+			AnimInst->ConsumeRootMotionDelta();
+
+			const float Speed2D = GetVelocity().Size2D();
+			const float MaxSpd = GetCharacterMovement() ? FMath::Max(100.f, GetCharacterMovement()->MaxWalkSpeed) : BaseMoveSpeed;
+			const float MoveNorm = (CombatComponent->GetPhase() == EAshenCombatPhase::Idle && FlinchTimer <= 0.f && EmberCastRemaining <= 0.f)
+				? FMath::Clamp(Speed2D / MaxSpd, 0.f, 1.f)
+				: 0.f;
+			const float StrideRate = (NaturalWalkSpeedCmS > 40.f && Speed2D > 10.f)
+				? FMath::Clamp(Speed2D / NaturalWalkSpeedCmS, 0.70f, 1.95f)
+				: 1.0f;
+			bPlayingLocomotionWalk = (MoveNorm > 0.1f);
+			AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, MoveNorm, StrideRate);
 		}
-
-		const float Speed2D = GetVelocity().Size2D();
-		const float MaxSpd = GetCharacterMovement() ? FMath::Max(100.f, GetCharacterMovement()->MaxWalkSpeed) : BaseMoveSpeed;
-		const float MoveNorm = (CombatComponent->GetPhase() == EAshenCombatPhase::Idle && FlinchTimer <= 0.f && EmberCastRemaining <= 0.f)
-			? FMath::Clamp(Speed2D / MaxSpd, 0.f, 1.f)
-			: 0.f;
-		const float StrideRate = (NaturalWalkSpeedCmS > 40.f && Speed2D > 10.f)
-			? FMath::Clamp(Speed2D / NaturalWalkSpeedCmS, 0.70f, 1.95f)
-			: 1.0f;
-		bPlayingLocomotionWalk = (MoveNorm > 0.1f);
-		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, MoveNorm, StrideRate);
 	}
-}
-
-void AAshenEnemyCharacter::TriggerParryGlintTell()
-{
-	if (!GetWorld())
+	else
 	{
-		return;
-	}
-
-	FVector GlintLoc = GetActorLocation() + GetActorForwardVector() * 75.f + FVector(0.f, 0.f, 40.f);
-	if (WeaponMeshComp && WeaponMeshComp->IsVisible() && WeaponMeshComp->GetStaticMesh())
-	{
-		GlintLoc = WeaponMeshComp->GetComponentLocation() + WeaponMeshComp->GetUpVector() * 55.f;
-	}
-	else if (GetMesh() && GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
-	{
-		GlintLoc = GetMesh()->GetBoneLocation(TEXT("head")) + GetActorForwardVector() * 28.f;
-	}
-
-	if (ParryTellNiagaraSystem && FApp::CanEverRender())
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ParryTellNiagaraSystem, GlintLoc, GetActorRotation());
-	}
-	if (ParryGlintSFX)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, ParryGlintSFX, GlintLoc, 0.85f);
+		bPlayingLocomotionWalk = (CombatComponent->GetPhase() == EAshenCombatPhase::Idle && GetVelocity().Size2D() > 12.f);
 	}
 }
 
@@ -1258,16 +1241,9 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor)
 		PyroCastLight->SetVisibility(true);
 		PyroCastLight->SetIntensity(140.f);
 	}
-	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+	if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
 	{
-		if (AnimCastEmber)
-		{
-			AnimInst->PlayCombatAction(AnimCastEmber, 0.12f, 0.18f, false, 1.0f, true);
-		}
-	}
-	if (ParryGlintSFX)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, ParryGlintSFX, GetActorLocation() + FVector(0.f, 0.f, 60.f), 0.75f, 0.78f);
+		EnemyAnim->PlayEnemyMontage(MontageCastEmber, 1.0f, 0.f);
 	}
 	return true;
 }
@@ -1322,7 +1298,126 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		return;
 	}
 
-	UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance();
+	// A2 Native AnimBP + DefaultSlot Montage + MotionWarping path (humanoid Rival Climbers & Training Dummies)
+	if (bUseEnemyAnimBP)
+	{
+		UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+		if (!EnemyAnim)
+		{
+			return;
+		}
+		EnemyAnim->SetRootMotionMode(IsTrainingDummy() ? ERootMotionMode::IgnoreRootMotion : ERootMotionMode::RootMotionFromMontagesOnly);
+
+		if (NewPhase == EAshenCombatPhase::Windup)
+		{
+			WindupStartLocation = GetActorLocation();
+			UpdateAttackMotionWarpTarget();
+			UAnimMontage* Montage = GetAttackMontageForVector(AttackVector);
+			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(AttackVector);
+			if (Montage && Timings && Timings->bValid)
+			{
+				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				const float StartPos = Timings->WindupStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
+				EnemyAnim->PlayEnemyMontage(Montage, EffectiveRate, StartPos);
+				ActiveAttackMontage = Montage;
+				ActiveMontageVector = AttackVector;
+			}
+			else
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: No valid attack montage/timings for AttackVector %d."), static_cast<int32>(AttackVector));
+			}
+		}
+		else if (NewPhase == EAshenCombatPhase::Active)
+		{
+			// Lock target: zero MotionWarping or tracking during Active so sidesteps stay honest!
+			ClearAttackMotionWarpTarget();
+			UAnimMontage* Montage = ActiveAttackMontage.Get();
+			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(ActiveMontageVector);
+			if (Montage && Timings && Timings->bValid)
+			{
+				const float TargetActiveDur = FMath::Max(0.04f, CombatComponent->GetPhaseDuration());
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				const float DesiredPos = Timings->ActiveStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
+				if (EnemyAnim->Montage_IsPlaying(Montage))
+				{
+					EnemyAnim->SetEnemyMontagePlayRate(Montage, EffectiveRate);
+					// Resync cursor only if Chill/hitstop/net lag introduced >20ms drift
+					if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
+					{
+						EnemyAnim->SetEnemyMontagePosition(Montage, DesiredPos);
+					}
+				}
+				else
+				{
+					EnemyAnim->PlayEnemyMontage(Montage, EffectiveRate, DesiredPos);
+				}
+			}
+		}
+		else if (NewPhase == EAshenCombatPhase::Recovery)
+		{
+			ClearAttackMotionWarpTarget();
+			UAnimMontage* Montage = ActiveAttackMontage.Get();
+			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(ActiveMontageVector);
+			if (Montage && Timings && Timings->bValid && EnemyAnim->Montage_IsPlaying(Montage))
+			{
+				const float TargetRecoveryDur = FMath::Max(0.08f, CombatComponent->GetPhaseDuration());
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur);
+				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				EnemyAnim->SetEnemyMontagePlayRate(Montage, EffectiveRate);
+				const float DesiredPos = Timings->RecoveryStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
+				if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
+				{
+					EnemyAnim->SetEnemyMontagePosition(Montage, DesiredPos);
+				}
+			}
+		}
+		else if (NewPhase == EAshenCombatPhase::Blocking)
+		{
+			ClearAttackMotionWarpTarget();
+			ActiveAttackMontage.Reset();
+			ActiveMontageVector = EAshenAttackVector::None;
+			EnemyAnim->StopEnemyMontages(0.10f);
+		}
+		else if (NewPhase == EAshenCombatPhase::Staggered)
+		{
+			ClearAttackMotionWarpTarget();
+			ActiveAttackMontage.Reset();
+			ActiveMontageVector = EAshenAttackVector::None;
+			EmberCastRemaining = 0.f;
+			if (PyroCastLight) { PyroCastLight->SetIntensity(0.f); PyroCastLight->SetVisibility(false); }
+			if (CombatComponent->IsParriedStagger())
+			{
+				// Timed Parry deflects the sword arm wide open while keeping the enemy standing upright for a Riposte.
+				EnemyAnim->PlayEnemyMontage(MontageHitRight ? MontageHitRight : MontageHitFront, 0.72f, 0.f);
+			}
+			else if (CombatComponent->IsKneelingPostureBreak())
+			{
+				// True posture / guard break drops the enemy to one knee into Groggy_Loop.
+				EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
+			}
+		}
+		else if (NewPhase == EAshenCombatPhase::Idle)
+		{
+			ClearAttackMotionWarpTarget();
+			if (ActiveAttackMontage.IsValid())
+			{
+				// Smooth Hermite-cubic return to guard/idle (0.42s) so attacks don't snap back; chained attacks cross-fade cleanly in 0.14s.
+				EnemyAnim->StopEnemyMontages(0.42f);
+				ActiveAttackMontage.Reset();
+				ActiveMontageVector = EAshenAttackVector::None;
+			}
+		}
+		return;
+	}
+
+	// Legacy monster animation path (Ash Hound / Highland Troll / Vault Guardian until A3/A4)
+	UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance();
 	if (!AnimInst)
 	{
 		return;
@@ -1330,8 +1425,6 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 
 	if (NewPhase == EAshenCombatPhase::Windup)
 	{
-		bParryGlintTriggeredThisSwing = false;
-		bParryTellActive = false;
 		UAnimSequence* Anim = nullptr;
 		switch (AttackVector)
 		{
@@ -1364,12 +1457,10 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 	}
 	else if (NewPhase == EAshenCombatPhase::Blocking)
 	{
-		bParryTellActive = false;
 		AnimInst->PlayCombatAction(AnimBlock, 0.12f, 0.18f, true, 1.0f, false);
 	}
 	else if (NewPhase == EAshenCombatPhase::Staggered)
 	{
-		bParryTellActive = false;
 		EmberCastRemaining = 0.f;
 		if (PyroCastLight) { PyroCastLight->SetIntensity(0.f); PyroCastLight->SetVisibility(false); }
 		if (CombatComponent->IsPostureBroken())
@@ -1379,7 +1470,6 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 	}
 	else if (NewPhase == EAshenCombatPhase::Idle)
 	{
-		bParryTellActive = false;
 		AnimInst->ReturnToLocomotion(0.20f);
 	}
 }
@@ -1560,11 +1650,14 @@ void AAshenEnemyCharacter::BeginKnockdownRecovery()
 		}
 	}
 
-	// Capture settled ragdoll bone transforms right before disabling physics so recovery blends smoothly!
-	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+	// Capture settled ragdoll bone transforms right before disabling physics on legacy monsters
+	if (!bUseEnemyAnimBP)
 	{
-		AnimInst->CaptureRagdollRecoveryPose(RecoveryDuration);
-		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
+		if (UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance())
+		{
+			AnimInst->CaptureRagdollRecoveryPose(RecoveryDuration);
+			AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
+		}
 	}
 
 	if (GetMesh())
@@ -1642,7 +1735,45 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		return;
 	}
 
-	UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance();
+	if (bUseEnemyAnimBP)
+	{
+		if (Outcome == EAshenHitOutcome::GuardBroken || Outcome == EAshenHitOutcome::Parried)
+		{
+			MulticastPlayHitReaction(Outcome, FVector::ForwardVector);
+			return;
+		}
+		if (Outcome == EAshenHitOutcome::CleanHit || Outcome == EAshenHitOutcome::RiposteHit || Outcome == EAshenHitOutcome::Clashed)
+		{
+			if (bHyperArmorAttacks && !HitInfo.bIsHeavy && CombatComponent
+				&& (CombatComponent->GetPhase() == EAshenCombatPhase::Windup || CombatComponent->GetPhase() == EAshenCombatPhase::Active))
+			{
+				return;
+			}
+			if (CombatComponent && (CombatComponent->WasLastHitAbsorbedByPoise() || !CombatComponent->IsStaggered()))
+			{
+				return;
+			}
+
+			FVector FromDir = FVector::ZeroVector;
+			if (HitInfo.Attacker)
+			{
+				FromDir = (HitInfo.Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			}
+			if (FromDir.IsNearlyZero())
+			{
+				FromDir = (-HitInfo.SwingDirection).GetSafeNormal2D();
+			}
+			if (FromDir.IsNearlyZero())
+			{
+				FromDir = GetActorForwardVector().GetSafeNormal2D();
+			}
+			FlinchTimer = 0.36f;
+			MulticastPlayHitReaction(Outcome, FromDir);
+		}
+		return;
+	}
+
+	UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance();
 	if (!AnimInst)
 	{
 		return;
@@ -1679,6 +1810,45 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 		FlinchTimer = 0.36f;
 		AnimInst->PlayCombatAction(Flinch, 0.06f, 0.12f, false, 1.15f, true);
 	}
+}
+
+void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir)
+{
+	if (bIsDefeated || KnockdownState != EAshenKnockdownState::Standing || !bUseEnemyAnimBP)
+	{
+		return;
+	}
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (!EnemyAnim)
+	{
+		return;
+	}
+
+	ClearAttackMotionWarpTarget();
+	ActiveAttackMontage.Reset();
+
+	if (Outcome == EAshenHitOutcome::GuardBroken)
+	{
+		EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
+		return;
+	}
+	if (Outcome == EAshenHitOutcome::Parried)
+	{
+		EnemyAnim->PlayEnemyMontage(MontageParry, 1.0f, 0.f);
+		return;
+	}
+
+	const FVector LocalFrom = GetActorTransform().InverseTransformVectorNoScale(FVector(FromDir));
+	UAnimMontage* HitMontage = MontageHitFront;
+	if (FMath::Abs(LocalFrom.X) >= FMath::Abs(LocalFrom.Y))
+	{
+		HitMontage = (LocalFrom.X >= 0.f) ? MontageHitFront : MontageHitBack;
+	}
+	else
+	{
+		HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
+	}
+	EnemyAnim->PlayEnemyMontage(HitMontage, 1.15f, 0.f);
 }
 
 void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)
@@ -1741,19 +1911,11 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
 	}
 
-	auto RestoreSlot = [](USkeletalMeshComponent* SlotComp, bool bVisible)
-	{
-		if (SlotComp && SlotComp->GetSkeletalMeshAsset())
-		{
-			SlotComp->SetVisibility(bVisible);
-		}
-	};
-	RestoreSlot(HelmMeshComp, !bHasWaveConfig || ActiveWaveConfig.bShowHelm);
-	RestoreSlot(CuirassMeshComp, true);
-	RestoreSlot(ArmsMeshComp, true);
-	RestoreSlot(GreavesMeshComp, true);
-
 	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(true); }
+
+	ClearAttackMotionWarpTarget();
+	ActiveAttackMontage.Reset();
+	ActiveMontageVector = EAshenAttackVector::None;
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	SetActorTransform(InitialSpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
@@ -1778,7 +1940,15 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		AI->OnDuelRespawned();
 	}
 
-	if (UAshenAnimInstance* AnimInst = EnsureEnemyAnimInstance())
+	if (bUseEnemyAnimBP)
+	{
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			EnemyAnim->StopEnemyMontages(0.f);
+			EnemyAnim->SetRootMotionMode(IsTrainingDummy() ? ERootMotionMode::IgnoreRootMotion : ERootMotionMode::RootMotionFromMontagesOnly);
+		}
+	}
+	else if (UAshenAnimInstance* AnimInst = EnsureLegacyMonsterAnimInstance())
 	{
 		AnimInst->ResetAnimState();
 		AnimInst->SetLocomotionState(AnimIdleGuard, AnimWalkCombat, 0.f);
@@ -1788,12 +1958,5 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	{
 		GetMesh()->RefreshBoneTransforms(nullptr);
 		GetMesh()->MarkRenderDynamicDataDirty();
-		for (USkeletalMeshComponent* Slot : { HelmMeshComp.Get(), CuirassMeshComp.Get(), ArmsMeshComp.Get(), GreavesMeshComp.Get() })
-		{
-			if (Slot && Slot->GetSkeletalMeshAsset())
-			{
-				Slot->MarkRenderDynamicDataDirty();
-			}
-		}
 	}
 }

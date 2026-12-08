@@ -70,6 +70,40 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenCombatActionEvent, EAshenCombatPhase 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAshenReceivedHitEvent, const FAshenMeleeHitInfo& /*HitInfo*/, EAshenHitOutcome /*Outcome*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenPoiseTriggeredSignature, AActor* /*LastAttacker*/);
 
+/** Lightweight server-replicated combat phase/attack state so co-op simulated proxies drive synced montages. */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenReplicatedAttackState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	EAshenCombatPhase Phase = EAshenCombatPhase::Idle;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	EAshenAttackVector AttackVector = EAshenAttackVector::None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	FName ComboNodeId = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	float ServerPhaseStartTime = 0.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	float PhaseDuration = 0.f;
+
+	/** Monotonic counter (1..255) incremented on every phase transition so repeated identical vectors replicate cleanly. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	uint8 SequenceId = 0;
+
+	/** True when Staggered phase represents a Riposte-vulnerable break (parry or posture break). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	bool bPostureBroken = false;
+
+	/** True when Staggered phase was caused by a Timed Parry (standing deflected recoil, NOT kneeling posture break). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	bool bParriedStagger = false;
+};
+
 /** Headless-checkable combat timing counters (Milestone A1 telemetry). Reset by ResetCombatState(). */
 USTRUCT(BlueprintType)
 struct FAshenCombatTelemetry
@@ -146,7 +180,7 @@ public:
 
 	// --- Bidirectional Combat Resolution ---
 	EAshenHitOutcome ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo);
-	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner);
+	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner, bool bFromParry = false);
 	void SetDead(bool bInDead);
 	void ResetCombatState();
 	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
@@ -168,6 +202,12 @@ public:
 	bool IsUsingComboGraphAttack() const { return bUsingComboGraphAttack; }
 	bool IsPushAttackActive() const;
 	float GetPhaseAlpha() const;
+	float GetPhaseDuration() const { return PhaseDuration; }
+	float GetPhaseElapsed() const { return PhaseElapsed; }
+	const FAshenReplicatedAttackState& GetReplicatedAttackState() const { return ReplicatedAttackState; }
+	/** When true, attack translation comes from CMC montage root motion + MotionWarping (disables LaunchCharacter lunges). */
+	void SetUseMontageRootMotion(bool bInUseMontageRootMotion) { bUseMontageRootMotion = bInUseMontageRootMotion; }
+	bool IsUsingMontageRootMotion() const { return bUseMontageRootMotion; }
 	float GetHeavyChargeAlpha() const { return HeavyChargeAlpha; }
 	bool IsHeavyAttack() const { return bIsHeavyAttack; }
 	bool IsInParryWindow() const { return bInParryWindow; }
@@ -181,6 +221,10 @@ public:
 	/** Computes STR-scaled knockdown force for KickProfile (docs/DECISIONS.md). */
 	float ComputeKickKnockdownForce() const;
 	bool IsPostureBroken() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsPostureBrokenStagger; }
+	/** True when staggered specifically by a Timed Parry (standing deflected stagger, not dropping to knees). */
+	bool IsParriedStagger() const { return CurrentPhase == EAshenCombatPhase::Staggered && bIsParriedStagger; }
+	/** True when posture-broken via guard/posture depletion (drops to knees into Groggy loop). */
+	bool IsKneelingPostureBreak() const { return IsPostureBroken() && !bIsParriedStagger; }
 	bool IsChilled() const { return ChillTimeRemaining > 0.f; }
 	float GetChillTimeRemaining() const { return ChillTimeRemaining; }
 	bool IsDead() const { return bIsDead; }
@@ -300,6 +344,7 @@ protected:
 	bool bIsHeavyAttack = false;
 	bool bInParryWindow = false;
 	bool bIsPostureBrokenStagger = false;
+	bool bIsParriedStagger = false;
 	bool bIsDead = false;
 
 	float PhaseElapsed = 0.f;
@@ -364,6 +409,16 @@ protected:
 
 	UPROPERTY(Replicated)
 	float BattleSurgeActiveSpeedBonus = 0.25f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ReplicatedAttackState)
+	FAshenReplicatedAttackState ReplicatedAttackState;
+
+	UFUNCTION()
+	void OnRep_ReplicatedAttackState();
+
+	void PublishReplicatedAttackState();
+
+	bool bUseMontageRootMotion = false;
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> HitActorsThisSwing;

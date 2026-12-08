@@ -1,0 +1,990 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenEnemyAnimBuilder.h"
+
+#include "AnimGraphNode_BlendListByBool.h"
+#include "AnimGraphNode_BlendSpacePlayer.h"
+#include "AnimGraphNode_LayeredBoneBlend.h"
+#include "AnimGraphNode_Root.h"
+#include "AnimGraphNode_SequencePlayer.h"
+#include "AnimGraphNode_Slot.h"
+#include "AnimNotifyState_MotionWarping.h"
+#include "Animation/AnimBlueprint.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/Skeleton.h"
+#include "AnimationGraph.h"
+#include "AshenAnimNotifies.h"
+#include "AshenEnemyAnimInstance.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/SkeletalMesh.h"
+#include "Factories/AnimBlueprintFactory.h"
+#include "Factories/AnimMontageFactory.h"
+#include "Factories/AnimSequenceFactory.h"
+#include "Factories/BlendSpaceFactoryNew.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "RootMotionModifier_SkewWarp.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "UObject/SavePackage.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAnimBuilder, Log, All);
+
+namespace AshenEnemyAnimBuilderInternal
+{
+	static constexpr const TCHAR* BaseDir         = TEXT("/Game/Art/Animations/Enemy3P");
+	static constexpr const TCHAR* MontageDir      = TEXT("/Game/Art/Animations/Enemy3P/Montages");
+	static constexpr const TCHAR* SkelPath        = TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman");
+	static constexpr const TCHAR* BodyMeshPath    = TEXT("/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body");
+	static constexpr const TCHAR* SwordGripPath   = TEXT("/Game/Art/Animations/JohnAshenSpire/HandPoses/A_John_Grip_ArmingSword");
+	static constexpr const TCHAR* OffhandReadyPath= TEXT("/Game/Art/Animations/JohnAshenSpire/HandPoses/A_John_Hand_OffhandReady");
+
+	bool SaveAssetPackage(UObject* Asset)
+	{
+		if (!Asset)
+		{
+			return false;
+		}
+		UPackage* Pkg = Asset->GetOutermost();
+		if (!Pkg)
+		{
+			return false;
+		}
+		Pkg->MarkPackageDirty();
+		const FString Filename = FPackageName::LongPackageNameToFilename(Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		const bool bSaved = UPackage::SavePackage(Pkg, Asset, *Filename, Args);
+		if (!bSaved)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed to save package %s"), *Pkg->GetName());
+		}
+		return bSaved;
+	}
+
+	UAnimSequence* LoadClip(const TCHAR* PkgPath)
+	{
+		const FString Name = FPackageName::GetLongPackageAssetName(PkgPath);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), PkgPath, *Name);
+		UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, *ObjPath);
+		if (!Seq)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing required AnimSequence: %s"), *ObjPath);
+		}
+		return Seq;
+	}
+
+	UBlendSpace* BuildCombatLocomotionBlendSpace(USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	{
+		const FString PkgPath = FString::Printf(TEXT("%s/BS_Enemy3P_CombatLocomotion"), BaseDir);
+		const FString ObjPath = FString::Printf(TEXT("%s.BS_Enemy3P_CombatLocomotion"), *PkgPath);
+		UBlendSpace* BS = LoadObject<UBlendSpace>(nullptr, *ObjPath);
+		if (!BS)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
+			UBlendSpaceFactoryNew* Factory = NewObject<UBlendSpaceFactoryNew>();
+			Factory->TargetSkeleton = Skel;
+			Factory->PreviewSkeletalMesh = PreviewMesh;
+			BS = Cast<UBlendSpace>(Factory->FactoryCreateNew(
+				UBlendSpace::StaticClass(), Pkg, TEXT("BS_Enemy3P_CombatLocomotion"),
+				RF_Public | RF_Standalone, nullptr, GWarn));
+			if (BS)
+			{
+				FAssetRegistryModule::AssetCreated(BS);
+			}
+		}
+		if (!BS)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating BS_Enemy3P_CombatLocomotion"));
+			return nullptr;
+		}
+
+		BS->Modify();
+		BS->SetSkeleton(Skel);
+		BS->SetPreviewMesh(PreviewMesh, false);
+
+		// Configure X = DirectionDeg [-180..180] (wrapping), Y = GroundSpeed [0..430]
+		FBlendParameter& ParamX = const_cast<FBlendParameter&>(BS->GetBlendParameter(0));
+		ParamX.DisplayName = TEXT("DirectionDeg");
+		ParamX.Min = -180.f;
+		ParamX.Max = 180.f;
+		ParamX.GridNum = 8;
+		ParamX.bSnapToGrid = false;
+		ParamX.bWrapInput = true;
+
+		FBlendParameter& ParamY = const_cast<FBlendParameter&>(BS->GetBlendParameter(1));
+		ParamY.DisplayName = TEXT("GroundSpeed");
+		ParamY.Min = 0.f;
+		ParamY.Max = 430.f;
+		ParamY.GridNum = 4;
+		ParamY.bSnapToGrid = false;
+		ParamY.bWrapInput = false;
+
+		BS->InterpolationParam[0].InterpolationTime = 0.14f;
+		BS->InterpolationParam[1].InterpolationTime = 0.14f;
+
+		// Clear existing samples safely
+		while (BS->GetNumberOfBlendSamples() > 0)
+		{
+			BS->DeleteSample(BS->GetNumberOfBlendSamples() - 1);
+		}
+
+		struct FSampleSpec { const TCHAR* Clip; float DirDeg; float Speed; };
+		const TArray<FSampleSpec> Specs = {
+			// Speed 0: Idle across heading ring
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"), -180.f, 0.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),  -90.f, 0.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),    0.f, 0.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),   90.f, 0.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle"),  180.f, 0.f },
+			// Speed 180: 8-direction Combat Walk
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B"),  -180.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BL"), -135.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_L"),   -90.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FL"),  -45.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_F"),     0.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FR"),   45.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_R"),    90.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BR"),  135.f, 180.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B"),   180.f, 180.f },
+			// Speed 430: 8-direction Combat Run
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_B"),  -180.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BL"), -135.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_L"),   -90.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FL"),  -45.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_F"),     0.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FR"),   45.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_R"),    90.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BR"),  135.f, 430.f },
+			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_B"),   180.f, 430.f },
+		};
+
+		for (const FSampleSpec& S : Specs)
+		{
+			UAnimSequence* Seq = LoadClip(S.Clip);
+			if (!Seq)
+			{
+				return nullptr;
+			}
+			const int32 Idx = BS->AddSample(Seq, FVector(S.DirDeg, S.Speed, 0.f));
+			if (Idx == INDEX_NONE)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BlendSpace AddSample failed for %s at (%.0f, %.0f)"), S.Clip, S.DirDeg, S.Speed);
+				return nullptr;
+			}
+		}
+
+		BS->ValidateSampleData();
+		BS->ResampleData();
+		BS->PostEditChange();
+
+		if (!SaveAssetPackage(BS))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_BS_OK samples=%d"), BS->GetNumberOfBlendSamples());
+		return BS;
+	}
+
+	struct FMontageSpec
+	{
+		FString Name;
+		FString ClipPkg;
+		bool bIsAttack = false;
+		bool bAddMotionWarpWindup = false;
+		float WindupEndSec = 0.f;
+		float ActiveEndSec = 0.f;
+		float RecoveryEndSec = 0.f;
+		float BlendInSec = 0.12f;
+		float BlendOutSec = 0.18f;
+	};
+
+	bool LoadMontageSpecsFromJson(TArray<FMontageSpec>& OutSpecs)
+	{
+		OutSpecs.Reset();
+		const FString JsonPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), TEXT("Enemy3P_MontageTimings.json"));
+		FString Raw;
+		if (!FFileHelper::LoadFileToString(Raw, *JsonPath))
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing montage timing source of truth: %s"), *JsonPath);
+			return false;
+		}
+		TSharedPtr<FJsonObject> RootObj;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+		if (!FJsonSerializer::Deserialize(Reader, RootObj) || !RootObj.IsValid())
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed parsing JSON: %s"), *JsonPath);
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+		if (!RootObj->TryGetArrayField(TEXT("montages"), Arr) || !Arr || Arr->Num() == 0)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing or empty 'montages' array in %s"), *JsonPath);
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Val : *Arr)
+		{
+			const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
+			if (!Obj.IsValid()) { return false; }
+			FMontageSpec S;
+			S.Name = Obj->GetStringField(TEXT("name"));
+			S.ClipPkg = Obj->GetStringField(TEXT("clip"));
+			S.bIsAttack = Obj->GetBoolField(TEXT("is_attack"));
+			S.bAddMotionWarpWindup = Obj->GetBoolField(TEXT("motion_warp_windup"));
+			S.WindupEndSec = static_cast<float>(Obj->GetNumberField(TEXT("windup_end_s")));
+			S.ActiveEndSec = static_cast<float>(Obj->GetNumberField(TEXT("active_end_s")));
+			S.RecoveryEndSec = static_cast<float>(Obj->GetNumberField(TEXT("recovery_end_s")));
+			S.BlendInSec = static_cast<float>(Obj->GetNumberField(TEXT("blend_in_s")));
+			S.BlendOutSec = static_cast<float>(Obj->GetNumberField(TEXT("blend_out_s")));
+			if (S.Name.IsEmpty() || S.ClipPkg.IsEmpty()) { return false; }
+			OutSpecs.Add(MoveTemp(S));
+		}
+		return OutSpecs.Num() > 0;
+	}
+
+	void AddPhaseNotifyState(UAnimMontage* Montage, int32 TrackIdx, EAshenCombatPhase Phase, float StartSec, float EndSec)
+	{
+		FAnimNotifyEvent Event;
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::NoOffset);
+		Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::NoOffset);
+		Event.TrackIndex = TrackIdx;
+
+		UAshenANS_AttackPhaseWindow* StateObj = NewObject<UAshenANS_AttackPhaseWindow>(Montage, NAME_None, RF_Transactional);
+		StateObj->Phase = Phase;
+		Event.NotifyStateClass = StateObj;
+		Event.NotifyName = FName(*StateObj->GetNotifyName_Implementation());
+		Event.Link(Montage, StartSec);
+		Event.EndLink.Link(Montage, EndSec);
+		Event.SetDuration(FMath::Max(0.02f, EndSec - StartSec));
+		Montage->Notifies.Add(Event);
+	}
+
+	void AddMotionWarpWindupNotify(UAnimMontage* Montage, int32 TrackIdx, float StartSec, float EndSec)
+	{
+		FAnimNotifyEvent Event;
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::NoOffset);
+		Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::NoOffset);
+		Event.TrackIndex = TrackIdx;
+
+		UAnimNotifyState_MotionWarping* WarpState = NewObject<UAnimNotifyState_MotionWarping>(Montage, NAME_None, RF_Transactional);
+		URootMotionModifier_SkewWarp* SkewMod = NewObject<URootMotionModifier_SkewWarp>(WarpState, NAME_None, RF_Transactional);
+		SkewMod->WarpTargetName = FName(TEXT("AttackTarget"));
+		SkewMod->bWarpTranslation = true;
+		SkewMod->bIgnoreZAxis = true;
+		SkewMod->bWarpRotation = true;
+		SkewMod->RotationType = EMotionWarpRotationType::Facing;
+		WarpState->RootMotionModifier = SkewMod;
+
+		Event.NotifyStateClass = WarpState;
+		Event.NotifyName = FName(TEXT("MotionWarping:AttackTarget"));
+		Event.Link(Montage, StartSec);
+		Event.EndLink.Link(Montage, EndSec);
+		Event.SetDuration(FMath::Max(0.05f, EndSec - StartSec));
+		Montage->Notifies.Add(Event);
+	}
+
+	UAnimMontage* BuildSingleMontage(const FMontageSpec& Spec, USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	{
+		UAnimSequence* Seq = LoadClip(*Spec.ClipPkg);
+		if (!Seq)
+		{
+			return nullptr;
+		}
+
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), MontageDir, *Spec.Name);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, *Spec.Name);
+		UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *ObjPath);
+		if (!Montage)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
+			UAnimMontageFactory* Factory = NewObject<UAnimMontageFactory>();
+			Factory->TargetSkeleton = Skel;
+			Factory->SourceAnimation = Seq;
+			Montage = Cast<UAnimMontage>(Factory->FactoryCreateNew(
+				UAnimMontage::StaticClass(), Pkg, *Spec.Name,
+				RF_Public | RF_Standalone, nullptr, GWarn));
+			if (Montage)
+			{
+				FAssetRegistryModule::AssetCreated(Montage);
+			}
+		}
+		if (!Montage)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating montage %s"), *Spec.Name);
+			return nullptr;
+		}
+
+		Montage->Modify();
+		Montage->SetSkeleton(Skel);
+		Montage->SetPreviewMesh(PreviewMesh, false);
+
+		// Ensure DefaultSlot track has exact single AnimSegment pointing to Seq
+		const float SeqLen = FMath::Max(0.1f, Seq->GetPlayLength());
+		Montage->SlotAnimTracks.Reset();
+		FSlotAnimationTrack& SlotTrack = Montage->SlotAnimTracks.AddDefaulted_GetRef();
+		SlotTrack.SlotName = FName(TEXT("DefaultSlot"));
+		FAnimSegment Seg;
+		Seg.SetAnimReference(Seq, true);
+		Seg.StartPos = 0.f;
+		Seg.AnimStartTime = 0.f;
+		Seg.AnimEndTime = SeqLen;
+		Seg.AnimPlayRate = 1.f;
+		Seg.LoopingCount = 1;
+		SlotTrack.AnimTrack.AnimSegments.Add(Seg);
+
+		// Ensure clean Default composite section at 0.0
+		Montage->CompositeSections.Reset();
+		FCompositeSection DefaultSec;
+		DefaultSec.SectionName = FName(TEXT("Default"));
+		DefaultSec.Link(Montage, 0.f);
+		Montage->CompositeSections.Add(DefaultSec);
+
+		Montage->SetCompositeLength(SeqLen);
+		Montage->BlendIn.SetBlendTime(Spec.BlendInSec);
+		Montage->BlendIn.SetBlendOption(EAlphaBlendOption::HermiteCubic);
+		Montage->BlendOut.SetBlendTime(Spec.BlendOutSec);
+		Montage->BlendOut.SetBlendOption(EAlphaBlendOption::HermiteCubic);
+		Montage->BlendOutTriggerTime = -1.f;
+		Montage->bEnableAutoBlendOut = true;
+
+		// Rebuild notify tracks deterministically
+		Montage->AnimNotifyTracks.Reset();
+		Montage->Notifies.Reset();
+		FAnimNotifyTrack PhaseTrack;
+		PhaseTrack.TrackName = FName(TEXT("CombatPhases"));
+		PhaseTrack.TrackColor = FLinearColor(0.95f, 0.55f, 0.15f, 1.f);
+		Montage->AnimNotifyTracks.Add(PhaseTrack);
+
+		if (Spec.bIsAttack)
+		{
+			const float WEnd = FMath::Clamp(Spec.WindupEndSec, 0.08f, SeqLen - 0.15f);
+			const float AEnd = FMath::Clamp(Spec.ActiveEndSec, WEnd + 0.08f, SeqLen - 0.06f);
+			const float REnd = FMath::Clamp(Spec.RecoveryEndSec, AEnd + 0.12f, SeqLen);
+
+			AddPhaseNotifyState(Montage, 0, EAshenCombatPhase::Windup,   0.f,  WEnd);
+			AddPhaseNotifyState(Montage, 0, EAshenCombatPhase::Active,   WEnd, AEnd);
+			AddPhaseNotifyState(Montage, 0, EAshenCombatPhase::Recovery, AEnd, REnd);
+
+			if (Spec.bAddMotionWarpWindup)
+			{
+				FAnimNotifyTrack WarpTrack;
+				WarpTrack.TrackName = FName(TEXT("MotionWarping"));
+				WarpTrack.TrackColor = FLinearColor(0.20f, 0.72f, 0.98f, 1.f);
+				Montage->AnimNotifyTracks.Add(WarpTrack);
+				// Warp strictly during Windup (0 .. WEnd); ends right when Active starts so sidesteps stay honest!
+				AddMotionWarpWindupNotify(Montage, 1, 0.02f, WEnd);
+			}
+		}
+
+		Montage->RefreshCacheData();
+		Montage->PostEditChange();
+
+		// Fail-closed self-check on attack montages
+		if (Spec.bIsAttack)
+		{
+			FAshenMontagePhaseTimings Extracted;
+			if (!UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(Montage, Extracted))
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: ExtractMontagePhaseTimings rejected %s"), *Spec.Name);
+				return nullptr;
+			}
+			if (Spec.bAddMotionWarpWindup && !Extracted.bHasMotionWarpWindup)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Self-check FAILED: Missing Windup-only MotionWarping notify on %s"), *Spec.Name);
+				return nullptr;
+			}
+		}
+
+		if (!SaveAssetPackage(Montage))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_MONTAGE_OK %s len=%.3fs attack=%d warp=%d"),
+			*Spec.Name, SeqLen, Spec.bIsAttack ? 1 : 0, Spec.bAddMotionWarpWindup ? 1 : 0);
+		return Montage;
+	}
+
+	UEdGraphPin* FindPinContaining(UEdGraphNode* Node, EEdGraphPinDirection Dir, const TCHAR* NameSubstr)
+	{
+		if (!Node) { return nullptr; }
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (Pin && Pin->Direction == Dir && Pin->PinName.ToString().Contains(NameSubstr))
+			{
+				return Pin;
+			}
+		}
+		return nullptr;
+	}
+
+	UEdGraphPin* FindPosePin(UEdGraphNode* Node, EEdGraphPinDirection Dir, int32 Index = 0)
+	{
+		if (!Node) { return nullptr; }
+		int32 Seen = 0;
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (Pin && Pin->Direction == Dir && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+			{
+				if (Seen == Index)
+				{
+					return Pin;
+				}
+				Seen++;
+			}
+		}
+		return nullptr;
+	}
+
+	UK2Node_VariableGet* SpawnMemberVarGet(UAnimationGraph* Graph, FName VarName, int32 PosX, int32 PosY)
+	{
+		FGraphNodeCreator<UK2Node_VariableGet> Creator(*Graph);
+		UK2Node_VariableGet* Node = Creator.CreateNode();
+		Node->VariableReference.SetSelfMember(VarName);
+		Node->NodePosX = PosX;
+		Node->NodePosY = PosY;
+		Creator.Finalize();
+		return Node;
+	}
+
+	/**
+	 * Builds a deterministic 1-frame dual-hand MetaHuman pose (A_Enemy3P_HandPose_Combat):
+	 *  - Right hand descendants (hand_r children): Hayden-approved A_John_Grip_ArmingSword local rotations + RefSkeleton translations.
+	 *  - Left hand descendants (hand_l children): mirrored A_John_Hand_OffhandReady (_r -> _l) local rotations + RefSkeleton translations.
+	 * Layered after DefaultSlot in ABP_Ashen_Enemy3P so IK-retargeted finger twists from Fab clips never deform MetaHuman hands.
+	 */
+	UAnimSequence* BuildCombatHandPoseSequence(USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	{
+		UAnimSequence* SwordGripSeq = LoadClip(SwordGripPath);
+		UAnimSequence* OffhandSeq   = LoadClip(OffhandReadyPath);
+		if (!SwordGripSeq || !OffhandSeq || !Skel || !PreviewMesh)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing hand pose source(s): %s or %s"), SwordGripPath, OffhandReadyPath);
+			return nullptr;
+		}
+		const IAnimationDataModel* SwordModel   = SwordGripSeq->GetDataModel();
+		const IAnimationDataModel* OffhandModel = OffhandSeq->GetDataModel();
+		if (!SwordModel || !OffhandModel)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Hand pose source AnimSequence has null DataModel"));
+			return nullptr;
+		}
+
+		const FString PkgPath = FString::Printf(TEXT("%s/A_Enemy3P_HandPose_Combat"), BaseDir);
+		const FString ObjPath = FString::Printf(TEXT("%s.A_Enemy3P_HandPose_Combat"), *PkgPath);
+		UAnimSequence* HandSeq = LoadObject<UAnimSequence>(nullptr, *ObjPath);
+		if (!HandSeq)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
+			UAnimSequenceFactory* Factory = NewObject<UAnimSequenceFactory>();
+			Factory->TargetSkeleton = Skel;
+			Factory->PreviewSkeletalMesh = PreviewMesh;
+			HandSeq = Cast<UAnimSequence>(Factory->FactoryCreateNew(
+				UAnimSequence::StaticClass(), Pkg, TEXT("A_Enemy3P_HandPose_Combat"),
+				RF_Public | RF_Standalone, nullptr, GWarn));
+			if (HandSeq)
+			{
+				FAssetRegistryModule::AssetCreated(HandSeq);
+			}
+		}
+		if (!HandSeq)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating A_Enemy3P_HandPose_Combat"));
+			return nullptr;
+		}
+
+		HandSeq->Modify();
+		HandSeq->SetSkeleton(Skel);
+		HandSeq->SetPreviewMesh(PreviewMesh, false);
+		HandSeq->SetRetargetSourceAsset(PreviewMesh);
+		HandSeq->bEnableRootMotion = false;
+		HandSeq->bForceRootLock = true;
+
+		const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
+		const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
+		if (HandRIdx == INDEX_NONE || HandLIdx == INDEX_NONE)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing hand_r or hand_l on PreviewMesh RefSkeleton"));
+			return nullptr;
+		}
+
+		auto IsDescendantOf = [&](int32 BoneIdx, int32 AncestorIdx) -> bool
+		{
+			for (int32 P = RefSkel.GetParentIndex(BoneIdx), Guard = 0; P != INDEX_NONE && Guard < 16; P = RefSkel.GetParentIndex(P), ++Guard)
+			{
+				if (P == AncestorIdx)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		IAnimationDataController& Ctrl = HandSeq->GetController();
+		Ctrl.OpenBracket(FText::FromString(TEXT("Build Enemy3P Combat Hand Pose")), false);
+		Ctrl.InitializeModel();
+		Ctrl.ResetModel(false);
+		Ctrl.SetFrameRate(FFrameRate(30, 1), false);
+		Ctrl.SetNumberOfFrames(FFrameNumber(1), false);
+
+		int32 PosedRightCount = 0;
+		int32 PosedLeftCount = 0;
+		for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+		{
+			const FName BoneName = RefSkel.GetBoneName(BoneIdx);
+			const FTransform& RefTm = RefPose[BoneIdx];
+			FQuat OutRot = RefTm.GetRotation();
+			const FVector OutPos = RefTm.GetTranslation();
+			const FVector OutScale = FVector::OneVector;
+
+			if (IsDescendantOf(BoneIdx, HandRIdx))
+			{
+				if (SwordModel->IsValidBoneTrackName(BoneName))
+				{
+					OutRot = SwordModel->GetBoneTrackTransform(BoneName, FFrameNumber(0)).GetRotation().GetNormalized();
+					PosedRightCount++;
+				}
+			}
+			else if (IsDescendantOf(BoneIdx, HandLIdx))
+			{
+				// Mirror right-hand authored A_John_Hand_OffhandReady onto left hand bones (_l -> _r), matching UAshenAnimInstance
+				FString NameStr = BoneName.ToString();
+				if (NameStr.EndsWith(TEXT("_l")))
+				{
+					NameStr.LeftChopInline(2);
+					const FName MirrorSrcName(*(NameStr + TEXT("_r")));
+					if (OffhandModel->IsValidBoneTrackName(MirrorSrcName))
+					{
+						OutRot = OffhandModel->GetBoneTrackTransform(MirrorSrcName, FFrameNumber(0)).GetRotation().GetNormalized();
+						PosedLeftCount++;
+					}
+				}
+			}
+
+			Ctrl.AddBoneCurve(BoneName, false);
+			const TArray<FVector> PosKeys = { OutPos, OutPos };
+			const TArray<FQuat> RotKeys = { OutRot, OutRot };
+			const TArray<FVector> ScaleKeys = { OutScale, OutScale };
+			Ctrl.SetBoneTrackKeys(BoneName, PosKeys, RotKeys, ScaleKeys, false);
+		}
+
+		Ctrl.NotifyPopulated();
+		Ctrl.CloseBracket(false);
+		HandSeq->PostEditChange();
+
+		if (PosedRightCount < 15 || PosedLeftCount < 15)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Hand pose build incomplete: right=%d left=%d (expected >=15 each)"),
+				PosedRightCount, PosedLeftCount);
+			return nullptr;
+		}
+		if (!SaveAssetPackage(HandSeq))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_HANDPOSE_OK right=%d left=%d"), PosedRightCount, PosedLeftCount);
+		return HandSeq;
+	}
+
+	UAnimBlueprint* BuildEnemyAnimBlueprint(USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq)
+	{
+		UAnimSequence* GuardLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop"));
+		UAnimSequence* GroggyLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop"));
+		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq)
+		{
+			return nullptr;
+		}
+
+		const FString PkgPath = FString::Printf(TEXT("%s/ABP_Ashen_Enemy3P"), BaseDir);
+		const FString ObjPath = FString::Printf(TEXT("%s.ABP_Ashen_Enemy3P"), *PkgPath);
+		UAnimBlueprint* AnimBP = LoadObject<UAnimBlueprint>(nullptr, *ObjPath);
+		if (!AnimBP)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
+			UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
+			Factory->TargetSkeleton = Skel;
+			Factory->ParentClass = UAshenEnemyAnimInstance::StaticClass();
+			Factory->BlueprintType = BPTYPE_Normal;
+			AnimBP = Cast<UAnimBlueprint>(Factory->FactoryCreateNew(
+				UAnimBlueprint::StaticClass(), Pkg, TEXT("ABP_Ashen_Enemy3P"),
+				RF_Public | RF_Standalone, nullptr, GWarn));
+			if (AnimBP)
+			{
+				FAssetRegistryModule::AssetCreated(AnimBP);
+			}
+		}
+		if (!AnimBP)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating ABP_Ashen_Enemy3P"));
+			return nullptr;
+		}
+
+		AnimBP->Modify();
+		AnimBP->ParentClass = UAshenEnemyAnimInstance::StaticClass();
+		AnimBP->TargetSkeleton = Skel;
+		AnimBP->SetPreviewMesh(PreviewMesh, false);
+
+		// Locate AnimGraph
+		UAnimationGraph* AnimGraph = nullptr;
+		for (UEdGraph* Graph : AnimBP->FunctionGraphs)
+		{
+			if (UAnimationGraph* AG = Cast<UAnimationGraph>(Graph))
+			{
+				AnimGraph = AG;
+				break;
+			}
+		}
+		if (!AnimGraph)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("ABP_Ashen_Enemy3P has no UAnimationGraph"));
+			return nullptr;
+		}
+
+		// Keep the Root node, delete any previous non-root nodes so rebuilds are 100% idempotent
+		UAnimGraphNode_Root* RootNode = nullptr;
+		TArray<UEdGraphNode*> ToRemove;
+		for (UEdGraphNode* Node : AnimGraph->Nodes)
+		{
+			if (UAnimGraphNode_Root* R = Cast<UAnimGraphNode_Root>(Node))
+			{
+				RootNode = R;
+			}
+			else if (Node)
+			{
+				ToRemove.Add(Node);
+			}
+		}
+		for (UEdGraphNode* N : ToRemove)
+		{
+			AnimGraph->RemoveNode(N);
+		}
+		if (!RootNode)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("ABP_Ashen_Enemy3P has no UAnimGraphNode_Root"));
+			return nullptr;
+		}
+		RootNode->NodePosX = 800;
+		RootNode->NodePosY = 0;
+
+		// 1. BlendSpace Player (BS_Enemy3P_CombatLocomotion)
+		FGraphNodeCreator<UAnimGraphNode_BlendSpacePlayer> BSCreator(*AnimGraph);
+		UAnimGraphNode_BlendSpacePlayer* BSNode = BSCreator.CreateNode();
+		BSNode->SetAnimationAsset(LocoBS);
+		BSNode->NodePosX = -520;
+		BSNode->NodePosY = -120;
+		BSCreator.Finalize();
+		BSNode->ReconstructNode();
+
+		UK2Node_VariableGet* DirVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("DirectionDeg")), -780, -140);
+		UK2Node_VariableGet* SpdVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("GroundSpeed")),  -780, -40);
+		UEdGraphPin* BSXPin = FindPinContaining(BSNode, EGPD_Input, TEXT("X"));
+		UEdGraphPin* BSYPin = FindPinContaining(BSNode, EGPD_Input, TEXT("Y"));
+		if (!BSXPin || !BSYPin || !DirVar->GetValuePin() || !SpdVar->GetValuePin())
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating BlendSpace X/Y pins on ABP_Ashen_Enemy3P"));
+			return nullptr;
+		}
+		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
+		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
+
+		// 2. Guard Loop Sequence Player
+		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> GuardCreator(*AnimGraph);
+		UAnimGraphNode_SequencePlayer* GuardNode = GuardCreator.CreateNode();
+		GuardNode->SetAnimationAsset(GuardLoop);
+		GuardNode->NodePosX = -520;
+		GuardNode->NodePosY = 120;
+		GuardCreator.Finalize();
+		GuardNode->ReconstructNode();
+
+		// 3. Groggy Loop Sequence Player
+		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> GroggyCreator(*AnimGraph);
+		UAnimGraphNode_SequencePlayer* GroggyNode = GroggyCreator.CreateNode();
+		GroggyNode->SetAnimationAsset(GroggyLoop);
+		GroggyNode->NodePosX = -120;
+		GroggyNode->NodePosY = 240;
+		GroggyCreator.Finalize();
+		GroggyNode->ReconstructNode();
+
+		// 4. BlendListByBool #1: bIsBlocking ? GuardLoop : LocomotionBS
+		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> BlockBlendCreator(*AnimGraph);
+		UAnimGraphNode_BlendListByBool* BlockBlend = BlockBlendCreator.CreateNode();
+		BlockBlend->NodePosX = -120;
+		BlockBlend->NodePosY = -40;
+		BlockBlendCreator.Finalize();
+		BlockBlend->ReconstructNode();
+
+		UK2Node_VariableGet* BlockVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("bIsBlocking")), -380, -240);
+		UEdGraphPin* BlockCondPin = FindPinContaining(BlockBlend, EGPD_Input, TEXT("ActiveValue"));
+		UEdGraphPin* BlockTruePin = FindPosePin(BlockBlend, EGPD_Input, 0);
+		UEdGraphPin* BlockFalsePin = FindPosePin(BlockBlend, EGPD_Input, 1);
+		if (!BlockCondPin || !BlockTruePin || !BlockFalsePin)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating BlockBlend pins"));
+			return nullptr;
+		}
+		BlockVar->GetValuePin()->MakeLinkTo(BlockCondPin);
+		FindPosePin(GuardNode, EGPD_Output, 0)->MakeLinkTo(BlockTruePin);
+		FindPosePin(BSNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
+
+		// 5. BlendListByBool #2: bIsPostureBroken ? GroggyLoop : BlockBlend
+		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> GroggyBlendCreator(*AnimGraph);
+		UAnimGraphNode_BlendListByBool* GroggyBlend = GroggyBlendCreator.CreateNode();
+		GroggyBlend->NodePosX = 200;
+		GroggyBlend->NodePosY = 0;
+		GroggyBlendCreator.Finalize();
+		GroggyBlend->ReconstructNode();
+
+		UK2Node_VariableGet* GroggyVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("bIsPostureBroken")), -40, -180);
+		UEdGraphPin* GroggyCondPin = FindPinContaining(GroggyBlend, EGPD_Input, TEXT("ActiveValue"));
+		UEdGraphPin* GroggyTruePin = FindPosePin(GroggyBlend, EGPD_Input, 0);
+		UEdGraphPin* GroggyFalsePin = FindPosePin(GroggyBlend, EGPD_Input, 1);
+		if (!GroggyCondPin || !GroggyTruePin || !GroggyFalsePin)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating GroggyBlend pins"));
+			return nullptr;
+		}
+		GroggyVar->GetValuePin()->MakeLinkTo(GroggyCondPin);
+		FindPosePin(GroggyNode, EGPD_Output, 0)->MakeLinkTo(GroggyTruePin);
+		FindPosePin(BlockBlend, EGPD_Output, 0)->MakeLinkTo(GroggyFalsePin);
+
+		// 6. DefaultSlot Node
+		FGraphNodeCreator<UAnimGraphNode_Slot> SlotCreator(*AnimGraph);
+		UAnimGraphNode_Slot* SlotNode = SlotCreator.CreateNode();
+		SlotNode->Node.SlotName = FName(TEXT("DefaultSlot"));
+		SlotNode->NodePosX = 480;
+		SlotNode->NodePosY = 0;
+		SlotCreator.Finalize();
+		SlotNode->ReconstructNode();
+
+		// 7. Combat Hand Pose Sequence Player (A_Enemy3P_HandPose_Combat: right SwordGrip + left OffhandReady)
+		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> HandPoseCreator(*AnimGraph);
+		UAnimGraphNode_SequencePlayer* HandPoseNode = HandPoseCreator.CreateNode();
+		HandPoseNode->SetAnimationAsset(HandPoseSeq);
+		HandPoseNode->NodePosX = 480;
+		HandPoseNode->NodePosY = 220;
+		HandPoseCreator.Finalize();
+		HandPoseNode->ReconstructNode();
+
+		// 8. LayeredBoneBlend (strictly finger/metacarpal children under hand_r & hand_l; wrists stay 100% animation-driven) -> OutputPose
+		FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> HandBlendCreator(*AnimGraph);
+		UAnimGraphNode_LayeredBoneBlend* HandBlend = HandBlendCreator.CreateNode();
+		HandBlend->NodePosX = 820;
+		HandBlend->NodePosY = 0;
+		HandBlendCreator.Finalize();
+
+		HandBlend->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
+		HandBlend->Node.bMeshSpaceRotationBlend = false;
+		HandBlend->Node.bMeshSpaceScaleBlend = false;
+		HandBlend->Node.bBlendRootMotionBasedOnRootBone = true;
+		HandBlend->Node.CurveBlendOption = ECurveBlendOption::UseBasePose;
+		HandBlend->Node.LayerSetup.SetNum(1);
+		HandBlend->Node.LayerSetup[0].BranchFilters.Reset();
+
+		const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
+		const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
+		const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
+		for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+		{
+			const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+			if (ParentIdx == HandRIdx || ParentIdx == HandLIdx)
+			{
+				FBranchFilter Filter;
+				Filter.BoneName = RefSkel.GetBoneName(BoneIdx);
+				Filter.BlendDepth = 0;
+				HandBlend->Node.LayerSetup[0].BranchFilters.Add(Filter);
+			}
+		}
+		if (HandBlend->Node.LayerSetup[0].BranchFilters.Num() < 10)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Expected >=10 hand child branch filters, got %d"),
+				HandBlend->Node.LayerSetup[0].BranchFilters.Num());
+			return nullptr;
+		}
+		HandBlend->Node.BlendWeights = { 1.0f };
+		HandBlend->Node.InvalidatePerBoneBlendWeights();
+		HandBlend->ReconstructNode();
+
+		RootNode->NodePosX = 1140;
+		RootNode->NodePosY = 0;
+
+		UEdGraphPin* SlotIn = FindPosePin(SlotNode, EGPD_Input, 0);
+		UEdGraphPin* SlotOut = FindPosePin(SlotNode, EGPD_Output, 0);
+		UEdGraphPin* HandBlendBaseIn = FindPosePin(HandBlend, EGPD_Input, 0);
+		UEdGraphPin* HandBlendLayerIn = FindPosePin(HandBlend, EGPD_Input, 1);
+		UEdGraphPin* HandBlendOut = FindPosePin(HandBlend, EGPD_Output, 0);
+		UEdGraphPin* HandPoseOut = FindPosePin(HandPoseNode, EGPD_Output, 0);
+		UEdGraphPin* RootIn = FindPosePin(RootNode, EGPD_Input, 0);
+		if (!SlotIn || !SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandBlendOut || !HandPoseOut || !RootIn)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/LayeredBoneBlend/Root pose pins"));
+			return nullptr;
+		}
+		FindPosePin(GroggyBlend, EGPD_Output, 0)->MakeLinkTo(SlotIn);
+		SlotOut->MakeLinkTo(HandBlendBaseIn);
+		HandPoseOut->MakeLinkTo(HandBlendLayerIn);
+		HandBlendOut->MakeLinkTo(RootIn);
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBP);
+		FKismetEditorUtilities::CompileBlueprint(AnimBP, EBlueprintCompileOptions::SkipGarbageCollection);
+
+		if (AnimBP->Status == BS_Error || !AnimBP->GeneratedClass)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("ABP_Ashen_Enemy3P compile FAILED (Status=%d)"), static_cast<int32>(AnimBP->Status));
+			return nullptr;
+		}
+
+		if (!SaveAssetPackage(AnimBP))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_ABP_OK class=%s status=%d"),
+			*GetNameSafe(AnimBP->GeneratedClass), static_cast<int32>(AnimBP->Status));
+		return AnimBP;
+	}
+}
+
+bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+
+	USkeleton* Skel = LoadObject<USkeleton>(nullptr, SkelPath);
+	USkeletalMesh* PreviewMesh = LoadObject<USkeletalMesh>(nullptr, BodyMeshPath);
+	if (!Skel || !PreviewMesh)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing SK_Ashen_MetaHuman (%s) or BodyMesh (%s)"), SkelPath, BodyMeshPath);
+		return false;
+	}
+
+	UBlendSpace* LocoBS = BuildCombatLocomotionBlendSpace(Skel, PreviewMesh);
+	if (!LocoBS)
+	{
+		return false;
+	}
+
+	// Read montage specs directly from Config/Animation/Enemy3P_MontageTimings.json (emitted by ue5_retarget_enemy_3p.py)
+	TArray<FMontageSpec> MontageSpecs;
+	if (!LoadMontageSpecsFromJson(MontageSpecs))
+	{
+		return false;
+	}
+
+	for (const FMontageSpec& Spec : MontageSpecs)
+	{
+		if (!BuildSingleMontage(Spec, Skel, PreviewMesh))
+		{
+			return false;
+		}
+	}
+
+	UAnimSequence* HandPoseSeq = BuildCombatHandPoseSequence(Skel, PreviewMesh);
+	if (!HandPoseSeq)
+	{
+		return false;
+	}
+
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprint(Skel, PreviewMesh, LocoBS, HandPoseSeq);
+	if (!AnimBP)
+	{
+		return false;
+	}
+
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || ForwardDistCm <= 0.f || EndSec <= StartSec)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: invalid arguments"));
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: null DataModel on %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+
+	const int32 NumKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	if (NumKeys < 2 || Rate.AsDecimal() <= 0.0)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: invalid key count/rate on %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+
+	const FName RootBoneName(TEXT("root"));
+	TArray<FVector> PosKeys;
+	TArray<FQuat> RotKeys;
+	TArray<FVector> ScaleKeys;
+	PosKeys.Reserve(NumKeys);
+	RotKeys.Reserve(NumKeys);
+	ScaleKeys.Reserve(NumKeys);
+
+	const bool bHasRootTrack = Model->IsValidBoneTrackName(RootBoneName);
+	const FVector BasePos = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetTranslation() : FVector::ZeroVector;
+	const FQuat BaseRot   = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetRotation().GetNormalized() : FQuat::Identity;
+
+	for (int32 K = 0; K < NumKeys; ++K)
+	{
+		const float TimeSec = static_cast<float>(Rate.AsSeconds(FFrameTime(K)));
+		float Alpha = 0.f;
+		if (TimeSec >= EndSec)
+		{
+			Alpha = 1.f;
+		}
+		else if (TimeSec > StartSec)
+		{
+			const float U = FMath::Clamp((TimeSec - StartSec) / FMath::Max(0.01f, EndSec - StartSec), 0.f, 1.f);
+			Alpha = U * U * (3.f - 2.f * U); // Smooth Hermite cubic ease-in-out
+		}
+		// On SK_Ashen_MetaHuman (-90 deg mesh yaw), +Y mesh space is +X actor forward
+		PosKeys.Add(BasePos + FVector(0.f, ForwardDistCm * Alpha, 0.f));
+		RotKeys.Add(BaseRot);
+		ScaleKeys.Add(FVector::OneVector);
+	}
+
+	Sequence->Modify();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Bake Windup Root-Motion Lunge")), false);
+	if (!bHasRootTrack)
+	{
+		Ctrl.AddBoneCurve(RootBoneName, false);
+	}
+	const bool bOk = Ctrl.SetBoneTrackKeys(RootBoneName, PosKeys, RotKeys, ScaleKeys, false);
+	Ctrl.CloseBracket(false);
+
+	Sequence->bEnableRootMotion = true;
+	Sequence->bForceRootLock = false;
+	Sequence->RootMotionRootLock = ERootMotionRootLock::AnimFirstFrame;
+	Sequence->PostEditChange();
+
+	if (!bOk || !SaveAssetPackage(Sequence))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BakeWindupRootMotionLunge: failed saving %s"), *GetNameSafe(Sequence));
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_LUNGE_BAKED %s dist=%.1fcm window=[%.2f..%.2fs] keys=%d"),
+		*GetNameSafe(Sequence), ForwardDistCm, StartSec, EndSec, NumKeys);
+	return true;
+}
