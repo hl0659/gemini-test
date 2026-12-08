@@ -80,15 +80,12 @@ namespace AshenEnemyAnimBuilderInternal
 	UBlendSpace* BuildCombatLocomotionBlendSpace(USkeleton* Skel, USkeletalMesh* PreviewMesh)
 	{
 		const FString PkgPath = FString::Printf(TEXT("%s/BS_Enemy3P_CombatLocomotion"), BaseDir);
-		UPackage* Pkg = CreatePackage(*PkgPath);
-		if (!Pkg)
-		{
-			return nullptr;
-		}
-
-		UBlendSpace* BS = FindObject<UBlendSpace>(Pkg, TEXT("BS_Enemy3P_CombatLocomotion"));
+		const FString ObjPath = FString::Printf(TEXT("%s.BS_Enemy3P_CombatLocomotion"), *PkgPath);
+		UBlendSpace* BS = LoadObject<UBlendSpace>(nullptr, *ObjPath);
 		if (!BS)
 		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
 			UBlendSpaceFactoryNew* Factory = NewObject<UBlendSpaceFactoryNew>();
 			Factory->TargetSkeleton = Skel;
 			Factory->PreviewSkeletalMesh = PreviewMesh;
@@ -256,15 +253,12 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 
 		const FString PkgPath = FString::Printf(TEXT("%s/%s"), MontageDir, Spec.Name);
-		UPackage* Pkg = CreatePackage(*PkgPath);
-		if (!Pkg)
-		{
-			return nullptr;
-		}
-
-		UAnimMontage* Montage = FindObject<UAnimMontage>(Pkg, Spec.Name);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, Spec.Name);
+		UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *ObjPath);
 		if (!Montage)
 		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
 			UAnimMontageFactory* Factory = NewObject<UAnimMontageFactory>();
 			Factory->TargetSkeleton = Skel;
 			Factory->SourceAnimation = Seq;
@@ -422,15 +416,12 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 
 		const FString PkgPath = FString::Printf(TEXT("%s/ABP_Ashen_Enemy3P"), BaseDir);
-		UPackage* Pkg = CreatePackage(*PkgPath);
-		if (!Pkg)
-		{
-			return nullptr;
-		}
-
-		UAnimBlueprint* AnimBP = FindObject<UAnimBlueprint>(Pkg, TEXT("ABP_Ashen_Enemy3P"));
+		const FString ObjPath = FString::Printf(TEXT("%s.ABP_Ashen_Enemy3P"), *PkgPath);
+		UAnimBlueprint* AnimBP = LoadObject<UAnimBlueprint>(nullptr, *ObjPath);
 		if (!AnimBP)
 		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg) { return nullptr; }
 			UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
 			Factory->TargetSkeleton = Skel;
 			Factory->ParentClass = UAshenEnemyAnimInstance::StaticClass();

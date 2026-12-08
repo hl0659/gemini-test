@@ -4,18 +4,22 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemInterface.h"
+#include "AshenAnimNotifies.h"
 #include "AshenCombatComponent.h"
 #include "AshenDuelWaveDataAsset.h"
 #include "GameFramework/Character.h"
 #include "AshenEnemyCharacter.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimMontage;
 class UAnimSequence;
 class UAshenAnimInstance;
 class UAshenAttributeSet;
 class UAshenCombatComponent;
+class UAshenEnemyAnimInstance;
 class UAshenEquipmentComponent;
 class UMaterialInstanceDynamic;
+class UMotionWarpingComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
 class USkeletalMeshComponent;
@@ -62,6 +66,7 @@ public:
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
 	UAshenEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	UMotionWarpingComponent* GetMotionWarpingComponent() const { return MotionWarpingComponent; }
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -93,15 +98,22 @@ public:
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
 	void SetAssignedRoomIndex(int32 InRoomIdx) { AssignedRoomIndex = InRoomIdx; }
 
-	/** Stage 2 Pillar 3: Rival Climber lethal Class Soul-Shard identity & parry-tell queries. */
+	/** Stage 2 Pillar 3: Rival Climber lethal Class Soul-Shard identity & Ember cast queries. */
 	bool IsRivalClimber() const { return bIsRivalClimber; }
 	FName GetRivalClassShardId() const { return RivalClassShardId; }
 	FString GetRivalClassDisplayName() const { return RivalClassDisplayName; }
-	bool IsParryTellActive() const { return bParryTellActive; }
 	bool IsCastingEmber() const { return EmberCastRemaining > 0.f; }
 	bool TriggerRivalEmberCast(AActor* TargetActor);
 	UStaticMeshComponent* GetHeadAccessoryMeshComp() const { return HeadAccessoryMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
+
+	/** A2 Enemy 3P AnimBP + Montage + MotionWarping queries. */
+	bool IsUsingEnemyAnimBP() const { return bUseEnemyAnimBP; }
+	UAshenEnemyAnimInstance* GetEnemy3PAnimInstance() const;
+	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const;
+	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const;
+	UAnimMontage* GetActiveAttackMontage() const { return ActiveAttackMontage.Get(); }
+	bool PlayBarkShoutMontage();
 
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;
@@ -116,23 +128,19 @@ public:
 	int32 GetActiveWaveNumber() const { return ActiveWaveNumber; }
 
 	FTransform GetInitialSpawnTransform() const { return InitialSpawnTransform; }
-	USkeletalMeshComponent* GetHelmMeshComp() const { return HelmMeshComp; }
-	USkeletalMeshComponent* GetCuirassMeshComp() const { return CuirassMeshComp; }
-	USkeletalMeshComponent* GetArmsMeshComp() const { return ArmsMeshComp; }
-	USkeletalMeshComponent* GetGreavesMeshComp() const { return GreavesMeshComp; }
 	USkeletalMeshComponent* GetRivalHeadMeshComp() const { return RivalHeadMeshComp; }
-	bool IsUsingModularArmor() const { return bUsingModularArmor; }
 
 protected:
 	void SetupEnemyWeaponProfiles();
 	void LoadEnemyAssets();
+	void LoadEnemy3PMontagesAndAnimBP();
 	void LoadRoleVisualAssets();
-	void TriggerParryGlintTell();
 	void TickEmberCast(float DeltaTime);
-	bool SetupModularSlot(USkeletalMeshComponent* SlotComp, const TCHAR* PackagePath, const TCHAR* ObjectPath);
+	void UpdateAttackMotionWarpTarget();
+	void ClearAttackMotionWarpTarget();
 	void ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint);
 	void ApplyStoredWaveConfig();
-	UAshenAnimInstance* EnsureEnemyAnimInstance();
+	UAshenAnimInstance* EnsureLegacyMonsterAnimInstance();
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
 	void TickKnockdownRagdoll(float DeltaTime);
@@ -153,19 +161,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
 	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
-	TObjectPtr<USkeletalMeshComponent> HelmMeshComp;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Motion")
+	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
-	TObjectPtr<USkeletalMeshComponent> CuirassMeshComp;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
-	TObjectPtr<USkeletalMeshComponent> ArmsMeshComp;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
-	TObjectPtr<USkeletalMeshComponent> GreavesMeshComp;
-
-	/** MetaHuman Head mesh synchronized to GetMesh() on humanoid Rival Climbers via SetLeaderPoseComponent. */
+	/** MetaHuman Head mesh synchronized to GetMesh() on humanoid Rival Climbers via UAshenMetaHumanHeadAnimInstance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<USkeletalMeshComponent> RivalHeadMeshComp;
 
@@ -181,7 +180,28 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> CachedWaveMIDs;
 
-	// --- Loaded 60 FPS Enemy Animations ---
+	// --- A2 Enemy 3P AnimBP + Montages (humanoid Rival Climbers & Training Dummies) ---
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashRight;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashLeft;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageOverhead;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageThrust;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageHeavySlash;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageDashAttack;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageHitFront;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageHitBack;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageHitLeft;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageHitRight;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageParry;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageGroggyStart;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageShout;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageCastEmber;
+
+	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
+	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
+	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
+	bool bUseEnemyAnimBP = false;
+
+	// --- Legacy Monster-Only Sequences (Ash Hound / Highland Troll / Vault Guardian until A3/A4) ---
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimIdleGuard;
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimWalkCombat;
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimSlashRight;
@@ -192,19 +212,15 @@ protected:
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimHitFlinchLeft;
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimHitFlinchRight;
 	UPROPERTY() TObjectPtr<UAnimSequence> AnimPostureBreak;
-	UPROPERTY() TObjectPtr<UAnimSequence> AnimCastEmber;
 
-	UPROPERTY() TObjectPtr<UNiagaraSystem> ParryTellNiagaraSystem;
 	UPROPERTY() TObjectPtr<USoundBase> RoleWindupSFX;
 	UPROPERTY() TObjectPtr<USoundBase> RoleImpactSFX;
-	UPROPERTY() TObjectPtr<USoundBase> ParryGlintSFX;
 
 	FTransform BaseSpawnTransform;
 	FTransform InitialSpawnTransform;
 	FAshenDuelWaveConfig ActiveWaveConfig;
 	int32 ActiveWaveNumber = 1;
 	bool bHasWaveConfig = false;
-	bool bUsingModularArmor = false;
 	bool bIsDefeated = false;
 	bool bPlayingLocomotionWalk = false;
 	float FlinchTimer = 0.f;
@@ -219,14 +235,12 @@ protected:
 	int32 AshShardReward = 25;
 	int32 AssignedRoomIndex = INDEX_NONE;
 
-	// --- Stage 2 Pillar 3: Rival Identity, Parry Tell & Pyromancer Ember Cast ---
+	// --- Stage 2 Pillar 3: Rival Identity & Pyromancer Ember Cast ---
 	bool bIsRivalClimber = true;
 	FName RivalClassShardId = TEXT("Knight");
 	FString RivalClassDisplayName = TEXT("KNIGHT");
 	float RoleMeshBaseZ = -90.f;
 	float RoleMeshBaseYaw = -90.f;
-	bool bParryGlintTriggeredThisSwing = false;
-	bool bParryTellActive = false;
 
 	float EmberCastRemaining = 0.f;
 	bool bEmberProjectileLaunched = false;

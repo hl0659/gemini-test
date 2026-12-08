@@ -1096,22 +1096,7 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 
 		if (BuildSingleNiagaraSystem(Flame, &Embers)) { ++Built; }
 	}
-	// 7. Pillar 3 Parry-Window Weapon/Jaw Glint Tell — brief crisp gold-white star flare (non-blinding!)
-	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_ParryTell_Glint");
-		S.TemplateEmitterPath = TplOmniBurst;
-		S.SpriteMaterial = MatSpark;
-		S.bVelocityAligned = true;
-		S.Color = FLinearColor(8.5f, 4.4f, 0.45f, 0.96f);
-		S.SpawnCountOrRate = 18.f;
-		S.LifetimeMin = 0.14f; S.LifetimeMax = 0.24f;
-		S.SpriteSizeMin = 2.6f; S.SpriteSizeMax = 4.6f;
-		S.SpeedMin = 45.f; S.SpeedMax = 110.f; S.ConeAngle = 60.f;
-		S.GravityZ = 0.f; S.Drag = 3.5f; S.VelocityStretchY = 3.4f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
-	}
-	// 8. Pillar 3 Rival Class Soul-Shard Absorption Surge — luminous azure-gold soul wisps
+	// 7. Pillar 3 Rival Class Soul-Shard Absorption Surge — luminous azure-gold soul wisps (ParryTell glint removed in A2)
 	{
 		FNiagaraVfxSpec S;
 		S.AssetName = TEXT("NS_Ashen_SoulShard_Burst");
@@ -1126,7 +1111,7 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		S.GravityZ = +90.f; S.Drag = 2.2f; S.VelocityStretchY = 1.0f;
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
-	// 9. Gate 2 Crisp Rising Torch Embers (pairs with volumetric M_Ashen_RealTorchFire mesh — zero blobs!)
+	// 8. Gate 2 Crisp Rising Torch Embers (pairs with volumetric M_Ashen_RealTorchFire mesh — zero blobs!)
 	{
 		FNiagaraVfxSpec S;
 		S.AssetName = TEXT("NS_Ashen_Torch_Embers");
@@ -1142,8 +1127,8 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
 
-	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/9"), Built);
-	return Built == 9;
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/8"), Built);
+	return Built == 8;
 }
 
 bool UAshenPillar2AssetBuilder::BuildAllMetaSounds()
@@ -1176,7 +1161,6 @@ bool UAshenPillar2AssetBuilder::BuildAllMetaSounds()
 		{ TEXT("MS_Ashen_TrollRoar"),      { W(TEXT("SFX_Monster_Troll_Roar")) },                                -1.2f, +0.8f, 1.05f, false, CombatAtten },
 		{ TEXT("MS_Ashen_TrollSlam"),      { W(TEXT("SFX_Monster_Troll_Slam")) },                                -1.0f, +0.8f, 1.08f, false, CombatAtten },
 		{ TEXT("MS_Ashen_GuardianToll"),   { W(TEXT("SFX_Monster_Guardian_Toll")) },                             -0.8f, +0.6f, 1.06f, false, CombatAtten },
-		{ TEXT("MS_Ashen_ParryGlint"),     { W(TEXT("SFX_Combat_ParryGlint")) },                                 -0.4f, +0.6f, 0.86f, false, CombatAtten },
 		{ TEXT("MS_Ashen_SoulShardAbsorb"),{ W(TEXT("SFX_SoulShard_Absorb")) },                                  -0.5f, +0.5f, 1.00f, false, nullptr     },
 	};
 

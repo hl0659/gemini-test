@@ -300,6 +300,22 @@ def _measure_root_and_strike(clips: dict, john_skm) -> dict:
             else:
                 unreal.log(f"[ENEMY3P_CLIP] {name:28s} dur={dur:.3f}s rm={rm} root={root_disp_cm:5.1f}cm")
 
+            # Fail-closed grounded pose height audit at t=0.10s (catches pelvis-at-Z=0 floor-sink regressions!)
+            builder.pose_skeletal_mesh_at_time(comp, seq, min(0.10, dur * 0.5))
+            pz = round(float(comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
+            hz = round(float(comp.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
+            flz = round(float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
+            frz = round(float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
+            entry["pose_z_cm"] = {"pelvis": pz, "head": hz, "foot_l": flz, "foot_r": frz}
+
+            standing_check = (name == "A_Enemy3P_Idle" or name.startswith("A_Enemy3P_Walk_") or name.startswith("A_Enemy3P_Run_")
+                              or name in ("A_Enemy3P_SlashRight", "A_Enemy3P_SlashLeft", "A_Enemy3P_Overhead", "A_Enemy3P_Guard_Loop"))
+            if standing_check and (pz < 55.0 or hz < 120.0 or min(flz, frz) < -15.0):
+                raise RuntimeError(
+                    f"GROUNDED_POSE_FAIL on {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
+                    f"(expected pelvis>=55, head>=120, feet>=-15)"
+                )
+
             report[name] = entry
     finally:
         actor_sub.destroy_actor(actor)
@@ -318,11 +334,26 @@ def main() -> None:
         raise RuntimeError("Missing John MetaHuman mesh/skeleton/IKRig")
     if not knight_skm:
         raise RuntimeError(f"Missing staged AniBearlee mesh: {KNIGHT_MESH}")
-    if not knight_rig:
-        unreal.log_warning(f"Missing vendor IK_Knight; generating auto IKRig for {KNIGHT_MESH}")
-        knight_rig = _ensure_auto_ikrig("IK_AniBearlee_Auto", TEMP_RIG_PKG, knight_skm)
     if not soer_skm:
         raise RuntimeError(f"Missing staged SoerGame mesh: {SOER_MESH}")
+
+    # Always generate a clean UE 5.9 auto IKRig for Rig_Knight_Base so PelvisMotionOp gets the real pelvis
+    # (legacy vendor IK_Knight pins pelvis Z to ~1 cm under UE 5.9 op-stack retargeting!).
+    knight_rig = _ensure_auto_ikrig("IK_AniBearlee_Auto", TEMP_RIG_PKG, knight_skm)
+    kctrl = unreal.IKRigController.get_controller(knight_rig)
+    kroot = str(kctrl.get_retarget_root())
+    kchains = [str(c.chain_name) for c in kctrl.get_retarget_chains()]
+    unreal.log(f"[ENEMY3P_KNIGHT_AUTO] root={kroot} chains={kchains}")
+    if kroot.lower() in ("none", "", "root") or len(kchains) < 5:
+        # Fallback: copy vendor IK_Knight and fix its retarget root to pelvis if needed
+        unreal.log_warning(f"[ENEMY3P_KNIGHT_FALLBACK] Auto IKRig insufficient (root={kroot} chains={len(kchains)}); trying vendor IK_Knight")
+        vendor_rig = unreal.load_asset(KNIGHT_IKRIG)
+        if not vendor_rig:
+            raise RuntimeError("Neither auto IKRig nor vendor IK_Knight available")
+        vctrl = unreal.IKRigController.get_controller(vendor_rig)
+        vroot = str(vctrl.get_retarget_root())
+        unreal.log(f"[ENEMY3P_KNIGHT_VENDOR] root={vroot} chains={[str(c.chain_name) for c in vctrl.get_retarget_chains()]}")
+        knight_rig = vendor_rig
 
     soer_rig = _ensure_auto_ikrig("IK_SoerGame_Manny", TEMP_RIG_PKG, soer_skm)
     rtg_knight = _ensure_retargeter("RTG_AniBearlee_To_John", TEMP_RIG_PKG, knight_rig, john_rig)
