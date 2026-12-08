@@ -26,6 +26,7 @@
 #include "AshenEnemyStateTree.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenHUD.h"
 #include "AshenTestRoomGameMode.h"
 #include "BrainComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -3581,7 +3582,8 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		EAshenAttackVector::SlashRight,
 		EAshenAttackVector::SlashLeft,
 		EAshenAttackVector::Overhead,
-		EAshenAttackVector::Thrust
+		EAshenAttackVector::Thrust,
+		EAshenAttackVector::DashAttack
 	};
 	const float WaveSpeedScale = Enemy->GetArchetype() ? FMath::Clamp(Enemy->GetArchetype()->AttackSpeedScale, 0.5f, 2.0f) : 1.0f;
 	for (EAshenAttackVector Vec : Vectors)
@@ -3740,6 +3742,455 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	// 7. Verify cosmetic MulticastPlayHitReaction plays directional hit montage cleanly
 	Enemy->MulticastPlayHitReaction(EAshenHitOutcome::CleanHit, FVector::ForwardVector);
 	TestTrue(TEXT("MulticastPlayHitReaction plays a DefaultSlot hit reaction montage"), EnemyAnim && EnemyAnim->IsAnyMontagePlaying());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenAISquadBarksOffScreenDashAndTestRoomTest,
+	"AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Parameters)
+{
+	// 1. Pure directional VT2 off-screen threat classifier
+	{
+		float Deg = 0.f;
+		const FVector Loc(0.f, 0.f, 0.f);
+		const FVector Fwd(1.f, 0.f, 0.f);
+		const FVector Right(0.f, 1.f, 0.f);
+		TestEqual(TEXT("Front threat classified Front"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(200.f,    0.f, 0.f), Deg), EAshenThreatEdge::Front);
+		TestEqual(TEXT("Right threat classified Right"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f,  200.f, 0.f), Deg), EAshenThreatEdge::Right);
+		TestEqual(TEXT("Left threat classified Left"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f, -200.f, 0.f), Deg), EAshenThreatEdge::Left);
+		TestEqual(TEXT("Rear threat classified Rear"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(-200.f,   0.f, 0.f), Deg), EAshenThreatEdge::Rear);
+	}
+
+	// 2. Squad barks DataTable integrity (/Game/Data/AI/DT_AshenSquadBarks)
+	const UDataTable* BarkTable = UAshenCombatDirectorSubsystem::LoadSquadBarksTable();
+	TestNotNull(TEXT("DT_AshenSquadBarks DataTable exists on disk"), BarkTable);
+	if (BarkTable)
+	{
+		TestTrue(TEXT("DT_AshenSquadBarks uses FAshenSquadBarkRow"), BarkTable->GetRowStruct() == FAshenSquadBarkRow::StaticStruct());
+		bool bHasRush = false, bHasOpen = false, bHasGap = false, bHasAllyFell = false, bHasLastSurvivor = false;
+		for (const FName& RowName : BarkTable->GetRowNames())
+		{
+			if (const FAshenSquadBarkRow* Row = BarkTable->FindRow<FAshenSquadBarkRow>(RowName, TEXT("Test"), false))
+			{
+				TestFalse(FString::Printf(TEXT("Bark row '%s' has non-empty text"), *RowName.ToString()), Row->SubtitleText.IsEmpty());
+				bHasRush         |= (Row->EventKind == EAshenSquadEventKind::RushedBackliner);
+				bHasOpen         |= (Row->EventKind == EAshenSquadEventKind::TargetOpened);
+				bHasGap          |= (Row->EventKind == EAshenSquadEventKind::GapCloser);
+				bHasAllyFell     |= (Row->EventKind == EAshenSquadEventKind::AllyFell);
+				bHasLastSurvivor |= (Row->EventKind == EAshenSquadEventKind::LastSurvivor);
+			}
+		}
+		TestTrue(TEXT("DT_AshenSquadBarks covers RushedBackliner"), bHasRush);
+		TestTrue(TEXT("DT_AshenSquadBarks covers TargetOpened"), bHasOpen);
+		TestTrue(TEXT("DT_AshenSquadBarks covers GapCloser"), bHasGap);
+		TestTrue(TEXT("DT_AshenSquadBarks covers AllyFell"), bHasAllyFell);
+		TestTrue(TEXT("DT_AshenSquadBarks covers LastSurvivor panic callouts"), bHasLastSurvivor);
+	}
+
+	// 3. Differentiated gap-closer configuration: Frontliner owns Thrust lunge (no DashAttack); Skirmisher owns DashAttack (gap-closer only)
+	const UAshenEnemyArchetype* FrontArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FrontlinerPath);
+	const UAshenEnemyArchetype* SkirmArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::SkirmisherPath);
+	TestNotNull(TEXT("Frontliner archetype loaded"), FrontArch);
+	TestNotNull(TEXT("Skirmisher archetype loaded"), SkirmArch);
+	if (FrontArch)
+	{
+		bool bFrontHasThrustGap = false, bFrontHasDash = false;
+		for (const FAshenArchetypeAttack& Atk : FrontArch->Attacks)
+		{
+			bFrontHasThrustGap |= (Atk.bIsGapCloser && Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust);
+			bFrontHasDash      |= (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack);
+		}
+		TestTrue(TEXT("Frontliner owns Thrust gap-closer"), bFrontHasThrustGap);
+		TestFalse(TEXT("Frontliner does not duplicate Skirmisher DashAttack"), bFrontHasDash);
+	}
+	if (SkirmArch)
+	{
+		bool bSkirmHasDashGap = false, bSkirmHasDashNonGap = false;
+		for (const FAshenArchetypeAttack& Atk : SkirmArch->Attacks)
+		{
+			if (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack)
+			{
+				if (Atk.bIsGapCloser && Atk.RangeMinCm >= 320.f) { bSkirmHasDashGap = true; }
+				else { bSkirmHasDashNonGap = true; }
+			}
+		}
+		TestTrue(TEXT("Skirmisher owns long-range DashAttack gap-closer (>=320cm)"), bSkirmHasDashGap);
+		TestFalse(TEXT("Skirmisher never lists DashAttack as a non-gap-closer combo hit"), bSkirmHasDashNonGap);
+	}
+
+	// 4. World checks: Director bark throttling, HUD subtitle cap, ClientNotifyOffScreenThreat, TestRoom 1v1/1v3 arenas,
+	//    and DashAttack never chosen at close melee range (150cm).
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenHUD* TestHUD = World->SpawnActor<AAshenHUD>(AAshenHUD::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>(AAshenTestRoomGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !TestHUD || !TestGM)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 4a. Off-screen threat client queue + pruning
+	Knight->ClientNotifyOffScreenThreat(FVector(-300.f, 0.f, 100.f), 0.50f);
+	TestEqual(TEXT("ClientNotifyOffScreenThreat queues 1 threat"), Knight->GetActiveOffScreenThreats().Num(), 1);
+	Knight->PruneExpiredOffScreenThreats(World->GetTimeSeconds() + 1.0);
+	TestEqual(TEXT("Expired off-screen threat prunes cleanly"), Knight->GetActiveOffScreenThreats().Num(), 0);
+
+	// 4b. HUD subtitle stack caps cleanly at 3 visible lines
+	for (int32 i = 0; i < 4; ++i)
+	{
+		TestHUD->PushSquadBarkSubtitle(TEXT("RIVAL KNIGHT"), FText::FromString(FString::Printf(TEXT("Callout %d"), i)), 2.5f);
+	}
+	TestEqual(TEXT("HUD subtitle stack caps at 3 lines"), TestHUD->GetActiveSubtitleCount(), 3);
+
+	// 4c. Director server-side squad bark throttling
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	TestNotNull(TEXT("Director subsystem active"), Director);
+	if (Director)
+	{
+		FAshenSquadConfig Cfg;
+		Director->RegisterSquad(FName(TEXT("BarkTestSquad")), Cfg);
+		FName Row1, Row2, PanicRow;
+		TestTrue(TEXT("First squad bark allowed"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row1));
+		TestTrue(FString::Printf(TEXT("Ranged role matched Ranged bark row (got '%s')"), *Row1.ToString()), Row1.ToString().StartsWith(TEXT("Rush_Mage_")));
+		TestFalse(TEXT("Immediate duplicate squad bark throttled by cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row2));
+		TestTrue(TEXT("Urgent LastSurvivor panic bark bypasses normal cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::LastSurvivor, AshenGameplayTags::AI_Role_Frontliner, PanicRow, /*bBypassCooldown=*/true));
+		TestTrue(FString::Printf(TEXT("Frontliner matched Panic_Front_* bark row (got '%s')"), *PanicRow.ToString()), PanicRow.ToString().StartsWith(TEXT("Panic_Front_")));
+	}
+
+	// 4d. TestRoom 1v1 Duel & 1v3 RPG Party live arena spawn/reset lifecycle
+	TestEqual(TEXT("TestRoom starts with 0 spawned arena enemies"), TestGM->GetSpawnedArenaEnemyCount(), 0);
+	TestTrue(TEXT("StartLive1v1Duel spawns Frontliner"), TestGM->StartLive1v1Duel());
+	TestEqual(TEXT("1v1 Duel has 1 spawned enemy"), TestGM->GetSpawnedArenaEnemyCount(), 1);
+	TestEqual(TEXT("Arena mode is Duel1v1"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Duel1v1);
+
+	TestTrue(TEXT("StartLive1v3Party spawns 3-enemy RPG party"), TestGM->StartLive1v3Party());
+	TestEqual(TEXT("1v3 Party has 3 spawned enemies"), TestGM->GetSpawnedArenaEnemyCount(), 3);
+	TestEqual(TEXT("Arena mode is Party1v3"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Party1v3);
+
+	// Verify live party contains Frontliner + Skirmisher + FireballMage (RivalPyromancer)
+	bool bSawFront = false, bSawSkirm = false, bSawMage = false;
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		if (It->IsTrainingDummy()) { continue; }
+		if (const UAshenEnemyArchetype* A = It->GetArchetype())
+		{
+			bSawFront |= (A->RoleTag == AshenGameplayTags::AI_Role_Frontliner);
+			bSawSkirm |= (A->RoleTag == AshenGameplayTags::AI_Role_Skirmisher);
+			bSawMage  |= (A->RoleTag == AshenGameplayTags::AI_Role_Ranged && It->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer);
+		}
+	}
+	TestTrue(TEXT("1v3 Party includes Frontliner"), bSawFront);
+	TestTrue(TEXT("1v3 Party includes Skirmisher"), bSawSkirm);
+	TestTrue(TEXT("1v3 Party includes Fireball Mage"), bSawMage);
+
+	// ResetTestRoom clears all live arena enemies
+	TestGM->ResetTestRoom();
+	TestEqual(TEXT("ResetTestRoom clears all live arena enemies"), TestGM->GetSpawnedArenaEnemyCount(), 0);
+	TestEqual(TEXT("Arena mode resets to None"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::None);
+
+	// 4e. Close-range combat (150cm): Frontliner never selects DashAttack during melee combos
+	AAshenEnemyCharacter* Duelist = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(150.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestNotNull(TEXT("Close-range Duelist spawned"), Duelist);
+	if (Duelist && FrontArch)
+	{
+		Knight->GetAttributeSet()->SetMaxHealth(10000.f);
+		Knight->GetAttributeSet()->SetHealth(10000.f);
+		Duelist->ApplyArchetype(FrontArch, 0);
+		if (AAshenAIController* AI = Cast<AAshenAIController>(Duelist->GetController()))
+		{
+			AI->SetAISeed(42);
+			AI->SetRequireLineOfSightToAggro(false);
+			AI->AlertAggro(false, Knight);
+		}
+		bool bSawAnyMelee = false;
+		bool bSawDashInCloseRange = false;
+		for (int32 i = 0; i < 200; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+			if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup)
+			{
+				bSawAnyMelee = true;
+				if (Duelist->GetCombatComponent()->GetCurrentAttack() == EAshenAttackVector::DashAttack)
+				{
+					bSawDashInCloseRange = true;
+				}
+			}
+		}
+		TestTrue(TEXT("Close-range Frontliner executes melee attacks"), bSawAnyMelee);
+		TestFalse(TEXT("Frontliner never uses DashAttack at close melee range (150cm)"), bSawDashInCloseRange);
+
+		// 4f. Long-range gap-closer (540cm): Skirmisher with GapCloserWeight=1.0 fires DashAttack and hits exact 360cm warp clamp against far target
+		UAshenEnemyArchetype* DashArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::SkirmisherPath, TEXT("Test_LongRangeDash"));
+		TestNotNull(TEXT("Long-range Dash test archetype cloned"), DashArch);
+		if (DashArch)
+		{
+			DashArch->Aggression = 1.0f;
+			DashArch->GapCloserWeight = 1.0f;
+			DashArch->Defense = 0.0f;
+			DashArch->BlockWeight = 0.0f;
+			Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Knight->GetCharacterMovement()->StopMovementImmediately();
+			Knight->GetCombatComponent()->ResetCombatState();
+			// ApplyArchetype snaps to BaseSpawnTransform, so apply first and THEN teleport to 540cm (inside 320..560cm Skirmisher DashAttack band)
+			Duelist->ApplyArchetype(DashArch, 0);
+			Duelist->SetActorLocation(FVector(540.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Duelist->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+			Duelist->GetCharacterMovement()->StopMovementImmediately();
+			Duelist->GetCombatComponent()->ResetCombatState();
+			if (AAshenAIController* AI = Cast<AAshenAIController>(Duelist->GetController()))
+			{
+				AI->SetAISeed(7);
+				AI->ResetBrain();
+				AI->SetRequireLineOfSightToAggro(false);
+				AI->AlertAggro(false, Knight);
+			}
+			bool bFiredDashAtLongRange = false;
+			float MeasuredWarpDist = -1.f;
+			float ClampedWarpDist = -1.f;
+			EAshenAttackVector FirstLongRangeVec = EAshenAttackVector::None;
+			FVector DashStartLoc = Duelist->GetActorLocation();
+			for (int32 i = 0; i < 120; ++i)
+			{
+				if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Idle)
+				{
+					DashStartLoc = Duelist->GetActorLocation();
+				}
+				WorldWrapper.TickTestWorld(0.02f);
+				if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup)
+				{
+					if (FirstLongRangeVec == EAshenAttackVector::None)
+					{
+						FirstLongRangeVec = Duelist->GetCombatComponent()->GetCurrentAttack();
+					}
+					if (Duelist->GetCombatComponent()->GetCurrentAttack() == EAshenAttackVector::DashAttack)
+					{
+						bFiredDashAtLongRange = true;
+						if (const UMotionWarpingComponent* MW = Duelist->GetMotionWarpingComponent())
+						{
+							if (const FMotionWarpingTarget* WT = MW->FindWarpTarget(FName(TEXT("AttackTarget"))))
+							{
+								MeasuredWarpDist = FVector::Dist2D(DashStartLoc, WT->GetLocation());
+							}
+							// Move target far away mid-windup (raw stop > 750cm) so UpdateAttackMotionWarpTarget must engage the exact 360cm clamp!
+							Knight->SetActorLocation(FVector(-500.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+							WorldWrapper.TickTestWorld(0.02f);
+							if (const FMotionWarpingTarget* WTClamped = MW->FindWarpTarget(FName(TEXT("AttackTarget"))))
+							{
+								ClampedWarpDist = FVector::Dist2D(DashStartLoc, WTClamped->GetLocation());
+							}
+						}
+						break;
+					}
+				}
+			}
+			TestTrue(FString::Printf(TEXT("Long-range Frontliner (570cm) selects DashAttack gap-closer (firstVec=%d dist=%.0f)"),
+				static_cast<int32>(FirstLongRangeVec), FVector::Dist2D(Knight->GetActorLocation(), Duelist->GetActorLocation())),
+				bFiredDashAtLongRange);
+			TestTrue(FString::Printf(TEXT("DashAttack initial MotionWarping target valid (warpDist=%.1f <= 361)"), MeasuredWarpDist),
+				MeasuredWarpDist > 100.f && MeasuredWarpDist <= 361.f);
+			TestTrue(FString::Printf(TEXT("DashAttack MotionWarping clamps far target at 360cm (clamped=%.1f)"), ClampedWarpDist),
+				FMath::IsNearlyEqual(ClampedWarpDist, 360.f, 5.f));
+		}
+	}
+
+	// 5. Systemic caster friendly-fire discipline, multi-spell clearance, active sightline-seeking, and planted casting
+	{
+		UAshenEnemyArchetype* MageArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FireballMagePath);
+		TestNotNull(TEXT("DA_Archetype_FireballMage loads for caster friendly-fire checks"), MageArch);
+		if (MageArch)
+		{
+			TestTrue(TEXT("FireballMage respects friendly fire by default"), MageArch->bRespectsFriendlyFire);
+			const FAshenArchetypeAttack* FireballAtk = nullptr;
+			const FAshenArchetypeAttack* FireBoltAtk = nullptr;
+			for (const FAshenArchetypeAttack& Atk : MageArch->Attacks)
+			{
+				if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball)
+				{
+					FireballAtk = &Atk;
+				}
+				else if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_FireBolt)
+				{
+					FireBoltAtk = &Atk;
+				}
+			}
+			TestNotNull(TEXT("FireballMage defines Skill.Elementalist.Fireball attack"), FireballAtk);
+			TestNotNull(TEXT("FireballMage defines single-target Skill.Elementalist.FireBolt fallback"), FireBoltAtk);
+			if (FireballAtk)
+			{
+				TestTrue(FString::Printf(TEXT("Fireball FriendlyFireSplashRadiusCm >= 200 (actual=%.1f)"), FireballAtk->FriendlyFireSplashRadiusCm),
+					FireballAtk->FriendlyFireSplashRadiusCm >= 200.f);
+				TestTrue(FString::Printf(TEXT("Fireball ProjectileCorridorRadiusCm >= 80 (actual=%.1f)"), FireballAtk->ProjectileCorridorRadiusCm),
+					FireballAtk->ProjectileCorridorRadiusCm >= 80.f);
+				TestTrue(TEXT("Fireball requires clear sightline"), FireballAtk->bRequiresClearSightline);
+			}
+			if (FireBoltAtk)
+			{
+				TestEqual(TEXT("FireBolt has 0 cm splash radius (ally-safe in melee)"), FireBoltAtk->FriendlyFireSplashRadiusCm, 0.f);
+				TestTrue(FString::Printf(TEXT("FireBolt ProjectileCorridorRadiusCm >= 60 (actual=%.1f)"), FireBoltAtk->ProjectileCorridorRadiusCm),
+					FireBoltAtk->ProjectileCorridorRadiusCm >= 60.f);
+				TestTrue(TEXT("FireBolt requires clear sightline"), FireBoltAtk->bRequiresClearSightline);
+			}
+
+			// 5a. Pure 2D spell lane & multi-spell kit selection checks
+			const FVector CasterPos(700.f, 0.f, 100.f);
+			const FVector TargetPos(0.f, 0.f, 100.f);
+			const TArray<FVector> AllyInSplashOnly = { FVector(100.f, 140.f, 100.f) }; // 172 cm from target (<215 splash), 140 cm off ray (>75 corridor)
+			const TArray<FVector> AllyInCorridor = { FVector(320.f, 20.f, 100.f) };    // directly blocking projectile corridor
+			const TArray<FVector> AllyClear = { FVector(350.f, 420.f, 100.f) };
+
+			TestFalse(TEXT("IsSpellLaneClearOfAllies rejects ally inside target splash radius"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyInSplashOnly, 90.f, 215.f));
+			TestFalse(TEXT("IsSpellLaneClearOfAllies rejects ally inside projectile corridor"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyInCorridor, 90.f, 215.f));
+			TestTrue(TEXT("IsSpellLaneClearOfAllies accepts laterally clear ally"),
+				AshenAIBrain::IsSpellLaneClearOfAllies(CasterPos, TargetPos, AllyClear, 90.f, 215.f));
+
+			bool bBlockedByAlly = false;
+			const FAshenArchetypeAttack* IsolatedPick = AshenAIBrain::PickClearRangedSpell(
+				MageArch, 700.f, true, CasterPos, TargetPos, AllyClear, bBlockedByAlly);
+			TestTrue(TEXT("PickClearRangedSpell picks AoE Fireball when target is isolated"),
+				IsolatedPick && IsolatedPick->AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball && !bBlockedByAlly);
+
+			const FAshenArchetypeAttack* MeleeClutterPick = AshenAIBrain::PickClearRangedSpell(
+				MageArch, 700.f, true, CasterPos, TargetPos, AllyInSplashOnly, bBlockedByAlly);
+			TestTrue(TEXT("PickClearRangedSpell falls back to single-target FireBolt when ally is inside Fireball splash but off corridor"),
+				MeleeClutterPick && MeleeClutterPick->AttackTag == AshenGameplayTags::Skill_Elementalist_FireBolt && bBlockedByAlly);
+
+			TestNull(TEXT("PickClearRangedSpell holds all direct spells when ally blocks projectile corridor"),
+				AshenAIBrain::PickClearRangedSpell(MageArch, 700.f, true, CasterPos, TargetPos, AllyInCorridor, bBlockedByAlly));
+			TestTrue(TEXT("PickClearRangedSpell reports bBlockedByAlly=true when corridor is blocked"), bBlockedByAlly);
+
+			// 5b. Live RivalPyromancer: holds fire & seeks sightline while ally blocks corridor, casts FireBolt in melee clutter & Fireball when isolated, stays planted
+			Knight->SetActorLocation(TargetPos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Duelist)
+			{
+				if (AAshenAIController* DAI = Cast<AAshenAIController>(Duelist->GetController()))
+				{
+					if (UStateTreeAIComponent* DST = DAI->GetStateTreeAIComponent())
+					{
+						DST->StopLogic(TEXT("FriendlyFireTestAnchor"));
+					}
+					DAI->HaltMovement();
+				}
+				Duelist->SetActorLocation(AllyInCorridor[0], false, nullptr, ETeleportType::TeleportPhysics);
+			}
+
+			FActorSpawnParameters PyroSpawnParams;
+			PyroSpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AAshenEnemyCharacter* Pyro = World->SpawnActor<AAshenEnemyCharacter>(
+				AAshenEnemyCharacter::StaticClass(), CasterPos, FRotator(0.f, 180.f, 0.f), PyroSpawnParams);
+			TestNotNull(TEXT("Spawned live RivalPyromancer for caster discipline test"), Pyro);
+			if (Pyro)
+			{
+				Pyro->ApplyArchetype(MageArch, 0);
+				Pyro->SetActorLocation(CasterPos, false, nullptr, ETeleportType::TeleportPhysics);
+				AAshenAIController* PyroAI = Cast<AAshenAIController>(Pyro->GetController());
+				TestNotNull(TEXT("RivalPyromancer has AAshenAIController"), PyroAI);
+				if (PyroAI)
+				{
+					PyroAI->SetAISeed(11);
+					PyroAI->ResetBrain();
+					PyroAI->SetRequireLineOfSightToAggro(false);
+					PyroAI->AlertAggro(false, Knight);
+					PyroAI->GetCombatContext().RangedCastCooldownRemaining = 0.f;
+
+					// Tick 15 frames (0.30 s) while Frontliner directly blocks the projectile corridor between Pyro and Knight
+					for (int32 i = 0; i < 15; ++i)
+					{
+						if (Duelist)
+						{
+							const FVector MidCorridor = FMath::Lerp(Pyro->GetActorLocation(), TargetPos, 0.5f);
+							Duelist->SetActorLocation(MidCorridor, false, nullptr, ETeleportType::TeleportPhysics);
+						}
+						WorldWrapper.TickTestWorld(0.02f);
+					}
+					TestEqual(TEXT("Live Pyromancer holds fire while Frontliner blocks projectile corridor (0 casts)"),
+						PyroAI->GetBrainTelemetry().RangedCastsStarted, 0);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer records friendly-fire hold (%d >= 1)"),
+						PyroAI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire),
+						PyroAI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire >= 1);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer actively seeks open sightline vantage (%d >= 1)"),
+						PyroAI->GetBrainTelemetry().RangedSightlineRepositions),
+						PyroAI->GetBrainTelemetry().RangedSightlineRepositions >= 1);
+
+					// Move Frontliner into melee splash off the corridor -> Pyro should cast single-target FireBolt (NOT AoE Fireball) and stay planted!
+					if (Duelist)
+					{
+						Duelist->SetActorLocation(AllyInSplashOnly[0], false, nullptr, ETeleportType::TeleportPhysics);
+					}
+					Pyro->SetActorLocation(CasterPos, false, nullptr, ETeleportType::TeleportPhysics);
+					if (UCharacterMovementComponent* PyroMove = Pyro->GetCharacterMovement())
+					{
+						PyroMove->Velocity = FVector(0.f, 240.f, 0.f);
+					}
+					PyroAI->GetCombatContext().RangedCastCooldownRemaining = 0.f;
+
+					bool bObservedCast = false;
+					float MaxCastSpeed2D = 0.f;
+					float MaxCastWalkSpeed = 0.f;
+					for (int32 i = 0; i < 60; ++i)
+					{
+						if (Duelist)
+						{
+							Duelist->SetActorLocation(AllyInSplashOnly[0], false, nullptr, ETeleportType::TeleportPhysics);
+						}
+						WorldWrapper.TickTestWorld(0.02f);
+						if (Pyro->IsCastingEmber())
+						{
+							bObservedCast = true;
+							MaxCastSpeed2D = FMath::Max(MaxCastSpeed2D, Pyro->GetVelocity().Size2D());
+							if (const UCharacterMovementComponent* PyroMove = Pyro->GetCharacterMovement())
+							{
+								MaxCastWalkSpeed = FMath::Max(MaxCastWalkSpeed, PyroMove->MaxWalkSpeed);
+							}
+							break;
+						}
+					}
+					TestTrue(TEXT("Live Pyromancer casts once corridor is open despite ally in melee"), bObservedCast);
+					TestTrue(FString::Printf(TEXT("Live Pyromancer selects single-target FireBolt in melee clutter (actual=%s)"), *Pyro->GetLastEmberSpellTag().ToString()),
+						Pyro->GetLastEmberSpellTag() == AshenGameplayTags::Skill_Elementalist_FireBolt);
+					TestTrue(FString::Printf(TEXT("Casting Pyromancer is planted (speed2D=%.2f < 1.0)"), MaxCastSpeed2D),
+						MaxCastSpeed2D < 1.f);
+					TestTrue(FString::Printf(TEXT("Casting Pyromancer clamps MaxWalkSpeed=0 (actual=%.2f)"), MaxCastWalkSpeed),
+						MaxCastWalkSpeed <= 0.01f);
+
+					// Tick through cast completion and verify cast montage blends out instead of lingering
+					for (int32 i = 0; i < 90 && Pyro->IsCastingEmber(); ++i)
+					{
+						WorldWrapper.TickTestWorld(0.02f);
+					}
+					TestFalse(TEXT("Pyromancer completes Ember cast within 1.8 s"), Pyro->IsCastingEmber());
+					if (UAshenEnemyAnimInstance* PyroAnim = Pyro->GetEnemy3PAnimInstance())
+					{
+						if (UAnimMontage* CastMontage = Pyro->GetCastEmberMontage())
+						{
+							TestTrue(TEXT("Pyromancer blends out MontageCastEmber when cast finishes"),
+								PyroAnim->Montage_GetIsStopped(CastMontage));
+						}
+					}
+				}
+			}
+		}
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

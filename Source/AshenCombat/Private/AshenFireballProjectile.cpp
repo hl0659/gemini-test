@@ -119,9 +119,10 @@ void AAshenFireballProjectile::Tick(float DeltaTime)
 
 	BlastVisualElapsed += DeltaTime;
 	const float Alpha = FMath::Clamp(BlastVisualElapsed / FMath::Max(0.05f, BlastVisualDuration), 0.f, 1.f);
+	const float VisualRadius = FMath::Max(ExplosionRadius, 40.f);
 	if (CoreMesh)
 	{
-		const float BlastScale = FMath::Lerp(0.45f, (ExplosionRadius / 50.f) * 0.65f, FMath::Sqrt(Alpha));
+		const float BlastScale = FMath::Lerp(0.45f, (VisualRadius / 50.f) * 0.65f, FMath::Sqrt(Alpha));
 		CoreMesh->SetRelativeScale3D(FVector(BlastScale));
 		if (Alpha >= 0.85f)
 		{
@@ -130,8 +131,8 @@ void AAshenFireballProjectile::Tick(float DeltaTime)
 	}
 	if (FireLight)
 	{
-		FireLight->SetIntensity(FMath::Lerp(48000.f, 0.f, Alpha));
-		FireLight->SetAttenuationRadius(FMath::Lerp(ExplosionRadius * 2.2f, ExplosionRadius * 0.8f, Alpha));
+		FireLight->SetIntensity(FMath::Lerp(ExplosionRadius > 0.f ? 48000.f : 18000.f, 0.f, Alpha));
+		FireLight->SetAttenuationRadius(FMath::Lerp(VisualRadius * 2.2f, VisualRadius * 0.8f, Alpha));
 	}
 
 	if (BlastVisualElapsed >= BlastVisualDuration)
@@ -218,7 +219,7 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 				if (!Destructible->IsDestroyed())
 				{
 					const float Dist = FVector::Dist(Candidate->GetActorLocation(), ImpactLocation);
-					if (Candidate == DirectHitActor || Dist <= ExplosionRadius * 1.15f)
+					if (Candidate == DirectHitActor || (ExplosionRadius > 0.f && Dist <= ExplosionRadius * 1.15f))
 					{
 						FVector OutDir = (Candidate->GetActorLocation() + FVector(0.f, 0.f, 32.f) - ImpactLocation).GetSafeNormal(SMALL_NUMBER, GetActorForwardVector());
 						Destructible->ApplyMeleeImpact(ImpactLocation, OutDir, BaseDamage * 2.5f, FMath::Max(28000.f, ImpulseStrength * 75.f), true);
@@ -235,14 +236,14 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 
 			const float Dist = FVector::Dist(Candidate->GetActorLocation(), ImpactLocation);
 			const bool bIsDirect = (Candidate == DirectHitActor);
-			if (!bIsDirect && Dist > ExplosionRadius)
+			if (!bIsDirect && (ExplosionRadius <= 0.f || Dist > ExplosionRadius))
 			{
 				continue;
 			}
 
 			const float Falloff = bIsDirect
 				? 1.0f
-				: FMath::Lerp(1.0f, 0.55f, FMath::Clamp(Dist / ExplosionRadius, 0.f, 1.f));
+				: FMath::Lerp(1.0f, 0.55f, FMath::Clamp(Dist / FMath::Max(1.f, ExplosionRadius), 0.f, 1.f));
 
 			FVector OutwardDir = Candidate->GetActorLocation() - ImpactLocation;
 			OutwardDir.Z = 0.f;

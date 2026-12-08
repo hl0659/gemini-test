@@ -95,9 +95,9 @@ public:
 	void SetAIDesiredMoveSpeed(float SpeedCmPerSec) { DesiredMoveSpeed = FMath::Max(0.f, SpeedCmPerSec); }
 	float GetAIDesiredMoveSpeed() const { return DesiredMoveSpeed; }
 
-	/** Cosmetic per-client directional whoosh warning for attacks starting outside the target's view cone. */
+	/** Unreliable multicast squad bark: sends ONLY the DataTable RowName; clients resolve FText from /Game/Data/AI/DT_AshenSquadBarks. */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlayOffScreenTell();
+	void MulticastPlaySquadBark(FName BarkRowName);
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -108,7 +108,8 @@ public:
 	FName GetRivalClassShardId() const { return RivalClassShardId; }
 	FString GetRivalClassDisplayName() const { return RivalClassDisplayName; }
 	bool IsCastingEmber() const { return EmberCastRemaining > 0.f; }
-	bool TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec = 0.f);
+	bool TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec = 0.f, FGameplayTag SpellTag = FGameplayTag());
+	FGameplayTag GetLastEmberSpellTag() const { return ActiveEmberSpellTag; }
 	UStaticMeshComponent* GetHeadAccessoryMeshComp() const { return HeadAccessoryMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
 
@@ -118,6 +119,7 @@ public:
 	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const;
 	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const;
 	UAnimMontage* GetActiveAttackMontage() const { return ActiveAttackMontage.Get(); }
+	UAnimMontage* GetCastEmberMontage() const { return MontageCastEmber; }
 	bool PlayBarkShoutMontage();
 
 	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
@@ -258,6 +260,7 @@ protected:
 
 	float EmberCastRemaining = 0.f;
 	bool bEmberProjectileLaunched = false;
+	FGameplayTag ActiveEmberSpellTag;
 	TWeakObjectPtr<AActor> EmberCastTarget;
 
 	EAshenKnockdownState KnockdownState = EAshenKnockdownState::Standing;

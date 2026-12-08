@@ -5,6 +5,7 @@
 AshenCombat.AI.ArchetypeTemperamentAndDataAssets
 AshenCombat.AI.CombosFeintsAndReactiveBlock
 AshenCombat.AI.HonestTimingAndPoise
+AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom
 AshenCombat.AI.StateTreeDirector1v3Party
 AshenCombat.AnimInstance.BlendAndHitstop
 AshenCombat.Combat.BranchingComboGraphAndPushAttack

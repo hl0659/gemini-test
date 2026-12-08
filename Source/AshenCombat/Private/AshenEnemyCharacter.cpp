@@ -10,10 +10,15 @@
 #include "AshenAttributeSet.h"
 #include "AshenAudioSubsystem.h"
 #include "AshenCombatAudioConfig.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenGameplayTags.h"
+#include "AshenHUD.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -243,6 +248,13 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
 	EnemyWeapon->OverheadProfile.SweepRadiusCm = 28.f;
 
+	EnemyWeapon->DashAttackProfile = FAshenAttackProfile();
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::DashAttack, EnemyWeapon->DashAttackProfile, 0.54f, 0.56f, 0.18f, 0.48f, 260.f);
+	EnemyWeapon->DashAttackProfile.BaseDamage = 28.f;
+	EnemyWeapon->DashAttackProfile.PostureDamage = 32.f;
+	EnemyWeapon->DashAttackProfile.ReachCm = 200.f;
+	EnemyWeapon->DashAttackProfile.SweepRadiusCm = 30.f;
+
 	CombatComponent->SetUseMontageRootMotion(bIsHumanoidAnimBP);
 
 	if (EnemyRole == EAshenEnemyRole::HeavyBrute)
@@ -320,6 +332,7 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
 	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
 	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageThrust);
+	CacheAttackTimings(EAshenAttackVector::DashAttack, MontageDashAttack);
 
 	UClass* EnemyABPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C"));
 	if (!EnemyABPClass)
@@ -707,6 +720,7 @@ UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector
 	case EAshenAttackVector::SlashLeft:  return MontageHeavySlash;
 	case EAshenAttackVector::Overhead:   return MontageOverhead;
 	case EAshenAttackVector::Thrust:     return MontageThrust;
+	case EAshenAttackVector::DashAttack: return MontageDashAttack;
 	default:                             return nullptr;
 	}
 }
@@ -748,12 +762,15 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 	}
 
 	const FVector Dir = ToTarget / Dist;
-	const float IdealStopDistCm = 130.f;
+	const bool bIsDashAttack = (CombatComponent->GetCurrentAttack() == EAshenAttackVector::DashAttack);
+	// DashAttack has 259cm Windup root motion + 63.5cm unwarped Active follow-through; stopping Windup warp at 195cm
+	// lands the sword swing right at ~132cm melee reach without clipping inside the target.
+	const float IdealStopDistCm = bIsDashAttack ? 195.f : 130.f;
 	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
-	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick) to <= 220 cm!
+	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick)
 	FVector TotalDelta = RawStopLoc - WindupStartLocation;
 	TotalDelta.Z = 0.f;
-	const float MaxTotalWarpCm = 220.f;
+	const float MaxTotalWarpCm = bIsDashAttack ? 360.f : 220.f;
 	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
 	{
 		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
@@ -818,15 +835,38 @@ const UAshenEnemyArchetype* AAshenEnemyCharacter::ResolveBrainArchetype()
 	return BrainDefaultArchetype;
 }
 
-void AAshenEnemyCharacter::MulticastPlayOffScreenTell_Implementation()
+void AAshenEnemyCharacter::MulticastPlaySquadBark_Implementation(FName BarkRowName)
 {
-	// Cosmetic per-client directional whoosh at the attacker (spatialized, so it reads as "behind/left of you").
+	if (BarkRowName.IsNone())
+	{
+		return;
+	}
+	const UDataTable* Table = UAshenCombatDirectorSubsystem::LoadSquadBarksTable();
+	if (!Table)
+	{
+		return;
+	}
+	const FAshenSquadBarkRow* Row = Table->FindRow<FAshenSquadBarkRow>(BarkRowName, TEXT("MulticastPlaySquadBark"), false);
+	if (!Row || Row->SubtitleText.IsEmpty())
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::MulticastPlaySquadBark: unknown or empty bark row '%s'."), *BarkRowName.ToString());
+		return;
+	}
+
+	// Only play the shout gesture if idle so barks never interrupt live swings or Fireball casts.
+	if (!bIsDefeated && !IsKnockedDown() && !IsCastingEmber() && CombatComponent && CombatComponent->GetPhase() == EAshenCombatPhase::Idle)
+	{
+		PlayBarkShoutMontage();
+	}
+
 	if (UWorld* World = GetWorld())
 	{
-		if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
-			const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
-			Audio->PlayCombatSoundAtLocation(Weapon, EAshenCombatSoundEvent::SwingHeavy, GetActorLocation() + FVector(0.f, 0.f, 40.f), 1.0f, 0.82f, 0.90f);
+			if (AAshenHUD* HUD = Cast<AAshenHUD>(PC->GetHUD()))
+			{
+				HUD->PushSquadBarkSubtitle(EnemyDisplayName, Row->SubtitleText, Row->DisplayDurationSec);
+			}
 		}
 	}
 }
@@ -941,6 +981,7 @@ void AAshenEnemyCharacter::ApplyStoredArchetype()
 			ScaleProfile(Weapon->SlashRightProfile);
 			ScaleProfile(Weapon->ThrustProfile);
 			ScaleProfile(Weapon->OverheadProfile);
+			ScaleProfile(Weapon->DashAttackProfile);
 		}
 	}
 
@@ -1078,10 +1119,23 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		TickEmberCast(DeltaTime);
 	}
 
-	if (GetCharacterMovement())
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
-		const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
-		GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
+		if (EmberCastRemaining > 0.f)
+		{
+			// Planted casting stance: zero locomotion speed and planar slide while channeling a spell.
+			Move->MaxWalkSpeed = 0.f;
+			if (Move->Velocity.SizeSquared2D() > 1.f)
+			{
+				Move->Velocity.X = 0.f;
+				Move->Velocity.Y = 0.f;
+			}
+		}
+		else
+		{
+			const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
+			Move->MaxWalkSpeed = FMath::FInterpTo(Move->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
+		}
 	}
 
 	if (!bUseEnemyAnimBP)
@@ -1109,7 +1163,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
-bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec)
+bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec, FGameplayTag SpellTag)
 {
 	if (bIsDefeated || IsKnockedDown() || EmberCastRemaining > 0.f || !TargetActor || EnemyRole != EAshenEnemyRole::RivalPyromancer)
 	{
@@ -1123,6 +1177,13 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 	EmberCastTarget = TargetActor;
 	EmberCastRemaining = 1.18f + FMath::Max(0.f, ExtraWindupSec);
 	bEmberProjectileLaunched = false;
+	ActiveEmberSpellTag = SpellTag.IsValid() ? SpellTag : AshenGameplayTags::Skill_Elementalist_Fireball;
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->MaxWalkSpeed = 0.f;
+	}
 
 	if (PyroCastLight)
 	{
@@ -1166,16 +1227,37 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (AAshenFireballProjectile* Bolt = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), MuzzleLoc, AimDir.Rotation(), Params))
 			{
-				Bolt->SetActorScale3D(FVector(0.68f));
-				Bolt->InitializeFireball(this, AimDir, 18.f, 20.f, 165.f, 210.f, TSoftObjectPtr<USoundBase>());
+				const bool bSingleTargetBolt = (ActiveEmberSpellTag == AshenGameplayTags::Skill_Elementalist_FireBolt);
+				if (bSingleTargetBolt)
+				{
+					// Precision single-target Fire Bolt: zero AoE splash so allies engaged in melee are safe (friendly fire still applies on direct hit).
+					Bolt->SetActorScale3D(FVector(0.36f));
+					Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, TSoftObjectPtr<USoundBase>());
+				}
+				else
+				{
+					Bolt->SetActorScale3D(FVector(0.68f));
+					Bolt->InitializeFireball(this, AimDir, 18.f, 20.f, 165.f, 210.f, TSoftObjectPtr<USoundBase>());
+				}
 			}
 		}
 	}
 
-	if (EmberCastRemaining <= 0.f && PyroCastLight)
+	if (EmberCastRemaining <= 0.f)
 	{
-		PyroCastLight->SetIntensity(0.f);
-		PyroCastLight->SetVisibility(false);
+		if (PyroCastLight)
+		{
+			PyroCastLight->SetIntensity(0.f);
+			PyroCastLight->SetVisibility(false);
+		}
+		// Cleanly blend out the 2.97 s cast montage tail so the caster never glides while finishing hand gestures.
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (MontageCastEmber && EnemyAnim->Montage_IsPlaying(MontageCastEmber))
+			{
+				EnemyAnim->StopEnemyMontages(0.28f);
+			}
+		}
 	}
 }
 
@@ -1320,6 +1402,9 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		case EAshenAttackVector::SlashLeft:  Anim = AnimSlashLeft; break;
 		case EAshenAttackVector::Thrust:     Anim = AnimThrust; break;
 		case EAshenAttackVector::Overhead:   Anim = AnimOverhead; break;
+		case EAshenAttackVector::DashAttack:
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: DashAttack requested on legacy non-AnimBP monster '%s' (no DashAttack sequence; no silent fallback)."), *GetName());
+			break;
 		default: break;
 		}
 		if (Anim && CombatComponent->GetEquippedWeapon())
@@ -1778,6 +1863,62 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 	}
 
 	OnEnemyDefeated.Broadcast(this);
+
+	// Server-side squad reaction when a squadmate falls:
+	// - If only 1 ally remains alive -> immediate panicked LastSurvivor callout (bypasses cooldown).
+	// - If >= 2 allies remain alive  -> shocked AllyFell callout on the nearest living ally (bypasses cooldown).
+	if (HasAuthority() && !IsTrainingDummy())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const AAshenAIController* DeadAI = Cast<AAshenAIController>(GetController());
+			const FName MySquadId = DeadAI ? DeadAI->GetSquadId() : NAME_None;
+			UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+			if (Director && !MySquadId.IsNone())
+			{
+				TArray<AAshenEnemyCharacter*, TInlineAllocator<8>> LivingAllies;
+				for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+				{
+					AAshenEnemyCharacter* Ally = *It;
+					if (!Ally || Ally == this || Ally->IsDefeated() || Ally->IsTrainingDummy())
+					{
+						continue;
+					}
+					const AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController());
+					if (AllyAI && AllyAI->GetSquadId() == MySquadId)
+					{
+						LivingAllies.Add(Ally);
+					}
+				}
+
+				if (LivingAllies.Num() > 0)
+				{
+					AAshenEnemyCharacter* Speaker = LivingAllies[0];
+					float BestDistSq = FVector::DistSquared(Speaker->GetActorLocation(), GetActorLocation());
+					for (int32 i = 1; i < LivingAllies.Num(); ++i)
+					{
+						const float DistSq = FVector::DistSquared(LivingAllies[i]->GetActorLocation(), GetActorLocation());
+						if (DistSq < BestDistSq)
+						{
+							BestDistSq = DistSq;
+							Speaker = LivingAllies[i];
+						}
+					}
+					if (const UAshenEnemyArchetype* AllyArch = Speaker->ResolveBrainArchetype())
+					{
+						const EAshenSquadEventKind DeathEvent = (LivingAllies.Num() == 1)
+							? EAshenSquadEventKind::LastSurvivor
+							: EAshenSquadEventKind::AllyFell;
+						FName BarkRow;
+						if (Director->TrySelectSquadBarkRow(MySquadId, DeathEvent, AllyArch->RoleTag, BarkRow, /*bBypassCooldown=*/true))
+						{
+							Speaker->MulticastPlaySquadBark(BarkRow);
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 void AAshenEnemyCharacter::RespawnForNewDuel()

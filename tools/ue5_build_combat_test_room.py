@@ -5,6 +5,9 @@ Creates a bright, neutral 6500K fixed-exposure (EV100=0.0) 24m x 24m training ha
   - Station A (left-center):  AAshenTrainingDummy (PassiveStrike — killable, 3s auto-respawn, 5s auto-heal)
   - Station B (right-center): AAshenTrainingDummy (ParrySparring — rooted in place, swings ONLY inside 240cm ring)
   - Station C (far-right):    4 Chaos-destructible crates (AAshenDestructibleProp)
+  - Station D (north-left):   1v1 Live Duel trigger pad (gold; [X] on pad or [V] spawns live Frontliner)
+  - Station E (north-right):  1v3 RPG Party trigger pad (crimson; [X] on pad or [N] spawns Frontliner + Skirmisher + Fireball Mage)
+  - NavMeshBoundsVolume:      Full 24m x 24m hall coverage so Detour Crowd runs on real baked NavMesh!
   - Visual floor guides:      1m/2m/3m distance strips + 240cm engagement ring around Station B (NoCollision)
   - Left reference alcove:    180cm human-scale pillar + smooth wall-clip test wall
 
@@ -103,9 +106,25 @@ def main() -> None:
     ed_sub = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 
     if EAL.does_asset_exist(MAP_PATH):
-        EAL.delete_asset(MAP_PATH)
-    if not lvl_sub.new_level(MAP_PATH):
-        raise RuntimeError(f"Failed creating new level {MAP_PATH}")
+        if not lvl_sub.load_level(MAP_PATH):
+            raise RuntimeError(f"Failed loading existing level {MAP_PATH}")
+        # Strictly preserve only true level built-ins by exact class name (never isinstance Brush, which skips PostProcessVolume & NavMeshBoundsVolume!)
+        keep_exact_class_names = {
+            "WorldSettings",
+            "DefaultPhysicsVolume",
+            "Brush",
+            "WorldDataLayers",
+            "WorldPartitionMiniMap",
+        }
+        for act in list(actor_sub.get_all_level_actors()):
+            if act is None:
+                continue
+            if act.get_class().get_name() in keep_exact_class_names:
+                continue
+            actor_sub.destroy_actor(act)
+    else:
+        if not lvl_sub.new_level(MAP_PATH):
+            raise RuntimeError(f"Failed creating new level {MAP_PATH}")
 
     world = ed_sub.get_editor_world()
     if world is None:
@@ -128,6 +147,8 @@ def main() -> None:
     mi_grid    = _ensure_mi(master, "MI_TestRoom_GridLine",  (0.84, 0.82, 0.76), 0.75, 0.0)
     mi_pad_a   = _ensure_mi(master, "MI_TestRoom_PadStrike", (0.20, 0.40, 0.62), 0.70, 0.0)
     mi_pad_b   = _ensure_mi(master, "MI_TestRoom_PadSpar",   (0.74, 0.24, 0.16), 0.70, 0.0)
+    mi_pad_d   = _ensure_mi(master, "MI_TestRoom_PadDuel",   (0.80, 0.60, 0.16), 0.65, 0.15)
+    mi_pad_e   = _ensure_mi(master, "MI_TestRoom_PadParty",  (0.64, 0.14, 0.34), 0.65, 0.15)
     mi_pillar  = _ensure_mi(master, "MI_TestRoom_ScaleRef",  (0.76, 0.62, 0.24), 0.55, 0.1)
 
     # 1. Enclosed 24m x 24m x 7m bright training hall (floor top exactly at Z=0)
@@ -155,9 +176,19 @@ def main() -> None:
     # Station A pad (Strike Dummy at (0, -220)) & Station B pad + 240cm spar ring (at (0, +220))
     station_a_xy = (0.0, -220.0)
     station_b_xy = (0.0, 220.0)
+    station_d_xy = (420.0, -460.0)
+    station_e_xy = (420.0,  460.0)
     _spawn_box(actor_sub, cyl, mi_pad_a, "Pad_StationA_Strike", (station_a_xy[0], station_a_xy[1], 0.3), (1.4, 1.4, 0.006), collision=False)
     _spawn_box(actor_sub, cyl, mi_pad_b, "Pad_StationB_Spar",   (station_b_xy[0], station_b_xy[1], 0.3), (1.4, 1.4, 0.006), collision=False)
     _spawn_ring_outline(actor_sub, cube, mi_pad_b, "SparRing240", station_b_xy, 240.0, segments=36)
+
+    # Station D (1v1 Live Duel trigger pad) & Station E (1v3 RPG Party trigger pad) in north arena wing
+    _spawn_box(actor_sub, cyl, mi_pad_d, "Pad_StationD_Live1v1Duel",  (station_d_xy[0], station_d_xy[1], 0.3), (2.2, 2.2, 0.006), collision=False)
+    _spawn_ring_outline(actor_sub, cube, mi_pad_d, "DuelPadRing190",  station_d_xy, 190.0, segments=28)
+    _spawn_box(actor_sub, cyl, mi_pad_e, "Pad_StationE_Live1v3Party", (station_e_xy[0], station_e_xy[1], 0.3), (2.2, 2.2, 0.006), collision=False)
+    _spawn_ring_outline(actor_sub, cube, mi_pad_e, "PartyPadRing190", station_e_xy, 190.0, segments=28)
+    # North live-combat arena center line & spawn marker ring around (820, 0)
+    _spawn_ring_outline(actor_sub, cube, mi_grid, "LiveArenaRing340", (820.0, 0.0), 340.0, segments=36)
 
     # 180cm scale reference pillar + close wall-clip check wall on player's far-left (out of dummy line of sight)
     _spawn_box(actor_sub, cube, mi_pillar, "RefPillar_180cm", (-420.0, -760.0, 90.0), (0.35, 0.35, 1.80), collision=True)
@@ -184,11 +215,12 @@ def main() -> None:
     pp.set_editor_property("bloom_intensity", 0.35)
     ppv.set_editor_property("settings", pp)
 
-    # 6 overhead 6500K softbox RectLights (CANDELAS calibrated against L_LookDevStudio's 1.0x exposure)
+    # 8 overhead 6500K softbox RectLights (including 2 over the north live-arena wing)
     overhead_coords = [
         (-520.0, -320.0), (-520.0, 320.0),
         (-160.0, -320.0), (-160.0, 320.0),
         (200.0,  -320.0), (200.0,  320.0),
+        (740.0,  -340.0), (740.0,  340.0),
     ]
     for idx, (lx, ly) in enumerate(overhead_coords):
         rl = actor_sub.spawn_actor_from_class(unreal.RectLight, unreal.Vector(lx, ly, 600.0), unreal.Rotator(0.0, -90.0, 0.0))
@@ -268,7 +300,7 @@ def main() -> None:
     dummy_b.set_editor_property("enemy_display_name", "PARRY / BLOCK DUMMY (STEP IN RED RING)")
     dummy_b.set_editor_property("spar_engage_radius_cm", 240.0)
     dummy_b.set_editor_property("spar_disengage_radius_cm", 270.0)
-    dummy_b.set_editor_property("spar_swing_interval_seconds", 2.3)
+    dummy_b.set_editor_property("spar_swing_interval_seconds", 1.0)
 
     # 7. Station C: 4 Destructible Chaos Crates on far-right (all grounded at Z=52) for cleave/shatter testing
     for ci, (cx, cy, cz) in enumerate([
@@ -284,10 +316,33 @@ def main() -> None:
         )
         crate.set_actor_label(f"StationC_ChaosCrate_{ci + 1}")
 
+    # 8. Fail-closed full-room BSP NavMeshBoundsVolume + real NavMesh build + ProjectPointToNavigation verification
+    verify_pts = [
+        unreal.Vector(0.0, 0.0, 50.0),
+        unreal.Vector(420.0, -460.0, 50.0),
+        unreal.Vector(420.0,  460.0, 50.0),
+        unreal.Vector(820.0, 0.0, 50.0),
+    ]
+    nav_ok = unreal.AshenEnemyAIBuilder.build_and_verify_nav_mesh(
+        world,
+        unreal.Vector(0.0, 0.0, 120.0),
+        unreal.Vector(2350.0, 2350.0, 500.0),
+        verify_pts,
+    )
+    if not nav_ok:
+        raise RuntimeError("BuildAndVerifyNavMesh failed — L_CombatTestRoom lacks walkable NavMesh")
+
+    # Fail-closed singleton volume invariant (catches any duplicate PostProcessVolume or NavMeshBoundsVolume pileup)
+    all_actors = list(actor_sub.get_all_level_actors())
+    ppv_count = sum(1 for a in all_actors if a and a.get_class().get_name() == "PostProcessVolume")
+    nav_count = sum(1 for a in all_actors if a and a.get_class().get_name() == "NavMeshBoundsVolume")
+    if ppv_count != 1 or nav_count != 1:
+        raise RuntimeError(f"Duplicate/missing volumes in {MAP_PATH}: PostProcessVolume={ppv_count} (expected 1), NavMeshBoundsVolume={nav_count} (expected 1)")
+
     if not lvl_sub.save_current_level():
         raise RuntimeError(f"Failed saving {MAP_PATH}")
 
-    print(f"TEST_ROOM_BUILT_OK map={MAP_PATH}")
+    print(f"TEST_ROOM_BUILT_OK map={MAP_PATH} ppv={ppv_count} nav_vol={nav_count} nav_verified={len(verify_pts)}")
 
 
 if __name__ == "__main__":

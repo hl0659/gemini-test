@@ -2,11 +2,21 @@
 
 #include "AshenEnemyAIBuilder.h"
 
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyStateTree.h"
 #include "AshenGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Builders/CubeBuilder.h"
+#include "Components/BrushComponent.h"
 #include "Components/StateTreeAIComponentSchema.h"
+#include "Engine/DataTable.h"
+#include "Engine/Polys.h"
+#include "EngineUtils.h"
+#include "Model.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "NavigationSystem.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "StateTree.h"
@@ -79,7 +89,8 @@ namespace AshenEnemyAIBuilderInternal
 	}
 
 	FAshenArchetypeAttack MakeAttack(const FGameplayTag& Tag, EAshenTokenKind Kind, float MinCm, float MaxCm, float Weight = 1.f,
-		bool bGapCloser = false, bool bRequiresOpening = false, float ConeDeg = 45.f, float CooldownSec = 1.0f)
+		bool bGapCloser = false, bool bRequiresOpening = false, float ConeDeg = 45.f, float CooldownSec = 1.0f,
+		float FriendlyFireSplashCm = 0.f, float ProjectileCorridorCm = 0.f, bool bRequiresClearSightline = false)
 	{
 		FAshenArchetypeAttack Atk;
 		Atk.AttackTag = Tag;
@@ -91,6 +102,9 @@ namespace AshenEnemyAIBuilderInternal
 		Atk.bRequiresOpening = bRequiresOpening;
 		Atk.ConeHalfAngleDeg = ConeDeg;
 		Atk.CooldownSec = CooldownSec;
+		Atk.FriendlyFireSplashRadiusCm = FriendlyFireSplashCm;
+		Atk.ProjectileCorridorRadiusCm = ProjectileCorridorCm;
+		Atk.bRequiresClearSightline = bRequiresClearSightline;
 		return Atk;
 	}
 
@@ -148,7 +162,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->Courage = 0.9f;
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 1.2f);
-		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 155.f, 220.f, 1.00f, 1.25f, 1.18f, 2.0f);
+		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 185.f, 285.f, 1.00f, 1.25f, 1.18f, 2.0f);
 		A->bShowHelm = true;
 		A->bUseArmorTint = true;
 		A->ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
@@ -158,8 +172,8 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 195.f, 0.8f),
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 0.6f),
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.5f),
-			// Gap-closer: AM_Enemy3P_Thrust 130 cm Windup-only root-motion lunge, warped up to 220 cm (Hayden-approved).
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 340.f, 1.0f, true)
+			// Frontliner gap-closer: upright armored AM_Enemy3P_Thrust lunge (195..330 cm, 4.5 s cooldown; distinct from Skirmisher DashAttack).
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 330.f, 1.0f, true, false, 45.f, 4.5f)
 		};
 	}
 
@@ -178,7 +192,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->Courage = 0.75f;
 		A->TellLeadSec = 0.40f;
 		SetPoise(A, true, 2, 2.0f, 1.0f);
-		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 240.f, 340.f, 1.10f, 1.10f, 1.00f, 1.9f);
+		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 250.f, 395.f, 1.10f, 1.10f, 1.00f, 1.9f);
 		A->MeshScale = 0.97f;
 		A->bShowHelm = true;
 		A->bUseArmorTint = true;
@@ -190,7 +204,8 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.7f),
 			// TargetOpened follow-up: the heavy punish only fires into an opening (stagger / recovery / squad event).
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 1.5f, false, true),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 190.f, 360.f, 1.0f, true)
+			// Skirmisher signature flanking gap-closer: AM_Enemy3P_DashAttack (320..560 cm, 5.0 s cooldown; gated off-center in squads).
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 320.f, 560.f, 1.0f, true, false, 45.f, 5.0f)
 		};
 	}
 
@@ -216,12 +231,16 @@ namespace AshenEnemyAIBuilderInternal
 		A->RushDistanceCm = 400.f;
 		A->RangedCastCooldownMinSec = 3.2f;
 		A->RangedCastCooldownMaxSec = 4.6f;
+		A->bRespectsFriendlyFire = true;
 		A->bShowHelm = true;
 		A->bUseArmorTint = false; // dedicated MI_Ashen_RivalPyroArmor on all slots
 		A->ArmorTint = FLinearColor(0.28f, 0.11f, 0.10f, 1.f);
 		A->TrimTint = FLinearColor(0.86f, 0.42f, 0.14f, 1.f);
 		A->Attacks = {
-			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f, false, false, 30.f, 3.2f)
+			// AoE Fireball (preferred when target is isolated): 165 cm blast + 50 cm capsule margin = 215 cm splash, 90 cm corridor.
+			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f,  false, false, 30.f, 3.2f, 215.f, 90.f, true),
+			// Single-target Fire Bolt (ally-safe fallback when allies are in melee; still requires an open 75 cm sightline corridor).
+			MakeAttack(Skill_Elementalist_FireBolt, EAshenTokenKind::Special, 350.f, 1200.f, 0.75f, false, false, 25.f, 2.6f, 0.f,   75.f, true)
 		};
 	}
 
@@ -422,12 +441,156 @@ bool UAshenEnemyAIBuilder::BuildHumanoidCombatStateTree()
 	return true;
 }
 
+bool UAshenEnemyAIBuilder::BuildSquadBarksDataTable()
+{
+	using namespace AshenEnemyAIBuilderInternal;
+	using namespace AshenGameplayTags;
+
+	static constexpr const TCHAR* TableName = TEXT("DT_AshenSquadBarks");
+	UDataTable* Table = LoadOrCreateAsset<UDataTable>(TableName);
+	if (!Table)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_BARKS_FAIL could not load or create %s"), TableName);
+		return false;
+	}
+
+	Table->Modify();
+	if (Table->RowStruct != FAshenSquadBarkRow::StaticStruct())
+	{
+		Table->RowStruct = FAshenSquadBarkRow::StaticStruct();
+	}
+	Table->EmptyTable();
+
+	auto AddBark = [Table](const TCHAR* RowId, EAshenSquadEventKind Kind, const FGameplayTag& Role, const TCHAR* Text, float Duration = 2.6f, float Cooldown = 3.2f)
+	{
+		FAshenSquadBarkRow Row;
+		Row.EventKind = Kind;
+		Row.SpeakerRoleTag = Role;
+		Row.SubtitleText = FText::FromString(Text);
+		Row.DisplayDurationSec = Duration;
+		Row.SquadCooldownSec = Cooldown;
+		Table->AddRow(FName(RowId), Row);
+	};
+
+	AddBark(TEXT("Rush_Mage_01"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("They're on me — get them off!"));
+	AddBark(TEXT("Rush_Mage_02"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("Keep that blade off me!"));
+	AddBark(TEXT("Peel_Front_01"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Hold the line — I've got them!"));
+	AddBark(TEXT("Peel_Front_02"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Leave the caster — face me!"));
+	AddBark(TEXT("Open_Front_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Frontliner, TEXT("Guard's broken — hit them now!"));
+	AddBark(TEXT("Open_Skirm_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Skirmisher, TEXT("There's the opening — strike!"));
+	AddBark(TEXT("Gap_Skirm_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Skirmisher, TEXT("Cutting around their flank!"));
+	AddBark(TEXT("AllyFell_Any_01"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("Gods, he's down! Watch yourself!"), 2.8f, 3.5f);
+	AddBark(TEXT("AllyFell_Any_02"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("They just cut him down — don't drop your guard!"), 2.8f, 3.5f);
+	AddBark(TEXT("Panic_Front_01"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Frontliner, TEXT("Both of them... oh gods, help me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Front_02"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Frontliner, TEXT("They're all dead — stay back!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Skirm_01"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Skirmisher, TEXT("No — they're both dead! Get away from me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Skirm_02"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Skirmisher, TEXT("Gods help me, I'm the last one!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Mage_01"),     EAshenSquadEventKind::LastSurvivor,    AI_Role_Ranged,     TEXT("No, no — they're all dead! Somebody help me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Mage_02"),     EAshenSquadEventKind::LastSurvivor,    AI_Role_Ranged,     TEXT("Stay back! Don't come any closer!"), 3.2f, 5.0f);
+
+	if (!SaveAssetPackage(Table))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BARKS_OK %s rows=%d"), TableName, Table->GetRowNames().Num());
+	return true;
+}
+
 bool UAshenEnemyAIBuilder::BuildEnemyAIAssets()
 {
 	const bool bArchetypes = BuildEnemyArchetypes();
 	const bool bStateTree = BuildHumanoidCombatStateTree();
-	const bool bAllOk = bArchetypes && bStateTree;
-	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d)"),
-		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0);
+	const bool bBarks = BuildSquadBarksDataTable();
+	const bool bAllOk = bArchetypes && bStateTree && bBarks;
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d barks=%d)"),
+		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0, bBarks ? 1 : 0);
 	return bAllOk;
+}
+
+bool UAshenEnemyAIBuilder::BuildAndVerifyNavMesh(UWorld* World, FVector CenterCm, FVector BoxSizeCm, const TArray<FVector>& VerifyPoints)
+{
+	if (!World)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL null World"));
+		return false;
+	}
+
+	// Remove any pre-existing NavMeshBoundsVolumes or stale RecastNavMesh actors so re-runs stay idempotent (zero duplicates).
+	TArray<AActor*> StaleNavActors;
+	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It) { StaleNavActors.Add(*It); }
+	for (TActorIterator<ARecastNavMesh> It(World); It; ++It) { StaleNavActors.Add(*It); }
+	for (AActor* A : StaleNavActors)
+	{
+		World->EditorDestroyActor(A, false);
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ANavMeshBoundsVolume* NavVol = World->SpawnActor<ANavMeshBoundsVolume>(ANavMeshBoundsVolume::StaticClass(), CenterCm, FRotator::ZeroRotator, Params);
+	if (!NavVol)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL failed to spawn ANavMeshBoundsVolume"));
+		return false;
+	}
+	NavVol->SetActorLabel(TEXT("TestRoom_NavMeshBounds"));
+
+	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(NavVol);
+	CubeBuilder->X = FMath::Max(100.f, BoxSizeCm.X);
+	CubeBuilder->Y = FMath::Max(100.f, BoxSizeCm.Y);
+	CubeBuilder->Z = FMath::Max(100.f, BoxSizeCm.Z);
+	NavVol->BrushType = Brush_Add;
+	NavVol->BrushBuilder = CubeBuilder;
+	NavVol->Brush = NewObject<UModel>(NavVol, NAME_None, RF_Transactional);
+	NavVol->Brush->Initialize(NavVol, true);
+	NavVol->Brush->Polys = NewObject<UPolys>(NavVol->Brush, NAME_None, RF_Transactional);
+	CubeBuilder->Build(World, NavVol);
+	if (UBrushComponent* BrushComp = NavVol->GetBrushComponent())
+	{
+		BrushComp->Brush = NavVol->Brush;
+		BrushComp->BuildSimpleBrushCollision();
+		BrushComp->UpdateBounds();
+	}
+	NavVol->PostEditChange();
+
+	const FBox NavBounds = NavVol->GetComponentsBoundingBox(true);
+	if (!NavBounds.IsValid || NavBounds.GetSize().X < BoxSizeCm.X * 0.5f || NavBounds.GetSize().Y < BoxSizeCm.Y * 0.5f)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL volume bounds invalid or undersized: %s"), *NavBounds.GetSize().ToString());
+		return false;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!NavSys)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL missing UNavigationSystemV1"));
+		return false;
+	}
+	// Commandlets start with a navigation build lock (flags 0x20); clear all build lock bits so RecastNavMesh actually builds and saves tiles.
+	NavSys->RemoveNavigationBuildLock(0xFF);
+	NavSys->InitializeForWorld(*World, FNavigationSystemRunMode::EditorMode);
+	NavSys->OnNavigationBoundsUpdated(NavVol);
+	NavSys->Build();
+
+	// Pump until async nav tiles finish (bounded so headless builds never hang)
+	for (int32 Step = 0; Step < 200 && NavSys->IsNavigationBuildInProgress(); ++Step)
+	{
+		NavSys->Tick(0.05f);
+	}
+
+	int32 PassedPts = 0;
+	for (const FVector& Pt : VerifyPoints)
+	{
+		FNavLocation Projected;
+		const bool bProjected = NavSys->ProjectPointToNavigation(Pt, Projected, FVector(150.f, 150.f, 250.f));
+		if (!bProjected)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("NAVMESH_BUILD_FAIL point %s failed ProjectPointToNavigation (no walkable NavMesh)"), *Pt.ToString());
+			return false;
+		}
+		PassedPts++;
+	}
+
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("NAVMESH_BUILD_OK bounds=%s verified_points=%d/%d"),
+		*NavBounds.GetSize().ToString(), PassedPts, VerifyPoints.Num());
+	return true;
 }

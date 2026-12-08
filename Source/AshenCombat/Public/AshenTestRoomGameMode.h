@@ -7,12 +7,24 @@
 #include "AshenTestRoomGameMode.generated.h"
 
 class AAshenCharacter;
+class AAshenEnemyCharacter;
 enum class EAshenDungeonInputAction : uint8;
+
+UENUM(BlueprintType)
+enum class EAshenTestRoomArenaMode : uint8
+{
+	None,
+	Duel1v1,
+	Party1v3
+};
 
 /**
  * Clean Combat Test Room GameMode (/Game/Maps/L_CombatTestRoom).
  * Spawns no enemies on BeginPlay (stations are placed by tools/ue5_build_combat_test_room.py).
- * Pressing [G] resets player vitals and resets all AAshenTrainingDummy stations in the room.
+ * Supports on-demand live StateTree arena stations:
+ *   - Station D (pad + [X], or [V]): 1v1 Live Duel (Frontliner Rival Knight)
+ *   - Station E (pad + [X], or [N]): 1v3 RPG Party (Frontliner + Skirmisher + Fireball Mage)
+ *   - [G]: Clears live arena enemies, resets player vitals, and resets Stations A & B training dummies.
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenTestRoomGameMode : public AAshenGameMode
@@ -25,14 +37,42 @@ public:
 	virtual void BeginPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
-	/** Resets all players' vitals and all training dummies in the test room. */
+	/** Clears live arena enemies and resets all players' vitals and training dummies in the test room. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	void ResetTestRoom();
 
+	/** Spawns Station D: 1v1 live Duel (DA_Archetype_Frontliner) on the north arena ring. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLive1v1Duel();
+
+	/** Spawns Station E: 1v3 live RPG Party (Frontliner + Skirmisher + FireballMage) registered in one Director squad. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLive1v3Party();
+
+	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	void ClearLiveArenaEnemies();
+
+	EAshenTestRoomArenaMode GetActiveArenaMode() const { return ActiveArenaMode; }
+	int32 GetSpawnedArenaEnemyCount() const;
+	int32 GetAliveArenaEnemyCount() const;
+	void GetArenaHUDLines(const AAshenCharacter* Knight, FString& OutHeaderLine, FString& OutPadPrompt) const;
+
+	static const FVector StationDPadLocation;
+	static const FVector StationEPadLocation;
+	static constexpr float ArenaPadTriggerRadiusCm = 190.f;
+
 protected:
 	void BindPlayerCharacter(AAshenCharacter* Knight);
-	void HandleTestRoomInputAction(EAshenDungeonInputAction Action);
+	void HandleTestRoomInputAction(EAshenDungeonInputAction Action, TWeakObjectPtr<AAshenCharacter> ActingKnight);
+	AAshenCharacter* FindPrimaryTestRoomPlayer() const;
+	AAshenEnemyCharacter* SpawnArenaEnemy(const TCHAR* ArchetypePath, const FVector& Loc, const FRotator& Rot, FName SquadId, const struct FAshenSquadConfig& SquadCfg, AAshenCharacter* TargetPlayer);
 
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<AAshenCharacter>> BoundKnights;
+
+	UPROPERTY(Transient)
+	TArray<TWeakObjectPtr<AAshenEnemyCharacter>> SpawnedArenaEnemies;
+
+	EAshenTestRoomArenaMode ActiveArenaMode = EAshenTestRoomArenaMode::None;
 };

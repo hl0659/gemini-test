@@ -1144,7 +1144,8 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 	else
 	{
 		const bool bSkillBusy = SkillComponent && SkillComponent->IsAnyBlockingSkillActive();
-		const bool bCalmIdle = bGrounded && !bInCombatAction && !bActuallySprinting && !bSkillBusy && MoveNorm < 0.35f;
+		// Never play 3P body idle fidgets underneath the local 1P viewer (keeps look-down stable; co-op/3P still fidgets).
+		const bool bCalmIdle = !IsLocalFirstPersonViewer() && bGrounded && !bInCombatAction && !bActuallySprinting && !bSkillBusy && MoveNorm < 0.35f;
 		if (bCalmIdle)
 		{
 			CalmIdleSeconds += ClampedDt;
@@ -1956,7 +1957,9 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 					Cached1PGuardIdleAnim = nullptr;
 					bLoggedMissing1PGuardIdle = false;
 				}
-				UAnimSequence* DesiredBodyIdle = bArmedNow ? FullBodyArmedIdleAnim.Get() : FullBodyIdleAnim.Get();
+				// Local 1P look-down stays on upright Neutral Stand Idle (removes crouched 3P combat idle from 1P view);
+				// co-op peers and external cameras still see John in his armed 3P combat stance.
+				UAnimSequence* DesiredBodyIdle = (bArmedNow && !bLocal1PViewer) ? FullBodyArmedIdleAnim.Get() : FullBodyIdleAnim.Get();
 				if (!DesiredBodyIdle)
 				{
 					DesiredBodyIdle = FullBodyIdleAnim.Get();
@@ -2007,15 +2010,17 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 									if (!Cached1PGuardIdleAnim)
 									{
 										bLoggedMissing1PGuardIdle = true;
-										UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Failed to load Anim1P_GuardIdle (%s)"),
+										UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Failed to load Anim1P_GuardIdle (%s) (no silent fallback to 3P combat idle)."),
 											*Weapon->Anim1P_GuardIdle.ToString());
 									}
 								}
-								DesiredArmsIdle = Cached1PGuardIdleAnim ? Cached1PGuardIdleAnim.Get() : FullBodyArmedIdleAnim.Get();
+								DesiredArmsIdle = Cached1PGuardIdleAnim ? Cached1PGuardIdleAnim.Get() : FullBodyIdleAnim.Get();
 							}
-							else
+							else if (!bLoggedMissing1PGuardIdle)
 							{
-								DesiredArmsIdle = FullBodyArmedIdleAnim.Get();
+								bLoggedMissing1PGuardIdle = true;
+								UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::UpdateFirstPersonBodyState: Armed weapon '%s' has unset Anim1P_GuardIdle (no silent fallback to 3P combat idle)."),
+									*GetNameSafe(Weapon));
 							}
 						}
 						ArmsAnim->SetLocomotionState(DesiredArmsIdle, DesiredArmsIdle, 0.f, 1.0f);
@@ -2061,6 +2066,56 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 void AAshenCharacter::OnInspectWeaponPressed()
 {
 	TriggerWeaponInspect();
+}
+
+void AAshenCharacter::PruneExpiredOffScreenThreats(double NowSeconds)
+{
+	ActiveOffScreenThreats.RemoveAll([NowSeconds](const FAshenOffScreenThreatIndicator& Entry)
+	{
+		return (NowSeconds - Entry.StartWorldTime) >= static_cast<double>(Entry.DurationSeconds);
+	});
+}
+
+void AAshenCharacter::ClientNotifyOffScreenThreat_Implementation(FVector_NetQuantize AttackerLocation, float WarningDurationSec)
+{
+	UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	PruneExpiredOffScreenThreats(Now);
+
+	FAshenOffScreenThreatIndicator Ind;
+	Ind.AttackerLocation = FVector(AttackerLocation);
+	Ind.StartWorldTime = Now;
+	Ind.DurationSeconds = FMath::Clamp(WarningDurationSec, 0.25f, 1.8f);
+
+	// Update existing entry from nearly the same attacker position, else append (cap at 4 simultaneous threats).
+	bool bUpdated = false;
+	for (FAshenOffScreenThreatIndicator& Existing : ActiveOffScreenThreats)
+	{
+		if (FVector::DistSquared2D(Existing.AttackerLocation, Ind.AttackerLocation) <= FMath::Square(90.f))
+		{
+			Existing = Ind;
+			bUpdated = true;
+			break;
+		}
+	}
+	if (!bUpdated)
+	{
+		if (ActiveOffScreenThreats.Num() >= 4)
+		{
+			ActiveOffScreenThreats.RemoveAt(0);
+		}
+		ActiveOffScreenThreats.Add(Ind);
+	}
+
+	// Targeted-player-only subtle directional audio cue (quiet VT2-style warning; teammates do not hear it).
+	if (World && IsLocallyOwnedCharacter())
+	{
+		if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+		{
+			const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
+			Audio->PlayCombatSoundAtLocation(Weapon, EAshenCombatSoundEvent::SwingLight, Ind.AttackerLocation + FVector(0.f, 0.f, 40.f), 0.24f, 1.04f, 1.14f);
+		}
+	}
 }
 
 // --- Input Handlers ---

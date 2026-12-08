@@ -48,6 +48,7 @@ public class AshenEditor : ModuleRules
 			"JsonUtilities",
 			"GameplayTags",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"StateTreeEditorModule",
 			"GameplayStateTreeModule",

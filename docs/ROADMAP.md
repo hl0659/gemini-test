@@ -29,8 +29,7 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 - **UE 5.9 foundation:** Mutable + MetaHuman + ChaosCloth, `L_DungeonGym`, `MHC_JohnAshenSpire_Body/Head` with 69
   retargeted clips. Existing monster meshes: Ash Hound, Highland Troll, Vault Guardian (`/Game/Art/Characters/Monsters/`).
 - **Pipelines:** sole socket writer (`socket_contract.json`), data-driven gear (`GearCatalog.json` → Mutable).
-- **Not good:** enemy AI ("terrible, even 1v1" — causes diagnosed in `docs/research/ENEMY_AI_RESEARCH.md`), no
-  dismemberment worth keeping, no replication code.
+- **Not good:** no dismemberment worth keeping (rebuilt in A3), goblin/creature AI not built yet (A3/A4), no replication code yet.
 
 ---
 
@@ -120,16 +119,15 @@ slice (A3.5).
       (`a16/remove-legacy-dismemberment`, **Hayden-approved 2026-12-08**): deleted legacy static-chunk dismemberment (`Content/Art/Meshes/Dismemberment/*`,
       `SpawnSeveredPhysicsChunk`, phantom-helm bone hiding) leaving clean full-body ragdoll on death; fixed unblocking Push/Kick
       and heavy flesh hits from spawning bogus guard-break/metal sparks. Next active task (Hayden Option A): **A2 — AI architecture rebuild (Enemy 3P Fab Anims + StateTree AI + Combat Director)**, then **A3 Goblin slice + real live Dismemberment + in-hand physical drops / Skyrim-style body looting**.
-- [ ] **A2 — AI architecture rebuild (ACTIVE)** (phase 3 — humanoid swordsmen / Rival Climbers + Fireball Mage only;
-      3 branches: **`a2/enemy-anim-foundation` (Hayden-approved & merged 2026-12-08)** → **`a2/statetree-brain` (ACTIVE NEXT)** → `a2/squad-barks-testroom`, Hayden-approved 2026-12-08):
+- [x] **A2 — AI architecture rebuild (Hayden-approved & merged to `main` 2026-12-08)** (phase 3 — humanoid swordsmen / Rival Climbers + Fireball Mage; all 3 branches Hayden-approved & merged):
       - [x] **Branch 1 (`a2/enemy-anim-foundation`, Hayden-approved 2026-12-08):** 37 AniBearlee + SoerGame 3P clips retargeted onto `SK_Ashen_MetaHuman` (strict grounded height gate + baked `130 cm` Windup-only root-motion horizontal `A_Enemy3P_Thrust`), `BS_Enemy3P_CombatLocomotion` (23 samples), 14 `HermiteCubic` `AM_Enemy3P_*` Montages from `Enemy3P_MontageTimings.json`, `A_Enemy3P_HandPose_Combat` + post-`DefaultSlot` `LayeredBoneBlend` dual-hand finger grip (`2.20–2.84 cm` hilt wrap), `ABP_Ashen_Enemy3P`, CMC root motion + Windup-only `MotionWarping`, standing Timed Parry recoil vs kneeling Posture Break, replicated attack state + `MulticastPlayHitReaction`, parry spark glint deleted.
-      - [ ] **Branch 2 (`a2/statetree-brain`, Checked — awaiting Hayden PIE & Rule-5 sign-off):** UE 5.9 StateTree (`ST_Ashen_HumanoidCombat`) + C++ tasks/evaluators + Detour Crowd + any-player perception replacing legacy `EAshenDuelAIState` `Tick` switch; `UAshenCombatDirectorSubsystem` wired with 6 data-driven `Aggression`/`Defense` `UAshenEnemyArchetype` DataAssets (`/Game/Data/AI/DA_Archetype_*`); deleted legacy `L_CombatGauntlet.umap` / `FAshenDuelWaveConfig` / `AshenDuelWaveDataAsset.{h,cpp}`.
-      - [ ] **Branch 3 (`a2/squad-barks-testroom`):** DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in `/Game/Maps/L_CombatTestRoom` + render presets.
+      - [x] **Branch 2 (`a2/statetree-brain`, Hayden-approved 2026-12-08):** UE 5.9 StateTree (`ST_Ashen_HumanoidCombat`) + C++ tasks/evaluators + Detour Crowd + any-player perception replacing legacy `EAshenDuelAIState` `Tick` switch; `UAshenCombatDirectorSubsystem` wired with 6 data-driven `Aggression`/`Defense` `UAshenEnemyArchetype` DataAssets (`/Game/Data/AI/DA_Archetype_*`); deleted legacy `L_CombatGauntlet.umap` / `FAshenDuelWaveConfig` / `AshenDuelWaveDataAsset.{h,cpp}`.
+      - [x] **Branch 3 (`a2/squad-barks-testroom`, Hayden-approved 2026-12-08):** DataTable squad barks (`/Game/Data/AI/DT_AshenSquadBarks`, living-ally-aware `LastSurvivor` panic & `AllyFell`), VT2 directional screen-edge off-screen warning (`ClientNotifyOffScreenThreat`), differentiated Frontliner (`Thrust`) / Skirmisher (`DashAttack`) gap-closers & wide flanking orbit, systemic caster friendly-fire schema + 2-spell Pyromancer kit (`Fireball` AoE + single-target `FireBolt` fallback) + active lateral sightline-seeking + planted cast lock, local-1P upright idle & `LookDownEyeOffsetCm=(17,0,9)`, athletic 8-dir 1H-sword locomotion + upper-body blend (shield clips kept on disk for future Sword-and-Shield Rival Climbers), and live 1v1 Duel + 1v3 RPG Party arena stations + verified NavMesh in `/Game/Maps/L_CombatTestRoom`.
       *Foundation merged 2026-12-07 (unwired):* `docs/research/RPG_PARTY_AI_DESIGN.md`, `UAshenCombatDirectorSubsystem`,
       `UAshenEnemyArchetype`, 12-enemy 120 s soak test, deterministic `FRandomStream` on legacy duel AI (`fix/ai-combo-flake`).
-- [ ] **A3 — Goblin pack vertical slice** (phase 4): new goblin enemy (Meshy, free preview before credit spend;
+- [ ] **A3 — Goblin pack vertical slice (ACTIVE NEXT)** (phase 4): new goblin enemy (Meshy, free preview before credit spend;
       animation via Meshy rig/animation, mocap retarget or agent-authored, VT2-rough 3P bar), director + attack
-      tokens, pack of ~8 vs arming sword + kick + surge, first dismemberment pass on goblins.
+      tokens, pack of ~8 vs arming sword + kick + surge, first real live dismemberment pass + in-hand physical drops / Skyrim-style body looting (`docs/DECISIONS.md`). *(Optional pre-A3: Infra #3 Git LFS when Hayden wants.)*
 - [ ] **A3.5 — First real playtest (goblin slice):** Hayden plays ~10 min in `L_DungeonGym` with a short "judge only /
       known broken" card → fun yes/no + notes.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
@@ -156,6 +154,7 @@ slice (A3.5).
   replace temporary `Starter_Boots`, cloak clipping, reproducible base body FBX/blend (`ASSET_SOURCES.md`),
   `GripTightness` relaxed↔squeeze hand-pose pulse on windup/hit (parked from A1.5 T3, Hayden 2026-12-07),
   enemy ragdoll physics-asset joint/damping tuning (Hayden PIE 2026-12-08: falls stiff / "rigor mortis", low priority),
+  Test Room co-op client RPC + replicated arena HUD status (replace host-only `GetAuthGameMode` HUD prompt when multi-client Test Room is needed),
   and optional pre-final 1P `CameraFeel` + SFX mix fine-tuning.
 
 ## Open questions for Hayden
