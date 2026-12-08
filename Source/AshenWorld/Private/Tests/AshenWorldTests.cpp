@@ -4438,6 +4438,60 @@ namespace AshenPIETestInternal
 				++StepTicks;
 				return false;
 			}
+			if (Step == 8)
+			{
+				// 09: Real DX12 PIE [B] Goblin spawn + 35-tick Mutable-overwrite regression guard + live 1P PIE proof shot!
+				UWorld* LiveWorld = Char->GetWorld();
+				if (StepTicks == 0)
+				{
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveGoblinPreview(false))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveGoblinPreview(false) failed in live PIE"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					Char->SetActorLocation(FVector(550.f, -200.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-10.f, 0.f, 0.f));
+				}
+				if (StepTicks == 35)
+				{
+					AAshenEnemyCharacter* LiveGoblin = nullptr;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+						{
+							LiveGoblin = *It;
+							break;
+						}
+					}
+					if (!LiveGoblin)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: No live Goblin found 35 ticks after StartLiveGoblinPreview"));
+					}
+					else
+					{
+						const FString MeshName = (LiveGoblin->GetMesh() && LiveGoblin->GetMesh()->GetSkeletalMeshAsset())
+							? LiveGoblin->GetMesh()->GetSkeletalMeshAsset()->GetName() : TEXT("None");
+						Test->TestEqual(TEXT("Live DX12 PIE Goblin mesh stays SKM_Monster_Goblin_Floor1 after 35 ticks (no Mutable John overwrite)"),
+							MeshName, FString(TEXT("SKM_Monster_Goblin_Floor1")));
+						const bool bMutOnGoblin = LiveGoblin->GetEquipmentComponent() && LiveGoblin->GetEquipmentComponent()->IsUsingMutableRuntime();
+						Test->TestFalse(TEXT("Live DX12 PIE Goblin has Mutable disabled/torn down"), bMutOnGoblin);
+						const FString WeapName = (LiveGoblin->GetWeaponMeshComp() && LiveGoblin->GetWeaponMeshComp()->GetStaticMesh())
+							? LiveGoblin->GetWeaponMeshComp()->GetStaticMesh()->GetName() : TEXT("None");
+						Test->TestEqual(TEXT("Live DX12 PIE Goblin holds SM_Weapon_GoblinCleaver_01"),
+							WeapName, FString(TEXT("SM_Weapon_GoblinCleaver_01")));
+						// Aim 1P camera straight at the live Goblin's chest
+						const FVector AimDir = (LiveGoblin->GetActorLocation() + FVector(0.f, 0.f, 20.f) - (Char->GetActorLocation() + FVector(0.f, 0.f, 64.f))).GetSafeNormal();
+						PC->SetControlRotation(AimDir.Rotation());
+					}
+					SnapShot(TEXT("09_TestRoom_LivePIEGoblin.png"));
+				}
+				++StepTicks;
+				return false;
+			}
 
 			// Verify all 6 screenshots were written to disk (fail-closed)
 			if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); }

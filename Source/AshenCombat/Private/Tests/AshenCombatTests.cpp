@@ -4278,6 +4278,14 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 		{
 			TestFalse(TEXT("Goblin hides MetaHuman RivalHeadMeshComp"), Goblin->GetRivalHeadMeshComp()->IsVisible());
 		}
+		if (UAshenEquipmentComponent* Equip = Goblin->GetEquipmentComponent())
+		{
+			TestFalse(TEXT("Goblin tears down Rival Mutable runtime"), Equip->IsUsingMutableRuntime());
+			if (Equip->GetHipScabbardComp())
+			{
+				TestFalse(TEXT("Goblin hides Rival hip scabbard"), Equip->GetHipScabbardComp()->IsVisible());
+			}
+		}
 		TestNotNull(TEXT("Goblin WeaponMeshComp exists"), Goblin->GetWeaponMeshComp());
 		if (Goblin->GetWeaponMeshComp())
 		{
