@@ -254,7 +254,7 @@ protected:
 	void PerformActiveBladeSweep();
 	void TickRegeneration(float DeltaTime);
 	void PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.85f, float PitchMin = 0.94f, float PitchMax = 1.06f) const;
-	void SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal) const;
+	void SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal, float AutoDeactivateSeconds = 0.f) const;
 
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> ASC;

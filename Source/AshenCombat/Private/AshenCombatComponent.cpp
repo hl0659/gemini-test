@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
@@ -1028,7 +1029,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_ParryRing, 1.0f, 0.96f, 1.05f);
 			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 45.f) : FVector::ZeroVector) : HitInfo.HitLocation;
-			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection, 0.45f);
 		}
 		RecordCombatEvent(TEXT("TIMED PARRY! — RIPOSTE OPEN!"));
 		AddBattleSurgeMeter(BattleSurgeGainPerEvent);
@@ -1057,7 +1058,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_ParryRing, 0.90f, 0.88f, 0.98f);
 			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 65.f + FVector(0.f, 0.f, 45.f) : FVector::ZeroVector) : HitInfo.HitLocation;
-			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksParry, ImpactLoc, -HitInfo.SwingDirection, 0.45f);
 		}
 		TriggerStagger(0.36f, false, TEXT("STEEL CLASH!"));
 		if (HitInfo.AttackerCombat)
@@ -1128,7 +1129,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_BlockThud, 0.88f, 0.93f, 1.06f);
 			const FVector ImpactLoc = HitInfo.HitLocation.IsNearlyZero() ? (GetOwner() ? GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 55.f + FVector(0.f, 0.f, 40.f) : FVector::ZeroVector) : HitInfo.HitLocation;
-			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, -HitInfo.SwingDirection);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, -HitInfo.SwingDirection, 0.35f);
 		}
 		RecordCombatEvent(TEXT("BLOCK"));
 		AddBattleSurgeMeter(BattleSurgeGainPerEvent);
@@ -1222,17 +1223,20 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 			PlayWeaponSFX(EquippedWeapon->SFX_PostureBreak, 0.98f, 0.94f, 1.04f);
 			SpawnCombatVFX(EquippedWeapon->VFX_GuardBreak, ImpactLoc, ImpactNorm);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
 		}
 		else if (HitInfo.ArmorPierceRatio >= 1.1f || HitInfo.bIsHeavy)
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_HitArmor, 0.92f, 0.92f, 1.06f);
-			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, ImpactLoc, ImpactNorm, 0.35f);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
 		}
 		else
 		{
 			PlayWeaponSFX(EquippedWeapon->SFX_HitFlesh, 0.88f, 0.94f, 1.08f);
 			SpawnCombatVFX(EquippedWeapon->VFX_BloodHit, ImpactLoc, ImpactNorm);
+			SpawnCombatVFX(EquippedWeapon->VFX_BloodSplat, ImpactLoc, HitInfo.SwingDirection);
 		}
 	}
 
@@ -1759,7 +1763,7 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 
 			ApplyHitstop(HitstopSeconds * 0.45f);
 			PlayWeaponSFX(EquippedWeapon->SFX_HitArmor, 0.55f, 0.85f, 0.96f);
-			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, Hit.ImpactPoint, Hit.ImpactNormal);
+			SpawnCombatVFX(EquippedWeapon->VFX_SparksMetal, Hit.ImpactPoint, Hit.ImpactNormal, 0.30f);
 			RecordCombatEvent(TEXT("STEEL CLANG (WORLD)"));
 			OnHitImpact.Broadcast(HitActor, Hit, bIsHeavyAttack);
 			break;
@@ -1833,7 +1837,7 @@ void UAshenCombatComponent::PlayWeaponSFX(const TSoftObjectPtr<USoundBase>& Soun
 	}
 }
 
-void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal) const
+void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const FVector& WorldLocation, const FVector& ImpactNormal, float AutoDeactivateSeconds) const
 {
 	if (!GetWorld() || IsRunningCommandlet() || VfxPtr.IsNull())
 	{
@@ -1863,7 +1867,22 @@ void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>&
 			}
 		}
 		const FRotator Rot = ImpactNormal.IsNearlyZero() ? FRotator::ZeroRotator : ImpactNormal.GetSafeNormal().Rotation();
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+		if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease))
+		{
+			// Cap continuous SpawnRate emitters (e.g., CGHOW NS_Sparks08) so parry/metal showers burst cleanly and auto-release.
+			if (AutoDeactivateSeconds > 0.f)
+			{
+				TWeakObjectPtr<UNiagaraComponent> WeakComp(Comp);
+				FTimerHandle DeactHandle;
+				GetWorld()->GetTimerManager().SetTimer(DeactHandle, FTimerDelegate::CreateLambda([WeakComp]()
+				{
+					if (UNiagaraComponent* LiveComp = WeakComp.Get())
+					{
+						LiveComp->Deactivate();
+					}
+				}), AutoDeactivateSeconds, false);
+			}
+		}
 	}
 }
 

@@ -228,9 +228,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|FirstPerson")
 	float FirstPersonArmsDepthScale = 0.45f;
 
-	/** Canonical camera-to-floor local offset (cm) placing John's SK_Ashen_MetaHuman Arms1P rig at eye level on Arms1PRigPivot. */
+	/** Canonical camera-to-floor local offset (cm) placing John's SK_Ashen_MetaHuman Arms1P rig at eye level on Arms1PRigPivot (calibrated for Exouch 1P set). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|FirstPerson")
-	FVector FirstPersonArmsBaseOffsetCm = FVector(-17.f, 0.f, -178.f);
+	FVector FirstPersonArmsBaseOffsetCm = FVector(-9.f, 0.f, -163.f);
 
 	/** Fixed 1P camera spot on the capsule (cm), used when looking level or up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
@@ -383,6 +383,9 @@ protected:
 	float SmoothedKickCameraPitchDipDeg = 0.f;
 
 	float BlockBlendAlpha = 0.f;
+	/** S2 (Hayden 2026-12-07): eases all passive 1P pivot offsets (sway/bob/breath/dip/bank) to 0 over ~40ms during Active swings. */
+	float ActivePivotMotionScale = 1.f;
+	bool bAlternateBlockHitReact = false;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
 };

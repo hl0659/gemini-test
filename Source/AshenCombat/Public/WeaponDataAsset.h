@@ -211,6 +211,10 @@ struct ASHENCOMBAT_API FAshenComboNode
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation")
 	TSoftObjectPtr<UAnimSequence> AnimOverride;
 
+	/** Optional local-viewer-only 1P Arms1P AnimSequence override for this combo node (Exouch 1P sword set). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> AnimOverride1P;
+
 	/** Next node on LMB Tap (-1 resets to DefaultLightNodeIndex). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Graph")
 	int32 NextLightIndex = INDEX_NONE;
@@ -409,7 +413,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations")
 	TSoftObjectPtr<UAnimSequence> AnimIdleFidget;
 
-	// --- Local-Viewer-Only First-Person Authored Combat Animations (A1.5) ---
+	// --- Local-Viewer-Only First-Person Authored Combat Animations (A1.5 / Fab Exouch) ---
 	// Played only when AAshenCharacter::IsLocalFirstPersonViewer() is true; remote co-op observers and external cameras stay on 3P Anim*.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
 	TSoftObjectPtr<UAnimSequence> Anim1P_GuardIdle;
@@ -419,6 +423,21 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
 	TSoftObjectPtr<UAnimSequence> Anim1P_Kick;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockStart;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockLoop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_ParrySnap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockHit_01;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animations|FirstPerson")
+	TSoftObjectPtr<UAnimSequence> Anim1P_BlockHit_02;
 
 	// --- Data-Driven Branching Combo State Graph ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ComboGraph")
@@ -520,6 +539,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
 	TSoftObjectPtr<UNiagaraSystem> VFX_BloodHit;
+
+	/** Directional Vefects blood splat burst paired alongside VFX_BloodHit on clean flesh/armor hits. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
+	TSoftObjectPtr<UNiagaraSystem> VFX_BloodSplat;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
 	TSoftObjectPtr<UNiagaraSystem> VFX_GuardBreak;
