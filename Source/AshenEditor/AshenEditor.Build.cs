@@ -50,7 +50,8 @@ public class AshenEditor : ModuleRules
 			"AIModule",
 			"StateTreeModule",
 			"StateTreeEditorModule",
-			"GameplayStateTreeModule"
+			"GameplayStateTreeModule",
+			"PropertyBindingUtils"
 		});
 	}
 }

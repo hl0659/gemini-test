@@ -26,12 +26,21 @@ class AAshenAIController;
  *   MoveToSlot                       -> MoveToSlot (yields every 0.15 s or as soon as a higher state is selectable)
  */
 
+/** Empty instance data struct required by UE 5.9 StateTree compiler for stateless evaluators/conditions/tasks. */
+USTRUCT()
+struct ASHENCOMBAT_API FAshenST_EmptyInstanceData
+{
+	GENERATED_BODY()
+};
+
 /** Global evaluator: Director registration/slot lease, target, geometry, windup perception, temperament, squad events. */
 USTRUCT(meta = (DisplayName = "Ashen Combat Context", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenST_CombatContextEvaluator : public FStateTreeEvaluatorCommonBase
 {
 	GENERATED_BODY()
 
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual void TreeStart(FStateTreeExecutionContext& Context) const override;
 	virtual void TreeStop(FStateTreeExecutionContext& Context) const override;
 	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
@@ -43,6 +52,8 @@ USTRUCT(meta = (DisplayName = "Ashen Is Incapacitated", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenSTC_IsIncapacitated : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 };
 
@@ -50,6 +61,8 @@ USTRUCT(meta = (DisplayName = "Ashen Should Guard", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenSTC_ShouldGuard : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 };
 
@@ -57,6 +70,8 @@ USTRUCT(meta = (DisplayName = "Ashen Is Ranged Caster With Target", Category = "
 struct ASHENCOMBAT_API FAshenSTC_IsRangedCaster : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 };
 
@@ -64,6 +79,8 @@ USTRUCT(meta = (DisplayName = "Ashen Can Melee Attack", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenSTC_CanMeleeAttack : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 };
 
@@ -74,6 +91,8 @@ USTRUCT(meta = (DisplayName = "Ashen Staggered Wait", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenST_StaggeredWait : public FStateTreeAIActionTaskBase
 {
 	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;

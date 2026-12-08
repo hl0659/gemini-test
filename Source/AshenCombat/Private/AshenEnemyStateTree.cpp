@@ -55,7 +55,7 @@ namespace
 		return Ctx.SelfFacingErrorDeg <= Atk.ConeHalfAngleDeg + 20.f;
 	}
 
-	const FAshenArchetypeAttack* PickAttack(AAshenAIController* AI, bool bFollowupOnly, EAshenAttackVector Exclude)
+	const FAshenArchetypeAttack* PickAttack(AAshenAIController* AI, bool bFollowupOnly, EAshenAttackVector Exclude, bool bRequireHeldTokenKind = false)
 	{
 		const UAshenEnemyArchetype* Arch = AI->GetArchetype();
 		if (!Arch)
@@ -71,6 +71,10 @@ namespace
 			{
 				const EAshenAttackVector Vec = AshenAIBrain::AttackTagToVector(Atk.AttackTag);
 				if (Atk.bIsGapCloser || Vec == EAshenAttackVector::None || Vec == Exclude || Atk.SelectionWeight <= 0.f)
+				{
+					continue;
+				}
+				if (bRequireHeldTokenKind && Atk.TokenKind != Ctx.HeldTokenKind)
 				{
 					continue;
 				}
@@ -739,8 +743,11 @@ EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Conte
 		Inst.FeintFollowupTimer -= DeltaTime;
 		if (Inst.FeintFollowupTimer <= 0.f)
 		{
-			const FAshenArchetypeAttack* Next = PickAttack(AI, true, Inst.CurrentVector);
-			const EAshenAttackVector NextVec = Next ? AshenAIBrain::AttackTagToVector(Next->AttackTag) : EAshenAttackVector::SlashRight;
+			// Keep the follow-up within the already-granted token pool (never upgrade a Light token to Heavy without a Heavy token).
+			const FAshenArchetypeAttack* Next = PickAttack(AI, true, Inst.CurrentVector, /*bRequireHeldTokenKind=*/true);
+			const EAshenAttackVector NextVec = Next ? AshenAIBrain::AttackTagToVector(Next->AttackTag)
+				: (Inst.CurrentVector == EAshenAttackVector::SlashRight ? EAshenAttackVector::SlashLeft : EAshenAttackVector::SlashRight);
+			ApplyOffScreenTellIfNeeded(AI);
 			Combat->RequestAttackVector(NextVec);
 			Inst.CurrentVector = NextVec;
 			Ctx.LastAttackVector = static_cast<uint8>(NextVec);
@@ -944,6 +951,17 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		return EStateTreeRunStatus::Succeeded;
 	}
 
+	// Rushed check runs even while mid-cast so frontliners peel immediately when a player dives a casting mage.
+	const bool bIsRushed = Ctx.DistanceCm < Arch->RushDistanceCm;
+	if (bIsRushed && Ctx.RushEventCooldownRemaining <= 0.f && Director && !AI->GetSquadId().IsNone())
+	{
+		if (Director->PublishSquadEvent(AI->GetSquadId(), EAshenSquadEventKind::RushedBackliner, Enemy, Target, 1.6f))
+		{
+			Telemetry.RushedBacklinerEventsPublished++;
+		}
+		Ctx.RushEventCooldownRemaining = 1.0f;
+	}
+
 	if (Inst.bCasting)
 	{
 		AI->HaltMovement();
@@ -970,17 +988,9 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 	const FVector TargetLoc = Target->GetActorLocation();
 	AI->FaceActorSmoothly(Target, DeltaTime);
 
-	// Rushed: kite toward the nearest Frontliner and ask the squad to peel (RushedBackliner; never bypasses K).
-	if (Ctx.DistanceCm < Arch->RushDistanceCm)
+	// Rushed: kite toward the nearest Frontliner (RushedBackliner already published above).
+	if (bIsRushed)
 	{
-		if (Ctx.RushEventCooldownRemaining <= 0.f && Director && !AI->GetSquadId().IsNone())
-		{
-			if (Director->PublishSquadEvent(AI->GetSquadId(), EAshenSquadEventKind::RushedBackliner, Enemy, Target, 1.6f))
-			{
-				Telemetry.RushedBacklinerEventsPublished++;
-			}
-			Ctx.RushEventCooldownRemaining = 1.0f;
-		}
 		FVector RetreatDir = (MyLoc - TargetLoc).GetSafeNormal2D();
 		if (const AAshenEnemyCharacter* Frontliner = FindNearestFrontliner(AI))
 		{
@@ -1008,12 +1018,18 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		if (AI->RequestAttackToken(Kind, Denial))
 		{
 			AI->HaltMovement();
+			const float ExtraWindup = (Ctx.bOffScreen && Director) ? Director->GetTuning().OffScreenExtraWindupSec : 0.f;
 			if (Ctx.bOffScreen)
 			{
 				Enemy->MulticastPlayOffScreenTell();
 			}
-			if (Enemy->TriggerRivalEmberCast(Target))
+			if (Enemy->TriggerRivalEmberCast(Target, ExtraWindup))
 			{
+				if (Ctx.bOffScreen)
+				{
+					Telemetry.OffScreenAttacksStarted++;
+					Telemetry.LastOffScreenExtraWindupSec = ExtraWindup;
+				}
 				Inst.bCasting = true;
 				Inst.CastElapsed = 0.f;
 				Telemetry.RangedCastsStarted++;

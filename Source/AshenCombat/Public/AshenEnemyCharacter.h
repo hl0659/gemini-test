@@ -108,7 +108,7 @@ public:
 	FName GetRivalClassShardId() const { return RivalClassShardId; }
 	FString GetRivalClassDisplayName() const { return RivalClassDisplayName; }
 	bool IsCastingEmber() const { return EmberCastRemaining > 0.f; }
-	bool TriggerRivalEmberCast(AActor* TargetActor);
+	bool TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec = 0.f);
 	UStaticMeshComponent* GetHeadAccessoryMeshComp() const { return HeadAccessoryMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
 

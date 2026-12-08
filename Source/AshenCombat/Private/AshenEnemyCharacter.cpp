@@ -1109,7 +1109,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
-bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor)
+bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec)
 {
 	if (bIsDefeated || IsKnockedDown() || EmberCastRemaining > 0.f || !TargetActor || EnemyRole != EAshenEnemyRole::RivalPyromancer)
 	{
@@ -1121,7 +1121,7 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor)
 	}
 
 	EmberCastTarget = TargetActor;
-	EmberCastRemaining = 1.18f;
+	EmberCastRemaining = 1.18f + FMath::Max(0.f, ExtraWindupSec);
 	bEmberProjectileLaunched = false;
 
 	if (PyroCastLight)

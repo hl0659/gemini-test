@@ -147,7 +147,7 @@ public:
 	void SetSquad(FName InSquadId, const FAshenSquadConfig& Config);
 	FName GetSquadId() const { return SquadId; }
 	/** Aggro this agent (and nearby allies) immediately, e.g. after being hit. */
-	void AlertAggro(bool bAlertAllies = true, AActor* Instigator = nullptr);
+	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr);
 	bool HasAggroed() const { return bHasAggroed; }
 	/** Called by AAshenEnemyCharacter when one of our blocks absorbed a hit (counter-attack opportunity). */
 	void NotifyBlockedHit();

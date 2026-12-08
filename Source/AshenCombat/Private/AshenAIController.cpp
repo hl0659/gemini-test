@@ -243,12 +243,12 @@ void AAshenAIController::ResetBrain()
 	}
 }
 
-void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* Instigator)
+void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator)
 {
 	bHasAggroed = true;
-	if (Cast<AAshenCharacter>(Instigator))
+	if (Cast<AAshenCharacter>(InInstigator))
 	{
-		LastInstigator = Instigator;
+		LastInstigator = InInstigator;
 	}
 	if (!bAlertAllies || !GetWorld() || !GetPawn())
 	{
@@ -269,7 +269,7 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* Instigator)
 			{
 				if (!AllyAI->HasAggroed())
 				{
-					AllyAI->AlertAggro(false, Instigator);
+					AllyAI->AlertAggro(false, InInstigator);
 				}
 			}
 		}
