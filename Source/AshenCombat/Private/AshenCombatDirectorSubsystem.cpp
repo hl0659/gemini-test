@@ -150,6 +150,39 @@ void UAshenCombatDirectorSubsystem::UnregisterAgent(AActor* Agent)
 	}
 }
 
+bool UAshenCombatDirectorSubsystem::IsAgentRegistered(const AActor* Agent) const
+{
+	if (!Agent)
+	{
+		return false;
+	}
+	const FAgentRecord* Rec = RegisteredAgents.Find(TObjectKey<AActor>(Agent));
+	return Rec && Rec->Agent.IsValid() && Rec->Archetype.IsValid();
+}
+
+bool UAshenCombatDirectorSubsystem::GetActiveSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor*& OutSubject, AActor*& OutTarget) const
+{
+	OutSubject = nullptr;
+	OutTarget = nullptr;
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return false;
+	}
+	const double Now = GetDirectorTimeSec();
+	for (int32 i = Squad->Events.Num() - 1; i >= 0; --i)
+	{
+		const FSquadEvent& Ev = Squad->Events[i];
+		if (Ev.Kind == Kind && Ev.ExpireTime > Now && Ev.TargetActor.IsValid())
+		{
+			OutSubject = Ev.SubjectActor.Get();
+			OutTarget = Ev.TargetActor.Get();
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UAshenCombatDirectorSubsystem::PublishSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor* SubjectActor, AActor* TargetActor, float DurationSec)
 {
 	if (!EnsureServerAuthority(TEXT("PublishSquadEvent")) || SquadId.IsNone())

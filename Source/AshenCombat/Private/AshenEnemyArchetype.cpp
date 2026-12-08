@@ -1,11 +1,19 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenEnemyArchetype.h"
+#include "AshenCombatModule.h"
 #include "AshenGameplayTags.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
+
+const TCHAR* UAshenEnemyArchetype::FrontlinerPath      = TEXT("/Game/Data/AI/DA_Archetype_Frontliner.DA_Archetype_Frontliner");
+const TCHAR* UAshenEnemyArchetype::SkirmisherPath      = TEXT("/Game/Data/AI/DA_Archetype_Skirmisher.DA_Archetype_Skirmisher");
+const TCHAR* UAshenEnemyArchetype::FireballMagePath    = TEXT("/Game/Data/AI/DA_Archetype_FireballMage.DA_Archetype_FireballMage");
+const TCHAR* UAshenEnemyArchetype::PackSwarmerPath     = TEXT("/Game/Data/AI/DA_Archetype_PackSwarmer.DA_Archetype_PackSwarmer");
+const TCHAR* UAshenEnemyArchetype::HeavyBrutePath      = TEXT("/Game/Data/AI/DA_Archetype_HeavyBrute.DA_Archetype_HeavyBrute");
+const TCHAR* UAshenEnemyArchetype::DungeonMiniBossPath = TEXT("/Game/Data/AI/DA_Archetype_DungeonMiniBoss.DA_Archetype_DungeonMiniBoss");
 
 namespace
 {
@@ -18,6 +26,62 @@ namespace
 			|| Tag == AshenGameplayTags::AI_Role_Ranged
 			|| Tag == AshenGameplayTags::AI_Role_Support;
 	}
+
+	bool IsUnitInterval(float V)
+	{
+		return V >= 0.f && V <= 1.f;
+	}
+}
+
+bool FAshenArchetypeStatContext::IsNeutral() const
+{
+	return FMath::IsNearlyZero(AggressionBonus) && FMath::IsNearlyZero(DefenseBonus)
+		&& FMath::IsNearlyEqual(AttackCadenceMultiplier, 1.f) && FMath::IsNearlyZero(ComboChanceBonus)
+		&& FMath::IsNearlyZero(FeintChanceBonus) && RecentFlinches == 0;
+}
+
+FAshenEffectiveTemperament UAshenEnemyArchetype::EvaluateTemperament(const FAshenArchetypeStatContext& StatCtx) const
+{
+	FAshenEffectiveTemperament Out;
+	const float A = FMath::Clamp(Aggression + StatCtx.AggressionBonus, 0.f, 1.f);
+	const float D = FMath::Clamp(Defense + StatCtx.DefenseBonus, 0.f, 1.f);
+	Out.Aggression = A;
+	Out.Defense = D;
+
+	// Cadence: relentless (A=1) fighters re-engage in 0.25-0.50 s, patient (A=0) ones in 1.30-2.00 s.
+	const float Cadence = FMath::Max(0.25f, StatCtx.AttackCadenceMultiplier);
+	Out.AttackCooldownMinSec = FMath::Lerp(1.30f, 0.25f, A) / Cadence;
+	Out.AttackCooldownMaxSec = FMath::Lerp(2.00f, 0.50f, A) / Cadence;
+
+	// Offense scales with Aggression (floor keeps authored weights meaningful for calm fighters).
+	const float OffenseScale = 0.4f + 0.6f * A;
+	Out.MaxComboLength = FMath::Clamp(MaxComboLength, 1, 4);
+	Out.ComboContinueChance = (Out.MaxComboLength > 1) ? FMath::Clamp(ComboWeight * OffenseScale + StatCtx.ComboChanceBonus, 0.f, 1.f) : 0.f;
+	Out.FeintChance = FMath::Clamp(FeintWeight * OffenseScale + StatCtx.FeintChanceBonus, 0.f, 1.f);
+	Out.GapCloserEagerness = FMath::Clamp(GapCloserWeight * (0.3f + 0.7f * A), 0.f, 1.f);
+
+	// Defense scales with Defense. Fighters with BlockWeight 0 (trolls, hounds) never block, even under pressure.
+	const float DefenseScale = 0.3f + 0.7f * D;
+	const float BaseBlock = BlockWeight * DefenseScale;
+	const float Pressure = (BlockWeight > 0.f) ? PressureBlockChancePerFlinch * static_cast<float>(FMath::Max(0, StatCtx.RecentFlinches)) : 0.f;
+	Out.ReactiveBlockChance = FMath::Clamp(BaseBlock + Pressure, 0.f, 1.f);
+	Out.PostAttackBlockChance = FMath::Clamp(BlockWeight * 0.6f * D, 0.f, 1.f);
+	Out.DodgeChance = FMath::Clamp(DodgeWeight * DefenseScale, 0.f, 1.f);
+	Out.BlockHoldSec = FMath::Lerp(0.55f, 1.10f, D);
+	return Out;
+}
+
+float UAshenEnemyArchetype::GetMeleeReachCm() const
+{
+	float Reach = 0.f;
+	for (const FAshenArchetypeAttack& Atk : Attacks)
+	{
+		if (!Atk.bIsGapCloser)
+		{
+			Reach = FMath::Max(Reach, Atk.RangeMaxCm);
+		}
+	}
+	return Reach;
 }
 
 bool UAshenEnemyArchetype::Validate(FString& OutError) const
@@ -50,16 +114,85 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		return false;
 	}
 
-	if (Courage < 0.f || Courage > 1.f)
+	if (!IsUnitInterval(Courage))
 	{
 		OutError = FString::Printf(TEXT("Courage (%.2f) out of [0, 1]"), Courage);
 		return false;
 	}
 
-	if (PoisePolicy.MaxConsecutiveFlinches < 1 || PoisePolicy.FlinchWindowSec <= 0.f)
+	const struct { const TCHAR* Name; float Value; } UnitFields[] = {
+		{ TEXT("Aggression"), Aggression }, { TEXT("Defense"), Defense },
+		{ TEXT("ComboWeight"), ComboWeight }, { TEXT("FeintWeight"), FeintWeight },
+		{ TEXT("GapCloserWeight"), GapCloserWeight }, { TEXT("BlockWeight"), BlockWeight },
+		{ TEXT("DodgeWeight"), DodgeWeight }, { TEXT("PressureBlockChancePerFlinch"), PressureBlockChancePerFlinch }
+	};
+	for (const auto& Field : UnitFields)
 	{
-		OutError = TEXT("Invalid PoisePolicy (MaxConsecutiveFlinches >= 1 and FlinchWindowSec > 0 required)");
+		if (!IsUnitInterval(Field.Value))
+		{
+			OutError = FString::Printf(TEXT("%s (%.3f) out of [0, 1]"), Field.Name, Field.Value);
+			return false;
+		}
+	}
+
+	if (MaxComboLength < 1 || MaxComboLength > 4)
+	{
+		OutError = FString::Printf(TEXT("MaxComboLength (%d) out of [1, 4]"), MaxComboLength);
 		return false;
+	}
+
+	if (PoisePolicy.MaxConsecutiveFlinches < 0 || PoisePolicy.FlinchWindowSec <= 0.f || PoisePolicy.PoiseSec < 0.f
+		|| (PoisePolicy.bFlinchesOnLight && PoisePolicy.MaxConsecutiveFlinches < 1))
+	{
+		OutError = TEXT("Invalid PoisePolicy (FlinchWindowSec > 0, PoiseSec >= 0, and MaxConsecutiveFlinches >= 1 whenever light hits flinch)");
+		return false;
+	}
+
+	if (TellLeadSec < 0.f || FeintWindupFraction <= 0.f || FeintWindupFraction >= 1.f)
+	{
+		OutError = FString::Printf(TEXT("Invalid timing (TellLeadSec %.3f >= 0, FeintWindupFraction %.3f in (0,1))"), TellLeadSec, FeintWindupFraction);
+		return false;
+	}
+
+	if (MaxHealth <= 0.f || MaxPosture <= 0.f || MaxStamina <= 0.f || Strength <= 0.f || Dexterity <= 0.f
+		|| PostureRegen < 0.f || PostureBreakDuration <= 0.f)
+	{
+		OutError = TEXT("Vitals must be positive (MaxHealth, MaxPosture, MaxStamina, Strength, Dexterity, PostureBreakDuration; PostureRegen >= 0)");
+		return false;
+	}
+
+	if (WalkSpeed <= 0.f || ChaseSpeed < WalkSpeed)
+	{
+		OutError = FString::Printf(TEXT("Invalid movement speeds (WalkSpeed %.1f > 0, ChaseSpeed %.1f >= WalkSpeed)"), WalkSpeed, ChaseSpeed);
+		return false;
+	}
+
+	if (AttackSpeedScale < 0.5f || AttackSpeedScale > 2.f || DamageMultiplier < 0.f || PostureDamageMultiplier < 0.f)
+	{
+		OutError = FString::Printf(TEXT("Invalid combat scaling (AttackSpeedScale %.2f in [0.5, 2], multipliers >= 0)"), AttackSpeedScale);
+		return false;
+	}
+
+	if (MeshScale < 0.75f || MeshScale > 1.35f)
+	{
+		OutError = FString::Printf(TEXT("MeshScale (%.2f) out of [0.75, 1.35]"), MeshScale);
+		return false;
+	}
+
+	if (bIsRangedCaster)
+	{
+		if (EnemyRole != EAshenEnemyRole::RivalPyromancer || PreferredSlot != EAshenSlotKind::Ranged)
+		{
+			OutError = TEXT("bIsRangedCaster requires EnemyRole=RivalPyromancer (owns the Ember/Fireball cast) and PreferredSlot=Ranged");
+			return false;
+		}
+		if (RangedCastMinCm <= RushDistanceCm * 0.5f || RangedCastMaxCm <= RangedCastMinCm
+			|| RangedCastCooldownMinSec <= 0.f || RangedCastCooldownMaxSec < RangedCastCooldownMinSec)
+		{
+			OutError = FString::Printf(TEXT("Invalid ranged band (Min %.1f, Max %.1f, Rush %.1f, Cooldown [%.2f, %.2f])"),
+				RangedCastMinCm, RangedCastMaxCm, RushDistanceCm, RangedCastCooldownMinSec, RangedCastCooldownMaxSec);
+			return false;
+		}
 	}
 
 	if (Attacks.Num() == 0)
@@ -88,6 +221,12 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 				i, *Atk.AttackTag.ToString());
 			return false;
 		}
+		if (Atk.SelectionWeight < 0.f)
+		{
+			OutError = FString::Printf(TEXT("Attack[%d] '%s' must have SelectionWeight >= 0"),
+				i, *Atk.AttackTag.ToString());
+			return false;
+		}
 	}
 
 	OutError.Empty();
@@ -97,6 +236,38 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 FPrimaryAssetId UAshenEnemyArchetype::GetPrimaryAssetId() const
 {
 	return FPrimaryAssetId(TEXT("EnemyArchetype"), GetFName());
+}
+
+const TCHAR* UAshenEnemyArchetype::GetDefaultPathForRole(EAshenEnemyRole Role)
+{
+	switch (Role)
+	{
+	case EAshenEnemyRole::RivalPyromancer: return FireballMagePath;
+	case EAshenEnemyRole::PackSwarmer:     return PackSwarmerPath;
+	case EAshenEnemyRole::HeavyBrute:      return HeavyBrutePath;
+	case EAshenEnemyRole::DungeonMiniBoss: return DungeonMiniBossPath;
+	case EAshenEnemyRole::RivalSwordsman:
+	default:                               return FrontlinerPath;
+	}
+}
+
+UAshenEnemyArchetype* UAshenEnemyArchetype::LoadDefaultForRole(EAshenEnemyRole Role)
+{
+	const TCHAR* Path = GetDefaultPathForRole(Role);
+	UAshenEnemyArchetype* Arch = LoadObject<UAshenEnemyArchetype>(nullptr, Path);
+	if (!Arch)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenEnemyArchetype: missing required archetype DataAsset '%s' for role %d (run tools/ue5_build_enemy_ai_assets.py; no silent fallback)."),
+			Path, static_cast<int32>(Role));
+		return nullptr;
+	}
+	FString Err;
+	if (!Arch->Validate(Err))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenEnemyArchetype: on-disk archetype '%s' failed Validate(): %s"), Path, *Err);
+		return nullptr;
+	}
+	return Arch;
 }
 
 #if WITH_EDITOR

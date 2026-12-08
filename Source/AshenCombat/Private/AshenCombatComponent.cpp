@@ -144,6 +144,8 @@ void UAshenCombatComponent::ResetCombatState()
 	bHasPrevSweepTip = false;
 	bHasLockedSweepAim = false;
 	PoiseRemaining = 0.f;
+	PendingExtraWindupSeconds = 0.f;
+	LastAppliedExtraWindupSeconds = 0.f;
 	RecentFlinchTimes.Reset();
 	ConsecutiveFlinches = 0;
 	if (HasCombatAuthority())
@@ -850,7 +852,9 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 	bHasPrevSweepTip = false;
 	bBattleSurgeAwardedThisSwing = false;
 
-	PhaseDuration = ComputeWindupDuration(Profile.WindupTime);
+	LastAppliedExtraWindupSeconds = PendingExtraWindupSeconds;
+	PendingExtraWindupSeconds = 0.f;
+	PhaseDuration = ComputeWindupDuration(Profile.WindupTime) + LastAppliedExtraWindupSeconds;
 	TransitionPhase(EAshenCombatPhase::Windup);
 }
 

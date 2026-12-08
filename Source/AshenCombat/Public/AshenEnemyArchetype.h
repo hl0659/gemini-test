@@ -7,6 +7,17 @@
 #include "GameplayTagContainer.h"
 #include "AshenEnemyArchetype.generated.h"
 
+/** Visual/rig family an archetype spawns as (legacy monster roles keep their A3/A4 visual + lunge paths). */
+UENUM(BlueprintType)
+enum class EAshenEnemyRole : uint8
+{
+	RivalSwordsman  UMETA(DisplayName = "Rival Knight"),
+	RivalPyromancer UMETA(DisplayName = "Rival Pyromancer"),
+	PackSwarmer     UMETA(DisplayName = "Ash Hound (Pack Swarmer)"),
+	HeavyBrute      UMETA(DisplayName = "Highland Troll (Heavy Brute)"),
+	DungeonMiniBoss UMETA(DisplayName = "Cairn Vault Guardian (Mini-Boss)")
+};
+
 /** Attack token pool category governed by UAshenCombatDirectorSubsystem. */
 UENUM(BlueprintType)
 enum class EAshenTokenKind : uint8
@@ -26,7 +37,7 @@ enum class EAshenSlotKind : uint8
 	Wait   UMETA(DisplayName = "Wait")
 };
 
-/** Per-archetype stagger/flinch-lock resistance policy (intended to replace FAshenDuelWaveConfig flinch fields in Phase 3 wiring). */
+/** Per-archetype stagger/flinch-lock resistance policy (sole source; FAshenDuelWaveConfig deleted in A2 Branch 2). */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenPoisePolicy
 {
@@ -36,13 +47,17 @@ struct ASHENCOMBAT_API FAshenPoisePolicy
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise")
 	bool bFlinchesOnLight = true;
 
-	/** Maximum consecutive flinches inside FlinchWindowSec before brief hyper-armor/break triggers. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise", meta = (ClampMin = "1", ClampMax = "10"))
+	/** Flinches allowed inside FlinchWindowSec before poise kicks in (0 = unlimited; only valid with bFlinchesOnLight=false). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise", meta = (ClampMin = "0", ClampMax = "10"))
 	int32 MaxConsecutiveFlinches = 2;
 
 	/** Rolling time window (seconds) for counting consecutive flinches. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise", meta = (ClampMin = "0.5"))
-	float FlinchWindowSec = 2.5f;
+	float FlinchWindowSec = 2.0f;
+
+	/** Seconds of flinch immunity once the budget is spent (heavies/posture breaks still land). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise", meta = (ClampMin = "0.0"))
+	float PoiseSec = 1.2f;
 };
 
 /**
@@ -78,11 +93,75 @@ struct ASHENCOMBAT_API FAshenArchetypeAttack
 	/** True for flanker/opportunist punishes that wait for a target opening. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
 	bool bRequiresOpening = false;
+
+	/** True for gap-closers (e.g. root-motion Thrust lunge) used when outside normal melee reach. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
+	bool bIsGapCloser = false;
+
+	/** Relative pick weight among the attacks valid at the current distance. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0.0"))
+	float SelectionWeight = 1.f;
 };
 
 /**
- * Phase 3 DataAsset for AI party role metadata, spacing, poise policy, and human-like reaction bounds.
- * Not wired into legacy AAshenAIController yet; replaces legacy AI-behavior fields on FAshenDuelWaveConfig once wired.
+ * Optional future world stats & skill-loadout modifiers fed into UAshenEnemyArchetype::EvaluateTemperament.
+ * All defaults are neutral: a default-constructed context yields the archetype's own authored metrics.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenArchetypeStatContext
+{
+	GENERATED_BODY()
+
+	/** Additive Aggression shift from world stats (floor difficulty, morale, enrage...). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float AggressionBonus = 0.f;
+
+	/** Additive Defense shift from world stats or skill loadout (shield skill, guard stance...). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float DefenseBonus = 0.f;
+
+	/** Skill-loadout attack cadence multiplier (>1 = faster cadence). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats", meta = (ClampMin = "0.25"))
+	float AttackCadenceMultiplier = 1.f;
+
+	/** Additive combo continuation chance from skill loadout. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float ComboChanceBonus = 0.f;
+
+	/** Additive feint chance from skill loadout. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float FeintChanceBonus = 0.f;
+
+	/** Runtime pressure input: flinches taken inside the poise window ("block the combo you're eating"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime", meta = (ClampMin = "0"))
+	int32 RecentFlinches = 0;
+
+	bool IsNeutral() const;
+};
+
+/** Deterministic output of UAshenEnemyArchetype::EvaluateTemperament (all probabilities in [0,1]). */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenEffectiveTemperament
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Temperament") float Aggression = 0.5f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Temperament") float Defense = 0.5f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cadence") float AttackCooldownMinSec = 1.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cadence") float AttackCooldownMaxSec = 1.5f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Offense") int32 MaxComboLength = 1;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Offense") float ComboContinueChance = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Offense") float FeintChance = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Offense") float GapCloserEagerness = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Defense") float ReactiveBlockChance = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Defense") float PostAttackBlockChance = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Defense") float DodgeChance = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Defense") float BlockHoldSec = 0.8f;
+};
+
+/**
+ * Sole source of truth for enemy AI temperament, poise/timing, vitals, and visual identity (AGENTS.md Rule 7).
+ * Authored on disk under /Game/Data/AI/DA_Archetype_* by UAshenEnemyAIBuilder (tools/ue5_build_enemy_ai_assets.py).
  */
 UCLASS(BlueprintType)
 class ASHENCOMBAT_API UAshenEnemyArchetype : public UPrimaryDataAsset
@@ -90,10 +169,51 @@ class ASHENCOMBAT_API UAshenEnemyArchetype : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	// --- Identity ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
+	FString DisplayName = TEXT("RIVAL KNIGHT");
+
+	/** Rig/visual family (humanoid Enemy3P AnimBP vs legacy monster path). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
+	EAshenEnemyRole EnemyRole = EAshenEnemyRole::RivalSwordsman;
+
 	/** Single source of truth for party role (AI.Role.Frontliner / Skirmisher / Ranged / Support). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Role")
 	FGameplayTag RoleTag;
 
+	// --- Temperament (pure data; see EvaluateTemperament) ---
+	/** 0 = patient/hesitant, 1 = relentless pressure (cadence, combos, feints, gap-closers). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Aggression = 0.5f;
+
+	/** 0 = never guards, 1 = reads and blocks almost everything (reactive/post-attack block, dodge). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Defense = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ComboWeight = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "1", ClampMax = "4"))
+	int32 MaxComboLength = 2;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FeintWeight = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float GapCloserWeight = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BlockWeight = 0.5f;
+
+	/** Exposed for the temperament evaluator; enemy dodge-step needs an approved anim before it is executed (A3). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DodgeWeight = 0.f;
+
+	/** Extra reactive-block chance per flinch taken inside the flinch window. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Temperament", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PressureBlockChancePerFlinch = 0.30f;
+
+	// --- Positioning ---
 	/** Default spatial ring band this archetype requests around a target. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Positioning")
 	EAshenSlotKind PreferredSlot = EAshenSlotKind::Front;
@@ -104,11 +224,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Positioning", meta = (ClampMin = "50.0"))
 	float PreferredSpacingMaxCm = 240.f;
 
-	/** Human-like perception/reaction lower bound (>= 0.15 s so AI never frame-1 input-reads). */
+	// --- Reaction (human-like; never frame-1 input reading) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction", meta = (ClampMin = "0.15"))
 	float ReactionDelayMinSec = 0.20f;
 
-	/** Human-like perception/reaction upper bound. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction", meta = (ClampMin = "0.15"))
 	float ReactionDelayMaxSec = 0.35f;
 
@@ -116,11 +235,107 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Morale", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Courage = 0.7f;
 
+	// --- Honest timing & poise ---
+	/** Seconds between the parry tell and the strike becoming Active (fixed lead, not a windup fraction). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0"))
+	float TellLeadSec = 0.42f;
+
+	/** A planned feint fires at this windup fraction when no tell lead is configured. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.05", ClampMax = "0.95"))
+	float FeintWindupFraction = 0.45f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Poise")
 	FAshenPoisePolicy PoisePolicy;
 
+	// --- Vitals & combat scaling ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "1.0"))
+	float MaxHealth = 108.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "1.0"))
+	float MaxPosture = 85.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "0.0"))
+	float PostureRegen = 9.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "1.0"))
+	float MaxStamina = 100.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "1.0"))
+	float Strength = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vitals", meta = (ClampMin = "1.0"))
+	float Dexterity = 13.f;
+
+	/** Footwork / circling speed (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "50.0"))
+	float WalkSpeed = 155.f;
+
+	/** Approach / pursuit speed (cm/s); must be >= WalkSpeed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "50.0"))
+	float ChaseSpeed = 220.f;
+
+	/** Shortens Active/Recovery only (Windup stays floored by TellLeadSec). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.5", ClampMax = "2.0"))
+	float AttackSpeedScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float DamageMultiplier = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float PostureDamageMultiplier = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.1"))
+	float PostureBreakDuration = 2.0f;
+
+	// --- Ranged caster (Fireball Mage) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged")
+	bool bIsRangedCaster = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "100.0"))
+	float RangedCastMinCm = 280.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "100.0"))
+	float RangedCastMaxCm = 1200.f;
+
+	/** Player closer than this rushes the caster: it retreats and publishes RushedBackliner so frontliners peel. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "100.0"))
+	float RushDistanceCm = 400.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.5"))
+	float RangedCastCooldownMinSec = 3.2f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.5"))
+	float RangedCastCooldownMaxSec = 4.6f;
+
+	// --- Visual distinction ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals", meta = (ClampMin = "0.75", ClampMax = "1.35"))
+	float MeshScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	bool bShowHelm = true;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	bool bUseArmorTint = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	FLinearColor ArmorTint = FLinearColor(0.72f, 0.70f, 0.66f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	FLinearColor TrimTint = FLinearColor(0.78f, 0.72f, 0.62f, 1.f);
+
+	// --- Attacks ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attacks")
 	TArray<FAshenArchetypeAttack> Attacks;
+
+	/**
+	 * Pure, deterministic temperament evaluation (no RNG, no world access).
+	 * A neutral StatCtx returns this archetype's own metrics; higher Aggression / Defense (authored or via StatCtx bonuses)
+	 * monotonically shortens cadence and raises combo/feint/gap-closer, and raises block/dodge respectively.
+	 */
+	FAshenEffectiveTemperament EvaluateTemperament(const FAshenArchetypeStatContext& StatCtx = FAshenArchetypeStatContext()) const;
+
+	/** Largest RangeMaxCm among non-gap-closer melee attacks (0 if none). */
+	float GetMeleeReachCm() const;
 
 	/** Runtime & test validation: returns false with a clear reason if any invariant is violated. */
 	bool Validate(FString& OutError) const;
@@ -130,4 +345,18 @@ public:
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
+
+	/** /Game/Data/AI DataAsset object paths (authored by UAshenEnemyAIBuilder). */
+	static const TCHAR* FrontlinerPath;
+	static const TCHAR* SkirmisherPath;
+	static const TCHAR* FireballMagePath;
+	static const TCHAR* PackSwarmerPath;
+	static const TCHAR* HeavyBrutePath;
+	static const TCHAR* DungeonMiniBossPath;
+
+	/** Default on-disk archetype path for a legacy EAshenEnemyRole (RivalSwordsman -> Frontliner, RivalPyromancer -> FireballMage). */
+	static const TCHAR* GetDefaultPathForRole(EAshenEnemyRole Role);
+
+	/** Loads the default on-disk archetype for Role; logs an error and returns nullptr if missing or invalid (Rule 6). */
+	static UAshenEnemyArchetype* LoadDefaultForRole(EAshenEnemyRole Role);
 };
