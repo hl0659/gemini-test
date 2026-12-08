@@ -561,140 +561,207 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         play_beeps([(988, 90), (1318, 160)])
         print(f"[STUDIO] KEPT take -> {dst}", flush=True)
 
-    win = "Ashen Spire - GEM-X Webcam Studio"
-    cv2.namedWindow(win, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(win, 1152, 640)
+    import tkinter as tk
+    from PIL import Image, ImageTk
+
+    root = tk.Tk()
+    root.title("Ashen Spire — GEM-X Webcam Studio")
+    root.configure(bg="#121418")
+    root.geometry("1180x720")
+
+    video_lbl = tk.Label(root, bg="#121418")
+    video_lbl.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 4))
+
+    bar = tk.Frame(root, bg="#181c22", height=44)
+    bar.pack(fill=tk.X, padx=8, pady=(0, 8))
+
+    def _toggle_rec():
+        if state == "RECORDING":
+            _stop_and_process()
+        elif state in ("LIVE", "PREVIEW"):
+            _start_countdown()
+
+    def _set_view(mode: str):
+        nonlocal preview_mode, state
+        if mode == "LIVE":
+            state = "LIVE"
+        elif preview_cache:
+            preview_mode = mode
+            state = "PREVIEW"
+
+    def _toggle_framed():
+        nonlocal framed_1p
+        framed_1p = not framed_1p
+
+    btn_cfg = dict(bg="#262c36", fg="#eef2f6", activebackground="#384252", activeforeground="#ffffff",
+                   relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold"))
+    tk.Button(bar, text="Action / Cut (Space)", command=_toggle_rec, bg="#1d6f42", fg="#ffffff",
+              activebackground="#258a53", relief=tk.FLAT, padx=12, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=4, pady=5)
+    tk.Button(bar, text="Split 1P|3P (2)", command=lambda: _set_view("SPLIT"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="1P (1)", command=lambda: _set_view("1P"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="3P (3)", command=lambda: _set_view("3P"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Overlay (O)", command=lambda: _set_view("OVERLAY"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Live (L)", command=lambda: _set_view("LIVE"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Toggle 1P Offset (F)", command=_toggle_framed, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Keep Take (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
+              activebackground="#366c9e", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=4, pady=5)
+
+    running = {"ok": True}
+    photo_ref = {"img": None}
+    ticks = {"n": 0}
+
+    def _quit(*_args):
+        running["ok"] = False
+        try:
+            root.destroy()
+        except Exception:
+            pass
+
+    tk.Button(bar, text="Quit (Q)", command=_quit, bg="#6e2626", fg="#ffffff",
+              activebackground="#8c3232", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=5)
+
+    root.protocol("WM_DELETE_WINDOW", _quit)
+    root.bind("<space>", lambda e: _toggle_rec())
+    root.bind("<Escape>", _quit)
+    root.bind("q", _quit)
+    root.bind("Q", _quit)
+    root.bind("1", lambda e: _set_view("1P"))
+    root.bind("2", lambda e: _set_view("SPLIT"))
+    root.bind("3", lambda e: _set_view("3P"))
+    root.bind("o", lambda e: _set_view("OVERLAY"))
+    root.bind("O", lambda e: _set_view("OVERLAY"))
+    root.bind("l", lambda e: _set_view("LIVE"))
+    root.bind("L", lambda e: _set_view("LIVE"))
+    root.bind("f", lambda e: _toggle_framed())
+    root.bind("F", lambda e: _toggle_framed())
+    root.bind("k", lambda e: _keep_current_take())
+    root.bind("K", lambda e: _keep_current_take())
+
+    def _tick():
+        nonlocal state, countdown_end, last_countdown_int, rec_frames, rec_start_t, preview_mode, preview_idx
+        if not running["ok"]:
+            return
+
+        # Drain voice queue
+        while not voice.queue.empty():
+            action, conf, phrase = voice.queue.get_nowait()
+            print(f"[VOICE] {action} ({conf:.2f}: '{phrase}')", flush=True)
+            if action == "START":
+                _start_countdown()
+            elif action == "STOP":
+                _stop_and_process()
+            elif action == "KEEP":
+                _keep_current_take()
+            elif action == "VIEW_1P" and preview_cache:
+                preview_mode = "1P"; state = "PREVIEW"
+            elif action == "VIEW_3P" and preview_cache:
+                preview_mode = "3P"; state = "PREVIEW"
+            elif action == "VIEW_SPLIT" and preview_cache:
+                preview_mode = "SPLIT"; state = "PREVIEW"
+            elif action == "VIEW_OVERLAY" and preview_cache:
+                preview_mode = "OVERLAY"; state = "PREVIEW"
+
+        ok, raw_frame = cap.read()
+        if not ok:
+            root.after(15, _tick)
+            return
+
+        now = time.time()
+        if state == "COUNTDOWN":
+            rem = countdown_end - now
+            rem_int = int(math.ceil(rem))
+            if rem <= 0.0:
+                rec_frames = []
+                rec_start_t = now
+                state = "RECORDING"
+                play_beeps([(1100, 180)])
+            elif rem_int != last_countdown_int:
+                last_countdown_int = rem_int
+                play_beeps([(660, 100)])
+        elif state == "RECORDING":
+            # Store UN-MIRRORED frame so Left/Right stays anatomically true for GEM-X!
+            rec_frames.append(raw_frame.copy())
+            if (now - rec_start_t) >= float(args.max_seconds):
+                _stop_and_process()
+
+        # Build display frame
+        if state == "PREVIEW" and preview_cache.get(preview_mode):
+            seq = preview_cache[preview_mode]
+            disp = seq[preview_idx % len(seq)].copy()
+            preview_idx = (preview_idx + 1) % len(seq)
+            t_tot = proc_result["timings_s"]["total"] if proc_result else 0.0
+            t_name = proc_result["take_name"] if proc_result else ""
+            top = f"PREVIEW [{preview_mode}]  {t_name}  (solved in {t_tot:.1f}s)"
+            if now < kept_banner_until:
+                top = f"SAVED TO KEPT/  —  {t_name}"
+            bot = "Say 'ACTION' (Space) next take | 'FIRST/THIRD/SPLIT/OVERLAY' (1/3/2/O) | 'KEEP TAKE' (K) | L=Live | Q=Quit"
+            draw_hud(disp, top, bot, accent=(80, 240, 160))
+        else:
+            disp = cv2.flip(raw_frame, 1)
+            h, w = disp.shape[:2]
+            gx0, gx1 = int(w * 0.24), int(w * 0.76)
+            gy0, gy1 = int(h * 0.08), int(h * 0.94)
+            guide_col = (0, 60, 255) if state == "RECORDING" else (80, 210, 120)
+            cv2.rectangle(disp, (gx0, gy0), (gx1, gy1), guide_col, 2)
+
+            if state == "COUNTDOWN":
+                rem_i = max(1, int(math.ceil(countdown_end - now)))
+                cv2.putText(disp, str(rem_i), (w // 2 - 45, h // 2 + 55),
+                            cv2.FONT_HERSHEY_SIMPLEX, 5.0, (0, 230, 255), 10, cv2.LINE_AA)
+                top = f"GET IN STANCE... {rem_i}"
+                accent = (0, 230, 255)
+            elif state == "RECORDING":
+                el = now - rec_start_t
+                cv2.circle(disp, (w - 38, 24), 10, (0, 0, 255), -1)
+                top = f"RECORDING  {el:04.1f}s / {args.max_seconds:.0f}s  —  Say 'CUT' or press SPACE"
+                accent = (60, 70, 255)
+            elif state == "PROCESSING":
+                dim = disp.copy()
+                cv2.rectangle(dim, (0, 0), (w, h), (15, 18, 22), -1)
+                cv2.addWeighted(dim, 0.65, disp, 0.35, 0.0, disp)
+                cv2.putText(disp, proc_status, (40, h // 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.85, (100, 235, 255), 2, cv2.LINE_AA)
+                top = "PROCESSING TAKE ON RTX 4080..."
+                accent = (100, 235, 255)
+            else:
+                gpu_txt = "GPU READY" if warm_state["ready"] else "WARMING GPU..."
+                f_txt = "1P:SPLIT-RIG" if framed_1p else "1P:RAW-EYES"
+                top = f"READY ({gpu_txt})  |  MIC:{voice.status}  |  {f_txt}"
+                accent = (80, 235, 145) if warm_state["ready"] else (0, 210, 255)
+                if proc_error:
+                    cv2.putText(disp, f"ERR: {proc_error[:78]}", (16, h - 52),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (70, 90, 255), 2, cv2.LINE_AA)
+
+            bot = "Say 'ACTION' / SPACE = Record  |  'CUT' = Stop  |  F = Toggle 1P Offset  |  2 = Last Preview  |  Q = Quit"
+            draw_hud(disp, top, bot, accent=accent)
+
+        # Fit frame neatly to label dimensions while preserving aspect ratio
+        lw = max(640, video_lbl.winfo_width())
+        lh = max(360, video_lbl.winfo_height())
+        dh, dw = disp.shape[:2]
+        scale = min(lw / dw, lh / dh)
+        nw, nh = max(2, int(round(dw * scale))), max(2, int(round(dh * scale)))
+        if nw != dw or nh != dh:
+            disp = cv2.resize(disp, (nw, nh), interpolation=cv2.INTER_LINEAR)
+
+        rgb = cv2.cvtColor(disp, cv2.COLOR_BGR2RGB)
+        img_tk = ImageTk.PhotoImage(Image.fromarray(rgb))
+        photo_ref["img"] = img_tk
+        video_lbl.configure(image=img_tk)
+
+        ticks["n"] += 1
+        if args.smoke_gui and ticks["n"] >= 3:
+            print(f"[STUDIO_GUI_SMOKE] OK ({ticks['n']} frames displayed at {nw}x{nh})", flush=True)
+            _quit()
+            return
+        root.after(28 if state == "PREVIEW" else 16, _tick)
 
     try:
-        while True:
-            # Drain voice queue
-            while not voice.queue.empty():
-                action, conf, phrase = voice.queue.get_nowait()
-                print(f"[VOICE] {action} ({conf:.2f}: '{phrase}')", flush=True)
-                if action == "START":
-                    _start_countdown()
-                elif action == "STOP":
-                    _stop_and_process()
-                elif action == "KEEP":
-                    _keep_current_take()
-                elif action == "VIEW_1P" and preview_cache:
-                    preview_mode = "1P"; state = "PREVIEW"
-                elif action == "VIEW_3P" and preview_cache:
-                    preview_mode = "3P"; state = "PREVIEW"
-                elif action == "VIEW_SPLIT" and preview_cache:
-                    preview_mode = "SPLIT"; state = "PREVIEW"
-                elif action == "VIEW_OVERLAY" and preview_cache:
-                    preview_mode = "OVERLAY"; state = "PREVIEW"
-
-            ok, raw_frame = cap.read()
-            if not ok:
-                time.sleep(0.01)
-                continue
-
-            now = time.time()
-            if state == "COUNTDOWN":
-                rem = countdown_end - now
-                rem_int = int(math.ceil(rem))
-                if rem <= 0.0:
-                    rec_frames = []
-                    rec_start_t = now
-                    state = "RECORDING"
-                    play_beeps([(1100, 180)])
-                elif rem_int != last_countdown_int:
-                    last_countdown_int = rem_int
-                    play_beeps([(660, 100)])
-            elif state == "RECORDING":
-                # Store UN-MIRRORED frame so Left/Right stays anatomically true for GEM-X!
-                rec_frames.append(raw_frame.copy())
-                if (now - rec_start_t) >= float(args.max_seconds):
-                    _stop_and_process()
-
-            # Build display frame
-            if state == "PREVIEW" and preview_cache.get(preview_mode):
-                seq = preview_cache[preview_mode]
-                disp = seq[preview_idx % len(seq)].copy()
-                preview_idx = (preview_idx + 1) % len(seq)
-                # Scale up slightly if single view so it's readable across the room
-                if disp.shape[1] < 960:
-                    scale = 960.0 / disp.shape[1]
-                    disp = cv2.resize(disp, (960, int(round(disp.shape[0] * scale))), interpolation=cv2.INTER_LINEAR)
-                t_tot = proc_result["timings_s"]["total"] if proc_result else 0.0
-                t_name = proc_result["take_name"] if proc_result else ""
-                top = f"PREVIEW [{preview_mode}]  {t_name}  (solved in {t_tot:.1f}s)"
-                if now < kept_banner_until:
-                    top = f"SAVED TO KEPT/  —  {t_name}"
-                bot = "Say 'ACTION' (Space) next take | 'FIRST/THIRD/SPLIT/OVERLAY' (1/3/2/O) | 'KEEP TAKE' (K) | L=Live | Q=Quit"
-                draw_hud(disp, top, bot, accent=(80, 240, 160))
-            else:
-                # Mirror live webcam for intuitive self-framing
-                disp = cv2.flip(raw_frame, 1)
-                h, w = disp.shape[:2]
-                # Full-body guide box
-                gx0, gx1 = int(w * 0.24), int(w * 0.76)
-                gy0, gy1 = int(h * 0.08), int(h * 0.94)
-                guide_col = (0, 60, 255) if state == "RECORDING" else (80, 210, 120)
-                cv2.rectangle(disp, (gx0, gy0), (gx1, gy1), guide_col, 2)
-
-                if state == "COUNTDOWN":
-                    rem_i = max(1, int(math.ceil(countdown_end - now)))
-                    cv2.putText(disp, str(rem_i), (w // 2 - 45, h // 2 + 55),
-                                cv2.FONT_HERSHEY_SIMPLEX, 5.0, (0, 230, 255), 10, cv2.LINE_AA)
-                    top = f"GET IN STANCE... {rem_i}"
-                    accent = (0, 230, 255)
-                elif state == "RECORDING":
-                    el = now - rec_start_t
-                    cv2.circle(disp, (w - 38, 24), 10, (0, 0, 255), -1)
-                    top = f"RECORDING  {el:04.1f}s / {args.max_seconds:.0f}s  —  Say 'CUT' or press SPACE"
-                    accent = (60, 70, 255)
-                elif state == "PROCESSING":
-                    # Dim background and show live pipeline progress
-                    dim = disp.copy()
-                    cv2.rectangle(dim, (0, 0), (w, h), (15, 18, 22), -1)
-                    cv2.addWeighted(dim, 0.65, disp, 0.35, 0.0, disp)
-                    cv2.putText(disp, proc_status, (40, h // 2),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.85, (100, 235, 255), 2, cv2.LINE_AA)
-                    top = "PROCESSING TAKE ON RTX 4080..."
-                    accent = (100, 235, 255)
-                else:
-                    gpu_txt = "GPU READY" if warm_state["ready"] else "WARMING GPU..."
-                    f_txt = "1P:SPLIT-RIG" if framed_1p else "1P:RAW-EYES"
-                    top = f"READY ({gpu_txt})  |  MIC:{voice.status}  |  {f_txt}"
-                    accent = (80, 235, 145) if warm_state["ready"] else (0, 210, 255)
-                    if proc_error:
-                        cv2.putText(disp, f"ERR: {proc_error[:78]}", (16, h - 52),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (70, 90, 255), 2, cv2.LINE_AA)
-
-                bot = "Say 'ACTION' / SPACE = Record  |  'CUT' = Stop  |  F = Toggle 1P Offset  |  2 = Last Preview  |  Q = Quit"
-                draw_hud(disp, top, bot, accent=accent)
-
-            cv2.imshow(win, disp)
-            key = cv2.waitKey(30 if state == "PREVIEW" else 1) & 0xFF
-            if key in (ord("q"), ord("Q"), 27):
-                break
-            elif key == ord(" "):
-                if state == "RECORDING":
-                    _stop_and_process()
-                elif state in ("LIVE", "PREVIEW"):
-                    _start_countdown()
-            elif key in (ord("l"), ord("L")):
-                if state == "PREVIEW":
-                    state = "LIVE"
-            elif key == ord("1") and preview_cache:
-                preview_mode = "1P"; state = "PREVIEW"
-            elif key == ord("2") and preview_cache:
-                preview_mode = "SPLIT"; state = "PREVIEW"
-            elif key == ord("3") and preview_cache:
-                preview_mode = "3P"; state = "PREVIEW"
-            elif key in (ord("o"), ord("O")) and preview_cache:
-                preview_mode = "OVERLAY"; state = "PREVIEW"
-            elif key in (ord("f"), ord("F")):
-                framed_1p = not framed_1p
-            elif key in (ord("k"), ord("K")):
-                _keep_current_take()
+        root.after(10, _tick)
+        root.mainloop()
     finally:
         voice.close()
         cap.release()
-        cv2.destroyAllWindows()
     return 0
 
 
@@ -710,6 +777,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--no-voice", action="store_true")
     ap.add_argument("--video", type=Path, default=None, help="Headless test mode: run full pipeline on an existing MP4")
     ap.add_argument("--no-gui", action="store_true", help="Skip GUI (used with --video)")
+    ap.add_argument("--smoke-gui", action="store_true", help="Open Tk GUI, display 3 live webcam frames, then exit 0")
     return ap.parse_args()
 
 
