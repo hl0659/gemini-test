@@ -4216,9 +4216,12 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 	{
 		return false;
 	}
-	FString Err;
-	TestTrue(FString::Printf(TEXT("VP_Ashen_Goblin_Floor1 Validate(): %s"), *Err), VP->Validate(Err));
-	TestTrue(FString::Printf(TEXT("DA_Archetype_GoblinSwarmer Validate(): %s"), *Err), GoblinArch->Validate(Err));
+	FString VpErr;
+	const bool bVpValid = VP->Validate(VpErr);
+	TestTrue(FString::Printf(TEXT("VP_Ashen_Goblin_Floor1 Validate(): %s"), *VpErr), bVpValid);
+	FString ArchErr;
+	const bool bArchValid = GoblinArch->Validate(ArchErr);
+	TestTrue(FString::Printf(TEXT("DA_Archetype_GoblinSwarmer Validate(): %s"), *ArchErr), bArchValid);
 	TestEqual(TEXT("Goblin archetype uses EAshenEnemyRole::Goblin"), GoblinArch->EnemyRole, EAshenEnemyRole::Goblin);
 	TestEqual(TEXT("Default path for EAshenEnemyRole::Goblin resolves to GoblinSwarmer"),
 		FString(UAshenEnemyArchetype::GetDefaultPathForRole(EAshenEnemyRole::Goblin)),
@@ -4270,17 +4273,19 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 		TestTrue(TEXT("Goblin uses modern EnemyAnimBP path"), Goblin->IsUsingEnemyAnimBP());
 		TestNotNull(TEXT("Goblin AnimInstance is UAshenEnemyAnimInstance"), Goblin->GetEnemy3PAnimInstance());
 		TestEqual(TEXT("Goblin mesh is SKM_Monster_Goblin_Floor1"), Goblin->GetMesh()->GetSkeletalMeshAsset(), GoblinSKM);
+		TestNotNull(TEXT("Goblin RivalHeadMeshComp exists"), Goblin->GetRivalHeadMeshComp());
 		if (Goblin->GetRivalHeadMeshComp())
 		{
 			TestFalse(TEXT("Goblin hides MetaHuman RivalHeadMeshComp"), Goblin->GetRivalHeadMeshComp()->IsVisible());
 		}
+		TestNotNull(TEXT("Goblin WeaponMeshComp exists"), Goblin->GetWeaponMeshComp());
 		if (Goblin->GetWeaponMeshComp())
 		{
 			TestTrue(TEXT("Goblin WeaponMeshComp visible with GoblinCleaver"), Goblin->GetWeaponMeshComp()->IsVisible() && Goblin->GetWeaponMeshComp()->GetStaticMesh() != nullptr);
 			TestEqual(TEXT("Goblin weapon attached to weapon_r_socket"), Goblin->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
 		}
 
-		// Verify all 5 attack montage timings extracted cleanly and MotionWarping ends <= WindupEndSec
+		// Verify all 5 attack montages belong strictly to the Goblin skeleton (never MetaHuman) and MotionWarping ends <= WindupEndSec
 		const EAshenAttackVector Vectors[] = {
 			EAshenAttackVector::SlashRight, EAshenAttackVector::SlashLeft,
 			EAshenAttackVector::Overhead, EAshenAttackVector::Thrust, EAshenAttackVector::DashAttack
@@ -4290,6 +4295,11 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 			UAnimMontage* M = Goblin->GetAttackMontageForVector(Vec);
 			const FAshenMontagePhaseTimings* T = Goblin->GetAttackMontageTimings(Vec);
 			TestNotNull(FString::Printf(TEXT("Goblin attack montage valid for vector %d"), static_cast<int32>(Vec)), M);
+			if (M)
+			{
+				TestEqual(FString::Printf(TEXT("Goblin attack montage '%s' uses Goblin skeleton"), *M->GetName()),
+					M->GetSkeleton(), GoblinSKM->GetSkeleton());
+			}
 			TestTrue(FString::Printf(TEXT("Goblin montage timings valid for vector %d"), static_cast<int32>(Vec)), T != nullptr && T->bValid);
 			if (T && T->bValid && T->bHasMotionWarpWindup)
 			{
