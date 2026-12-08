@@ -232,7 +232,7 @@ void AAshenDestructibleProp::ShatterProp(const FVector& HitLocation, const FVect
 
 	if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
 	{
-		AudioSub->PlayCombatSoundAtLocation(nullptr, EAshenCombatSoundEvent::PropShatter, HitLocation, 0.96f, 0.84f, 0.98f, 0, false);
+		AudioSub->PlayCombatSoundAtLocation(nullptr, EAshenCombatSoundEvent::PropShatter, HitLocation, 0.62f, 0.86f, 1.00f, 0, false);
 	}
 
 	if (GetWorld() && FApp::CanEverRender() && !ShatterVfxAsset.IsNull())

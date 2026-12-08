@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-08 — Gemini — Blade Trail Bisect/Fix, Reusable Per-Node CameraFeel, Meaty SFX & Floor Blood Clusters   (branch: a16/combat-polish-and-trail-bisect, commits: 98ae978..HEAD)
+
+Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render incl. frozen-frame blade trail pixel-delta gate + repo checks passed; visual & audio feel sign-off needs Hayden-approved in live PIE)
+
+Changed:
+- `Source/AshenCombat/Private/AshenBladeTrailComponent.cpp`, `tools/ue5_build_combat_foundations_assets.py`, `Content/Art/VFX/Materials/M_Ashen_BladeTrail.uasset`: ran Claude's 4-variant PIE bisect (`FirstPerson`/`None` × `M_Ashen_BladeTrail`/`BasicShapeMaterial`), proving `BasicShapeMaterial` rendered while pale ~10%-opacity `M_Ashen_BladeTrail` vanished against near-white walls and horizontal sweeps sat edge-on; rebuilt `M_Ashen_BladeTrail` as a high-contrast dual-band dark-charcoal wake + 3.0× gleaming silver edge and added a crossed perpendicular outer-edge strip inside the single fixed-capacity mesh section (`section_creates=1`).
+- `Source/AshenCombat/{Public,Private}/{WeaponDataAsset,AshenCharacter}.{h,cpp}`, `Content/Data/Weapons/DA_Weapon_ArmingSword.uasset`, `tools/blender/author_1p_kruber_and_push.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_{Kruber_L3_Overhead,Exouch_Push}.uasset`: added reusable data-driven `FAshenComboCameraFeel` on `FAshenComboNode` (windup pitch/roll/FOV anticipation, active pitch/roll/FOV/lunge, hit-confirm kick) authored across all 7 Kruber nodes and wired local-viewer-only in `CalcCamera`; re-authored `L3` Overhead to chamber cleanly above the viewport (`tip_z_span=193.6 cm`, `-95.2..+98.3 cm`) and Sasuke `Push` from the exact posed blade plane (`min_signed_clear=4.05 cm`, zero blade/cuff clipping).
+- `Source/AshenCombat/{Public,Private}/{AshenCombatAudioConfig,AshenAudioSubsystem,AshenCombatComponent,AshenEnemyCharacter,AshenDestructibleProp}.{h,cpp}`, `Content/Audio/{Combat/Fab/SC_Ashen_Fab_{HitFlesh,HitFleshHeavy,PropShatter},Mix/SConc_CombatImpact}.uasset`, `Content/Data/Audio/DA_CombatAudioConfig.uasset`: replaced attack-stat `HitArmor` routing with target `bHasMetalArmor`/`bHasMetalHelm` checks so fleshy/gambeson targets play dual-layered meaty `HitFlesh` / `HitFleshHeavy` (`SoundNodeMixer` cut + low body thump); added `90 ms` `PropShatter` cooldown + `SConc_CombatImpact` `MaxCount=2` + softened woody `PropShatter` (`0.48..0.58`) preventing Fireball multi-crate ear blowouts.
+- `Source/AshenCombat/{Public,Private}/AshenCombatVFXSubsystem.{h,cpp}`: restricted vertical-drip `MI_Blood_Trail` strictly to vertical walls oriented along `-WorldUp`; floors now spawn damage-scaled (`0.80×..2.20×`) 2–3 decal multi-splat clusters (`MI_Blood_Splatter` + `MI_Blood_PoolFootprints`, random 360° yaw, 60 s lifetime, 48-decal ring buffer).
+- Flagged Rule-5 test commit: updated `AshenCombatTests.cpp` (16 events incl. `HitFleshHeavy`, `PropShatter` cooldown, 60 s / 48-cap / damage-scaled cluster blood decal checks) and `AshenWorldTests.cpp` + `AshenWorld.Build.cs` (`ImageWrapper` frozen-frame shown-vs-hidden `BLADE_TRAIL_1P_PIXEL_DELTA` gate in `CombatTestRoomShowcase`).
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=68.2, Moved=196.3cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)` (`A15_PIE_CAPTURE`: `l1_live_sweep_align_max_deg=1.81`; `BLADE_TRAIL_1P_GEOM`: `samples=9 tip_span_cm=180.9 section_creates=1`; `BLADE_TRAIL_1P_PIXEL_DELTA`: `frozen_roi_px_gt10=3610 max_diff=89.7`; `COMBAT_TEST_ROOM_SHOWCASE`: `shots=8 missing=0`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 708 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+- Visually inspected `Saved/QA/CombatTestRoom/{03,04,06,08}*.png` (visible silver/charcoal blade trail on `04` L3 & `03` H1, zero blade/palm clipping on `06` Sasuke Push, organic multi-splat floor clusters with zero drips on `08`).
+
+Not checked:
+- Live interactive PIE feel of all 7 `CameraFeel` profiles, dual-layered `HitFlesh`/`HitFleshHeavy` audio mix, Fireball multi-crate explosion loudness, and Claude cold review on `a16/combat-polish-and-trail-bisect`.
+
+Known problems / still broken:
+- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass; `AshenPIE.A0GripAndReadability` flaked once on missing screenshots before passing cleanly on re-run (pre-existing).
+
+Needs from Hayden:
+- Live PIE playtest & sign-off in `/Game/Maps/L_CombatTestRoom` + Rule-5 sign-off on the flagged test commit + confirm whether to run a Claude cold-review pass before merging.
+
+Next step:
+- Hayden live PIE playtest of `a16/combat-polish-and-trail-bisect` in `L_CombatTestRoom`.
+
+---
+
 ## 2026-12-08 — Gemini — Real Combat Foundations (Audio/VFX/DA/Decals) & Kruber 1H Sword 1P Set   (branch: a16/combat-foundations-and-kruber-1p, commits: 589f999..HEAD)
 
 Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render + repo checks passed; Claude cold review B1/B2/S1–S8/N1/N3/N4 fixed, N2 deferred; visual sign-off needs Hayden-approved in live PIE)
@@ -62,29 +92,3 @@ Needs from Hayden:
 
 Next step:
 - Hayden live PIE review in `L_CombatTestRoom`; then retarget AniBearlee 3P sword set onto Rival/Enemy rig.
-
----
-
-## 2026-12-07 — Gemini — External Fab Vault (`AshenFabVault`, 18 packs staged)   (branch: assets/fab-imports, commits: 02ff9fe..HEAD)
-
-Status: Checked (18/18 Fab packs verified on disk in `D:\UE5\fabs\AshenFabVault\Content` + 195 Motifect `.fbx` archived in `ArtSource/Motion/Fab/Motifect/` + `check_repo.py` passed; no UE project `.uasset`s imported into `e:\AshenSpire\Content/` yet)
-
-Changed:
-- `docs/ASSET_SOURCES.md`, `docs/DECISIONS.md`, `docs/DEVLOG.md`: recorded Hayden's final 2026-12-07 Fab vault manifest (5 paid packs = $37.96 + 13 free packs staged outside git in `D:\UE5\fabs\AshenFabVault`, keeping tone wide-spectrum grounded fantasy rather than grimdark-only).
-- External (outside git): created UE 5.9 staging project `D:\UE5\fabs\AshenFabVault` with `Fab` + `ModelContextProtocol` + `AllToolsets`; installed all 5 paid packs (Exouch 1P Sword, AniBearlee 3P 1H Sword, SoerGame 3P Sword, SoerGame Monsters, cplomedia Combat SFX) and all 13 free packs via UE 5.9 native `FabToolset` MCP (Motifect ×5 saved to `/Game/Fab/` + 195 raw `.fbx` copied to `ArtSource/Motion/Fab/Motifect/`; Animaster Idles, Mega Spear, Dynamic Falling & Rolling, Animal Variety, Quadruped Barghest, Vefects Blood VFX, 4K Blood Decals, CGHOW Sparks & Embers).
-
-Checked (command → result):
-- `D:\UE5\fabs\AshenFabVault\Content` disk audit + `AshenFabVault.log` → `5/5` paid packs present + `13/13` `Fab workflow completed` + `5/5` Motifect `/Game/Fab/` dirs saved (`785` `.uasset`s) + `195` raw Motifect `.fbx` copied (`Locomotion: 45, Combat: 40, FantasyMagic: 40, DailyLife: 40, InjuredExhausted: 30`).
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 627 game-path refs, 33 catalog refs, 78 python files, 31 listed tests, 103 doc links, 0 problems`.
-
-Not checked:
-- Retargeting or migrating any pack from `AshenFabVault` into `e:\AshenSpire\Content/`; PIE preview of any Fab clip/VFX/SFX; UE build/automation tests (docs-only diff in git).
-
-Known problems / still broken:
-- None in repo; `AshenFabVault` packs are raw staging assets until retargeted/migrated selectively into `e:\AshenSpire\Content/`.
-
-Needs from Hayden:
-- Nothing for staging (next chat: confirm priority order — Exouch 1P Sword onto `Arms1P` + `cplomedia` SFX first).
-
-Next step:
-- In next chat: retarget **Exouch 1P Sword** (`SwordAnimationPack/Animations/UE5_MannequinRetartged`, 63 clips) onto `SK_Ashen_MetaHuman` (`Arms1P` on `a16/split-rig`), export `SwingPath`s, and migrate a starter slice of `cplomedia` swing/clash/armor SFX.

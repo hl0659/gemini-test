@@ -108,8 +108,15 @@ slice (A3.5).
       `UAshenCombatVFXSubsystem` + outward blood spray + bounded persistent Fab `BloodDecals`, `UAshenBladeTrailComponent`,
       on-disk `DA_Weapon_ArmingSword` with `FName` NodeIds & AssetManager registration, enemy weapon `DuplicateObject`
       isolation), mapped Arming Sword to Kruber's 7-node 1H Sword (`L1/L2/L3 Overhead AP`, `H1<->H2` sweeps, Sasuke
-      open-palm blade-brace `Push`, `PushAttack`), and centered Motifect `A_John_1P_Kick` (`peak_x=-0.033 m`). Next:
-      Hayden live PIE sign-off in `L_CombatTestRoom` + follow-up on 1P blade trail rendering visibility.
+      open-palm blade-brace `Push`, `PushAttack`), and centered Motifect `A_John_1P_Kick` (`peak_x=-0.033 m`, Kick aim
+      Hayden-approved 2026-12-08). Branch 5 (`a16/combat-polish-and-trail-bisect`, Checked 2026-12-08): ran Claude's
+      4-variant blade trail bisect (proved pale ~10% opacity + edge-on horizontal angle), upgraded `M_Ashen_BladeTrail`
+      (high-contrast dual-band charcoal wake + silver edge) + crossed perpendicular strip + frozen-frame pixel-delta gate
+      (`3,610` px, `max_diff=89.7`); added reusable per-node `FAshenComboCameraFeel` across all 7 Kruber nodes;
+      re-authored true high-overhead `L3` (`+98.3 cm` above viewport) & zero-clipping Sasuke `Push` (`min_signed_clear=4.05 cm`);
+      fixed `HitArmor` clang-on-flesh with target armor checks + dual-layered meaty `HitFlesh`/`HitFleshHeavy` + ear-safe
+      `90 ms` `PropShatter` throttle; upgraded floor blood decals to 60 s damage-scaled multi-splat clusters (wall-only
+      `MI_Blood_Trail`). Next: Hayden live PIE playtest in `L_CombatTestRoom`.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;
       StateTree + C++ tasks replace the `Tick` switch; server-side director with attack slots/tokens around each
       player; one data asset per enemy type; targets any player, not player 0; server-authoritative from day one.

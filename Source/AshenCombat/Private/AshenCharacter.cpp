@@ -519,24 +519,35 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 	const FAshenComboNode* ActiveNode = CombatComponent->GetActiveComboNode();
 	const float WeightScale = ActiveNode ? ActiveNode->ProceduralWeightScale : 1.0f;
 
-	// Directional camera torque, push punch, and VT2 blade trails work even if skeletal arms aren't present
+	// Data-driven per-node 1P combat camera torque, FOV snap, body lunge, and VT2 blade trails
 	if (NewPhase == EAshenCombatPhase::Active)
 	{
-		if (AttackVector == EAshenAttackVector::SlashRight)      { CameraPunchRoll = +2.8f * WeightScale; CameraPunchPitch = -0.8f * WeightScale; }
-		else if (AttackVector == EAshenAttackVector::SlashLeft)  { CameraPunchRoll = -2.8f * WeightScale; CameraPunchPitch = -0.8f * WeightScale; }
-		else if (AttackVector == EAshenAttackVector::Overhead)   { CameraPunchPitch = -3.8f * WeightScale; }
-		else if (AttackVector == EAshenAttackVector::Thrust)     { CameraPunchPitch = -1.5f * WeightScale; CameraPunchRoll = +0.9f * WeightScale; }
-		else if (AttackVector == EAshenAttackVector::Push)
+		if (AttackVector == EAshenAttackVector::Push)
 		{
 			BashPunchAlpha = 1.0f;
-			CameraPunchPitch = -2.6f * WeightScale;
-			CameraPunchRoll = +3.2f * WeightScale;
 		}
-		else if (AttackVector == EAshenAttackVector::Kick)
+		if (AttackVector == EAshenAttackVector::Kick)
 		{
 			// Local-only Kick pitch dip is applied deterministically in CalcCamera (ComputeKickCameraPitchDipDeg),
-			// not via CameraPunchPitch, so wiring CameraPunchPitch later cannot double-apply the dip.
-			CameraPunchRoll = -1.0f;
+			// not via CameraPunchPitch, so Kick never double-dips.
+			CameraPunchRoll = -0.85f;
+			CombatCameraLungeImpulseCm = 2.0f;
+		}
+		else if (ActiveNode)
+		{
+			const FAshenComboCameraFeel& Feel = ActiveNode->CameraFeel;
+			CameraPunchPitch = Feel.ActivePitchDeg;
+			CameraPunchRoll  = Feel.ActiveRollDeg;
+			CombatCameraFOVImpulse = Feel.ActiveFOVImpulse;
+			CombatCameraLungeImpulseCm = Feel.ActiveLungeCm;
+		}
+		else
+		{
+			if (AttackVector == EAshenAttackVector::SlashRight)      { CameraPunchRoll = +1.35f * WeightScale; CameraPunchPitch = -0.55f * WeightScale; }
+			else if (AttackVector == EAshenAttackVector::SlashLeft)  { CameraPunchRoll = -1.35f * WeightScale; CameraPunchPitch = -0.55f * WeightScale; }
+			else if (AttackVector == EAshenAttackVector::Overhead)   { CameraPunchPitch = -3.40f * WeightScale; }
+			else if (AttackVector == EAshenAttackVector::Thrust)     { CameraPunchPitch = -1.10f * WeightScale; CameraPunchRoll = +0.65f * WeightScale; }
+			else if (AttackVector == EAshenAttackVector::Push)       { CameraPunchPitch = -1.50f * WeightScale; CameraPunchRoll = +1.10f * WeightScale; }
 		}
 
 		const bool bBladeSwing = (AttackVector != EAshenAttackVector::Kick && AttackVector != EAshenAttackVector::Push);
@@ -1094,6 +1105,8 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 
 	CameraPunchPitch = FMath::FInterpTo(CameraPunchPitch, 0.f, ClampedDt, 13.f);
 	CameraPunchRoll = FMath::FInterpTo(CameraPunchRoll, 0.f, ClampedDt, 13.f);
+	CombatCameraFOVImpulse = FMath::FInterpTo(CombatCameraFOVImpulse, 0.f, ClampedDt, 12.f);
+	CombatCameraLungeImpulseCm = FMath::FInterpTo(CombatCameraLungeImpulseCm, 0.f, ClampedDt, 14.f);
 	HitConfirmRattleAlpha = FMath::FInterpTo(HitConfirmRattleAlpha, 0.f, ClampedDt, 24.f);
 
 	// 4b. Stage 2 Pillar 2 — Weapon Inspect & Organic Living Idle Fidget Scheduler
@@ -1249,9 +1262,12 @@ void AAshenCharacter::HandleSkillCameraImpulse(float PitchDeg, float RollDeg, fl
 
 void AAshenCharacter::HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy)
 {
-	CameraPunchPitch = bHeavy ? -5.8f : -3.4f;
-	CameraPunchRoll = FMath::RandRange(-2.8f, 2.8f) * (bHeavy ? 1.5f : 1.0f);
-	HitConfirmRattleAlpha = bHeavy ? 1.0f : 0.62f;
+	const FAshenComboNode* ActiveNode = CombatComponent ? CombatComponent->GetActiveComboNode() : nullptr;
+	const float HitPitch = ActiveNode ? ActiveNode->CameraFeel.HitConfirmPitchDeg : (bHeavy ? -2.6f : -1.5f);
+	const float HitRollMag = ActiveNode ? FMath::Abs(ActiveNode->CameraFeel.HitConfirmRollDeg) : (bHeavy ? 1.7f : 1.1f);
+	CameraPunchPitch = HitPitch;
+	CameraPunchRoll = FMath::RandRange(-HitRollMag, HitRollMag);
+	HitConfirmRattleAlpha = (bHeavy || (ActiveNode && ActiveNode->ArmorPierceRatio >= 1.1f)) ? 1.0f : 0.62f;
 }
 
 void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome)
@@ -1746,6 +1762,67 @@ void AAshenCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 		if (SmoothedKickCameraPitchDipDeg > KINDA_SMALL_NUMBER)
 		{
 			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch - SmoothedKickCameraPitchDipDeg, -89.f, 89.f);
+		}
+
+		// Local-only data-driven per-node 1P combat camera feel (windup anticipation -> active whip/lunge/FOV -> hit micro-kick).
+		// Strictly 0 at Idle & when not local 1P viewer so external cameras and level-pitch harness checks stay exact!
+		float TargetPitchDeg = 0.f;
+		float TargetRollDeg = 0.f;
+		float TargetLungeCm = 0.f;
+		float TargetFOVDeg = 0.f;
+		if (IsLocalFirstPersonViewer() && CombatComponent)
+		{
+			const EAshenCombatPhase Phase = CombatComponent->GetPhase();
+			const FAshenComboNode* ActiveNode = CombatComponent->GetActiveComboNode();
+			const float Alpha = CombatComponent->GetPhaseAlpha();
+
+			if (Phase == EAshenCombatPhase::Windup && ActiveNode)
+			{
+				const float Ease = FMath::InterpEaseInOut(0.f, 1.f, Alpha, 2.f);
+				const FAshenComboCameraFeel& Feel = ActiveNode->CameraFeel;
+				TargetPitchDeg += Feel.WindupPitchDeg * Ease;
+				TargetRollDeg  += Feel.WindupRollDeg * Ease;
+				TargetFOVDeg   += Feel.WindupFOVDelta * Ease;
+			}
+
+			TargetPitchDeg += FMath::Clamp(CameraPunchPitch, -6.5f, 4.5f);
+			TargetRollDeg  += FMath::Clamp(CameraPunchRoll, -5.5f, 5.5f);
+			TargetLungeCm   = FMath::Clamp(FMath::Max(CombatCameraLungeImpulseCm, BashPunchAlpha * 3.8f), 0.f, 6.0f);
+			TargetFOVDeg   += FMath::Clamp(CombatCameraFOVImpulse, -4.f, 4.5f);
+		}
+
+		const float ClampedDt = FMath::Clamp(DeltaTime, 0.001f, 0.05f);
+		if (!IsLocalFirstPersonViewer())
+		{
+			SmoothedCombatCamPitchDeg = 0.f;
+			SmoothedCombatCamRollDeg = 0.f;
+			SmoothedCombatCamLungeCm = 0.f;
+			SmoothedCombatCamFOVDeg = 0.f;
+		}
+		else
+		{
+			SmoothedCombatCamPitchDeg = FMath::FInterpTo(SmoothedCombatCamPitchDeg, TargetPitchDeg, ClampedDt, 18.f);
+			SmoothedCombatCamRollDeg  = FMath::FInterpTo(SmoothedCombatCamRollDeg, TargetRollDeg, ClampedDt, 18.f);
+			SmoothedCombatCamLungeCm  = FMath::FInterpTo(SmoothedCombatCamLungeCm, TargetLungeCm, ClampedDt, 22.f);
+			SmoothedCombatCamFOVDeg   = FMath::FInterpTo(SmoothedCombatCamFOVDeg, TargetFOVDeg, ClampedDt, 16.f);
+			if (FMath::Abs(SmoothedCombatCamPitchDeg) < 0.02f && FMath::Abs(TargetPitchDeg) < 0.02f) { SmoothedCombatCamPitchDeg = 0.f; }
+			if (FMath::Abs(SmoothedCombatCamRollDeg)  < 0.02f && FMath::Abs(TargetRollDeg)  < 0.02f) { SmoothedCombatCamRollDeg  = 0.f; }
+			if (FMath::Abs(SmoothedCombatCamLungeCm)  < 0.02f && FMath::Abs(TargetLungeCm)  < 0.02f) { SmoothedCombatCamLungeCm  = 0.f; }
+			if (FMath::Abs(SmoothedCombatCamFOVDeg)   < 0.02f && FMath::Abs(TargetFOVDeg)   < 0.02f) { SmoothedCombatCamFOVDeg   = 0.f; }
+		}
+
+		if (FMath::Abs(SmoothedCombatCamPitchDeg) > KINDA_SMALL_NUMBER || FMath::Abs(SmoothedCombatCamRollDeg) > KINDA_SMALL_NUMBER)
+		{
+			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch + SmoothedCombatCamPitchDeg, -89.f, 89.f);
+			OutResult.Rotation.Roll  = FMath::Clamp(OutResult.Rotation.Roll  + SmoothedCombatCamRollDeg, -12.f, 12.f);
+		}
+		if (SmoothedCombatCamLungeCm > KINDA_SMALL_NUMBER)
+		{
+			OutResult.Location += OutResult.Rotation.Vector() * SmoothedCombatCamLungeCm;
+		}
+		if (FMath::Abs(SmoothedCombatCamFOVDeg) > KINDA_SMALL_NUMBER)
+		{
+			OutResult.FOV = FMath::Clamp(OutResult.FOV + SmoothedCombatCamFOVDeg, 75.f, 115.f);
 		}
 	}
 }

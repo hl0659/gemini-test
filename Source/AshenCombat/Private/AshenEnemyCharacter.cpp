@@ -393,6 +393,12 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	{
 		HelmMeshComp->SetVisibility(ActiveWaveConfig.bShowHelm);
 	}
+	if (CombatComponent)
+	{
+		// Training dummies wear cloth starter gambeson (flesh/cloth impacts, NOT metal clang!); armored knights/helms trigger metal HitArmor!
+		CombatComponent->bHasMetalHelm = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
+		CombatComponent->bHasMetalArmor = !IsTrainingDummy() && ActiveWaveConfig.bShowHelm;
+	}
 
 	if (WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01")))
 	{

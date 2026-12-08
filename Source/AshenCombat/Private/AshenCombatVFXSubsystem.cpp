@@ -14,6 +14,7 @@
 #include "WeaponDataAsset.h"
 
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalSplatterPath = TEXT("/Game/BloodDecals/Materials/MI_Blood_Splatter.MI_Blood_Splatter");
+const TCHAR* UAshenCombatVFXSubsystem::BloodDecalPoolPath     = TEXT("/Game/BloodDecals/Materials/MI_Blood_PoolFootprints.MI_Blood_PoolFootprints");
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalTrailPath    = TEXT("/Game/BloodDecals/Materials/MI_Blood_Trail.MI_Blood_Trail");
 
 void UAshenCombatVFXSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -34,6 +35,7 @@ void UAshenCombatVFXSubsystem::Deinitialize()
 	ActiveBloodDecals.Empty();
 	CachedNiagaraSystems.Empty();
 	BloodDecalSplatterMat = nullptr;
+	BloodDecalPoolMat = nullptr;
 	BloodDecalTrailMat = nullptr;
 	bDefaultsLoaded = false;
 	Super::Deinitialize();
@@ -51,6 +53,11 @@ void UAshenCombatVFXSubsystem::LoadDefaultDecalMaterials()
 	{
 		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing BloodDecal splatter material '%s'."), BloodDecalSplatterPath);
 	}
+	BloodDecalPoolMat = LoadObject<UMaterialInterface>(nullptr, BloodDecalPoolPath);
+	if (!BloodDecalPoolMat)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing BloodDecal pool material '%s'."), BloodDecalPoolPath);
+	}
 	BloodDecalTrailMat = LoadObject<UMaterialInterface>(nullptr, BloodDecalTrailPath);
 	if (!BloodDecalTrailMat)
 	{
@@ -64,6 +71,11 @@ bool UAshenCombatVFXSubsystem::ValidateDefaultAssets(TArray<FString>& OutErrors)
 	if (!BloodDecalSplatterMat)
 	{
 		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), BloodDecalSplatterPath));
+		bOk = false;
+	}
+	if (!BloodDecalPoolMat)
+	{
+		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), BloodDecalPoolPath));
 		bOk = false;
 	}
 	if (!BloodDecalTrailMat)
@@ -128,6 +140,26 @@ UNiagaraSystem* UAshenCombatVFXSubsystem::ResolveNiagara(const TSoftObjectPtr<UN
 	}
 	UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem::ResolveNiagara: Niagara '%s' was not preloaded (call PreloadWeaponVFX on equip)."), *Key.ToString());
 	return nullptr;
+}
+
+float UAshenCombatVFXSubsystem::ComputeBloodDecalSizeScale(float DamageAmount, bool bIsHeavy, bool bIsLethal)
+{
+	const float DmgNorm = FMath::Clamp(DamageAmount, 5.f, 80.f) / 30.f;
+	const float Scale = 0.72f + DmgNorm * 0.58f + (bIsHeavy ? 0.28f : 0.f) + (bIsLethal ? 0.42f : 0.f);
+	return FMath::Clamp(Scale, 0.80f, 2.20f);
+}
+
+int32 UAshenCombatVFXSubsystem::ComputeBloodDecalClusterCount(float DamageAmount, bool bIsHeavy, bool bIsLethal)
+{
+	if (bIsLethal || DamageAmount >= 34.f)
+	{
+		return 3;
+	}
+	if (bIsHeavy || DamageAmount >= 26.f)
+	{
+		return 3;
+	}
+	return 2;
 }
 
 FVector UAshenCombatVFXSubsystem::ComputeOutwardBloodSprayDirection(const FVector& SwingDirection, const FVector& AttackerLocation, const FVector& ImpactLocation)
@@ -286,7 +318,9 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	const FVector& SprayDirection,
 	int32 RandomSeed,
 	bool bIsHeavy,
-	const AActor* IgnoredActor)
+	const AActor* IgnoredActor,
+	float DamageAmount,
+	bool bIsLethal)
 {
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
@@ -297,79 +331,123 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	{
 		LoadDefaultDecalMaterials();
 	}
-
-	FRandomStream Rng(RandomSeed != 0 ? RandomSeed : 1337);
-	const bool bUseTrail = (Rng.FRand() < 0.65f);
-	UMaterialInterface* DecalMat = bUseTrail ? BloodDecalTrailMat.Get() : BloodDecalSplatterMat.Get();
-	if (!DecalMat)
-	{
-		DecalMat = BloodDecalSplatterMat.Get() ? BloodDecalSplatterMat.Get() : BloodDecalTrailMat.Get();
-	}
-	if (!DecalMat)
+	if (!BloodDecalSplatterMat && !BloodDecalPoolMat && !BloodDecalTrailMat)
 	{
 		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal: No BloodDecal material loaded."));
 		return nullptr;
 	}
 
+	FRandomStream Rng(RandomSeed != 0 ? RandomSeed : 1337);
 	const FVector SafeSpray = SprayDirection.IsNearlyZero() ? FVector::ForwardVector : SprayDirection.GetSafeNormal();
 	FCollisionQueryParams QP(SCENE_QUERY_STAT(AshenBloodDecalTrace), false, IgnoredActor);
 
-	FHitResult SurfaceHit;
-	bool bHasSurface = false;
+	const float BaseScale = ComputeBloodDecalSizeScale(DamageAmount, bIsHeavy, bIsLethal);
+	const int32 ClusterCount = ComputeBloodDecalClusterCount(DamageAmount, bIsHeavy, bIsLethal);
 
-	// 1. Check for nearby wall/pillar behind the struck target along SprayDirection (classic arterial wall splash!)
-	const FVector WallStart = ImpactLocation;
-	const FVector WallEnd = ImpactLocation + SafeSpray * 130.f;
-	if (World->LineTraceSingleByChannel(SurfaceHit, WallStart, WallEnd, ECC_WorldStatic, QP) &&
-		FMath::Abs(SurfaceHit.ImpactNormal.Z) < 0.55f)
+	auto SpawnOneDecal = [&](const FHitResult& Hit, UMaterialInterface* Mat, const FVector& DecalSize, const FVector& TangentDir, float JitterDeg) -> UDecalComponent*
 	{
-		bHasSurface = true;
-	}
-
-	// 2. Otherwise project downward forward along SprayDirection onto the floor so the splatter lands on the exit side AWAY from the attacker!
-	if (!bHasSurface)
-	{
-		const float ForwardOffsetCm = bIsHeavy ? Rng.FRandRange(48.f, 78.f) : Rng.FRandRange(34.f, 58.f);
-		const FVector DropStart = ComputeFloorDecalDropPoint(ImpactLocation, SafeSpray, ForwardOffsetCm);
-		const FVector DropEnd = DropStart - FVector(0.f, 0.f, 280.f);
-		bHasSurface = World->LineTraceSingleByChannel(SurfaceHit, DropStart, DropEnd, ECC_WorldStatic, QP);
-	}
-
-	if (!bHasSurface)
-	{
-		return nullptr;
-	}
-
-	// Prune dead decals and enforce bounded ring buffer (MaxActiveBloodDecals)
-	ActiveBloodDecals.RemoveAll([](const TWeakObjectPtr<UDecalComponent>& W) { return !W.IsValid(); });
-	while (ActiveBloodDecals.Num() >= MaxActiveBloodDecals)
-	{
-		if (UDecalComponent* Oldest = ActiveBloodDecals[0].Get())
+		if (!Mat)
 		{
-			Oldest->DestroyComponent();
+			return nullptr;
 		}
-		ActiveBloodDecals.RemoveAt(0);
-	}
+		ActiveBloodDecals.RemoveAll([](const TWeakObjectPtr<UDecalComponent>& W) { return !W.IsValid(); });
+		while (ActiveBloodDecals.Num() >= MaxActiveBloodDecals)
+		{
+			if (UDecalComponent* Oldest = ActiveBloodDecals[0].Get())
+			{
+				Oldest->DestroyComponent();
+			}
+			ActiveBloodDecals.RemoveAt(0);
+		}
+		const FRotator DecalRot = ComputeFloorDecalRotation(Hit.ImpactNormal, TangentDir, JitterDeg);
+		if (UDecalComponent* Decal = UGameplayStatics::SpawnDecalAtLocation(
+			World,
+			Mat,
+			DecalSize,
+			Hit.ImpactPoint,
+			DecalRot,
+			BloodDecalLifetimeSeconds))
+		{
+			Decal->SetFadeScreenSize(0.0015f);
+			Decal->SetFadeOut(BloodDecalFadeStartSeconds, BloodDecalFadeDurationSeconds, false);
+			ActiveBloodDecals.Add(Decal);
+			return Decal;
+		}
+		return nullptr;
+	};
 
-	const float SizeScale = bIsHeavy ? Rng.FRandRange(1.05f, 1.35f) : Rng.FRandRange(0.75f, 1.05f);
-	const FVector DecalSize(24.f, 52.f * SizeScale, 36.f * SizeScale);
-	const float JitterDeg = Rng.FRandRange(-10.f, 10.f);
-	const FRotator DecalRot = ComputeFloorDecalRotation(SurfaceHit.ImpactNormal, SafeSpray, JitterDeg);
+	UDecalComponent* FirstDecal = nullptr;
 
-	if (UDecalComponent* Decal = UGameplayStatics::SpawnDecalAtLocation(
-		World,
-		DecalMat,
-		DecalSize,
-		SurfaceHit.ImpactPoint,
-		DecalRot,
-		24.0f))
+	// 1. Check nearby vertical wall behind struck target along SprayDirection:
+	//    MI_Blood_Trail is a vertical gravity-drip texture — use it ONLY on vertical walls oriented downward!
+	FHitResult WallHit;
+	if (World->LineTraceSingleByChannel(WallHit, ImpactLocation, ImpactLocation + SafeSpray * 145.f, ECC_WorldStatic, QP) &&
+		FMath::Abs(WallHit.ImpactNormal.Z) < 0.55f)
 	{
-		Decal->SetFadeScreenSize(0.002f);
-		Decal->SetFadeOut(18.0f, 4.0f, false);
-		ActiveBloodDecals.Add(Decal);
-		return Decal;
+		const bool bUseWallDrip = (BloodDecalTrailMat != nullptr) && (Rng.FRand() < 0.60f);
+		UMaterialInterface* WallMat = bUseWallDrip ? BloodDecalTrailMat.Get() : BloodDecalSplatterMat.Get();
+		const float WallScale = BaseScale * Rng.FRandRange(0.85f, 1.15f);
+		const FVector WallSize(22.f, 54.f * WallScale, 54.f * WallScale);
+		// Gravity drips point straight downward (-UpVector) on vertical walls!
+		const FVector WallTangent = bUseWallDrip ? -FVector::UpVector : SafeSpray;
+		FirstDecal = SpawnOneDecal(WallHit, WallMat, WallSize, WallTangent, bUseWallDrip ? Rng.FRandRange(-8.f, 8.f) : Rng.FRandRange(0.f, 360.f));
 	}
-	return nullptr;
+
+	// 2. Floor splatter cluster (NEVER use vertical-drip MI_Blood_Trail on horizontal floors!):
+	//    Layer 1 core splatter/pool + 1-2 smaller staggered radial splashes fanned along the exit spray cone!
+	FVector FlatSpray = SafeSpray;
+	FlatSpray.Z = 0.f;
+	if (FlatSpray.IsNearlyZero())
+	{
+		FlatSpray = FVector::ForwardVector;
+	}
+	else
+	{
+		FlatSpray.Normalize();
+	}
+	const FVector Lateral(-FlatSpray.Y, FlatSpray.X, 0.f);
+
+	for (int32 i = 0; i < ClusterCount; ++i)
+	{
+		const bool bIsCore = (i == 0);
+		const float ForwardOffsetCm = bIsCore
+			? Rng.FRandRange(34.f, 56.f) * (bIsHeavy || bIsLethal ? 1.15f : 1.0f)
+			: Rng.FRandRange(52.f, 96.f) * (0.85f + 0.15f * i);
+		const float SideScatterCm = bIsCore
+			? Rng.FRandRange(-16.f, 16.f)
+			: ((i % 2 == 1 ? 1.f : -1.f) * Rng.FRandRange(16.f, 44.f));
+
+		const FVector DropStart = ComputeFloorDecalDropPoint(ImpactLocation, FlatSpray, ForwardOffsetCm) + Lateral * SideScatterCm;
+		const FVector DropEnd = DropStart - FVector(0.f, 0.f, 280.f);
+		FHitResult FloorHit;
+		if (!World->LineTraceSingleByChannel(FloorHit, DropStart, DropEnd, ECC_WorldStatic, QP))
+		{
+			continue;
+		}
+
+		// Core hit on big/lethal damage uses MI_Blood_PoolFootprints or large MI_Blood_Splatter; secondary splashes use MI_Blood_Splatter!
+		UMaterialInterface* FloorMat = BloodDecalSplatterMat.Get();
+		if (bIsCore && (bIsLethal || DamageAmount >= 32.f) && BloodDecalPoolMat && Rng.FRand() < 0.45f)
+		{
+			FloorMat = BloodDecalPoolMat.Get();
+		}
+		const float SubScale = bIsCore
+			? BaseScale * Rng.FRandRange(0.92f, 1.14f)
+			: BaseScale * Rng.FRandRange(0.42f, 0.70f);
+		// Square/organic aspect ratio + full 360-deg random yaw so radial splatters never look like repeated identical stamps!
+		const float RadiusY = 48.f * SubScale * Rng.FRandRange(0.88f, 1.15f);
+		const float RadiusZ = 48.f * SubScale * Rng.FRandRange(0.88f, 1.15f);
+		const FVector FloorSize(24.f, RadiusY, RadiusZ);
+		if (UDecalComponent* Spawned = SpawnOneDecal(FloorHit, FloorMat, FloorSize, FlatSpray, Rng.FRandRange(0.f, 360.f)))
+		{
+			if (!FirstDecal)
+			{
+				FirstDecal = Spawned;
+			}
+		}
+	}
+
+	return FirstDecal;
 }
 
 void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor)
@@ -404,7 +482,7 @@ void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, con
 
 	// Blood sprays OUTWARD along Cue.SprayDirection (+SwingDirection, away from the struck body!), NEVER back into the victim!
 	SpawnNiagaraBurst(Weapon->VFX_BloodHit, Cue.Location, Cue.SprayDirection, 0.f, BloodHitEmitAxisYawOffsetDeg);
-	SpawnPersistentBloodDecal(Cue.Location, Cue.SprayDirection, Cue.RandomSeed, Cue.bIsHeavy, IgnoredActor);
+	SpawnPersistentBloodDecal(Cue.Location, Cue.SprayDirection, Cue.RandomSeed, Cue.bIsHeavy, IgnoredActor, Cue.DamageAmount, Cue.bIsLethal);
 }
 
 int32 UAshenCombatVFXSubsystem::GetActiveBloodDecalCount() const

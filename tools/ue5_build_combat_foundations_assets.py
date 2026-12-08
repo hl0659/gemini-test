@@ -85,10 +85,10 @@ def _build_audio_mix_assets():
     conc_swing.set_editor_property("concurrency", sw_cfg)
     eal.save_loaded_asset(conc_swing, only_if_is_dirty=False)
 
-    # Global impact concurrency (MaxCount=4, stop quietest during multi-target cleaves)
+    # Global impact concurrency (MaxCount=2, stop quietest — prevents simultaneous Fireball crate explosions from stacking!)
     conc_impact = _get_or_create_asset(MIX_PKG, "SConc_CombatImpact", unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
     im_cfg = conc_impact.get_editor_property("concurrency")
-    im_cfg.set_editor_property("max_count", 4)
+    im_cfg.set_editor_property("max_count", 2)
     im_cfg.set_editor_property("limit_to_owner", False)
     im_cfg.set_editor_property("resolution_rule", unreal.MaxConcurrentResolutionRule.STOP_QUIETEST)
     conc_impact.set_editor_property("concurrency", im_cfg)
@@ -137,6 +137,43 @@ def _build_sound_cue(name: str, pitch_min: float, pitch_max: float, vol_min: flo
     rand_node.set_editor_property("weights", [1.0] * len(wave_nodes))
     mod_node.set_editor_property("child_nodes", [rand_node])
     cue.set_editor_property("first_node", mod_node)
+    eal.save_loaded_asset(cue, only_if_is_dirty=False)
+    return cue
+
+
+def _build_layered_flesh_cue(name: str, cut_pitch: tuple[float, float], cut_vol: tuple[float, float], thump_pitch: tuple[float, float], thump_vol: tuple[float, float], cut_wavs: list[str], thump_wavs: list[str], sound_class, atten):
+    """Build a meaty two-layer SoundCue (wet slash/cut + deep low-end body thump via SoundNodeMixer)."""
+    cue = _get_or_create_asset(FAB_CUE_PKG, name, unreal.SoundCue, unreal.SoundCueFactoryNew())
+    cue.set_editor_property("sound_class_object", sound_class)
+    cue.set_editor_property("attenuation_settings", atten)
+
+    def make_branch(pmin, pmax, vmin, vmax, paths):
+        mod = unreal.new_object(unreal.SoundNodeModulator, cue)
+        mod.set_editor_property("pitch_min", pmin)
+        mod.set_editor_property("pitch_max", pmax)
+        mod.set_editor_property("volume_min", vmin)
+        mod.set_editor_property("volume_max", vmax)
+        rnd = unreal.new_object(unreal.SoundNodeRandom, cue)
+        wns = []
+        for wp in paths:
+            w = unreal.load_asset(wp)
+            if not isinstance(w, unreal.SoundWave):
+                raise RuntimeError(f"Missing SoundWave for {name}: {wp}")
+            wn = unreal.new_object(unreal.SoundNodeWavePlayer, cue)
+            wn.set_editor_property("sound_wave_asset_ptr", w)
+            wn.set_editor_property("looping", False)
+            wns.append(wn)
+        rnd.set_editor_property("child_nodes", wns)
+        rnd.set_editor_property("weights", [1.0] * len(wns))
+        mod.set_editor_property("child_nodes", [rnd])
+        return mod
+
+    mixer = unreal.new_object(unreal.SoundNodeMixer, cue)
+    b_cut = make_branch(cut_pitch[0], cut_pitch[1], cut_vol[0], cut_vol[1], cut_wavs)
+    b_thump = make_branch(thump_pitch[0], thump_pitch[1], thump_vol[0], thump_vol[1], thump_wavs)
+    mixer.set_editor_property("child_nodes", [b_cut, b_thump])
+    mixer.set_editor_property("input_volume", [1.0, 1.0])
+    cue.set_editor_property("first_node", mixer)
     eal.save_loaded_asset(cue, only_if_is_dirty=False)
     return cue
 
@@ -228,13 +265,14 @@ CUE_SPECS = {
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult39",
         ],
     ),
-    # Splintering wooden crate shatter (replaces old MS_Ashen_PostureBreak on crates!)
+    # Crisp wooden crate shatter (ear-safe volume + woody break snaps; paired with 90ms AudioSubsystem cooldown!)
     "SC_Ashen_Fab_PropShatter": (
-        0.95, 1.08, 0.95, 1.06,
+        0.92, 1.08, 0.48, 0.58,
         [
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield207",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield197",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield004",
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult05",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult19",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult20",
         ],
     ),
     # Steel draw / weapon inspect
@@ -299,10 +337,11 @@ def _build_combat_audio_config(mix_assets: dict, cues: dict):
 
     ev = unreal.AshenCombatSoundEvent
     event_map = {
-        ev.SWING_LIGHT:    cues["SC_Ashen_Fab_SwingLight"],
-        ev.SWING_HEAVY:    cues["SC_Ashen_Fab_SwingHeavy"],
-        ev.HIT_FLESH:      cues["SC_Ashen_Fab_HitFlesh"],
-        ev.HIT_ARMOR:      cues["SC_Ashen_Fab_HitArmor"],
+        ev.SWING_LIGHT:     cues["SC_Ashen_Fab_SwingLight"],
+        ev.SWING_HEAVY:     cues["SC_Ashen_Fab_SwingHeavy"],
+        ev.HIT_FLESH:       cues["SC_Ashen_Fab_HitFlesh"],
+        ev.HIT_FLESH_HEAVY: cues["SC_Ashen_Fab_HitFleshHeavy"],
+        ev.HIT_ARMOR:       cues["SC_Ashen_Fab_HitArmor"],
         ev.HIT_WOOD:       cues["SC_Ashen_Fab_HitWood"],
         ev.HIT_STONE:      cues["SC_Ashen_Fab_HitArmor"],
         ev.PARRY_RING:     cues["SC_Ashen_Fab_ParryClash"],
@@ -321,7 +360,8 @@ def _build_combat_audio_config(mix_assets: dict, cues: dict):
 
 
 def _build_blade_trail_material():
-    """Create unlit, two-sided translucent blade swing trail material (VertexColor RGB/A + soft UV V edge taper)."""
+    """Create high-contrast VT2 dual-band steel-and-air-wake blade trail material (Unlit, Two-Sided, Translucent).
+    Dark slate-charcoal inner air-wake reads boldly on bright walls/sky; sharp gleaming steel tip edge pops in dark dungeons."""
     mat = _get_or_create_asset(TRAIL_MAT_PKG, "M_Ashen_BladeTrail", unreal.Material, unreal.MaterialFactoryNew())
     mel.delete_all_material_expressions(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
@@ -336,47 +376,79 @@ def _build_blade_trail_material():
         if not mel.connect_material_property(src, src_pin, prop):
             raise RuntimeError(f"M_Ashen_BladeTrail failed wiring property {label}: ({src.get_class().get_name()}.{src_pin!r} -> {prop})")
 
-    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -520, -80)
-    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -780, 140)
-    mask_v = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -580, 140)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -640, -140)
+    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -920, 140)
+
+    mask_u = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -720, 40)
+    mask_u.set_editor_property("r", True)
+    mask_u.set_editor_property("g", False)
+    mask_u.set_editor_property("b", False)
+    mask_u.set_editor_property("a", False)
+
+    mask_v = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -720, 220)
     mask_v.set_editor_property("r", False)
     mask_v.set_editor_property("g", True)
     mask_v.set_editor_property("b", False)
     mask_v.set_editor_property("a", False)
 
-    # Smooth feather: pow(V, 0.70) * (1 - pow(V, 18)) -> visible metallic air-wake across blade, bright outer edge, soft feathered tips
-    pow_core = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -360, 110)
-    pow_core.set_editor_property("const_exponent", 0.70)
-    pow_tip = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -360, 230)
-    pow_tip.set_editor_property("const_exponent", 18.0)
-    one_minus_tip = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -190, 230)
-    mul_v = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 160)
-    mul_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 140, 100)
+    # Width (V) mask: pow(V, 0.35) * (1 - pow(V, 24)) -> strong body across blade width, razor-clean tip feather
+    pow_v_in = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -500, 180)
+    pow_v_in.set_editor_property("const_exponent", 0.35)
+    pow_v_out = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -500, 300)
+    pow_v_out.set_editor_property("const_exponent", 24.0)
+    one_minus_v = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -320, 300)
+    mul_v = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, 220)
 
-    # Subtle emissive boost (1.45x) so steel air-streak reads cleanly in both bright test room and dark dungeon
-    mul_emissive = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 100, -100)
-    mul_emissive.set_editor_property("const_b", 1.45)
+    # Length (U) mask: pow(U, 0.55) -> smooth tail fade at U=0, full bold density toward leading blade edge U=1
+    pow_u = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -500, 40)
+    pow_u.set_editor_property("const_exponent", 0.55)
 
+    mul_uv = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 20, 140)
+    mul_alpha_raw = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 180, 120)
+    mul_alpha_boost = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 320, 120)
+    mul_alpha_boost.set_editor_property("const_b", 1.35)
+    clamp_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionClamp, 460, 120)
+    clamp_alpha.set_editor_property("min_default", 0.0)
+    clamp_alpha.set_editor_property("max_default", 0.92)
+
+    # Dual-band emissive boost: dark charcoal wake inner body (0.35x) -> bright gleaming steel outer cutting edge (3.0x)!
+    pow_edge = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -320, -40)
+    pow_edge.set_editor_property("const_exponent", 3.2)
+    lerp_em = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -100, -60)
+    lerp_em.set_editor_property("const_a", 0.35)
+    lerp_em.set_editor_property("const_b", 3.00)
+    mul_emissive = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, -120)
+
+    _wire(uv, "", mask_u, "", "UV->MaskU")
     _wire(uv, "", mask_v, "", "UV->MaskV")
-    _wire(mask_v, "", pow_core, "Base", "MaskV->PowCore")
-    _wire(mask_v, "", pow_tip, "Base", "MaskV->PowTip")
-    _wire(pow_tip, "", one_minus_tip, "", "PowTip->1Minus")
-    _wire(pow_core, "", mul_v, "A", "PowCore->MulV.A")
-    _wire(one_minus_tip, "", mul_v, "B", "1Minus->MulV.B")
+    _wire(mask_v, "", pow_v_in, "Base", "MaskV->PowVIn")
+    _wire(mask_v, "", pow_v_out, "Base", "MaskV->PowVOut")
+    _wire(pow_v_out, "", one_minus_v, "", "PowVOut->1MinusV")
+    _wire(pow_v_in, "", mul_v, "A", "PowVIn->MulV.A")
+    _wire(one_minus_v, "", mul_v, "B", "1MinusV->MulV.B")
 
-    # MaterialExpressionVertexColor outputs: "" = RGB (index 0), "A" or "Alpha" = Alpha (try both, fail closed!)
-    if not mel.connect_material_expressions(vc, "A", mul_alpha, "A"):
-        if not mel.connect_material_expressions(vc, "Alpha", mul_alpha, "A"):
-            raise RuntimeError("M_Ashen_BladeTrail failed wiring VertexColor Alpha -> MulAlpha.A")
-    _wire(mul_v, "", mul_alpha, "B", "MulV->MulAlpha.B")
+    _wire(mask_u, "", pow_u, "Base", "MaskU->PowU")
+    _wire(pow_u, "", mul_uv, "A", "PowU->MulUV.A")
+    _wire(mul_v, "", mul_uv, "B", "MulV->MulUV.B")
+
+    if not mel.connect_material_expressions(vc, "A", mul_alpha_raw, "A"):
+        if not mel.connect_material_expressions(vc, "Alpha", mul_alpha_raw, "A"):
+            raise RuntimeError("M_Ashen_BladeTrail failed wiring VertexColor Alpha -> MulAlphaRaw.A")
+    _wire(mul_uv, "", mul_alpha_raw, "B", "MulUV->MulAlphaRaw.B")
+    _wire(mul_alpha_raw, "", mul_alpha_boost, "A", "MulAlphaRaw->Boost.A")
+    _wire(mul_alpha_boost, "", clamp_alpha, "", "Boost->ClampAlpha")
+
+    _wire(mask_v, "", pow_edge, "Base", "MaskV->PowEdge")
+    _wire(pow_edge, "", lerp_em, "Alpha", "PowEdge->LerpEm.Alpha")
     _wire(vc, "", mul_emissive, "A", "VC.RGB->MulEmissive.A")
+    _wire(lerp_em, "", mul_emissive, "B", "LerpEm->MulEmissive.B")
 
     _wire_prop(mul_emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR, "EmissiveColor")
-    _wire_prop(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY, "Opacity")
+    _wire_prop(clamp_alpha, "", unreal.MaterialProperty.MP_OPACITY, "Opacity")
 
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat, only_if_is_dirty=False)
-    print("[TRAIL_MAT_OK] M_Ashen_BladeTrail all shader pins verified & compiled!")
+    print("[TRAIL_MAT_OK] M_Ashen_BladeTrail dual-band shader pins verified & compiled!")
     return mat
 
 
@@ -450,7 +522,35 @@ def main():
     mix = _build_audio_mix_assets()
     cues = {}
     for name, (pmin, pmax, vmin, vmax, wavs) in CUE_SPECS.items():
+        if name == "SC_Ashen_Fab_HitFlesh":
+            continue
         cues[name] = _build_sound_cue(name, pmin, pmax, vmin, vmax, wavs, mix["combat"], mix["atten"])
+    # Meaty two-layer flesh impacts (wet cut + deep low-end body thump, distinct Light vs Heavy/L3 cleave!)
+    flesh_cuts = [
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact014",
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact016",
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact015",
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact011",
+    ]
+    flesh_thumps = [
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield001",
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield005",
+        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield006",
+    ]
+    cues["SC_Ashen_Fab_HitFlesh"] = _build_layered_flesh_cue(
+        "SC_Ashen_Fab_HitFlesh",
+        cut_pitch=(0.76, 0.90), cut_vol=(0.92, 1.04),
+        thump_pitch=(0.56, 0.68), thump_vol=(0.45, 0.58),
+        cut_wavs=flesh_cuts, thump_wavs=flesh_thumps,
+        sound_class=mix["combat"], atten=mix["atten"],
+    )
+    cues["SC_Ashen_Fab_HitFleshHeavy"] = _build_layered_flesh_cue(
+        "SC_Ashen_Fab_HitFleshHeavy",
+        cut_pitch=(0.58, 0.72), cut_vol=(1.00, 1.12),
+        thump_pitch=(0.44, 0.56), thump_vol=(0.75, 0.90),
+        cut_wavs=flesh_cuts, thump_wavs=flesh_thumps,
+        sound_class=mix["combat"], atten=mix["atten"],
+    )
     da = _build_combat_audio_config(mix, cues)
     mat = _build_blade_trail_material()
     decals = _verify_blood_decals()

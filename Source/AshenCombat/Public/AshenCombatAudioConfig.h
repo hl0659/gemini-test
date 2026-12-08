@@ -19,6 +19,7 @@ enum class EAshenCombatSoundEvent : uint8
 	SwingLight    UMETA(DisplayName = "Swing Light"),
 	SwingHeavy    UMETA(DisplayName = "Swing Heavy"),
 	HitFlesh      UMETA(DisplayName = "Hit Flesh"),
+	HitFleshHeavy UMETA(DisplayName = "Hit Flesh Heavy"),
 	HitArmor      UMETA(DisplayName = "Hit Armor"),
 	HitWood       UMETA(DisplayName = "Hit Wood"),
 	HitStone      UMETA(DisplayName = "Hit Stone"),
@@ -74,6 +75,12 @@ struct ASHENCOMBAT_API FAshenImpactCue
 
 	UPROPERTY(BlueprintReadWrite, Category = "Combat|Cue")
 	bool bIsBlocked = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Cue")
+	bool bIsLethal = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Cue")
+	float DamageAmount = 20.f;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Combat|Cue")
 	float IntensityScale = 1.0f;

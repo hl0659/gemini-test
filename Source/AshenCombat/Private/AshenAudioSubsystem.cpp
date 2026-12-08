@@ -44,6 +44,7 @@ void UAshenAudioSubsystem::Deinitialize()
 	bConfigLoaded = false;
 	CachedDefaultEventSounds.Empty();
 	CachedSoftSounds.Empty();
+	LastEventPlayTimeSec.Empty();
 	AudioConfig = nullptr;
 	CachedDefaultMix = nullptr;
 	CachedAttenuation3D = nullptr;
@@ -203,6 +204,43 @@ USoundBase* UAshenAudioSubsystem::ResolveSound(const UWeaponDataAsset* Weapon, E
 	return nullptr;
 }
 
+float UAshenAudioSubsystem::GetEventMinCooldownSeconds(EAshenCombatSoundEvent Event)
+{
+	switch (Event)
+	{
+	case EAshenCombatSoundEvent::PropShatter:   return 0.09f; // Prevents simultaneous multi-crate Fireball shatter blowouts!
+	case EAshenCombatSoundEvent::HitWood:       return 0.05f;
+	case EAshenCombatSoundEvent::HitFlesh:
+	case EAshenCombatSoundEvent::HitFleshHeavy:
+	case EAshenCombatSoundEvent::HitArmor:      return 0.035f;
+	default:                                    return 0.0f;
+	}
+}
+
+bool UAshenAudioSubsystem::ShouldThrottleEvent(EAshenCombatSoundEvent Event)
+{
+	const float Cooldown = GetEventMinCooldownSeconds(Event);
+	if (Cooldown <= 0.f)
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (const double* LastTime = LastEventPlayTimeSec.Find(Event))
+	{
+		if ((Now - *LastTime) < static_cast<double>(Cooldown))
+		{
+			return true;
+		}
+	}
+	LastEventPlayTimeSec.Add(Event, Now);
+	return false;
+}
+
 float UAshenAudioSubsystem::ComputeSeededPitch(float PitchMin, float PitchMax, int32 RandomSeed)
 {
 	const float Lo = FMath::Min(PitchMin, PitchMax);
@@ -227,6 +265,10 @@ bool UAshenAudioSubsystem::PlayAttachedCombatSound(
 {
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
+	{
+		return false;
+	}
+	if (ShouldThrottleEvent(Event))
 	{
 		return false;
 	}
@@ -270,6 +312,10 @@ bool UAshenAudioSubsystem::PlayCombatSoundAtLocation(
 {
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
+	{
+		return false;
+	}
+	if (ShouldThrottleEvent(Event))
 	{
 		return false;
 	}

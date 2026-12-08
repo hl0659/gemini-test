@@ -27,8 +27,12 @@ class ASHENCOMBAT_API UAshenCombatVFXSubsystem : public UWorldSubsystem
 
 public:
 	static const TCHAR* BloodDecalSplatterPath;
+	static const TCHAR* BloodDecalPoolPath;
 	static const TCHAR* BloodDecalTrailPath;
-	static constexpr int32 MaxActiveBloodDecals = 24;
+	static constexpr int32 MaxActiveBloodDecals = 48;
+	static constexpr float BloodDecalLifetimeSeconds = 60.0f;
+	static constexpr float BloodDecalFadeStartSeconds = 54.0f;
+	static constexpr float BloodDecalFadeDurationSeconds = 6.0f;
 
 	/**
 	 * Local-axis yaw correction (degrees) applied when aligning NS_Ashen_Blood_Hit's emit axis to SprayDirection.
@@ -53,15 +57,19 @@ public:
 	/** Spawns full cosmetic impact VFX + persistent blood decal for a replicable FAshenImpactCue. */
 	void PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor = nullptr);
 
-	/** Projects a bounded persistent Fab blood decal onto floor/wall along SprayDirection. */
+	/** Projects damage-scaled blood decal cluster onto floor (splatter/pool ONLY) or wall (splatter/vertical drip) along SprayDirection. */
 	UDecalComponent* SpawnPersistentBloodDecal(
 		const FVector& ImpactLocation,
 		const FVector& SprayDirection,
 		int32 RandomSeed,
 		bool bIsHeavy,
-		const AActor* IgnoredActor = nullptr);
+		const AActor* IgnoredActor = nullptr,
+		float DamageAmount = 20.f,
+		bool bIsLethal = false);
 
-	/** Pure unit-testable orientation & placement helpers. */
+	/** Pure unit-testable orientation, placement, and damage-scale helpers. */
+	static float ComputeBloodDecalSizeScale(float DamageAmount, bool bIsHeavy, bool bIsLethal);
+	static int32 ComputeBloodDecalClusterCount(float DamageAmount, bool bIsHeavy, bool bIsLethal);
 	static FVector ComputeOutwardBloodSprayDirection(const FVector& SwingDirection, const FVector& AttackerLocation, const FVector& ImpactLocation);
 	static FVector ComputeFloorDecalDropPoint(const FVector& ImpactLocation, const FVector& SprayDirection, float ForwardOffsetCm);
 	static FRotator ComputeSprayRotation(const FVector& SprayDirection, float LocalYawOffsetDeg = 0.f);
@@ -84,6 +92,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BloodDecalSplatterMat = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> BloodDecalPoolMat = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BloodDecalTrailMat = nullptr;

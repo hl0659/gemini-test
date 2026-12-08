@@ -380,9 +380,15 @@ protected:
 	float NextIdleFidgetThreshold = 8.5f;
 	float HitConfirmRattleAlpha = 0.f;
 
-	// Camera recoil / torque kick
+	// Camera recoil / torque kick & data-driven per-node combat feel (local-viewer-only in CalcCamera)
 	float CameraPunchPitch = 0.f;
 	float CameraPunchRoll = 0.f;
+	float CombatCameraFOVImpulse = 0.f;
+	float CombatCameraLungeImpulseCm = 0.f;
+	float SmoothedCombatCamPitchDeg = 0.f;
+	float SmoothedCombatCamRollDeg = 0.f;
+	float SmoothedCombatCamLungeCm = 0.f;
+	float SmoothedCombatCamFOVDeg = 0.f;
 	/** Local-only 1P camera pitch dip (degrees downward) during A_John_1P_Kick so the boot rises into lower-center view. */
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Combat")
 	float KickCameraPitchDipDeg = 7.5f;

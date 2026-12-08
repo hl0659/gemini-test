@@ -208,25 +208,39 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	const FTransform InvCompXf = GetComponentTransform().Inverse();
 	const int32 NumRaw = FMath::Min(Samples.Num(), MaxTrailSamples);
 	const int32 ActiveRows = (NumRaw - 1) * SubDivisionsPerSegment + 1;
-	const int32 FixedVertCount = FixedRibbonRows * 2;
+	// Two crossed fixed-capacity ribbons in one mesh section:
+	//   Strip 0 (rows 0..FixedRibbonRows-1): Blade-plane ribbon (Hilt -> Tip)
+	//   Strip 1 (rows FixedRibbonRows..2*FixedRibbonRows-1): Crossed perpendicular air-wake ribbon along outer blade
+	//     so horizontal eye-level sweeps (H1/H2) NEVER collapse to a 1-px edge-on sliver!
+	const int32 VertsPerStrip = FixedRibbonRows * 2;
+	const int32 FixedVertCount = VertsPerStrip * 2;
 
 	VerticesBuffer.Reset(FixedVertCount);
 	NormalsBuffer.Reset(FixedVertCount);
 	UV0Buffer.Reset(FixedVertCount);
 	ColorsBuffer.Reset(FixedVertCount);
 
-	// Grounded VT2 steel-air wind-slash palette:
-	// Subtle dark-slate air-wake along the inner blade + bright crisp steel edge at the tip
+	// Dual-band VT2 steel-and-air-wake palette:
+	// Rich dark-charcoal inner air-wake (cuts cleanly across bright studio walls/sky) + crisp silver-steel tip edge (pops in dark dungeons)!
 	const FLinearColor TipColor = bHeavyStyle
-		? FLinearColor(1.00f, 0.96f, 0.88f, 0.88f)
-		: FLinearColor(0.90f, 0.95f, 1.00f, 0.68f);
+		? FLinearColor(0.98f, 0.96f, 0.90f, 0.98f)
+		: FLinearColor(0.92f, 0.96f, 1.00f, 0.88f);
 	const FLinearColor InnerColor = bHeavyStyle
-		? FLinearColor(0.20f, 0.24f, 0.30f, 0.55f)
-		: FLinearColor(0.24f, 0.30f, 0.38f, 0.40f);
+		? FLinearColor(0.05f, 0.07f, 0.11f, 0.92f)
+		: FLinearColor(0.07f, 0.10f, 0.15f, 0.78f);
 
-	int32 RowIdx = 0;
-	FVector LastHiltL = FVector::ZeroVector;
-	FVector LastTipL = FVector::ZeroVector;
+	struct FEvalRow
+	{
+		FVector HiltL = FVector::ZeroVector;
+		FVector TipL = FVector::ZeroVector;
+		FVector CrossLowL = FVector::ZeroVector;
+		FVector CrossHighL = FVector::ZeroVector;
+		float ArcFrac = 1.f;
+		float Envelope = 0.f;
+	};
+	TArray<FEvalRow> EvalRows;
+	EvalRows.Reserve(ActiveRows);
+
 	for (int32 i = 0; i < NumRaw - 1; ++i)
 	{
 		const FTrailSample& S0 = Samples[FMath::Max(0, i - 1)];
@@ -243,55 +257,91 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 			const double SampleTime = FMath::Lerp(S1.TimeSec, S2.TimeSec, static_cast<double>(U));
 
 			const float AgeFrac = FMath::Clamp(static_cast<float>(NowSec - SampleTime) / FMath::Max(0.01f, TrailLifetimeSeconds), 0.f, 1.f);
-			const float ArcFrac = static_cast<float>(RowIdx) / static_cast<float>(FMath::Max(1, ActiveRows - 1));
-			const float LifeFade = FMath::Pow(1.0f - AgeFrac, 1.45f);
-			const float Envelope = LifeFade * (0.30f + 0.70f * ArcFrac);
+			const float ArcFrac = static_cast<float>(EvalRows.Num()) / static_cast<float>(FMath::Max(1, ActiveRows - 1));
+			const float LifeFade = FMath::Pow(1.0f - AgeFrac, 0.85f);
+			const float Envelope = LifeFade * (0.45f + 0.55f * ArcFrac);
 
-			const FVector HiltL = InvCompXf.TransformPosition(HiltW);
-			const FVector TipL  = InvCompXf.TransformPosition(TipW);
-			LastHiltL = HiltL;
-			LastTipL = TipL;
-
-			VerticesBuffer.Add(HiltL);
-			VerticesBuffer.Add(TipL);
-			NormalsBuffer.Add(FVector::UpVector);
-			NormalsBuffer.Add(FVector::UpVector);
-			UV0Buffer.Add(FVector2D(ArcFrac, 0.0f));
-			UV0Buffer.Add(FVector2D(ArcFrac, 1.0f));
-			ColorsBuffer.Add(FLinearColor(InnerColor.R, InnerColor.G, InnerColor.B, InnerColor.A * Envelope));
-			ColorsBuffer.Add(FLinearColor(TipColor.R, TipColor.G, TipColor.B, TipColor.A * Envelope));
-			++RowIdx;
+			FEvalRow Row;
+			Row.HiltL = InvCompXf.TransformPosition(HiltW);
+			Row.TipL  = InvCompXf.TransformPosition(TipW);
+			Row.ArcFrac = ArcFrac;
+			Row.Envelope = Envelope;
+			EvalRows.Add(Row);
 		}
 	}
 
-	// Collapse unused tail rows into zero-area degenerate triangles at the head so section vertex count stays constant (no per-tick proxy recreation!)
-	while (RowIdx < FixedRibbonRows)
+	// Compute perpendicular air-wake cross-strip lofted around the outer 78% of the blade (ensures full screen visibility even dead edge-on!)
+	const float CrossHalfThicknessCm = (bHeavyStyle ? 8.5f : 5.5f) * FMath::Clamp(WidthScale, 0.5f, 1.5f);
+	for (int32 R = 0; R < EvalRows.Num(); ++R)
 	{
-		VerticesBuffer.Add(LastHiltL);
-		VerticesBuffer.Add(LastTipL);
-		NormalsBuffer.Add(FVector::UpVector);
-		NormalsBuffer.Add(FVector::UpVector);
-		UV0Buffer.Add(FVector2D(1.0f, 0.0f));
-		UV0Buffer.Add(FVector2D(1.0f, 1.0f));
-		ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
-		ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
-		++RowIdx;
+		const FVector BladeDir = (EvalRows[R].TipL - EvalRows[R].HiltL).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
+		const FVector PrevTip = EvalRows[FMath::Max(0, R - 1)].TipL;
+		const FVector NextTip = EvalRows[FMath::Min(EvalRows.Num() - 1, R + 1)].TipL;
+		const FVector SweepDir = (NextTip - PrevTip).GetSafeNormal(SMALL_NUMBER, FVector::RightVector);
+		FVector CrossAxis = FVector::CrossProduct(BladeDir, SweepDir).GetSafeNormal();
+		if (CrossAxis.IsNearlyZero())
+		{
+			CrossAxis = FVector::UpVector;
+		}
+		const FVector OuterMid = FMath::Lerp(EvalRows[R].HiltL, EvalRows[R].TipL, 0.76f);
+		const float EdgeTaper = FMath::Sin(FMath::Clamp(EvalRows[R].ArcFrac, 0.f, 1.f) * PI * 0.85f + 0.15f * PI);
+		const FVector HalfOff = CrossAxis * (CrossHalfThicknessCm * EdgeTaper);
+		EvalRows[R].CrossLowL  = OuterMid - HalfOff;
+		EvalRows[R].CrossHighL = OuterMid + HalfOff;
 	}
+
+	const FEvalRow LastRow = EvalRows.Last();
+	auto AppendStrip = [&](bool bCrossStrip)
+	{
+		for (int32 R = 0; R < FixedRibbonRows; ++R)
+		{
+			if (R < EvalRows.Num())
+			{
+				const FEvalRow& Row = EvalRows[R];
+				VerticesBuffer.Add(bCrossStrip ? Row.CrossLowL : Row.HiltL);
+				VerticesBuffer.Add(bCrossStrip ? Row.CrossHighL : Row.TipL);
+				NormalsBuffer.Add(FVector::UpVector);
+				NormalsBuffer.Add(FVector::UpVector);
+				UV0Buffer.Add(FVector2D(Row.ArcFrac, bCrossStrip ? 0.12f : 0.0f));
+				UV0Buffer.Add(FVector2D(Row.ArcFrac, bCrossStrip ? 0.92f : 1.0f));
+				ColorsBuffer.Add(FLinearColor(InnerColor.R, InnerColor.G, InnerColor.B, InnerColor.A * Row.Envelope));
+				ColorsBuffer.Add(FLinearColor(TipColor.R, TipColor.G, TipColor.B, TipColor.A * Row.Envelope));
+			}
+			else
+			{
+				VerticesBuffer.Add(bCrossStrip ? LastRow.CrossLowL : LastRow.HiltL);
+				VerticesBuffer.Add(bCrossStrip ? LastRow.CrossHighL : LastRow.TipL);
+				NormalsBuffer.Add(FVector::UpVector);
+				NormalsBuffer.Add(FVector::UpVector);
+				UV0Buffer.Add(FVector2D(1.0f, 0.0f));
+				UV0Buffer.Add(FVector2D(1.0f, 1.0f));
+				ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
+				ColorsBuffer.Add(FLinearColor(0.f, 0.f, 0.f, 0.f));
+			}
+		}
+	};
+
+	AppendStrip(false);
+	AppendStrip(true);
 
 	if (!bHasSection)
 	{
 		TArray<int32> Triangles;
-		Triangles.Reserve((FixedRibbonRows - 1) * 6);
-		for (int32 R = 1; R < FixedRibbonRows; ++R)
+		Triangles.Reserve((FixedRibbonRows - 1) * 6 * 2);
+		for (int32 Strip = 0; Strip < 2; ++Strip)
 		{
-			const int32 PrevBase = (R - 1) * 2;
-			const int32 CurBase  = R * 2;
-			Triangles.Add(PrevBase);
-			Triangles.Add(CurBase);
-			Triangles.Add(PrevBase + 1);
-			Triangles.Add(PrevBase + 1);
-			Triangles.Add(CurBase);
-			Triangles.Add(CurBase + 1);
+			const int32 StripVertOffset = Strip * VertsPerStrip;
+			for (int32 R = 1; R < FixedRibbonRows; ++R)
+			{
+				const int32 PrevBase = StripVertOffset + (R - 1) * 2;
+				const int32 CurBase  = StripVertOffset + R * 2;
+				Triangles.Add(PrevBase);
+				Triangles.Add(CurBase);
+				Triangles.Add(PrevBase + 1);
+				Triangles.Add(PrevBase + 1);
+				Triangles.Add(CurBase);
+				Triangles.Add(CurBase + 1);
+			}
 		}
 		CreateMeshSection_LinearColor(0, VerticesBuffer, Triangles, NormalsBuffer, UV0Buffer, ColorsBuffer, TangentsBuffer, false);
 		if (TrailMaterial)

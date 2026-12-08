@@ -221,24 +221,24 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
         (dur,  ue_cam_pt(10.0, 26.0, -40.0)),
     ]
 
-    # Left hand (tucked completely below frame at t=0 & t=dur; rises swiftly onto the flat back of the horizontal
-    # blade near the tip with open palm & fingers straight up, shoving forward in lockstep with the blade!)
+    # Left hand tucked completely below frame at t=0 & t=dur; during brace/shove (0.14..0.44s)
+    # we compute exact posed blade flat plane & offset hand_l cleanly on the camera/player side (+5.2 cm
+    # along blade flat normal, -6.0 cm Z so open palm/finger base rests flush on the near face of the steel
+    # with ZERO blade/palm/cuff interpenetration!).
     l_tucked = ue_cam_pt(16.0, -28.0, -48.0)
-    l_pos_keys = [
-        (0.00, l_tucked),
-        (0.07, ue_cam_pt(28.0, -22.0, -26.0)),
-        (0.17, ue_cam_pt(33.5, -14.0, -14.5)),  # Open left palm meets blade flat (~37cm from hilt, wrist just below blade!)
-        (0.24, ue_cam_pt(50.5, -14.5, -10.5)),  # Driving forward locked against blade flat!
-        (0.32, ue_cam_pt(59.5, -15.0,  -8.5)),  # PEAK SHOVE — full open-palm press!
-        (0.42, ue_cam_pt(55.5, -15.0, -10.0)),  # Hold/recoil settle
-        (0.50, ue_cam_pt(30.0, -22.0, -28.0)),
-        (dur,  l_tucked),
+    l_brace_blend_keys = [
+        (0.00, 0.0),
+        (0.08, 0.35),
+        (0.17, 1.0),
+        (0.42, 1.0),
+        (0.51, 0.25),
+        (dur,  0.0),
     ]
     l_elbow_keys = [
         (0.00, ue_cam_pt( 4.0, -42.0, -52.0)),
-        (0.17, ue_cam_pt(14.0, -38.0, -30.0)),
-        (0.32, ue_cam_pt(34.0, -36.0, -22.0)),
-        (0.42, ue_cam_pt(30.0, -36.0, -24.0)),
+        (0.17, ue_cam_pt(10.0, -40.0, -34.0)),
+        (0.32, ue_cam_pt(28.0, -38.0, -26.0)),
+        (0.42, ue_cam_pt(24.0, -38.0, -28.0)),
         (dur,  ue_cam_pt( 4.0, -42.0, -52.0)),
     ]
     open_blend_keys = [
@@ -264,7 +264,8 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
     peak_fwd_cm = -999.0
     start_fwd_cm = 0.0
     palm_dots = []
-    blade_palm_dist_cm = 999.0
+    min_signed_clear_cm = 999.0
+    cam_back_w = ue_cam_dir(-1.0, 0.0, 0.0)
 
     for i in range(n_frames):
         t = i / fps
@@ -272,53 +273,66 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
         r_up  = A.hermite_vec(r_up_keys, t).normalized()
         r_edg = A.hermite_vec(r_edg_keys, t).normalized()
         r_elb = A.hermite_vec(r_elbow_keys, t)
-        l_pos = A.hermite_vec(l_pos_keys, t)
         l_elb = A.hermite_vec(l_elbow_keys, t)
-        ob = A.hermite_scalar(open_blend_keys, t)
+        ob = max(0.0, min(1.0, A.hermite_scalar(open_blend_keys, t)))
+        lb = max(0.0, min(1.0, A.hermite_scalar(l_brace_blend_keys, t)))
         sp_p = A.hermite_scalar(spine_pitch_keys, t)
         sp_y = A.hermite_scalar(spine_yaw_keys, t)
 
+        # Compute exact camera-facing blade flat normal so left palm is ALWAYS strictly on the near side of steel!
+        blade_flat_cam = r_up.cross(r_edg)
+        if blade_flat_cam.length < 1e-4:
+            blade_flat_cam = cam_back_w.copy()
+        else:
+            blade_flat_cam.normalize()
+            if blade_flat_cam.dot(cam_back_w) < 0.0:
+                blade_flat_cam = -blade_flat_cam
+
+        # Target point 38 cm down blade from hilt, pulled +5.6 cm toward camera (clears 3.4cm glove palm + blade thickness)
+        # and -6.2 cm downward so horizontal blade rides cleanly across mid-palm/finger-base (never clipping gauntlet cuff!).
+        blade_contact_pt = r_pos + r_up * 0.38
+        l_brace_pos = blade_contact_pt + blade_flat_cam * 0.056 + Vector((0.0, 0.0, -0.062))
+        l_pos = l_tucked.lerp(l_brace_pos, lb)
+
         l_fing = blend_finger_dicts(l_relaxed, l_open, ob)
-        # Fingers straight UP (+Z), palm facing straight FORWARD (+cam_fwd -> Blender -Y) into blade flat!
-        l_finger_up = ue_cam_dir(0.08 * ob, 0.04, 1.0)
-        l_palm_face = ue_cam_dir(1.0, 0.0, 0.05)
+        # Fingers straight UP (+Z), palm facing straight into the blade flat (-blade_flat_cam)!
+        l_finger_up = ue_cam_dir(0.05 * ob, 0.03, 1.0)
+        l_palm_face = (-blade_flat_cam).normalized()
 
         pdot = solve_arms_frame(
             arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_fing,
             spine_yaw_deg=sp_y, spine_pitch_deg=sp_p, spine_roll_deg=0.0,
             sword_grip_w=r_pos, blade_up_w=r_up, blade_edge_w=r_edg, r_elbow_pole_w=r_elb,
             l_hand_w=l_pos, l_finger_up_w=l_finger_up, l_palm_face_w=l_palm_face, l_elbow_pole_w=l_elb,
-            clavicle_r_lift_deg=4.0 * ob, clavicle_l_lift_deg=6.0 * ob,
+            clavicle_r_lift_deg=4.0 * ob, clavicle_l_lift_deg=5.0 * ob,
         )
         A.key_all_bones(arm, i, prev_q)
 
-        # Measure camera-forward shove extension & palm-to-blade contact at peak Active
+        # Measure camera-forward shove extension & signed near-side clearance of hand_l / middle_01_l / thumb_02_l
         fwd_cm = -(r_pos.y - SPLIT_CAM_POS.y) * 100.0
         if i == 0:
             start_fwd_cm = fwd_cm
         peak_fwd_cm = max(peak_fwd_cm, fwd_cm)
-        if 5 <= i <= 11:
+        if 5 <= i <= 12:
             palm_dots.append(round(pdot, 3))
-            # Check palm center (middle_01_l) distance to horizontal blade line (r_pos + s * r_up)
-            palm_center = arm.matrix_world @ arm.pose.bones["middle_01_l"].head
-            rel = palm_center - r_pos
-            s = max(0.0, min(0.76, rel.dot(r_up)))
-            closest = r_pos + r_up * s
-            blade_palm_dist_cm = min(blade_palm_dist_cm, (palm_center - closest).length * 100.0)
+            for bname in ("hand_l", "middle_01_l", "index_01_l", "ring_01_l"):
+                bp = arm.matrix_world @ arm.pose.bones[bname].head
+                signed_cm = (bp - blade_contact_pt).dot(blade_flat_cam) * 100.0
+                min_signed_clear_cm = min(min_signed_clear_cm, signed_cm)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     A.OUT_DIR = OUT_DIR
     A.export_action_fbx(arm, "A_John_1P_Exouch_Push", 0, n_frames - 1)
     shove_delta_cm = peak_fwd_cm - start_fwd_cm
-    print(f"SASUKE_PUSH_OK frames={n_frames} shove_delta={shove_delta_cm:.1f}cm palm_blade_min={blade_palm_dist_cm:.1f}cm palm_dots={palm_dots[:4]}")
-    if shove_delta_cm < 20.0 or blade_palm_dist_cm > 8.5:
-        raise RuntimeError(f"Sasuke push failed gate: shove_delta={shove_delta_cm:.1f}cm palm_blade_min={blade_palm_dist_cm:.1f}cm")
+    print(f"SASUKE_PUSH_OK frames={n_frames} shove_delta={shove_delta_cm:.1f}cm min_signed_clear={min_signed_clear_cm:.2f}cm palm_dots={palm_dots[:4]}")
+    if shove_delta_cm < 20.0 or min_signed_clear_cm < 3.0:
+        raise RuntimeError(f"Sasuke push failed gate: shove_delta={shove_delta_cm:.1f}cm min_signed_clear={min_signed_clear_cm:.2f}cm")
     return {
         "fbx": str((OUT_DIR / "A_John_1P_Exouch_Push.fbx").relative_to(A.REPO_ROOT)),
         "frames": n_frames,
         "duration_s": round(dur, 4),
         "shove_delta_cm": round(shove_delta_cm, 2),
-        "palm_blade_min_cm": round(blade_palm_dist_cm, 2),
+        "min_signed_clear_cm": round(min_signed_clear_cm, 2),
         "palm_dots": palm_dots,
     }
 
@@ -337,42 +351,47 @@ def author_kruber_l3_overhead(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_re
     grd_up  = ue_cam_dir(-0.1945, 0.3819, 0.9035)
     grd_edg = ue_cam_dir(0.9679, -0.0745, 0.2399)
 
+    # VT2 Kruber L3 Overhead staging:
+    # Windup (0.00..0.24s): lift hilt & blade cleanly ABOVE the top viewport edge (true high overhead chamber!)
+    # Active (0.24..0.39s): explosive vertical plunge down center crosshair into deep follow-through below bottom edge!
+    # Recovery (0.39..0.70s): weighted rebound & smooth return to GuardIdle
     r_pos_keys = [
         (0.00, grd_pos),
-        (0.11, ue_cam_pt(44.0, 24.0,  -4.0)),   # Clean rise keeping forearm out in front
-        (0.24, ue_cam_pt(45.0, 18.0,  +8.0)),   # Windup apex — high crown ready, shoulder stays low below lens!
-        (0.29, ue_cam_pt(52.0, 11.0,  +1.0)),   # Active accelerating down center-right!
-        (0.34, ue_cam_pt(55.0,  6.0, -11.0)),   # Mid-Active crosshair cleave — gleaming blade right across center!
-        (0.39, ue_cam_pt(46.0,  0.0, -27.0)),   # Deep vertical follow-through!
-        (0.48, ue_cam_pt(40.0, 12.0, -28.0)),   # Low rebound settle
-        (0.60, ue_cam_pt(41.5, 24.0, -20.0)),   # Smooth gather back to right guard
+        (0.10, ue_cam_pt(38.0, 24.0,  +6.0)),   # Swift upward gather along right frame
+        (0.20, ue_cam_pt(28.0, 14.0, +28.0)),   # Rising cleanly ABOVE top edge of 84-deg 1P viewport!
+        (0.24, ue_cam_pt(24.0,  9.0, +33.0)),   # True high overhead chamber (hilt/blade above brow!)
+        (0.28, ue_cam_pt(42.0,  7.0, +16.0)),   # Plunging down into upper-center frame!
+        (0.33, ue_cam_pt(55.0,  4.0,  -8.0)),   # Mid-Active headshot cleave straight down center crosshair!
+        (0.39, ue_cam_pt(44.0,  0.0, -33.0)),   # Deep vertical follow-through below bottom edge!
+        (0.49, ue_cam_pt(39.0, 12.0, -30.0)),   # Weighted low rebound settle
+        (0.60, ue_cam_pt(41.5, 25.0, -20.0)),   # Smooth gather back to right guard
         (dur,  grd_pos),
     ]
     r_up_keys = [
         (0.00, grd_up),
-        (0.12, ue_cam_dir(-0.28,  0.14,  0.95)),
-        (0.24, ue_cam_dir(-0.38, -0.14,  0.91)), # High overhead cock-back (tip clearly above brow)
-        (0.29, ue_cam_dir( 0.42, -0.18,  0.89)), # Starting steep downward slice — full blade visible!
-        (0.34, ue_cam_dir( 0.80, -0.16,  0.58)), # Mid-Active cleave through upper crosshair (never foreshortened!)
-        (0.39, ue_cam_dir( 0.72, -0.08, -0.69)), # Vertical follow-through down!
+        (0.10, ue_cam_dir(-0.22,  0.18,  0.96)),
+        (0.24, ue_cam_dir(-0.56, -0.06,  0.83)), # High cocked-back overhead tip above & behind brow!
+        (0.28, ue_cam_dir( 0.36, -0.08,  0.93)), # Accelerating steep downward plunge — blade enters from top!
+        (0.33, ue_cam_dir( 0.86, -0.06,  0.51)), # Mid-Active full-blade vertical cleave across crosshair!
+        (0.39, ue_cam_dir( 0.64, -0.04, -0.77)), # Deep vertical follow-through down!
         (0.50, ue_cam_dir( 0.45,  0.16, -0.45)),
         (0.61, ue_cam_dir( 0.06,  0.34,  0.76)),
         (dur,  grd_up),
     ]
     r_edg_keys = [
         (0.00, grd_edg),
-        (0.24, ue_cam_dir( 0.91, -0.08,  0.40)), # Cutting edge aimed straight forward-down!
-        (0.34, ue_cam_dir( 0.58,  0.04, -0.81)), # Cutting edge slicing downward!
-        (0.39, ue_cam_dir(-0.69,  0.04, -0.72)),
+        (0.24, ue_cam_dir( 0.83, -0.04,  0.56)), # Cutting edge aimed straight forward-down!
+        (0.33, ue_cam_dir( 0.51,  0.02, -0.86)), # Cutting edge cleaving straight down!
+        (0.39, ue_cam_dir(-0.77,  0.02, -0.64)),
         (0.55, ue_cam_dir( 0.78,  0.12, -0.10)),
         (dur,  grd_edg),
     ]
-    # Keep elbow LOW and OUTWARD (<= -24 cm below camera) throughout entire overhead so upperarm_r NEVER enters the lens!
+    # Keep elbow wide-right and below lens throughout so upperarm_r sleeve stays cleanly out of center view!
     r_elbow_keys = [
         (0.00, ue_cam_pt(10.0, 45.0, -27.0)),
-        (0.24, ue_cam_pt(16.0, 38.0, -24.0)),
-        (0.34, ue_cam_pt(22.0, 34.0, -28.0)),
-        (0.39, ue_cam_pt(18.0, 34.0, -36.0)),
+        (0.24, ue_cam_pt(12.0, 44.0, -14.0)),
+        (0.33, ue_cam_pt(22.0, 38.0, -24.0)),
+        (0.39, ue_cam_pt(18.0, 36.0, -38.0)),
         (dur,  ue_cam_pt(10.0, 45.0, -27.0)),
     ]
 

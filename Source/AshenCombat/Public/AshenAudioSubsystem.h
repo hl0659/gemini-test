@@ -66,11 +66,15 @@ public:
 	/** Deterministic pitch helper using RandomSeed when > 0, else runtime FMath::FRandRange. */
 	static float ComputeSeededPitch(float PitchMin, float PitchMax, int32 RandomSeed);
 
+	/** Per-event minimum retrigger cooldown (seconds) preventing simultaneous multi-prop/cleave audio blowouts. */
+	static float GetEventMinCooldownSeconds(EAshenCombatSoundEvent Event);
+
 	const UAshenCombatAudioConfig* GetAudioConfig() const { return AudioConfig; }
 	USoundBase* ResolveSound(const UWeaponDataAsset* Weapon, EAshenCombatSoundEvent Event) const;
 
 private:
 	void LoadAndCacheConfig();
+	bool ShouldThrottleEvent(EAshenCombatSoundEvent Event);
 	USoundBase* CacheSoftSound(const TSoftObjectPtr<USoundBase>& SoundPtr, const TCHAR* ContextLabel);
 	const TSoftObjectPtr<USoundBase>* FindWeaponOverride(const UWeaponDataAsset* Weapon, EAshenCombatSoundEvent Event) const;
 
@@ -94,6 +98,8 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FSoftObjectPath, TObjectPtr<USoundBase>> CachedSoftSounds;
+
+	TMap<EAshenCombatSoundEvent, double> LastEventPlayTimeSec;
 
 	bool bConfigLoaded = false;
 	bool bSoundMixPushed = false;

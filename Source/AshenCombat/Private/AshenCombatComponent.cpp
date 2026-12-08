@@ -1022,6 +1022,19 @@ void UAshenCombatComponent::TriggerStagger(float DurationSeconds, bool bPostureB
 	}
 }
 
+bool UAshenCombatComponent::IsMetalArmorHit(FName HitBoneName) const
+{
+	if (bHasMetalHelm && !HitBoneName.IsNone())
+	{
+		const FString BoneStr = HitBoneName.ToString().ToLower();
+		if (BoneStr.Contains(TEXT("head")) || BoneStr.Contains(TEXT("neck")))
+		{
+			return true;
+		}
+	}
+	return bHasMetalArmor;
+}
+
 EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo)
 {
 	bLastHitAbsorbedByPoise = false;
@@ -1053,7 +1066,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		|| HitInfo.AttackVector == EAshenAttackVector::Push;
 
 	// 1. TIMED PARRY (Zero damage, stamina reward, shatters attacker into wide-open Riposte stagger!)
-	auto BuildImpactCue = [&](EAshenCombatSoundEvent SoundEv, const FVector& Loc, bool bParry, bool bBlocked, bool bGuardBrk, bool bPostureBrk, float Scale = 1.0f) -> FAshenImpactCue
+	auto BuildImpactCue = [&](EAshenCombatSoundEvent SoundEv, const FVector& Loc, bool bParry, bool bBlocked, bool bGuardBrk, bool bPostureBrk, float Scale = 1.0f, float DmgAmount = 20.f, bool bKill = false) -> FAshenImpactCue
 	{
 		FAshenImpactCue Cue;
 		Cue.SoundEvent = SoundEv;
@@ -1069,6 +1082,8 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		Cue.bIsPostureBreak = bPostureBrk;
 		Cue.bIsParry = bParry;
 		Cue.bIsBlocked = bBlocked;
+		Cue.bIsLethal = bKill;
+		Cue.DamageAmount = DmgAmount;
 		Cue.IntensityScale = Scale;
 		return Cue;
 	};
@@ -1279,19 +1294,23 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 		if (bIsGuardBreakMove)
 		{
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, true, false, 1.0f));
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, true, false, 1.0f, FinalDamage, bLethal));
 		}
 		else if (bJustBrokePosture)
 		{
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::PostureBreak, ImpactLoc, false, false, false, true, 1.05f));
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::PostureBreak, ImpactLoc, false, false, false, true, 1.05f, FinalDamage, bLethal));
 		}
-		else if (HitInfo.ArmorPierceRatio >= 1.1f || HitInfo.bIsHeavy)
+		else if (IsMetalArmorHit(HitInfo.HitBoneName))
 		{
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitArmor, ImpactLoc, false, false, false, false, 1.0f));
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitArmor, ImpactLoc, false, false, false, false, 0.98f, FinalDamage, bLethal));
+		}
+		else if (HitInfo.bIsHeavy || HitInfo.ArmorPierceRatio >= 1.1f || bLethal)
+		{
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitFleshHeavy, ImpactLoc, false, false, false, false, 1.04f, FinalDamage, bLethal));
 		}
 		else
 		{
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitFlesh, ImpactLoc, false, false, false, false, 0.95f));
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitFlesh, ImpactLoc, false, false, false, false, 0.96f, FinalDamage, bLethal));
 		}
 	}
 

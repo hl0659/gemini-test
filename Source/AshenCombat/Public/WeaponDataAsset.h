@@ -192,6 +192,53 @@ struct ASHENCOMBAT_API FAshen1PSwingPath
 };
 
 /**
+ * Reusable per-attack 1P combat camera feel profile ("special sauce") authored per combo node on any UWeaponDataAsset.
+ * Local-viewer-only additive motion in CalcCamera (windup anticipation -> active whip/lunge/FOV release -> hit-confirm kick).
+ * Strictly zeroed at Idle and for remote co-op / external cameras.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenComboCameraFeel
+{
+	GENERATED_BODY()
+
+	/** Windup pitch anticipation in degrees (e.g., +2.8 deg glance up on L3 Overhead). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupPitchDeg = 0.f;
+
+	/** Windup counter-roll anticipation in degrees (+ leans right, - leans left before whipping across). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupRollDeg = 0.f;
+
+	/** Subtle FOV pull during windup/charge (negative tightens focus before explosive release). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float WindupFOVDelta = 0.f;
+
+	/** Active swing pitch impulse in degrees (negative = crisp downward cleave punch). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActivePitchDeg = -0.6f;
+
+	/** Active swing roll impulse in degrees (whips camera subtly into slash direction). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveRollDeg = 0.f;
+
+	/** Brief additive FOV kick on Active release (positive = speed/weight snap). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveFOVImpulse = 0.8f;
+
+	/** Brief local-only forward camera body-commitment lunge (cm) during Active. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float ActiveLungeCm = 1.0f;
+
+	/** Clean melee hit-confirm downward pitch kick (degrees, negative = impact thump). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float HitConfirmPitchDeg = -1.6f;
+
+	/** Clean melee hit-confirm max roll rattle amplitude (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	float HitConfirmRollDeg = 1.2f;
+};
+
+/**
  * Single node in a weapon's Vermintide-style Branching Combo Graph.
  * NextLightNodeId / NextHeavyNodeId define order-independent transition edges by FName NodeId;
  * NAME_None intentionally resets back to the weapon's neutral Light/Heavy opener.
@@ -297,6 +344,10 @@ struct ASHENCOMBAT_API FAshenComboNode
 	/** Scale multiplier for the VT2-style blade swing trail ribbon during Active (0 = disabled, e.g. Push). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VFX")
 	float TrailWidthScale = 1.0f;
+
+	/** Per-node 1P combat camera anticipation, whip/roll, FOV kick, lunge, and hit-confirm feel (reusable across all weapons). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	FAshenComboCameraFeel CameraFeel;
 
 	/** Optional data-driven 1P camera-space swing recipe (T1 visuals + T2 unified server-safe hit sweep). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FirstPerson|SwingPath")

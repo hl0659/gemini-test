@@ -245,6 +245,16 @@ public:
 	/** Equips a weapon asset and preloads its audio/VFX caches in world subsystems (zero runtime LoadSynchronous hitches). */
 	void SetEquippedWeapon(UWeaponDataAsset* NewWeapon);
 
+	/** Target armor flags for honest impact audio routing (metal clang ONLY when hitting actual metal armor/helm, never flesh/gambeson). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	bool bHasMetalArmor = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	bool bHasMetalHelm = false;
+
+	/** Returns true if hitting HitBoneName on this combatant strikes metal armor rather than flesh/cloth. */
+	bool IsMetalArmorHit(FName HitBoneName) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
 
