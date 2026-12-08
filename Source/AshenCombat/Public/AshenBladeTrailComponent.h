@@ -75,4 +75,5 @@ private:
 	bool bEmitting = false;
 	bool bFirstPersonMode = false;
 	bool bHasSection = false;
+	int32 LastSectionVertexCount = 0;
 };

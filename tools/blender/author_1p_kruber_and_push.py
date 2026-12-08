@@ -325,8 +325,9 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
 
 def author_kruber_l3_overhead(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_relaxed) -> dict:
     """Author A_John_1P_Kruber_L3_Overhead (22 frames @ 30fps = 0.70s):
-       Starts & ends on exact GuardIdle pose; rises cleanly overhead and cleaves straight down
-       the center crosshair with high single-target readability and zero shoulder-cut exposure."""
+       Starts & ends on exact GuardIdle pose; keeps elbow/clavicle low and outside the lens so
+       upperarm_r sleeve NEVER blocks the camera, while the blade rises cleanly overhead and
+       cleaves straight down through the center crosshair (VT2 Kruber L3 headshot chop)."""
     n_frames = 22  # 0..21 -> 0.700 s (Windup 0.24s, Active 0.15s, Recovery 0.31s)
     fps = float(A.FPS)
     dur = (n_frames - 1) / fps
@@ -338,46 +339,47 @@ def author_kruber_l3_overhead(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_re
 
     r_pos_keys = [
         (0.00, grd_pos),
-        (0.11, ue_cam_pt(38.0, 22.0,   4.0)),   # Rising gather
-        (0.24, ue_cam_pt(35.0, 14.0,  18.0)),   # Windup apex — high crown overhead, elbow safely tucked!
-        (0.30, ue_cam_pt(50.0,  6.0,   5.0)),   # Active accelerating down center!
-        (0.34, ue_cam_pt(55.0,  2.0,  -8.0)),   # Crosshair strike!
-        (0.39, ue_cam_pt(46.0, -3.0, -27.0)),   # Deep vertical follow-through!
-        (0.47, ue_cam_pt(39.0,  8.0, -29.0)),   # Low rebound settle
-        (0.59, ue_cam_pt(41.0, 23.0, -21.0)),   # Smooth gather back to right guard
+        (0.11, ue_cam_pt(44.0, 24.0,  -4.0)),   # Clean rise keeping forearm out in front
+        (0.24, ue_cam_pt(45.0, 18.0,  +8.0)),   # Windup apex — high crown ready, shoulder stays low below lens!
+        (0.29, ue_cam_pt(52.0, 11.0,  +1.0)),   # Active accelerating down center-right!
+        (0.34, ue_cam_pt(55.0,  6.0, -11.0)),   # Mid-Active crosshair cleave — gleaming blade right across center!
+        (0.39, ue_cam_pt(46.0,  0.0, -27.0)),   # Deep vertical follow-through!
+        (0.48, ue_cam_pt(40.0, 12.0, -28.0)),   # Low rebound settle
+        (0.60, ue_cam_pt(41.5, 24.0, -20.0)),   # Smooth gather back to right guard
         (dur,  grd_pos),
     ]
     r_up_keys = [
         (0.00, grd_up),
-        (0.12, ue_cam_dir(-0.35, 0.18, 0.92)),
-        (0.24, ue_cam_dir(-0.54, -0.06, 0.84)),  # Cocked back overhead
-        (0.30, ue_cam_dir( 0.72, -0.04, 0.69)),  # Pitching hard forward
-        (0.34, ue_cam_dir( 0.99, -0.02, 0.12)),  # Dead-center horizontal cleave through head height!
-        (0.39, ue_cam_dir( 0.66, -0.05, -0.75)), # Vertical follow-through down!
-        (0.50, ue_cam_dir( 0.45,  0.15, -0.45)),
-        (0.61, ue_cam_dir( 0.08,  0.34,  0.75)),
+        (0.12, ue_cam_dir(-0.28,  0.14,  0.95)),
+        (0.24, ue_cam_dir(-0.38, -0.14,  0.91)), # High overhead cock-back (tip clearly above brow)
+        (0.29, ue_cam_dir( 0.42, -0.18,  0.89)), # Starting steep downward slice — full blade visible!
+        (0.34, ue_cam_dir( 0.80, -0.16,  0.58)), # Mid-Active cleave through upper crosshair (never foreshortened!)
+        (0.39, ue_cam_dir( 0.72, -0.08, -0.69)), # Vertical follow-through down!
+        (0.50, ue_cam_dir( 0.45,  0.16, -0.45)),
+        (0.61, ue_cam_dir( 0.06,  0.34,  0.76)),
         (dur,  grd_up),
     ]
     r_edg_keys = [
         (0.00, grd_edg),
-        (0.24, ue_cam_dir( 0.84, -0.04,  0.54)), # Cutting edge aimed forward-down!
-        (0.34, ue_cam_dir( 0.12,  0.02, -0.99)), # Cutting edge straight down!
-        (0.39, ue_cam_dir(-0.75,  0.04, -0.66)),
+        (0.24, ue_cam_dir( 0.91, -0.08,  0.40)), # Cutting edge aimed straight forward-down!
+        (0.34, ue_cam_dir( 0.58,  0.04, -0.81)), # Cutting edge slicing downward!
+        (0.39, ue_cam_dir(-0.69,  0.04, -0.72)),
         (0.55, ue_cam_dir( 0.78,  0.12, -0.10)),
         (dur,  grd_edg),
     ]
+    # Keep elbow LOW and OUTWARD (<= -24 cm below camera) throughout entire overhead so upperarm_r NEVER enters the lens!
     r_elbow_keys = [
         (0.00, ue_cam_pt(10.0, 45.0, -27.0)),
-        (0.24, ue_cam_pt(16.0, 26.0,  -4.0)),
-        (0.34, ue_cam_pt(28.0, 22.0, -16.0)),
-        (0.39, ue_cam_pt(22.0, 24.0, -34.0)),
+        (0.24, ue_cam_pt(16.0, 38.0, -24.0)),
+        (0.34, ue_cam_pt(22.0, 34.0, -28.0)),
+        (0.39, ue_cam_pt(18.0, 34.0, -36.0)),
         (dur,  ue_cam_pt(10.0, 45.0, -27.0)),
     ]
 
     l_tucked = ue_cam_pt(18.0, -30.0, -48.0)
     l_elbow = ue_cam_pt(6.0, -44.0, -52.0)
-    spine_pitch_keys = [(0.00, 0.0), (0.24, 5.5), (0.39, -7.0), (0.55, -2.0), (dur, 0.0)]
-    spine_yaw_keys   = [(0.00, 0.0), (0.24, -4.0), (0.39, 3.0), (dur, 0.0)]
+    # Zero spine pitch & zero clavicle lift so Split-Rig torso/shoulder sleeve never pitches into bottom of 1P view!
+    spine_yaw_keys = [(0.00, 0.0), (0.24, -3.0), (0.39, 2.5), (dur, 0.0)]
 
     act = bpy.data.actions.new(name="A_John_1P_Kruber_L3_Overhead")
     arm.animation_data_create()
@@ -397,15 +399,14 @@ def author_kruber_l3_overhead(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_re
         r_up  = A.hermite_vec(r_up_keys, t).normalized()
         r_edg = A.hermite_vec(r_edg_keys, t).normalized()
         r_elb = A.hermite_vec(r_elbow_keys, t)
-        sp_p = A.hermite_scalar(spine_pitch_keys, t)
         sp_y = A.hermite_scalar(spine_yaw_keys, t)
 
         solve_arms_frame(
             arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_relaxed,
-            spine_yaw_deg=sp_y, spine_pitch_deg=sp_p, spine_roll_deg=0.0,
+            spine_yaw_deg=sp_y, spine_pitch_deg=0.0, spine_roll_deg=0.0,
             sword_grip_w=r_pos, blade_up_w=r_up, blade_edge_w=r_edg, r_elbow_pole_w=r_elb,
             l_hand_w=l_tucked, l_finger_up_w=ue_cam_dir(0.3, 0.5, 0.8), l_palm_face_w=ue_cam_dir(0.2, 0.9, 0.0), l_elbow_pole_w=l_elbow,
-            clavicle_r_lift_deg=max(0.0, (r_pos.z - SPLIT_CAM_POS.z + 0.10) * 30.0),
+            clavicle_r_lift_deg=0.0,
         )
         A.key_all_bones(arm, i, prev_q)
 

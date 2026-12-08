@@ -326,43 +326,55 @@ def _build_blade_trail_material():
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property("two_sided", True)
 
-    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -480, -80)
-    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -760, 140)
-    mask_v = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -560, 140)
+    def _wire(src, src_pin: str, dst, dst_pin: str, label: str):
+        if not mel.connect_material_expressions(src, src_pin, dst, dst_pin):
+            raise RuntimeError(f"M_Ashen_BladeTrail failed wiring {label}: ({src.get_class().get_name()}.{src_pin!r} -> {dst.get_class().get_name()}.{dst_pin!r})")
+
+    def _wire_prop(src, src_pin: str, prop, label: str):
+        if not mel.connect_material_property(src, src_pin, prop):
+            raise RuntimeError(f"M_Ashen_BladeTrail failed wiring property {label}: ({src.get_class().get_name()}.{src_pin!r} -> {prop})")
+
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -520, -80)
+    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -780, 140)
+    mask_v = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -580, 140)
     mask_v.set_editor_property("r", False)
     mask_v.set_editor_property("g", True)
     mask_v.set_editor_property("b", False)
     mask_v.set_editor_property("a", False)
 
-    # Edge feather: 1 - abs(V*2 - 1) -> crisp bright steel core near V=0.75..0.95, soft feather at tip & hilt edges
-    # Use pow(V, 1.35) * (1 - pow(V, 10)) so cutting edge near tip shines cleanly without hard border!
+    # Smooth feather: pow(V, 0.70) * (1 - pow(V, 18)) -> visible metallic air-wake across blade, bright outer edge, soft feathered tips
     pow_core = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -360, 110)
-    pow_core.set_editor_property("const_exponent", 1.35)
+    pow_core.set_editor_property("const_exponent", 0.70)
     pow_tip = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -360, 230)
-    pow_tip.set_editor_property("const_exponent", 12.0)
+    pow_tip.set_editor_property("const_exponent", 18.0)
     one_minus_tip = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -190, 230)
     mul_v = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, 160)
     mul_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 140, 100)
 
-    # Subtle emissive boost (1.35x) so steel air-streak reads cleanly in both bright test room and dark dungeon
+    # Subtle emissive boost (1.45x) so steel air-streak reads cleanly in both bright test room and dark dungeon
     mul_emissive = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 100, -100)
-    mul_emissive.set_editor_property("const_b", 1.35)
+    mul_emissive.set_editor_property("const_b", 1.45)
 
-    mel.connect_material_expressions(uv, "", mask_v, "")
-    mel.connect_material_expressions(mask_v, "", pow_core, "Base")
-    mel.connect_material_expressions(mask_v, "", pow_tip, "Base")
-    mel.connect_material_expressions(pow_tip, "", one_minus_tip, "")
-    mel.connect_material_expressions(pow_core, "", mul_v, "A")
-    mel.connect_material_expressions(one_minus_tip, "", mul_v, "B")
-    mel.connect_material_expressions(vc, "A", mul_alpha, "A")
-    mel.connect_material_expressions(mul_v, "", mul_alpha, "B")
-    mel.connect_material_expressions(vc, "RGB", mul_emissive, "A")
+    _wire(uv, "", mask_v, "", "UV->MaskV")
+    _wire(mask_v, "", pow_core, "Base", "MaskV->PowCore")
+    _wire(mask_v, "", pow_tip, "Base", "MaskV->PowTip")
+    _wire(pow_tip, "", one_minus_tip, "", "PowTip->1Minus")
+    _wire(pow_core, "", mul_v, "A", "PowCore->MulV.A")
+    _wire(one_minus_tip, "", mul_v, "B", "1Minus->MulV.B")
 
-    mel.connect_material_property(mul_emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    mel.connect_material_property(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY)
+    # MaterialExpressionVertexColor outputs: "" = RGB (index 0), "A" or "Alpha" = Alpha (try both, fail closed!)
+    if not mel.connect_material_expressions(vc, "A", mul_alpha, "A"):
+        if not mel.connect_material_expressions(vc, "Alpha", mul_alpha, "A"):
+            raise RuntimeError("M_Ashen_BladeTrail failed wiring VertexColor Alpha -> MulAlpha.A")
+    _wire(mul_v, "", mul_alpha, "B", "MulV->MulAlpha.B")
+    _wire(vc, "", mul_emissive, "A", "VC.RGB->MulEmissive.A")
+
+    _wire_prop(mul_emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR, "EmissiveColor")
+    _wire_prop(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY, "Opacity")
 
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat, only_if_is_dirty=False)
+    print("[TRAIL_MAT_OK] M_Ashen_BladeTrail all shader pins verified & compiled!")
     return mat
 
 

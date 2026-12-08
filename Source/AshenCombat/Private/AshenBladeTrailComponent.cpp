@@ -20,6 +20,7 @@ UAshenBladeTrailComponent::UAshenBladeTrailComponent(const FObjectInitializer& O
 	SetCastShadow(false);
 	bReceivesDecals = false;
 	SetGenerateOverlapEvents(false);
+	SetBoundsScale(4.0f);
 	SetVisibility(false);
 }
 
@@ -96,6 +97,7 @@ void UAshenBladeTrailComponent::ClearTrailImmediate()
 	{
 		ClearAllMeshSections();
 		bHasSection = false;
+		LastSectionVertexCount = 0;
 	}
 	SetVisibility(false);
 	SetComponentTickEnabled(false);
@@ -188,6 +190,7 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		{
 			ClearAllMeshSections();
 			bHasSection = false;
+			LastSectionVertexCount = 0;
 		}
 		return;
 	}
@@ -215,10 +218,14 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	Colors.Reserve(TotalRows * 2);
 	Triangles.Reserve((TotalRows - 1) * 6);
 
-	// Grounded VT2 steel-air palette: subtle crisp cool silver-white for Lights, slightly warmer/denser steel arc for Heavies
-	const FLinearColor BaseTint = bHeavyStyle
-		? FLinearColor(0.92f, 0.90f, 0.86f, 0.52f)
-		: FLinearColor(0.84f, 0.89f, 0.96f, 0.36f);
+	// Grounded VT2 steel-air wind-slash palette:
+	// Subtle dark-slate air-wake along the inner blade (reads on bright studio walls/sky) + bright crisp steel edge at the tip (reads in dark dungeons)!
+	const FLinearColor TipColor = bHeavyStyle
+		? FLinearColor(1.00f, 0.96f, 0.88f, 0.88f)
+		: FLinearColor(0.90f, 0.95f, 1.00f, 0.68f);
+	const FLinearColor InnerColor = bHeavyStyle
+		? FLinearColor(0.20f, 0.24f, 0.30f, 0.55f)
+		: FLinearColor(0.24f, 0.30f, 0.38f, 0.40f);
 
 	int32 RowIdx = 0;
 	for (int32 i = 0; i < NumRaw - 1; ++i)
@@ -238,10 +245,8 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 
 			const float AgeFrac = FMath::Clamp(static_cast<float>(NowSec - SampleTime) / FMath::Max(0.01f, TrailLifetimeSeconds), 0.f, 1.f);
 			const float ArcFrac = static_cast<float>(RowIdx) / static_cast<float>(FMath::Max(1, TotalRows - 1));
-			// Smooth quadratic tail fade + crisp leading-edge taper so head doesn't show a blunt quad edge
-			const float LifeFade = FMath::Pow(1.0f - AgeFrac, 1.65f);
-			const float HeadTaper = FMath::SmoothStep(1.0f, 0.92f, ArcFrac);
-			const float Alpha = BaseTint.A * LifeFade * (0.25f + 0.75f * ArcFrac) * FMath::Lerp(0.85f, 1.0f, HeadTaper);
+			const float LifeFade = FMath::Pow(1.0f - AgeFrac, 1.45f);
+			const float Envelope = LifeFade * (0.30f + 0.70f * ArcFrac);
 
 			const FVector HiltL = InvCompXf.TransformPosition(HiltW);
 			const FVector TipL  = InvCompXf.TransformPosition(TipW);
@@ -255,9 +260,8 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 			UV0.Add(FVector2D(ArcFrac, 0.0f));
 			UV0.Add(FVector2D(ArcFrac, 1.0f));
 
-			// Inner blade edge fades softer (0.18x), outer cutting-tip edge stays crisp (1.0x)
-			Colors.Add(FLinearColor(BaseTint.R, BaseTint.G, BaseTint.B, Alpha * 0.18f));
-			Colors.Add(FLinearColor(BaseTint.R, BaseTint.G, BaseTint.B, Alpha));
+			Colors.Add(FLinearColor(InnerColor.R, InnerColor.G, InnerColor.B, InnerColor.A * Envelope));
+			Colors.Add(FLinearColor(TipColor.R, TipColor.G, TipColor.B, TipColor.A * Envelope));
 
 			if (RowIdx > 0)
 			{
@@ -275,7 +279,7 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 		}
 	}
 
-	if (!bHasSection)
+	if (!bHasSection || Vertices.Num() != LastSectionVertexCount)
 	{
 		CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV0, Colors, Tangents, false);
 		if (TrailMaterial)
@@ -283,6 +287,7 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 			SetMaterial(0, TrailMaterial);
 		}
 		bHasSection = true;
+		LastSectionVertexCount = Vertices.Num();
 	}
 	else
 	{
