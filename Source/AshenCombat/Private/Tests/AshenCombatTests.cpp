@@ -4339,4 +4339,189 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoreLiveDismembermentWeaponDropAndLootTest,
+	"AshenCombat.Gore.LiveDismembermentWeaponDropAndLoot",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Parameters)
+{
+	// 1. Validate DA_Gore_Goblin_Floor1 DataAsset & VP_Ashen_Goblin_Floor1 linkage
+	UAshenGoreProfile* GoreProfile = LoadObject<UAshenGoreProfile>(nullptr, UAshenGoreProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("DA_Gore_Goblin_Floor1 loaded"), GoreProfile);
+	UAshenEnemyVisualProfile* GoblinVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("VP_Ashen_Goblin_Floor1 loaded"), GoblinVP);
+	if (!GoreProfile || !GoblinVP)
+	{
+		return false;
+	}
+	FString GoreErr;
+	TestTrue(FString::Printf(TEXT("DA_Gore_Goblin_Floor1 Validate() passed (%s)"), *GoreErr), GoreProfile->Validate(GoreErr));
+	TestEqual(TEXT("DA_Gore_Goblin_Floor1 defines all 9 severable zones"), GoreProfile->Zones.Num(), 9);
+	TestEqual(TEXT("VP_Ashen_Goblin_Floor1 links DA_Gore_Goblin_Floor1"), GoblinVP->GoreProfile.LoadSynchronous(), GoreProfile);
+
+	// 2. Explicit hit bone ALWAYS wins over AttackVector == Overhead fallback
+	bool bUsedFallback = false;
+	const int32 ArmZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), /*bIsOverheadAttack=*/true, bUsedFallback);
+	TestTrue(TEXT("Explicit upperarm_r hit on Overhead resolves to UpperArmR"), ArmZoneIdx != INDEX_NONE && GoreProfile->Zones[ArmZoneIdx].ZoneId == FName(TEXT("UpperArmR")));
+	TestFalse(TEXT("Explicit hit bone never uses Overhead fallback"), bUsedFallback);
+
+	const int32 HeadFallbackIdx = GoreProfile->FindZoneIndexForHitBone(NAME_None, /*bIsOverheadAttack=*/true, bUsedFallback);
+	TestTrue(TEXT("NAME_None on Overhead falls back to Head"), HeadFallbackIdx != INDEX_NONE && GoreProfile->Zones[HeadFallbackIdx].ZoneId == FName(TEXT("Head")));
+	TestTrue(TEXT("NAME_None fallback reports bUsedFallback=true"), bUsedFallback);
+
+	const int32 ThighZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("thigh_l")), false, bUsedFallback);
+	TestTrue(TEXT("Explicit thigh_l resolves to ThighL"), ThighZoneIdx != INDEX_NONE && GoreProfile->Zones[ThighZoneIdx].ZoneId == FName(TEXT("ThighL")));
+
+	// 3. Deterministic sever trigger gating (STR gate on live hits, non-zero lethal/heavy/riposte rolls)
+	TestFalse(TEXT("Low-STR non-lethal hit without guard-break cannot live-sever"),
+		GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever - 2.f, 42));
+	bool bSawHeavyLiveSever = false;
+	for (int32 Seed = 1; Seed <= 40; ++Seed)
+	{
+		if (GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever + 4.f, Seed))
+		{
+			bSawHeavyLiveSever = true;
+			break;
+		}
+	}
+	TestTrue(TEXT("High-STR heavy live hit triggers sever deterministically across seeds"), bSawHeavyLiveSever);
+
+	// 4. Live world test: right-arm disarm + physical cleaver drop, leg downed bleed-out, head decapitation,
+	//    [X] weapon pickup, [C] currency quick-loot, Skyrim Take / Take All, and RespawnForNewDuel cleanup
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Create test world for Gore/Loot"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Goblin = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(140.f, 0.f, 80.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Goblin)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Goblin->ApplyEnemyRole(EAshenEnemyRole::Goblin, 0, false);
+	TestEqual(TEXT("Goblin loaded ActiveGoreProfile"), Goblin->GetGoreProfile(), static_cast<const UAshenGoreProfile*>(GoreProfile));
+
+	UAshenLootComponent* LootComp = Goblin->GetLootComponent();
+	TestNotNull(TEXT("Goblin has UAshenLootComponent"), LootComp);
+	if (LootComp)
+	{
+		TestTrue(TEXT("Goblin corpse loot populated on spawn"), LootComp->HasAnyLoot());
+		TestTrue(TEXT("Goblin corpse loot includes quick-loot currencies"), LootComp->HasQuickLootCurrencies());
+		for (const FAshenLootItem& Item : LootComp->GetLootItems())
+		{
+			TestFalse(TEXT("Corpse loot NEVER duplicates automatic Ash Shards"),
+				Item.DisplayName.ToString().Contains(TEXT("Ash Shard")));
+		}
+	}
+
+	int32 DefeatedBroadcasts = 0;
+	Goblin->OnEnemyDefeated.AddLambda([&DefeatedBroadcasts](AAshenEnemyCharacter*) { ++DefeatedBroadcasts; });
+
+	// 4a. Live Right Arm sever -> physically drops Goblin Cleaver, hides upperarm_r, attaches stump, spawns gib, disarms & bleeds
+	const float HpBeforeArm = Goblin->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("TrySeverZone(UpperArmR) succeeds"), Goblin->TrySeverZone(ArmZoneIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 101));
+	TestFalse(TEXT("Goblin survives live Right Arm sever"), Goblin->IsDefeated());
+	TestTrue(TEXT("Goblin marked WeaponArmSevered"), Goblin->IsWeaponArmSevered());
+	TestTrue(TEXT("Goblin CombatComponent disarmed"), Goblin->GetCombatComponent()->IsDisarmed());
+	TestFalse(TEXT("Disarmed Goblin refuses melee attack requests"), Goblin->GetCombatComponent()->CanAcceptAttackVector(EAshenAttackVector::SlashRight));
+	TestTrue(TEXT("Goblin physically dropped in-hand weapon"), Goblin->HasDroppedWeapon());
+	TestFalse(TEXT("Goblin held WeaponMeshComp hidden after drop"), Goblin->GetWeaponMeshComp()->IsVisible());
+	TestEqual(TEXT("Goblin has 1 bloody stump cap attached"), Goblin->GetAttachedStumpCount(), 1);
+	TestTrue(TEXT("Goblin hid upperarm_r bone"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestNotNull(TEXT("Right arm sever spawned articulated gib actor"), Goblin->GetLastSpawnedGibActor());
+	TestTrue(TEXT("Right arm sever added bleed DPS"), Goblin->GetActiveBleedDps() > 0.f);
+
+	AAshenDroppedWeaponPickup* DroppedCleaver = Goblin->GetLastDroppedWeaponPickup();
+	TestNotNull(TEXT("Physical AAshenDroppedWeaponPickup spawned"), DroppedCleaver);
+	if (DroppedCleaver)
+	{
+		TestEqual(TEXT("Dropped weapon ID is GoblinCleaver"), DroppedCleaver->GetWeaponId(), FName(TEXT("GoblinCleaver")));
+		TestNotNull(TEXT("Dropped cleaver mesh valid"), DroppedCleaver->GetPickupMeshComp()->GetStaticMesh().Get());
+	}
+
+	// Tick 0.5s to confirm authoritative bleed-out ticks down HP
+	for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	TestTrue(TEXT("Bleed-out reduced Goblin HP while alive"), Goblin->GetAttributeSet()->GetHealth() < HpBeforeArm);
+
+	// 4b. Live Leg sever -> downed ragdoll bleed-out that NEVER recovers to standing
+	TestTrue(TEXT("TrySeverZone(ThighL) succeeds"), Goblin->TrySeverZone(ThighZoneIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 102));
+	TestTrue(TEXT("Leg sever marks Goblin downed"), Goblin->IsLegSeveredDowned());
+	TestTrue(TEXT("Leg sever puts Goblin into knockdown ragdoll"), Goblin->IsKnockedDown());
+	TestEqual(TEXT("Goblin now has 2 bloody stump caps"), Goblin->GetAttachedStumpCount(), 2);
+
+	// Keep HP above zero during knockdown recovery test so we verify recovery stays blocked
+	Goblin->GetAttributeSet()->SetHealth(40.f);
+	for (int32 t = 0; t < 50; ++t)
+	{
+		Goblin->GetAttributeSet()->SetHealth(40.f);
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(TEXT("Leg-severed Goblin NEVER recovers from downed ragdoll after 2.5s"), Goblin->IsKnockedDown());
+
+	// 4c. Head sever -> instant kill, OnEnemyDefeated fires strictly once, severed bones stay hidden, mesh blocks Visibility for loot traces
+	TestTrue(TEXT("TrySeverZone(Head) succeeds"), Goblin->TrySeverZone(HeadFallbackIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 103));
+	TestTrue(TEXT("Head sever instantly defeats Goblin"), Goblin->IsDefeated());
+	TestEqual(TEXT("OnEnemyDefeated fires strictly once"), DefeatedBroadcasts, 1);
+	TestTrue(TEXT("UpperArmR stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestTrue(TEXT("Head stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("head"))));
+	TestEqual(TEXT("Dead ragdoll mesh blocks ECC_Visibility for [X]/[C] loot traces"),
+		Goblin->GetMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Block);
+
+	// 4d. Player [X] physical weapon pickup
+	UAshenInventoryComponent* Inv = Knight->GetInventoryComponent();
+	TestNotNull(TEXT("Player has UAshenInventoryComponent"), Inv);
+	if (DroppedCleaver && Inv)
+	{
+		DroppedCleaver->SetActorLocation(Knight->GetActorLocation() + FVector(100.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Knight->ServerTryPickupDroppedWeapon(DroppedCleaver);
+		TestEqual(TEXT("Player picked up dropped Goblin Cleaver into inventory"), Inv->GetTotalItemCount(), 1);
+	}
+
+	// 4e. [C] Quick-Loot currencies ONLY (leaves non-currency trophies/scraps on corpse!)
+	if (LootComp && Inv)
+	{
+		const int32 TotalBefore = LootComp->GetLootItems().Num();
+		Knight->ServerQuickLootCorpseCurrencies(Goblin);
+		TestTrue(TEXT("[C] Quick-loot collected Coins/Cores/Crystals"), (Inv->GetCoins() + Inv->GetMonsterCores() + Inv->GetCrystals()) > 0);
+		TestFalse(TEXT("Corpse has no remaining quick-loot currencies after [C]"), LootComp->HasQuickLootCurrencies());
+		TestTrue(TEXT("Non-currency trophies/materials remain on corpse after [C]"), LootComp->HasAnyLoot() && LootComp->GetLootItems().Num() < TotalBefore);
+
+		// 4f. Skyrim Loot Menu [X] -> single click Take + [R] Take All -> [EMPTY] + atomic duplicate-take guard
+		TestTrue(TEXT("OpenCorpseLootMenu succeeds on defeated Goblin"), Knight->OpenCorpseLootMenu(Goblin));
+		TestTrue(TEXT("Loot menu reports open"), Knight->IsLootMenuOpen());
+		const int32 RemainingBeforeSingle = LootComp->GetLootItems().Num();
+		Knight->ServerTakeCorpseLootItem(Goblin, 0);
+		TestEqual(TEXT("Clicking row 0 atomically takes 1 item"), LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
+		Knight->ServerTakeAllCorpseLoot(Goblin);
+		TestFalse(TEXT("[R] Take All empties corpse ([EMPTY])"), LootComp->HasAnyLoot());
+		FAshenLootItem DupOut;
+		TestFalse(TEXT("Atomic co-op take on empty corpse returns false"), LootComp->TakeItemByIndex(0, DupOut));
+		Knight->CloseCorpseLootMenu();
+		TestFalse(TEXT("CloseCorpseLootMenu closes menu cleanly"), Knight->IsLootMenuOpen());
+	}
+
+	// 4g. RespawnForNewDuel cleanly restores limbs, removes stumps, clears disarm, and repopulates loot
+	Goblin->RespawnForNewDuel();
+	TestFalse(TEXT("Respawned Goblin is alive"), Goblin->IsDefeated());
+	TestEqual(TEXT("Respawned Goblin cleared SeveredZoneMask"), static_cast<int32>(Goblin->GetSeveredZoneMask()), 0);
+	TestEqual(TEXT("Respawned Goblin removed all stump components"), Goblin->GetAttachedStumpCount(), 0);
+	TestFalse(TEXT("Respawned Goblin unhid upperarm_r"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestFalse(TEXT("Respawned Goblin cleared disarmed flag"), Goblin->GetCombatComponent()->IsDisarmed());
+	TestFalse(TEXT("Respawned Goblin cleared WeaponDropped flag"), Goblin->HasDroppedWeapon());
+	TestTrue(TEXT("Respawned Goblin repopulated corpse loot"), LootComp && LootComp->HasAnyLoot());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

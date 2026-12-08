@@ -4078,12 +4078,12 @@ namespace AshenPIETestInternal
 			UAshenAnimInstance* ArmsAnim = ArmsM ? Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()) : nullptr;
 			UAshenAnimInstance* BodyAnim = Char->GetMesh() ? Cast<UAshenAnimInstance>(Char->GetMesh()->GetAnimInstance()) : nullptr;
 
-			auto SnapShot = [&](const TCHAR* FileName)
+			auto SnapShot = [&](const TCHAR* FileName, bool bShowUI = false)
 			{
 				const FString FullPath = FPaths::Combine(ShotDir, FileName);
 				ExpectedShots.Add(FullPath);
 				PendingShotPath = FullPath;
-				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false);
 				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
 				{
 					if (GVC->Viewport)
@@ -4491,6 +4491,77 @@ namespace AshenPIETestInternal
 				}
 				++StepTicks;
 				return false;
+			}
+			if (Step == 9)
+			{
+				// 10: Real DX12 PIE live dismemberment (UpperArmR + Head sever), physical dropped cleaver, arterial blood pool,
+				//     and Skyrim-style Slate corpse loot menu open on screen!
+				UWorld* LiveWorld = Char->GetWorld();
+				if (StepTicks == 0)
+				{
+					AAshenEnemyCharacter* LiveGoblin = nullptr;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+						{
+							LiveGoblin = *It;
+							break;
+						}
+					}
+					if (!LiveGoblin || !LiveGoblin->GetGoreProfile())
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Goblin or GoreProfile for Step 9 dismemberment capture"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					bool bFb = false;
+					const int32 ArmIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+					const int32 HeadIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("head")), false, bFb);
+					const FVector Dir = (LiveGoblin->GetActorLocation() - Char->GetActorLocation()).GetSafeNormal2D();
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin UpperArmR sever succeeded"),
+						LiveGoblin->TrySeverZone(ArmIdx, LiveGoblin->GetActorLocation(), Dir, 701));
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin dropped physical cleaver"),
+						LiveGoblin->HasDroppedWeapon() && LiveGoblin->GetLastDroppedWeaponPickup() != nullptr);
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin Head sever succeeded"),
+						LiveGoblin->TrySeverZone(HeadIdx, LiveGoblin->GetActorLocation(), Dir, 702));
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin entered defeated state with 2 stumps"),
+						LiveGoblin->IsDefeated() && LiveGoblin->GetAttachedStumpCount() == 2);
+				}
+				if (StepTicks == 24)
+				{
+					AAshenEnemyCharacter* DeadGoblin = nullptr;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin && It->IsDefeated())
+						{
+							DeadGoblin = *It;
+							break;
+						}
+					}
+					if (DeadGoblin)
+					{
+						const FVector Pelvis = (DeadGoblin->GetMesh() && DeadGoblin->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+							? DeadGoblin->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+							: DeadGoblin->GetActorLocation();
+						// Step close (~165 cm) so corpse, stumps, fallen gibs, dropped cleaver, and Skyrim loot menu frame cleanly!
+						const FVector ViewLoc(Pelvis.X - 165.f, Pelvis.Y - 40.f, 96.f);
+						Char->SetActorLocation(ViewLoc, false, nullptr, ETeleportType::TeleportPhysics);
+						const FVector LookDir = (Pelvis - (ViewLoc + FVector(0.f, 0.f, 68.f))).GetSafeNormal();
+						PC->SetControlRotation(LookDir.Rotation());
+						Test->TestTrue(TEXT("Live DX12 PIE opened Skyrim corpse loot menu"), Char->OpenCorpseLootMenu(DeadGoblin));
+					}
+				}
+				if (StepTicks == 28)
+				{
+					SnapShot(TEXT("10_TestRoom_GoblinDismemberAndLoot.png"), /*bShowUI=*/true);
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Char->IsLootMenuOpen())
+			{
+				Char->CloseCorpseLootMenu();
 			}
 
 			// Verify all 6 screenshots were written to disk (fail-closed)
