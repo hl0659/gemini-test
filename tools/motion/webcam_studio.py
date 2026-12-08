@@ -141,6 +141,42 @@ class VoiceListener:
                 pass
 
 
+MOVE_TAGS = [
+    "L1_Slash",
+    "L2_Return",
+    "L3_Finisher",
+    "H1_Heavy",
+    "Block",
+    "Push",
+    "PushAttack",
+    "Kick",
+    "GuardIdle",
+    "Enemy_3P_Attack",
+    "Enemy_3P_Idle",
+    "Other",
+]
+
+
+class CancelledTakeError(Exception):
+    """Raised when the user cancels/trashes a take mid-solve."""
+
+
+def append_kept_index(meta: dict):
+    """Append saved take metadata into kept/takes_index.json so agents & Hayden have a clean catalog."""
+    KEPT_ROOT.mkdir(parents=True, exist_ok=True)
+    idx_path = KEPT_ROOT / "takes_index.json"
+    entries = []
+    if idx_path.exists():
+        try:
+            entries = json.loads(idx_path.read_text(encoding="utf-8"))
+            if not isinstance(entries, list):
+                entries = []
+        except Exception:
+            entries = []
+    entries.append(meta)
+    idx_path.write_text(json.dumps(entries, indent=2), encoding="utf-8")
+
+
 class GemXRunner:
     """In-process GPU GEM-X runner (CUDA YOLOX + CUDA ViTPose/Motion + warm SOMA FK adapter)."""
 
@@ -177,18 +213,25 @@ class GemXRunner:
         take_name: str,
         arms1p_offset: str,
         status_cb=None,
+        cancel_event: threading.Event | None = None,
     ) -> dict:
         from gem.inference.body_video import run_body_video
         from gem.inference.postprocess import postprocess_motion_result
         from gem.inference.serialization import save_predictions
 
+        def _check_cancel():
+            if cancel_event is not None and cancel_event.is_set():
+                raise CancelledTakeError("Cancelled by user")
+
         def _say(msg: str):
+            _check_cancel()
             print(f"[STUDIO] {msg}", flush=True)
             if status_cb:
                 status_cb(msg)
 
         t_all = time.time()
         self._ensure_ready()
+        _check_cancel()
 
         # 1. Run GPU GEM-X + SOMA contact/CCD IK postprocess
         t0 = time.time()
@@ -205,6 +248,7 @@ class GemXRunner:
             soma_assets=SOMA_ASSETS,
             device="cuda",
         )
+        _check_cancel()
         pt_path = take_dir / f"{take_name}_gemx.pt"
         save_predictions(result, pt_path)
         t_gemx = time.time() - t0
@@ -214,13 +258,15 @@ class GemXRunner:
         _say("2/4 Exporting SOMA .npz + webcam skeleton overlay...")
         npz_path = take_dir / f"{take_name}_soma.npz"
         self._export_soma_npz(result, npz_path)
+        _check_cancel()
 
         # 3. Render fast 2D skeleton overlay on webcam video (~1-2s)
         overlay_mp4 = take_dir / "preview_overlay.mp4"
         self._render_fast_overlay(result, video_path, overlay_mp4)
+        _check_cancel()
         t_overlay = time.time() - t0
 
-        # 4. Retarget to John + render Split-Rig 1P + 3/4 preview MP4s in Blender
+        # 4. Retarget to John + render Split-Rig 1P + 3/4 preview MP4s in Blender (cancellable!)
         t0 = time.time()
         _say("3/4 Blender retarget -> John + rendering 1P & 3P views...")
         cmd = [
@@ -237,9 +283,20 @@ class GemXRunner:
             "--res-y", "384",
             "--arms1p-offset", arms1p_offset,
         ]
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        while proc.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                raise CancelledTakeError("Cancelled during Blender render")
+            time.sleep(0.15)
+        out_txt = proc.stdout.read() if proc.stdout else ""
         if proc.returncode != 0:
-            raise RuntimeError(f"Blender retarget failed ({proc.returncode}):\n{proc.stdout[-1200:]}")
+            raise RuntimeError(f"Blender retarget failed ({proc.returncode}):\n{out_txt[-1200:]}")
+        _check_cancel()
         t_blender = time.time() - t0
 
         ret_json = json.loads((take_dir / "retarget_result.json").read_text(encoding="utf-8"))
@@ -480,6 +537,16 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     framed_1p = True  # Toggle between Split-Rig framed offset vs Raw eyes (0,0,0)
     take_counter = 0
     kept_banner_until = 0.0
+    kept_banner_text = ""
+    active_cancel: threading.Event | None = None
+    active_take_dir: Path | None = None
+    move_tag_var = None  # initialized once Tk root exists
+    note_var = None
+
+    def _safe_tag_slug() -> str:
+        raw = move_tag_var.get().strip() if move_tag_var is not None else "Take"
+        clean = "".join(c if (c.isalnum() or c in "_-") else "_" for c in raw).strip("_")
+        return clean or "Take"
 
     def _start_countdown():
         nonlocal state, countdown_end, last_countdown_int, proc_error
@@ -491,7 +558,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         last_countdown_int = -1
 
     def _stop_and_process():
-        nonlocal state, take_counter, proc_status, proc_result, proc_error
+        nonlocal state, take_counter, proc_status, proc_result, proc_error, active_cancel, active_take_dir
         if state != "RECORDING":
             return
         frames_copy = list(rec_frames)
@@ -509,6 +576,9 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         take_dir.mkdir(parents=True, exist_ok=True)
         vid_path = take_dir / f"{take_name}_webcam.mp4"
         play_beeps([(880, 90), (550, 130)])
+        cancel_ev = threading.Event()
+        active_cancel = cancel_ev
+        active_take_dir = take_dir
         state = "PROCESSING"
         proc_status = "Saving webcam take..."
         proc_result = None
@@ -516,14 +586,18 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         offset_str = args.arms1p_offset if framed_1p else "0.0,0.0,0.0"
 
         def _worker():
-            nonlocal state, proc_status, proc_result, proc_error, preview_cache, preview_idx
+            nonlocal state, proc_status, proc_result, proc_error, preview_cache, preview_idx, active_cancel
             try:
                 write_frames_to_mp4(frames_copy, vid_path, fps=30.0)
+                if cancel_ev.is_set():
+                    raise CancelledTakeError("Cancelled before GEM-X")
                 summary = runner.run_take(
                     vid_path, take_dir, take_name, offset_str,
                     status_cb=lambda m: _set_status(m),
+                    cancel_event=cancel_ev,
                 )
-                # Load preview clips into RAM for buttery 30fps looping inside the studio window
+                if cancel_ev.is_set():
+                    raise CancelledTakeError("Cancelled after solve")
                 cache = {
                     "SPLIT": load_video_frames(Path(summary["mp4_split"])),
                     "1P": load_video_frames(Path(summary["mp4_1p"])),
@@ -535,10 +609,18 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                 proc_result = summary
                 state = "PREVIEW"
                 play_beeps([(660, 80), (880, 80), (1175, 160)])
+            except CancelledTakeError:
+                shutil.rmtree(take_dir, ignore_errors=True)
+                print(f"[STUDIO] TRASHED cancelled take -> {take_dir}", flush=True)
+                if state == "PROCESSING":
+                    state = "LIVE"
             except Exception as exc:
                 proc_error = str(exc)
                 state = "LIVE"
                 play_beeps([(280, 260)])
+            finally:
+                if active_cancel is cancel_ev:
+                    active_cancel = None
 
         def _set_status(m: str):
             nonlocal proc_status
@@ -547,19 +629,39 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _keep_current_take():
-        nonlocal kept_banner_until
+        nonlocal kept_banner_until, kept_banner_text
         if not proc_result:
             return
+        tag = _safe_tag_slug()
+        note = note_var.get().strip() if note_var is not None else ""
+        save_name = f"{tag}_{proc_result['take_name']}"
         KEPT_ROOT.mkdir(parents=True, exist_ok=True)
-        dst = KEPT_ROOT / proc_result["take_name"]
+        dst = KEPT_ROOT / save_name
         dst.mkdir(parents=True, exist_ok=True)
+        copied = {}
         for key in ("fbx_path", "npz_path", "webcam_mp4", "mp4_split", "mp4_1p", "mp4_3p"):
             p = Path(proc_result[key])
             if p.exists():
-                shutil.copy2(p, dst / p.name)
-        kept_banner_until = time.time() + 3.0
+                out_name = f"{save_name}.fbx" if key == "fbx_path" else p.name
+                shutil.copy2(p, dst / out_name)
+                copied[key] = str(dst / out_name)
+        meta = {
+            "save_name": save_name,
+            "move_type": tag,
+            "notes": note,
+            "trimmed": False,
+            "trim_frames": [0, max(0, int(proc_result.get("frames", 1)) - 1)],
+            "duration_s": proc_result.get("duration_s", 0.0),
+            "arms1p_offset": args.arms1p_offset if framed_1p else "0.0,0.0,0.0",
+            "saved_at": datetime.now().isoformat(timespec="seconds"),
+            "files": copied,
+        }
+        (dst / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        append_kept_index(meta)
+        kept_banner_text = f"SAVED [{tag}] -> kept/{save_name}"
+        kept_banner_until = time.time() + 3.5
         play_beeps([(988, 90), (1318, 160)])
-        print(f"[STUDIO] KEPT take -> {dst}", flush=True)
+        print(f"[STUDIO] KEPT take [{tag}] ({note}) -> {dst}", flush=True)
 
     import tkinter as tk
     from PIL import Image, ImageTk
@@ -567,12 +669,18 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     root = tk.Tk()
     root.title("Ashen Spire — GEM-X Webcam Studio")
     root.configure(bg="#121418")
-    root.geometry("1220x780")
-    root.minsize(920, 560)
+    root.geometry("1240x810")
+    root.minsize(960, 600)
 
-    # IMPORTANT: pack bottom toolbars BEFORE the expanding video label so Tkinter NEVER pushes buttons off-screen!
+    move_tag_var = tk.StringVar(value=MOVE_TAGS[0])
+    note_var = tk.StringVar(value="")
+
+    # Pack bottom toolbars BEFORE expanding video label so buttons are NEVER pushed off-screen!
     bar = tk.Frame(root, bg="#181c22")
     bar.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 8))
+
+    meta_bar = tk.Frame(root, bg="#171b23")
+    meta_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 2))
 
     trim_bar = tk.Frame(root, bg="#151920")
     trim_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 2))
@@ -591,15 +699,31 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         elif state in ("LIVE", "PREVIEW"):
             _start_countdown()
 
-    def _cancel_take():
-        nonlocal state, proc_error
+    def _cancel_or_trash_take():
+        nonlocal state, proc_error, proc_result, preview_cache, proc_status, active_cancel, active_take_dir
         if state in ("COUNTDOWN", "RECORDING"):
             rec_frames.clear()
             state = "LIVE"
-            proc_error = "Take cancelled."
+            proc_error = "Take cancelled (not solved)."
             play_beeps([(420, 120)])
-        elif state == "PREVIEW":
+        elif state == "PROCESSING":
+            if active_cancel is not None:
+                active_cancel.set()
+            proc_status = "Cancelling & trashing take..."
             state = "LIVE"
+            proc_error = "Trashed mid-solve take."
+            play_beeps([(380, 110), (280, 140)])
+        elif state == "PREVIEW":
+            tdir = Path(proc_result["take_dir"]) if proc_result and "take_dir" in proc_result else active_take_dir
+            tname = proc_result["take_name"] if proc_result else "take"
+            preview_cache = {}
+            proc_result = None
+            state = "LIVE"
+            if tdir is not None and tdir.exists():
+                shutil.rmtree(tdir, ignore_errors=True)
+            proc_error = f"Trashed {tname} from disk."
+            play_beeps([(380, 100), (260, 150)])
+            print(f"[STUDIO] TRASHED take -> {tdir}", flush=True)
 
     def _set_view(mode: str):
         nonlocal preview_mode, state
@@ -656,7 +780,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             preview_idx = max(0, min(len(seq) - 1, int(float(val))))
 
     def _export_trimmed_cut():
-        nonlocal state, proc_status, proc_error, kept_banner_until
+        nonlocal state, proc_status, proc_error, kept_banner_until, kept_banner_text, active_cancel
         if not proc_result or state != "PREVIEW":
             return
         npz_path = Path(proc_result["npz_path"])
@@ -668,15 +792,19 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         if t1_s <= t0_s + 0.05:
             proc_error = "Trim range too short."
             return
-        cut_name = f"{proc_result['take_name']}_cut_{trim_in:03d}_{trim_out:03d}"
+        tag = _safe_tag_slug()
+        note = note_var.get().strip() if note_var is not None else ""
+        cut_name = f"{tag}_{proc_result['take_name']}_cut_{trim_in:03d}_{trim_out:03d}"
         out_dir = KEPT_ROOT / cut_name
         offset_str = args.arms1p_offset if framed_1p else "0.0,0.0,0.0"
+        cancel_ev = threading.Event()
+        active_cancel = cancel_ev
         state = "PROCESSING"
-        proc_status = f"Exporting trimmed cut [{trim_in}..{trim_out}] ({t1_s - t0_s:.2f}s)..."
+        proc_status = f"Exporting [{tag}] cut [{trim_in}..{trim_out}] ({t1_s - t0_s:.2f}s)..."
         play_beeps([(784, 80)])
 
         def _cut_worker():
-            nonlocal state, proc_error, kept_banner_until
+            nonlocal state, proc_error, kept_banner_until, kept_banner_text, active_cancel
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 cmd = [
@@ -691,22 +819,72 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                     "--render-preview", "--res-x", "576", "--res-y", "384",
                     "--arms1p-offset", offset_str,
                 ]
-                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                while proc.poll() is None:
+                    if cancel_ev.is_set():
+                        proc.terminate()
+                        shutil.rmtree(out_dir, ignore_errors=True)
+                        raise CancelledTakeError("Cancelled cut export")
+                    time.sleep(0.15)
+                out_txt = proc.stdout.read() if proc.stdout else ""
                 if proc.returncode != 0:
-                    raise RuntimeError(proc.stdout[-800:])
+                    raise RuntimeError(out_txt[-800:])
+                shutil.copy2(npz_path, out_dir / npz_path.name)
+                meta = {
+                    "save_name": cut_name,
+                    "move_type": tag,
+                    "notes": note,
+                    "trimmed": True,
+                    "trim_frames": [int(trim_in), int(trim_out)],
+                    "duration_s": round(t1_s - t0_s, 3),
+                    "arms1p_offset": offset_str,
+                    "saved_at": datetime.now().isoformat(timespec="seconds"),
+                    "files": {
+                        "fbx_path": str(out_dir / f"{cut_name}.fbx"),
+                        "npz_path": str(out_dir / npz_path.name),
+                        "mp4_split": str(out_dir / "preview_1p_3p.mp4"),
+                    },
+                }
+                (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+                append_kept_index(meta)
+                kept_banner_text = f"SAVED CUT [{tag}] -> kept/{cut_name}"
                 kept_banner_until = time.time() + 3.5
                 state = "PREVIEW"
                 play_beeps([(988, 90), (1318, 160)])
-                print(f"[STUDIO] EXPORTED CUT -> {out_dir}", flush=True)
+                print(f"[STUDIO] EXPORTED CUT [{tag}] ({note}) -> {out_dir}", flush=True)
+            except CancelledTakeError:
+                shutil.rmtree(out_dir, ignore_errors=True)
+                if state == "PROCESSING":
+                    state = "PREVIEW"
             except Exception as exc:
                 proc_error = f"Cut export failed: {exc}"
                 state = "PREVIEW"
                 play_beeps([(280, 220)])
+            finally:
+                if active_cancel is cancel_ev:
+                    active_cancel = None
 
         threading.Thread(target=_cut_worker, daemon=True).start()
 
     btn_cfg = dict(bg="#262c36", fg="#eef2f6", activebackground="#384252", activeforeground="#ffffff",
                    relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold"))
+
+    # Move Tag + Notes metadata bar (saved into kept/<tag>_<take>/meta.json & takes_index.json)
+    tk.Label(meta_bar, text="Move Tag:", bg="#171b23", fg="#a8bacd", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(6, 4), pady=4)
+    tag_menu = tk.OptionMenu(meta_bar, move_tag_var, *MOVE_TAGS)
+    tag_menu.configure(bg="#262c36", fg="#ffffff", activebackground="#384252", activeforeground="#ffffff",
+                       highlightthickness=0, relief=tk.FLAT, font=("Segoe UI", 9, "bold"))
+    tag_menu["menu"].configure(bg="#1f242d", fg="#ffffff")
+    tag_menu.pack(side=tk.LEFT, padx=(0, 10), pady=3)
+    tk.Label(meta_bar, text="Notes:", bg="#171b23", fg="#a8bacd", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(4, 4), pady=4)
+    note_entry = tk.Entry(meta_bar, textvariable=note_var, bg="#232933", fg="#ffffff", insertbackground="#ffffff",
+                          relief=tk.FLAT, font=("Segoe UI", 9), width=42)
+    note_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8), pady=4, ipady=3)
+    note_entry.bind("<Return>", lambda e: root.focus_set())
+    tk.Button(meta_bar, text="Keep Full w/ Tag (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
+              activebackground="#366c9e", relief=tk.FLAT, padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=3)
+    tk.Button(meta_bar, text="Trash / Cancel Take (X)", command=_cancel_or_trash_take, bg="#9e4718", fg="#ffffff",
+              activebackground="#bf571f", relief=tk.FLAT, padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=3)
 
     # Bottom main action bar
     btn_start = tk.Button(bar, text="Record (Space)", command=_start_countdown, bg="#1d6f42", fg="#ffffff",
@@ -715,16 +893,12 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     btn_stop = tk.Button(bar, text="Stop & Solve (Cut)", command=_stop_and_process, bg="#b82929", fg="#ffffff",
                          activebackground="#d93636", relief=tk.FLAT, padx=11, pady=5, font=("Segoe UI", 9, "bold"))
     btn_stop.pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="Cancel (X)", command=_cancel_take, bg="#8a5a18", fg="#ffffff",
-              activebackground="#a66e20", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=3, pady=5)
     tk.Button(bar, text="Split (2)", command=lambda: _set_view("SPLIT"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
     tk.Button(bar, text="1P (1)", command=lambda: _set_view("1P"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
     tk.Button(bar, text="3P (3)", command=lambda: _set_view("3P"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
     tk.Button(bar, text="Overlay (O)", command=lambda: _set_view("OVERLAY"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
     tk.Button(bar, text="Live (L)", command=lambda: _set_view("LIVE"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
     tk.Button(bar, text="1P Offset (F)", command=_toggle_framed, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
-    tk.Button(bar, text="Keep Full (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
-              activebackground="#366c9e", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=3, pady=5)
 
     # Preview trim / cut bar
     tk.Button(trim_bar, text="Play/Pause (P)", command=_toggle_pause, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=4)
@@ -733,7 +907,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     tk.Button(trim_bar, text="Set In ([)", command=_set_in, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=4)
     tk.Button(trim_bar, text="Set Out (])", command=_set_out, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
     tk.Button(trim_bar, text="Reset", command=_reset_trim, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
-    tk.Button(trim_bar, text="Cut & Export FBX (C)", command=_export_trimmed_cut, bg="#5a3880", fg="#ffffff",
+    tk.Button(trim_bar, text="Cut & Save FBX (C)", command=_export_trimmed_cut, bg="#5a3880", fg="#ffffff",
               activebackground="#7248a1", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=4)
     trim_info = tk.Label(trim_bar, text="Trim: --", bg="#151920", fg="#9fb3c8", font=("Consolas", 9))
     trim_info.pack(side=tk.RIGHT, padx=8)
@@ -749,40 +923,51 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
 
     def _quit(*_args):
         running["ok"] = False
+        if active_cancel is not None:
+            active_cancel.set()
         try:
             root.destroy()
         except Exception:
             pass
 
+    def _hotkey(fn):
+        def _wrapped(event):
+            # Don't trigger studio hotkeys while typing in the Notes box!
+            if event.widget is note_entry:
+                return
+            fn()
+        return _wrapped
+
     tk.Button(bar, text="Quit (Q)", command=_quit, bg="#5c2020", fg="#ffffff",
               activebackground="#7c2c2c", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=3, pady=5)
 
     root.protocol("WM_DELETE_WINDOW", _quit)
-    root.bind("<space>", lambda e: _toggle_rec())
-    root.bind("<Escape>", _quit)
-    root.bind("q", _quit)
-    root.bind("Q", _quit)
-    root.bind("x", lambda e: _cancel_take())
-    root.bind("X", lambda e: _cancel_take())
-    root.bind("1", lambda e: _set_view("1P"))
-    root.bind("2", lambda e: _set_view("SPLIT"))
-    root.bind("3", lambda e: _set_view("3P"))
-    root.bind("o", lambda e: _set_view("OVERLAY"))
-    root.bind("O", lambda e: _set_view("OVERLAY"))
-    root.bind("l", lambda e: _set_view("LIVE"))
-    root.bind("L", lambda e: _set_view("LIVE"))
-    root.bind("f", lambda e: _toggle_framed())
-    root.bind("F", lambda e: _toggle_framed())
-    root.bind("k", lambda e: _keep_current_take())
-    root.bind("K", lambda e: _keep_current_take())
-    root.bind("p", lambda e: _toggle_pause())
-    root.bind("P", lambda e: _toggle_pause())
-    root.bind(",", lambda e: _step_frame(-1))
-    root.bind(".", lambda e: _step_frame(1))
-    root.bind("[", lambda e: _set_in())
-    root.bind("]", lambda e: _set_out())
-    root.bind("c", lambda e: _export_trimmed_cut())
-    root.bind("C", lambda e: _export_trimmed_cut())
+    root.bind("<space>", _hotkey(_toggle_rec))
+    root.bind("<Escape>", lambda e: root.focus_set() if e.widget is note_entry else _quit())
+    root.bind("q", _hotkey(_quit))
+    root.bind("Q", _hotkey(_quit))
+    root.bind("x", _hotkey(_cancel_or_trash_take))
+    root.bind("X", _hotkey(_cancel_or_trash_take))
+    root.bind("<Delete>", _hotkey(_cancel_or_trash_take))
+    root.bind("1", _hotkey(lambda: _set_view("1P")))
+    root.bind("2", _hotkey(lambda: _set_view("SPLIT")))
+    root.bind("3", _hotkey(lambda: _set_view("3P")))
+    root.bind("o", _hotkey(lambda: _set_view("OVERLAY")))
+    root.bind("O", _hotkey(lambda: _set_view("OVERLAY")))
+    root.bind("l", _hotkey(lambda: _set_view("LIVE")))
+    root.bind("L", _hotkey(lambda: _set_view("LIVE")))
+    root.bind("f", _hotkey(_toggle_framed))
+    root.bind("F", _hotkey(_toggle_framed))
+    root.bind("k", _hotkey(_keep_current_take))
+    root.bind("K", _hotkey(_keep_current_take))
+    root.bind("p", _hotkey(_toggle_pause))
+    root.bind("P", _hotkey(_toggle_pause))
+    root.bind(",", _hotkey(lambda: _step_frame(-1)))
+    root.bind(".", _hotkey(lambda: _step_frame(1)))
+    root.bind("[", _hotkey(_set_in))
+    root.bind("]", _hotkey(_set_out))
+    root.bind("c", _hotkey(_export_trimmed_cut))
+    root.bind("C", _hotkey(_export_trimmed_cut))
 
     def _tick():
         nonlocal state, countdown_end, last_countdown_int, rec_frames, rec_start_t
@@ -799,7 +984,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             elif action == "STOP":
                 _stop_and_process()
             elif action == "CANCEL":
-                _cancel_take()
+                _cancel_or_trash_take()
             elif action == "KEEP":
                 _keep_current_take()
             elif action == "VIEW_1P" and preview_cache:
@@ -862,7 +1047,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             t_name = proc_result["take_name"] if proc_result else ""
             top = f"PREVIEW [{preview_mode}]  {t_name}  (solved in {t_tot:.1f}s)"
             if now < kept_banner_until:
-                top = f"SAVED TO KEPT/  —  {t_name}"
+                top = kept_banner_text or f"SAVED TO KEPT/  —  {t_name}"
             bot = "P=Pause | ,/.=Step | [=In ]=Out | C=Cut & Export FBX | Space=Next Take | 1/2/3/O=Views | K=Keep Full"
             draw_hud(disp, top, bot, accent=(80, 240, 160))
         else:
