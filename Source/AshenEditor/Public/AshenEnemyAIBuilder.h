@@ -27,4 +27,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
 	static bool BuildHumanoidCombatStateTree();
+
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
+	static bool BuildSquadBarksDataTable();
 };

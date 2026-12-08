@@ -2,11 +2,13 @@
 
 #include "AshenEnemyAIBuilder.h"
 
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyStateTree.h"
 #include "AshenGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StateTreeAIComponentSchema.h"
+#include "Engine/DataTable.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "StateTree.h"
@@ -158,8 +160,11 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 195.f, 0.8f),
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 0.6f),
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.5f),
-			// Gap-closer: AM_Enemy3P_Thrust 130 cm Windup-only root-motion lunge, warped up to 220 cm (Hayden-approved).
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 340.f, 1.0f, true)
+			// Gap-closers (non-overlapping bands, never picked in combo follow-ups or feints):
+			// - Medium range [195..340 cm]: AM_Enemy3P_Thrust (130 cm Windup-only lunge, warped up to 220 cm).
+			// - Long range   [340..580 cm]: AM_Enemy3P_DashAttack (259 cm sprint Windup + 63 cm follow-through).
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 340.f, 1.0f, true),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 340.f, 580.f, 1.0f, true)
 		};
 	}
 
@@ -190,7 +195,8 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.7f),
 			// TargetOpened follow-up: the heavy punish only fires into an opening (stagger / recovery / squad event).
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 1.5f, false, true),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 190.f, 360.f, 1.0f, true)
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 190.f, 360.f, 1.0f, true),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 360.f, 580.f, 1.0f, true)
 		};
 	}
 
@@ -422,12 +428,63 @@ bool UAshenEnemyAIBuilder::BuildHumanoidCombatStateTree()
 	return true;
 }
 
+bool UAshenEnemyAIBuilder::BuildSquadBarksDataTable()
+{
+	using namespace AshenEnemyAIBuilderInternal;
+	using namespace AshenGameplayTags;
+
+	static constexpr const TCHAR* TableName = TEXT("DT_AshenSquadBarks");
+	UDataTable* Table = LoadOrCreateAsset<UDataTable>(TableName);
+	if (!Table)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_BARKS_FAIL could not load or create %s"), TableName);
+		return false;
+	}
+
+	Table->Modify();
+	if (Table->RowStruct != FAshenSquadBarkRow::StaticStruct())
+	{
+		Table->RowStruct = FAshenSquadBarkRow::StaticStruct();
+	}
+	Table->EmptyTable();
+
+	auto AddBark = [Table](const TCHAR* RowId, EAshenSquadEventKind Kind, const FGameplayTag& Role, const TCHAR* Text, float Duration = 2.6f, float Cooldown = 3.2f)
+	{
+		FAshenSquadBarkRow Row;
+		Row.EventKind = Kind;
+		Row.SpeakerRoleTag = Role;
+		Row.SubtitleText = FText::FromString(Text);
+		Row.DisplayDurationSec = Duration;
+		Row.SquadCooldownSec = Cooldown;
+		Table->AddRow(FName(RowId), Row);
+	};
+
+	AddBark(TEXT("Rush_Mage_01"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("They're on me — cut them off!"));
+	AddBark(TEXT("Rush_Mage_02"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("Keep that blade off me!"));
+	AddBark(TEXT("Peel_Front_01"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Hold the line — I've got them!"));
+	AddBark(TEXT("Peel_Front_02"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Leave the caster — face me!"));
+	AddBark(TEXT("Open_Front_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Frontliner, TEXT("Guard broken — press them now!"));
+	AddBark(TEXT("Open_Skirm_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Skirmisher, TEXT("There's the opening — strike!"));
+	AddBark(TEXT("Gap_Front_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Frontliner, TEXT("Closing in — hold your ground!"));
+	AddBark(TEXT("Gap_Skirm_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Skirmisher, TEXT("No running — cutting the gap!"));
+	AddBark(TEXT("AllyFell_Any_01"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("One down — tighten the formation!"), 2.8f, 4.0f);
+	AddBark(TEXT("AllyFell_Any_02"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("They dropped one of ours — stay sharp!"), 2.8f, 4.0f);
+
+	if (!SaveAssetPackage(Table))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BARKS_OK %s rows=%d"), TableName, Table->GetRowNames().Num());
+	return true;
+}
+
 bool UAshenEnemyAIBuilder::BuildEnemyAIAssets()
 {
 	const bool bArchetypes = BuildEnemyArchetypes();
 	const bool bStateTree = BuildHumanoidCombatStateTree();
-	const bool bAllOk = bArchetypes && bStateTree;
-	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d)"),
-		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0);
+	const bool bBarks = BuildSquadBarksDataTable();
+	const bool bAllOk = bArchetypes && bStateTree && bBarks;
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d barks=%d)"),
+		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0, bBarks ? 1 : 0);
 	return bAllOk;
 }

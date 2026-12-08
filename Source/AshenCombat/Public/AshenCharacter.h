@@ -37,6 +37,14 @@ enum class EAshenDungeonInputAction : uint8
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenDungeonInputEvent, EAshenDungeonInputAction /*Action*/);
 
+/** Client-local directional off-screen incoming-attack indicator (VT2-style screen-edge dimming pulse). */
+struct ASHENCOMBAT_API FAshenOffScreenThreatIndicator
+{
+	FVector AttackerLocation = FVector::ZeroVector;
+	double StartWorldTime = 0.0;
+	float DurationSeconds = 0.70f;
+};
+
 /**
  * First-Person Knight character using a Split-Rig backed by John AshenSpire's
  * two-component UE 5.9 Mutable CO_Ashen_Hero_Base:
@@ -105,6 +113,12 @@ public:
 	/** Broadcast when player triggers Shrine/Dungeon actions (X Interact/Bank, V Swap Loadout, N Reroll Seed, G Reset). */
 	FAshenDungeonInputEvent OnDungeonInputAction;
 
+	/** Server -> targeted-player-only unreliable RPC: triggers VT2-style directional edge vignette + subtle cue. */
+	UFUNCTION(Client, Unreliable)
+	void ClientNotifyOffScreenThreat(FVector_NetQuantize AttackerLocation, float WarningDurationSec = 0.70f);
+	const TArray<FAshenOffScreenThreatIndicator>& GetActiveOffScreenThreats() const { return ActiveOffScreenThreats; }
+	void PruneExpiredOffScreenThreats(double NowSeconds);
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void PossessedBy(AController* NewController) override;
@@ -167,6 +181,8 @@ protected:
 	/** Camera-attached procedural sway/bob/dip pivot carrying the Split-Rig FirstPersonArmsMesh. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
 	TObjectPtr<USceneComponent> Arms1PRigPivot;
+
+	TArray<FAshenOffScreenThreatIndicator> ActiveOffScreenThreats;
 
 	/** Owner-only Split-Rig 1P arms + sleeves/gauntlets/hands driven by Mutable "Arms1P" & EFirstPersonPrimitiveType::FirstPerson. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")

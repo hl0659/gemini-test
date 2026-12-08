@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/DataTable.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenCombatDirectorSubsystem.generated.h"
@@ -36,7 +37,32 @@ UENUM(BlueprintType)
 enum class EAshenSquadEventKind : uint8
 {
 	RushedBackliner UMETA(DisplayName = "Rushed Backliner (Peel)"),
-	TargetOpened    UMETA(DisplayName = "Target Opened (Follow-up)")
+	TargetOpened    UMETA(DisplayName = "Target Opened (Follow-up)"),
+	GapCloser       UMETA(DisplayName = "Gap Closer Charge"),
+	AllyFell        UMETA(DisplayName = "Squadmate Fell")
+};
+
+/** DataTable row for /Game/Data/AI/DT_AshenSquadBarks (server multicasts only the RowName; clients resolve localized FText). */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenSquadBarkRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bark")
+	EAshenSquadEventKind EventKind = EAshenSquadEventKind::RushedBackliner;
+
+	/** Optional role filter (AI.Role.Frontliner / Skirmisher / Ranged). Invalid tag matches any role. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bark")
+	FGameplayTag SpeakerRoleTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bark")
+	FText SubtitleText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bark", meta = (ClampMin = "0.8", ClampMax = "6.0"))
+	float DisplayDurationSec = 2.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bark", meta = (ClampMin = "0.5", ClampMax = "15.0"))
+	float SquadCooldownSec = 3.2f;
 };
 
 /**
@@ -191,6 +217,16 @@ public:
 	/** Publishes a short-lived squad synergy event (Peel / OpeningWindow). Never bypasses K. */
 	bool PublishSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor* SubjectActor, AActor* TargetActor, float DurationSec = 1.2f);
 
+	/** Canonical on-disk squad barks DataTable path (/Game/Data/AI/DT_AshenSquadBarks). */
+	static const TCHAR* SquadBarksTablePath;
+
+	/**
+	 * Server-only throttled squad bark selector: enforces per-squad cooldown and picks a matching RowName
+	 * from /Game/Data/AI/DT_AshenSquadBarks so only the FName is multicast over the wire.
+	 */
+	bool TrySelectSquadBarkRow(FName SquadId, EAshenSquadEventKind Kind, const FGameplayTag& SpeakerRoleTag, FName& OutRowName);
+	static const UDataTable* LoadSquadBarksTable();
+
 	/** Claims or renews a role-appropriate slot on Target's ring (Wait-ring overflow guarantees a slot). */
 	int32 RequestSlot(AActor* Agent, AActor* Target);
 	bool GetSlotWorldLocation(AActor* Target, int32 SlotIndex, FVector& OutWorldLocation, EAshenSlotKind* OutKind = nullptr) const;
@@ -258,6 +294,8 @@ private:
 		FAshenSquadConfig Config;
 		int32 InUse[3] = { 0, 0, 0 };
 		TArray<FSquadEvent> Events;
+		double LastBarkTime = -1000.0;
+		int32 BarkPickCursor = 0;
 	};
 
 	struct FTokenLease

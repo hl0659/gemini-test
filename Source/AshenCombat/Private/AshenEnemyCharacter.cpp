@@ -10,10 +10,14 @@
 #include "AshenAttributeSet.h"
 #include "AshenAudioSubsystem.h"
 #include "AshenCombatAudioConfig.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenHUD.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -243,6 +247,13 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
 	EnemyWeapon->OverheadProfile.SweepRadiusCm = 28.f;
 
+	EnemyWeapon->DashAttackProfile = FAshenAttackProfile();
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::DashAttack, EnemyWeapon->DashAttackProfile, 0.54f, 0.56f, 0.18f, 0.48f, 260.f);
+	EnemyWeapon->DashAttackProfile.BaseDamage = 28.f;
+	EnemyWeapon->DashAttackProfile.PostureDamage = 32.f;
+	EnemyWeapon->DashAttackProfile.ReachCm = 200.f;
+	EnemyWeapon->DashAttackProfile.SweepRadiusCm = 30.f;
+
 	CombatComponent->SetUseMontageRootMotion(bIsHumanoidAnimBP);
 
 	if (EnemyRole == EAshenEnemyRole::HeavyBrute)
@@ -320,6 +331,7 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
 	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
 	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageThrust);
+	CacheAttackTimings(EAshenAttackVector::DashAttack, MontageDashAttack);
 
 	UClass* EnemyABPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C"));
 	if (!EnemyABPClass)
@@ -707,6 +719,7 @@ UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector
 	case EAshenAttackVector::SlashLeft:  return MontageHeavySlash;
 	case EAshenAttackVector::Overhead:   return MontageOverhead;
 	case EAshenAttackVector::Thrust:     return MontageThrust;
+	case EAshenAttackVector::DashAttack: return MontageDashAttack;
 	default:                             return nullptr;
 	}
 }
@@ -748,12 +761,15 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 	}
 
 	const FVector Dir = ToTarget / Dist;
-	const float IdealStopDistCm = 130.f;
+	const bool bIsDashAttack = (CombatComponent->GetCurrentAttack() == EAshenAttackVector::DashAttack);
+	// DashAttack has 259cm Windup root motion + 63.5cm unwarped Active follow-through; stopping Windup warp at 195cm
+	// lands the sword swing right at ~132cm melee reach without clipping inside the target.
+	const float IdealStopDistCm = bIsDashAttack ? 195.f : 130.f;
 	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
-	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick) to <= 220 cm!
+	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick)
 	FVector TotalDelta = RawStopLoc - WindupStartLocation;
 	TotalDelta.Z = 0.f;
-	const float MaxTotalWarpCm = 220.f;
+	const float MaxTotalWarpCm = bIsDashAttack ? 360.f : 220.f;
 	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
 	{
 		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
@@ -818,15 +834,38 @@ const UAshenEnemyArchetype* AAshenEnemyCharacter::ResolveBrainArchetype()
 	return BrainDefaultArchetype;
 }
 
-void AAshenEnemyCharacter::MulticastPlayOffScreenTell_Implementation()
+void AAshenEnemyCharacter::MulticastPlaySquadBark_Implementation(FName BarkRowName)
 {
-	// Cosmetic per-client directional whoosh at the attacker (spatialized, so it reads as "behind/left of you").
+	if (BarkRowName.IsNone())
+	{
+		return;
+	}
+	const UDataTable* Table = UAshenCombatDirectorSubsystem::LoadSquadBarksTable();
+	if (!Table)
+	{
+		return;
+	}
+	const FAshenSquadBarkRow* Row = Table->FindRow<FAshenSquadBarkRow>(BarkRowName, TEXT("MulticastPlaySquadBark"), false);
+	if (!Row || Row->SubtitleText.IsEmpty())
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::MulticastPlaySquadBark: unknown or empty bark row '%s'."), *BarkRowName.ToString());
+		return;
+	}
+
+	// Only play the shout gesture if idle so barks never interrupt live swings or Fireball casts.
+	if (!bIsDefeated && !IsKnockedDown() && !IsCastingEmber() && CombatComponent && CombatComponent->GetPhase() == EAshenCombatPhase::Idle)
+	{
+		PlayBarkShoutMontage();
+	}
+
 	if (UWorld* World = GetWorld())
 	{
-		if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
-			const UWeaponDataAsset* Weapon = CombatComponent ? CombatComponent->GetEquippedWeapon() : nullptr;
-			Audio->PlayCombatSoundAtLocation(Weapon, EAshenCombatSoundEvent::SwingHeavy, GetActorLocation() + FVector(0.f, 0.f, 40.f), 1.0f, 0.82f, 0.90f);
+			if (AAshenHUD* HUD = Cast<AAshenHUD>(PC->GetHUD()))
+			{
+				HUD->PushSquadBarkSubtitle(EnemyDisplayName, Row->SubtitleText, Row->DisplayDurationSec);
+			}
 		}
 	}
 }
@@ -941,6 +980,7 @@ void AAshenEnemyCharacter::ApplyStoredArchetype()
 			ScaleProfile(Weapon->SlashRightProfile);
 			ScaleProfile(Weapon->ThrustProfile);
 			ScaleProfile(Weapon->OverheadProfile);
+			ScaleProfile(Weapon->DashAttackProfile);
 		}
 	}
 
@@ -1320,6 +1360,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		case EAshenAttackVector::SlashLeft:  Anim = AnimSlashLeft; break;
 		case EAshenAttackVector::Thrust:     Anim = AnimThrust; break;
 		case EAshenAttackVector::Overhead:   Anim = AnimOverhead; break;
+		case EAshenAttackVector::DashAttack: Anim = AnimThrust; break;
 		default: break;
 		}
 		if (Anim && CombatComponent->GetEquippedWeapon())
@@ -1778,6 +1819,39 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 	}
 
 	OnEnemyDefeated.Broadcast(this);
+
+	// Server-side squad bark when a squadmate falls (pick one living ally in the same squad).
+	if (HasAuthority() && !IsTrainingDummy())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const AAshenAIController* DeadAI = Cast<AAshenAIController>(GetController());
+			const FName MySquadId = DeadAI ? DeadAI->GetSquadId() : NAME_None;
+			UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+			if (Director && !MySquadId.IsNone())
+			{
+				for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+				{
+					AAshenEnemyCharacter* Ally = *It;
+					if (!Ally || Ally == this || Ally->IsDefeated() || Ally->IsTrainingDummy())
+					{
+						continue;
+					}
+					const AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController());
+					const UAshenEnemyArchetype* AllyArch = Ally->ResolveBrainArchetype();
+					if (AllyAI && AllyArch && AllyAI->GetSquadId() == MySquadId)
+					{
+						FName BarkRow;
+						if (Director->TrySelectSquadBarkRow(MySquadId, EAshenSquadEventKind::AllyFell, AllyArch->RoleTag, BarkRow))
+						{
+							Ally->MulticastPlaySquadBark(BarkRow);
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
 }
 
 void AAshenEnemyCharacter::RespawnForNewDuel()

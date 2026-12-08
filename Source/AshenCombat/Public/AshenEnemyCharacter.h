@@ -95,9 +95,9 @@ public:
 	void SetAIDesiredMoveSpeed(float SpeedCmPerSec) { DesiredMoveSpeed = FMath::Max(0.f, SpeedCmPerSec); }
 	float GetAIDesiredMoveSpeed() const { return DesiredMoveSpeed; }
 
-	/** Cosmetic per-client directional whoosh warning for attacks starting outside the target's view cone. */
+	/** Unreliable multicast squad bark: sends ONLY the DataTable RowName; clients resolve FText from /Game/Data/AI/DT_AshenSquadBarks. */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlayOffScreenTell();
+	void MulticastPlaySquadBark(FName BarkRowName);
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }

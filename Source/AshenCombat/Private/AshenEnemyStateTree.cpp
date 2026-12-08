@@ -115,7 +115,7 @@ namespace
 		return Chance > 0.f && (Chance >= 1.f || AI->GetAIRng().FRand() < Chance);
 	}
 
-	void ApplyOffScreenTellIfNeeded(AAshenAIController* AI)
+	void ApplyOffScreenTellIfNeeded(AAshenAIController* AI, float WarningDurationSec = 0.70f)
 	{
 		FAshenAICombatContext& Ctx = AI->GetCombatContext();
 		AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
@@ -127,9 +127,32 @@ namespace
 		}
 		const float Extra = Director->GetTuning().OffScreenExtraWindupSec;
 		Combat->SetNextAttackExtraWindupSeconds(Extra);
-		Enemy->MulticastPlayOffScreenTell();
+		if (AAshenCharacter* Target = Ctx.Target.Get())
+		{
+			Target->ClientNotifyOffScreenThreat(Enemy->GetActorLocation(), WarningDurationSec + Extra);
+		}
 		AI->GetBrainTelemetry().OffScreenAttacksStarted++;
 		AI->GetBrainTelemetry().LastOffScreenExtraWindupSec = Extra;
+	}
+
+	void TryEmitSquadBark(AAshenAIController* AI, EAshenSquadEventKind Kind)
+	{
+		if (!AI)
+		{
+			return;
+		}
+		AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+		const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+		UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+		if (!Enemy || !Arch || !Director || AI->GetSquadId().IsNone())
+		{
+			return;
+		}
+		FName RowName;
+		if (Director->TrySelectSquadBarkRow(AI->GetSquadId(), Kind, Arch->RoleTag, RowName))
+		{
+			Enemy->MulticastPlaySquadBark(RowName);
+		}
 	}
 
 	AAshenEnemyCharacter* FindNearestFrontliner(AAshenAIController* AI)
@@ -183,6 +206,7 @@ EAshenAttackVector AshenAIBrain::AttackTagToVector(const FGameplayTag& Tag)
 	if (Tag == AshenGameplayTags::Combat_Attack_SlashLeft)  { return EAshenAttackVector::SlashLeft; }
 	if (Tag == AshenGameplayTags::Combat_Attack_Thrust)     { return EAshenAttackVector::Thrust; }
 	if (Tag == AshenGameplayTags::Combat_Attack_Overhead)   { return EAshenAttackVector::Overhead; }
+	if (Tag == AshenGameplayTags::Combat_Attack_DashAttack) { return EAshenAttackVector::DashAttack; }
 	return EAshenAttackVector::None;
 }
 
@@ -370,6 +394,7 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	if (bPeelingNow && !Ctx.bPeeling)
 	{
 		Telemetry.PeelResponses++;
+		TryEmitSquadBark(AI, EAshenSquadEventKind::RushedBackliner);
 	}
 	Ctx.bPeeling = bPeelingNow;
 
@@ -494,6 +519,7 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 		if (Director->PublishSquadEvent(SquadId, EAshenSquadEventKind::TargetOpened, Enemy, Target, 1.2f))
 		{
 			Telemetry.TargetOpenedEventsPublished++;
+			TryEmitSquadBark(AI, EAshenSquadEventKind::TargetOpened);
 		}
 	}
 	Ctx.bTargetWasStaggered = bTargetStaggered;
@@ -706,6 +732,10 @@ EStateTreeRunStatus FAshenST_MeleeAttack::EnterState(FStateTreeExecutionContext&
 	if (Atk->bIsGapCloser)
 	{
 		Telemetry.GapCloserAttacksStarted++;
+		if (Vector == EAshenAttackVector::DashAttack)
+		{
+			TryEmitSquadBark(AI, EAshenSquadEventKind::GapCloser);
+		}
 	}
 	return EStateTreeRunStatus::Running;
 }
@@ -958,6 +988,7 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		if (Director->PublishSquadEvent(AI->GetSquadId(), EAshenSquadEventKind::RushedBackliner, Enemy, Target, 1.6f))
 		{
 			Telemetry.RushedBacklinerEventsPublished++;
+			TryEmitSquadBark(AI, EAshenSquadEventKind::RushedBackliner);
 		}
 		Ctx.RushEventCooldownRemaining = 1.0f;
 	}
@@ -1019,14 +1050,11 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		{
 			AI->HaltMovement();
 			const float ExtraWindup = (Ctx.bOffScreen && Director) ? Director->GetTuning().OffScreenExtraWindupSec : 0.f;
-			if (Ctx.bOffScreen)
-			{
-				Enemy->MulticastPlayOffScreenTell();
-			}
 			if (Enemy->TriggerRivalEmberCast(Target, ExtraWindup))
 			{
 				if (Ctx.bOffScreen)
 				{
+					Target->ClientNotifyOffScreenThreat(Enemy->GetActorLocation(), 0.85f + ExtraWindup);
 					Telemetry.OffScreenAttacksStarted++;
 					Telemetry.LastOffScreenExtraWindupSec = ExtraWindup;
 				}

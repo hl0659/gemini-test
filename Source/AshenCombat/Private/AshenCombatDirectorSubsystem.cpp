@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
+const TCHAR* UAshenCombatDirectorSubsystem::SquadBarksTablePath = TEXT("/Game/Data/AI/DT_AshenSquadBarks.DT_AshenSquadBarks");
+
 namespace
 {
 	int32 TokenKindIndex(EAshenTokenKind Kind)
@@ -203,6 +205,80 @@ bool UAshenCombatDirectorSubsystem::PublishSquadEvent(FName SquadId, EAshenSquad
 	Ev.TargetActor = TargetActor;
 	Ev.ExpireTime = Now + FMath::Clamp(DurationSec, 0.1f, 5.0f);
 	Squad->Events.Add(Ev);
+	return true;
+}
+
+const UDataTable* UAshenCombatDirectorSubsystem::LoadSquadBarksTable()
+{
+	static bool bLoggedMissingTable = false;
+	const UDataTable* Table = LoadObject<UDataTable>(nullptr, SquadBarksTablePath);
+	if (!Table && !bLoggedMissingTable)
+	{
+		bLoggedMissingTable = true;
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem: missing required squad barks DataTable '%s' (run tools/ue5_build_enemy_ai_assets.py; no silent fallback)."),
+			SquadBarksTablePath);
+	}
+	return Table;
+}
+
+bool UAshenCombatDirectorSubsystem::TrySelectSquadBarkRow(FName SquadId, EAshenSquadEventKind Kind, const FGameplayTag& SpeakerRoleTag, FName& OutRowName)
+{
+	OutRowName = NAME_None;
+	if (!EnsureServerAuthority(TEXT("TrySelectSquadBarkRow")) || SquadId.IsNone())
+	{
+		return false;
+	}
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return false;
+	}
+	const UDataTable* Table = LoadSquadBarksTable();
+	if (!Table || Table->GetRowStruct() != FAshenSquadBarkRow::StaticStruct())
+	{
+		return false;
+	}
+
+	const double Now = GetDirectorTimeSec();
+	TArray<TPair<FName, const FAshenSquadBarkRow*>, TInlineAllocator<8>> ExactMatches;
+	TArray<TPair<FName, const FAshenSquadBarkRow*>, TInlineAllocator<8>> WildcardMatches;
+	for (const FName& RowName : Table->GetRowNames())
+	{
+		const FAshenSquadBarkRow* Row = Table->FindRow<FAshenSquadBarkRow>(RowName, TEXT("TrySelectSquadBarkRow"), false);
+		if (!Row || Row->EventKind != Kind || Row->SubtitleText.IsEmpty())
+		{
+			continue;
+		}
+		if (Row->SpeakerRoleTag.IsValid())
+		{
+			if (SpeakerRoleTag.IsValid() && Row->SpeakerRoleTag == SpeakerRoleTag)
+			{
+				ExactMatches.Emplace(RowName, Row);
+			}
+		}
+		else
+		{
+			WildcardMatches.Emplace(RowName, Row);
+		}
+	}
+
+	const auto& Pool = (ExactMatches.Num() > 0) ? ExactMatches : WildcardMatches;
+	if (Pool.Num() == 0)
+	{
+		return false;
+	}
+
+	const int32 PickIdx = Squad->BarkPickCursor % Pool.Num();
+	const auto& Picked = Pool[PickIdx];
+	const float Cooldown = FMath::Max(0.5f, Picked.Value->SquadCooldownSec);
+	if (Now - Squad->LastBarkTime < static_cast<double>(Cooldown))
+	{
+		return false;
+	}
+
+	Squad->LastBarkTime = Now;
+	Squad->BarkPickCursor++;
+	OutRowName = Picked.Key;
 	return true;
 }
 

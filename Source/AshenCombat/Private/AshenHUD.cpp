@@ -6,6 +6,8 @@
 #include "AshenCombatComponent.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenSkillComponent.h"
+#include "AshenTestRoomGameMode.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
@@ -32,6 +34,9 @@ void AAshenHUD::DrawHUD()
 
 	const float CX = Canvas->ClipX * 0.5f;
 	const float CY = Canvas->ClipY * 0.5f;
+
+	// 0. VT2-style directional screen-edge dimming warning for off-screen incoming attacks (drawn under HUD text)
+	DrawOffScreenThreatWarnings(Knight);
 
 	// 1. Clean Vermintide Flow Reticle (Parry flash, Block blue, Heavy/Skill Charge tighten, Active flare)
 	FLinearColor ReticleColor = FLinearColor(0.86f, 0.82f, 0.74f, 0.80f);
@@ -238,6 +243,268 @@ void AAshenHUD::DrawHUD()
 		{
 			DrawText(TEXT("[CHILLED — SLOWED]"), FLinearColor(0.42f, 0.88f, 1.0f, 0.96f), EX + 14.f, EY - 34.f, GEngine->GetSmallFont(), 0.90f);
 		}
+	}
+
+	// 6. Squad bark subtitles (bottom-center stack above 4-slot skill bar) & Test Room arena prompt
+	DrawSquadBarkSubtitles();
+	DrawTestRoomArenaPrompt(Knight);
+}
+
+void AAshenHUD::PushSquadBarkSubtitle(const FString& Speaker, const FText& Text, float DurationSec)
+{
+	if (Text.IsEmpty())
+	{
+		return;
+	}
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	ActiveSubtitles.RemoveAll([Now](const FAshenHUDSubtitleEntry& E) { return E.ExpireWorldTime <= Now; });
+
+	FAshenHUDSubtitleEntry Entry;
+	Entry.Speaker = Speaker;
+	Entry.Text = Text;
+	Entry.TotalDuration = FMath::Clamp(DurationSec, 0.8f, 6.0f);
+	Entry.ExpireWorldTime = Now + static_cast<double>(Entry.TotalDuration);
+	if (ActiveSubtitles.Num() >= 3)
+	{
+		ActiveSubtitles.RemoveAt(0);
+	}
+	ActiveSubtitles.Add(MoveTemp(Entry));
+}
+
+int32 AAshenHUD::GetActiveSubtitleCount() const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	int32 Count = 0;
+	for (const FAshenHUDSubtitleEntry& E : ActiveSubtitles)
+	{
+		if (E.ExpireWorldTime > Now)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+EAshenThreatEdge AAshenHUD::ClassifyOffScreenThreatEdge(
+	const FVector& ViewerLoc, const FVector& ViewerFwd, const FVector& ViewerRight,
+	const FVector& ThreatLoc, float& OutSignedAngleDeg)
+{
+	OutSignedAngleDeg = 0.f;
+	FVector ToThreat = ThreatLoc - ViewerLoc;
+	ToThreat.Z = 0.f;
+	if (!ToThreat.Normalize())
+	{
+		return EAshenThreatEdge::Front;
+	}
+	FVector Fwd = ViewerFwd;
+	Fwd.Z = 0.f;
+	if (!Fwd.Normalize())
+	{
+		Fwd = FVector::ForwardVector;
+	}
+	FVector Right = ViewerRight;
+	Right.Z = 0.f;
+	if (!Right.Normalize())
+	{
+		Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
+	}
+
+	const float FwdDot = FVector::DotProduct(Fwd, ToThreat);
+	const float RightDot = FVector::DotProduct(Right, ToThreat);
+	OutSignedAngleDeg = FMath::RadiansToDegrees(FMath::Atan2(RightDot, FwdDot));
+	const float AbsAngle = FMath::Abs(OutSignedAngleDeg);
+	if (AbsAngle >= 135.f)
+	{
+		return EAshenThreatEdge::Rear;
+	}
+	if (AbsAngle >= 40.f)
+	{
+		return (OutSignedAngleDeg >= 0.f) ? EAshenThreatEdge::Right : EAshenThreatEdge::Left;
+	}
+	return EAshenThreatEdge::Front;
+}
+
+void AAshenHUD::DrawDirectionalEdgeVignette(EAshenThreatEdge Edge, float Intensity)
+{
+	if (!Canvas || Intensity <= 0.01f || Edge == EAshenThreatEdge::Front)
+	{
+		return;
+	}
+	const float W = Canvas->ClipX;
+	const float H = Canvas->ClipY;
+	constexpr int32 Strips = 14;
+	const float DepthX = FMath::Clamp(W * 0.11f, 70.f, 150.f);
+	const float DepthY = FMath::Clamp(H * 0.12f, 65.f, 130.f);
+
+	for (int32 i = 0; i < Strips; ++i)
+	{
+		const float T0 = static_cast<float>(i) / static_cast<float>(Strips);
+		const float T1 = static_cast<float>(i + 1) / static_cast<float>(Strips);
+		const float Falloff = FMath::Square(1.0f - T0);
+		// Vermintide-2-style darkened screen-edge shadow with a faint warm-crimson outer rim
+		const float DarkAlpha = FMath::Clamp(0.54f * Intensity * Falloff, 0.f, 0.72f);
+		const float RimBlend = FMath::Pow(1.0f - T0, 4.f);
+		const FLinearColor StripCol(
+			FMath::Lerp(0.02f, 0.36f, RimBlend),
+			FMath::Lerp(0.01f, 0.04f, RimBlend),
+			FMath::Lerp(0.015f, 0.02f, RimBlend),
+			DarkAlpha);
+
+		if (Edge == EAshenThreatEdge::Left)
+		{
+			const float X0 = T0 * DepthX;
+			const float SliceW = (T1 - T0) * DepthX + 1.f;
+			DrawRect(StripCol, X0, H * 0.08f, SliceW, H * 0.84f);
+		}
+		else if (Edge == EAshenThreatEdge::Right)
+		{
+			const float X0 = W - T1 * DepthX;
+			const float SliceW = (T1 - T0) * DepthX + 1.f;
+			DrawRect(StripCol, X0, H * 0.08f, SliceW, H * 0.84f);
+		}
+		else if (Edge == EAshenThreatEdge::Rear)
+		{
+			const float Y0 = H - T1 * DepthY;
+			const float SliceH = (T1 - T0) * DepthY + 1.f;
+			DrawRect(StripCol, W * 0.10f, Y0, W * 0.80f, SliceH);
+		}
+	}
+}
+
+void AAshenHUD::DrawOffScreenThreatWarnings(AAshenCharacter* Knight)
+{
+	if (!Knight || !GetWorld())
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	Knight->PruneExpiredOffScreenThreats(Now);
+	const TArray<FAshenOffScreenThreatIndicator>& Threats = Knight->GetActiveOffScreenThreats();
+	if (Threats.Num() == 0)
+	{
+		return;
+	}
+
+	const FVector ViewerLoc = Knight->GetActorLocation();
+	FVector ViewerFwd = Knight->GetActorForwardVector();
+	FVector ViewerRight = Knight->GetActorRightVector();
+	if (const UCameraComponent* Cam = Knight->GetFirstPersonCamera())
+	{
+		ViewerFwd = Cam->GetForwardVector();
+		ViewerRight = Cam->GetRightVector();
+	}
+
+	float EdgeMax[4] = { 0.f, 0.f, 0.f, 0.f };
+	for (const FAshenOffScreenThreatIndicator& Threat : Threats)
+	{
+		const float Elapsed = static_cast<float>(Now - Threat.StartWorldTime);
+		const float Dur = FMath::Max(0.25f, Threat.DurationSeconds);
+		const float Alpha = FMath::Clamp(Elapsed / Dur, 0.f, 1.f);
+		// Quick rise (0..15%), steady warning (15..65%), smooth fade (65..100%)
+		float Env = 1.f;
+		if (Alpha < 0.15f)
+		{
+			Env = Alpha / 0.15f;
+		}
+		else if (Alpha > 0.65f)
+		{
+			Env = 1.f - ((Alpha - 0.65f) / 0.35f);
+		}
+
+		float SignedDeg = 0.f;
+		const EAshenThreatEdge Edge = ClassifyOffScreenThreatEdge(ViewerLoc, ViewerFwd, ViewerRight, Threat.AttackerLocation, SignedDeg);
+		EdgeMax[static_cast<int32>(Edge)] = FMath::Max(EdgeMax[static_cast<int32>(Edge)], Env);
+
+		// On rear-flank diagonals (115..155 deg), softly blend adjacent side+rear edges so diagonal threats read naturally
+		const float AbsDeg = FMath::Abs(SignedDeg);
+		if (AbsDeg >= 115.f && AbsDeg <= 155.f)
+		{
+			const EAshenThreatEdge SideEdge = (SignedDeg >= 0.f) ? EAshenThreatEdge::Right : EAshenThreatEdge::Left;
+			EdgeMax[static_cast<int32>(SideEdge)] = FMath::Max(EdgeMax[static_cast<int32>(SideEdge)], Env * 0.55f);
+			EdgeMax[static_cast<int32>(EAshenThreatEdge::Rear)] = FMath::Max(EdgeMax[static_cast<int32>(EAshenThreatEdge::Rear)], Env * 0.55f);
+		}
+	}
+
+	DrawDirectionalEdgeVignette(EAshenThreatEdge::Left,  EdgeMax[static_cast<int32>(EAshenThreatEdge::Left)]);
+	DrawDirectionalEdgeVignette(EAshenThreatEdge::Right, EdgeMax[static_cast<int32>(EAshenThreatEdge::Right)]);
+	DrawDirectionalEdgeVignette(EAshenThreatEdge::Rear,  EdgeMax[static_cast<int32>(EAshenThreatEdge::Rear)]);
+}
+
+void AAshenHUD::DrawSquadBarkSubtitles()
+{
+	if (!Canvas || !GetWorld() || ActiveSubtitles.Num() == 0)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	ActiveSubtitles.RemoveAll([Now](const FAshenHUDSubtitleEntry& E) { return E.ExpireWorldTime <= Now; });
+	if (ActiveSubtitles.Num() == 0)
+	{
+		return;
+	}
+
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const float CX = Canvas->ClipX * 0.5f;
+	float CurY = Canvas->ClipY - 124.f;
+
+	for (int32 i = ActiveSubtitles.Num() - 1; i >= 0; --i)
+	{
+		const FAshenHUDSubtitleEntry& Entry = ActiveSubtitles[i];
+		const float Rem = static_cast<float>(Entry.ExpireWorldTime - Now);
+		const float Fade = FMath::Clamp(Rem / 0.50f, 0.f, 1.f);
+		const FString Line = FString::Printf(TEXT("%s: \"%s\""), *Entry.Speaker, *Entry.Text.ToString());
+		float TextW = 0.f;
+		float TextH = 0.f;
+		GetTextSize(Line, TextW, TextH, Font, 1.0f);
+
+		const float PadX = 14.f;
+		const float PadY = 5.f;
+		const float BoxW = TextW + PadX * 2.f;
+		const float BoxH = FMath::Max(22.f, TextH + PadY * 2.f);
+		const float BoxX = CX - BoxW * 0.5f;
+		const float BoxY = CurY - BoxH;
+
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.72f * Fade), BoxX, BoxY, BoxW, BoxH);
+		DrawRect(FLinearColor(0.76f, 0.58f, 0.28f, 0.70f * Fade), BoxX, BoxY, 3.f, BoxH);
+		DrawText(Line, FLinearColor(0.95f, 0.91f, 0.82f, 0.96f * Fade), BoxX + PadX, BoxY + PadY, Font, 1.0f);
+		CurY = BoxY - 6.f;
+	}
+}
+
+void AAshenHUD::DrawTestRoomArenaPrompt(AAshenCharacter* Knight)
+{
+	if (!Canvas || !GetWorld())
+	{
+		return;
+	}
+	const AAshenTestRoomGameMode* TestGM = GetWorld()->GetAuthGameMode<AAshenTestRoomGameMode>();
+	if (!TestGM)
+	{
+		return;
+	}
+
+	FString HeaderLine;
+	FString PadPrompt;
+	TestGM->GetArenaHUDLines(Knight, HeaderLine, PadPrompt);
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+
+	if (!HeaderLine.IsEmpty())
+	{
+		float W = 0.f, H = 0.f;
+		GetTextSize(HeaderLine, W, H, Font, 0.94f);
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.74f), 20.f, 18.f, W + 22.f, H + 12.f);
+		DrawRect(FLinearColor(0.84f, 0.66f, 0.28f, 0.85f), 20.f, 18.f, 3.f, H + 12.f);
+		DrawText(HeaderLine, FLinearColor(0.96f, 0.92f, 0.82f, 0.96f), 31.f, 24.f, Font, 0.94f);
+	}
+
+	if (!PadPrompt.IsEmpty())
+	{
+		float W = 0.f, H = 0.f;
+		GetTextSize(PadPrompt, W, H, Font, 1.05f);
+		const float CX = Canvas->ClipX * 0.5f;
+		const float Y = Canvas->ClipY * 0.66f;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.82f), CX - W * 0.5f - 16.f, Y - 6.f, W + 32.f, H + 14.f);
+		DrawText(PadPrompt, FLinearColor(1.0f, 0.84f, 0.36f, 0.98f), CX - W * 0.5f, Y, Font, 1.05f);
 	}
 }
 
