@@ -34,6 +34,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "PhysicsAssetUtils.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "RootMotionModifier_SkewWarp.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -87,10 +91,20 @@ namespace AshenEnemyAnimBuilderInternal
 		return Seq;
 	}
 
-	UBlendSpace* BuildCombatLocomotionBlendSpace(USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	struct FBlendSampleSpec
 	{
-		const FString PkgPath = FString::Printf(TEXT("%s/BS_Enemy3P_CombatLocomotion"), BaseDir);
-		const FString ObjPath = FString::Printf(TEXT("%s.BS_Enemy3P_CombatLocomotion"), *PkgPath);
+		const TCHAR* Clip;
+		float DirDeg;
+		float Speed;
+	};
+
+	UBlendSpace* BuildLocomotionBlendSpace(
+		const TCHAR* OutBaseDir, const TCHAR* OutBSName,
+		USkeleton* Skel, USkeletalMesh* PreviewMesh,
+		float MaxSpeed, const TArray<FBlendSampleSpec>& Specs)
+	{
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), OutBaseDir, OutBSName);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, OutBSName);
 		UBlendSpace* BS = LoadObject<UBlendSpace>(nullptr, *ObjPath);
 		if (!BS)
 		{
@@ -100,7 +114,7 @@ namespace AshenEnemyAnimBuilderInternal
 			Factory->TargetSkeleton = Skel;
 			Factory->PreviewSkeletalMesh = PreviewMesh;
 			BS = Cast<UBlendSpace>(Factory->FactoryCreateNew(
-				UBlendSpace::StaticClass(), Pkg, TEXT("BS_Enemy3P_CombatLocomotion"),
+				UBlendSpace::StaticClass(), Pkg, OutBSName,
 				RF_Public | RF_Standalone, nullptr, GWarn));
 			if (BS)
 			{
@@ -109,7 +123,7 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		if (!BS)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating BS_Enemy3P_CombatLocomotion"));
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating %s"), OutBSName);
 			return nullptr;
 		}
 
@@ -117,7 +131,6 @@ namespace AshenEnemyAnimBuilderInternal
 		BS->SetSkeleton(Skel);
 		BS->SetPreviewMesh(PreviewMesh, false);
 
-		// Configure X = DirectionDeg [-180..180] (wrapping), Y = GroundSpeed [0..430]
 		FBlendParameter& ParamX = const_cast<FBlendParameter&>(BS->GetBlendParameter(0));
 		ParamX.DisplayName = TEXT("DirectionDeg");
 		ParamX.Min = -180.f;
@@ -129,7 +142,7 @@ namespace AshenEnemyAnimBuilderInternal
 		FBlendParameter& ParamY = const_cast<FBlendParameter&>(BS->GetBlendParameter(1));
 		ParamY.DisplayName = TEXT("GroundSpeed");
 		ParamY.Min = 0.f;
-		ParamY.Max = 430.f;
+		ParamY.Max = MaxSpeed;
 		ParamY.GridNum = 4;
 		ParamY.bSnapToGrid = false;
 		ParamY.bWrapInput = false;
@@ -137,14 +150,41 @@ namespace AshenEnemyAnimBuilderInternal
 		BS->InterpolationParam[0].InterpolationTime = 0.14f;
 		BS->InterpolationParam[1].InterpolationTime = 0.14f;
 
-		// Clear existing samples safely
 		while (BS->GetNumberOfBlendSamples() > 0)
 		{
 			BS->DeleteSample(BS->GetNumberOfBlendSamples() - 1);
 		}
 
-		struct FSampleSpec { const TCHAR* Clip; float DirDeg; float Speed; };
-		const TArray<FSampleSpec> Specs = {
+		for (const FBlendSampleSpec& S : Specs)
+		{
+			UAnimSequence* Seq = LoadClip(S.Clip);
+			if (!Seq)
+			{
+				return nullptr;
+			}
+			const int32 Idx = BS->AddSample(Seq, FVector(S.DirDeg, S.Speed, 0.f));
+			if (Idx == INDEX_NONE)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BlendSpace AddSample failed for %s at (%.0f, %.0f)"), S.Clip, S.DirDeg, S.Speed);
+				return nullptr;
+			}
+		}
+
+		BS->ValidateSampleData();
+		BS->ResampleData();
+		BS->PostEditChange();
+
+		if (!SaveAssetPackage(BS))
+		{
+			return nullptr;
+		}
+		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_BS_OK name=%s samples=%d"), OutBSName, BS->GetNumberOfBlendSamples());
+		return BS;
+	}
+
+	UBlendSpace* BuildCombatLocomotionBlendSpace(USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	{
+		const TArray<FBlendSampleSpec> Specs = {
 			// Speed 0: 1H sword-only combat idle across full heading ring (Hayden 2026-12-08)
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"), -180.f, 0.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),  -90.f, 0.f },
@@ -172,32 +212,7 @@ namespace AshenEnemyAnimBuilderInternal
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_BR"),  135.f, 430.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_B"),   180.f, 430.f },
 		};
-
-		for (const FSampleSpec& S : Specs)
-		{
-			UAnimSequence* Seq = LoadClip(S.Clip);
-			if (!Seq)
-			{
-				return nullptr;
-			}
-			const int32 Idx = BS->AddSample(Seq, FVector(S.DirDeg, S.Speed, 0.f));
-			if (Idx == INDEX_NONE)
-			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BlendSpace AddSample failed for %s at (%.0f, %.0f)"), S.Clip, S.DirDeg, S.Speed);
-				return nullptr;
-			}
-		}
-
-		BS->ValidateSampleData();
-		BS->ResampleData();
-		BS->PostEditChange();
-
-		if (!SaveAssetPackage(BS))
-		{
-			return nullptr;
-		}
-		UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_BS_OK samples=%d"), BS->GetNumberOfBlendSamples());
-		return BS;
+		return BuildLocomotionBlendSpace(BaseDir, TEXT("BS_Enemy3P_CombatLocomotion"), Skel, PreviewMesh, 430.f, Specs);
 	}
 
 	struct FMontageSpec
@@ -213,10 +228,10 @@ namespace AshenEnemyAnimBuilderInternal
 		float BlendOutSec = 0.18f;
 	};
 
-	bool LoadMontageSpecsFromJson(TArray<FMontageSpec>& OutSpecs)
+	bool LoadMontageSpecsFromJsonFile(const TCHAR* JsonFileName, TArray<FMontageSpec>& OutSpecs)
 	{
 		OutSpecs.Reset();
-		const FString JsonPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), TEXT("Enemy3P_MontageTimings.json"));
+		const FString JsonPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), JsonFileName);
 		FString Raw;
 		if (!FFileHelper::LoadFileToString(Raw, *JsonPath))
 		{
@@ -297,7 +312,7 @@ namespace AshenEnemyAnimBuilderInternal
 		Montage->Notifies.Add(Event);
 	}
 
-	UAnimMontage* BuildSingleMontage(const FMontageSpec& Spec, USkeleton* Skel, USkeletalMesh* PreviewMesh)
+	UAnimMontage* BuildSingleMontageInDir(const TCHAR* OutMontageDir, const FMontageSpec& Spec, USkeleton* Skel, USkeletalMesh* PreviewMesh)
 	{
 		UAnimSequence* Seq = LoadClip(*Spec.ClipPkg);
 		if (!Seq)
@@ -305,7 +320,7 @@ namespace AshenEnemyAnimBuilderInternal
 			return nullptr;
 		}
 
-		const FString PkgPath = FString::Printf(TEXT("%s/%s"), MontageDir, *Spec.Name);
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), OutMontageDir, *Spec.Name);
 		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, *Spec.Name);
 		UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *ObjPath);
 		if (!Montage)
@@ -603,18 +618,21 @@ namespace AshenEnemyAnimBuilderInternal
 		return HandSeq;
 	}
 
-	UAnimBlueprint* BuildEnemyAnimBlueprint(USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq)
+	UAnimBlueprint* BuildEnemyAnimBlueprintFromSpec(
+		const TCHAR* OutBaseDir, const TCHAR* OutABPName,
+		USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq,
+		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg)
 	{
-		UAnimSequence* GuardLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop"));
-		UAnimSequence* GroggyLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop"));
-		UAnimSequence* SwordReadyIdle = LoadClip(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"));
-		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq || !SwordReadyIdle)
+		UAnimSequence* GuardLoop = LoadClip(GuardLoopPkg);
+		UAnimSequence* GroggyLoop = LoadClip(GroggyLoopPkg);
+		UAnimSequence* SwordReadyIdle = OptionalUpperReadyIdlePkg ? LoadClip(OptionalUpperReadyIdlePkg) : nullptr;
+		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq || (OptionalUpperReadyIdlePkg && !SwordReadyIdle))
 		{
 			return nullptr;
 		}
 
-		const FString PkgPath = FString::Printf(TEXT("%s/ABP_Ashen_Enemy3P"), BaseDir);
-		const FString ObjPath = FString::Printf(TEXT("%s.ABP_Ashen_Enemy3P"), *PkgPath);
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), OutBaseDir, OutABPName);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, OutABPName);
 		UAnimBlueprint* AnimBP = LoadObject<UAnimBlueprint>(nullptr, *ObjPath);
 		if (!AnimBP)
 		{
@@ -625,7 +643,7 @@ namespace AshenEnemyAnimBuilderInternal
 			Factory->ParentClass = UAshenEnemyAnimInstance::StaticClass();
 			Factory->BlueprintType = BPTYPE_Normal;
 			AnimBP = Cast<UAnimBlueprint>(Factory->FactoryCreateNew(
-				UAnimBlueprint::StaticClass(), Pkg, TEXT("ABP_Ashen_Enemy3P"),
+				UAnimBlueprint::StaticClass(), Pkg, OutABPName,
 				RF_Public | RF_Standalone, nullptr, GWarn));
 			if (AnimBP)
 			{
@@ -634,7 +652,7 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		if (!AnimBP)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating ABP_Ashen_Enemy3P"));
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed creating %s"), OutABPName);
 			return nullptr;
 		}
 
@@ -706,42 +724,48 @@ namespace AshenEnemyAnimBuilderInternal
 		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
 		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
 
-		// 1b. Upper-body sword-ready layer (A_John_Combat_Idle_01 on spine_02+) over athletic Neutral walk/run legs
-		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> SwordReadyCreator(*AnimGraph);
-		UAnimGraphNode_SequencePlayer* SwordReadyNode = SwordReadyCreator.CreateNode();
-		SwordReadyNode->SetAnimationAsset(SwordReadyIdle);
-		SwordReadyNode->NodePosX = -520;
-		SwordReadyNode->NodePosY = -320;
-		SwordReadyCreator.Finalize();
-		SwordReadyNode->ReconstructNode();
-
-		FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> UpperReadyCreator(*AnimGraph);
-		UAnimGraphNode_LayeredBoneBlend* UpperReadyNode = UpperReadyCreator.CreateNode();
-		UpperReadyNode->NodePosX = -320;
-		UpperReadyNode->NodePosY = -140;
-		UpperReadyNode->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
-		UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
-		UpperReadyNode->Node.LayerSetup.SetNum(1);
+		// 1b. Optional upper-body weapon-ready layer (blends weapon-ready idle onto spine_02 during shieldless
+		// locomotion; active on both Rival Climbers and Floor 1 Goblins when SwordReadyIdle is provided).
+		UEdGraphNode* LocoOutNode = BSNode;
+		if (SwordReadyIdle)
 		{
-			FBranchFilter SpineFilter;
-			SpineFilter.BoneName = FName(TEXT("spine_02"));
-			SpineFilter.BlendDepth = 0;
-			UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
-		}
-		UpperReadyNode->Node.BlendWeights.SetNum(1);
-		UpperReadyNode->Node.BlendWeights[0] = 0.78f;
-		UpperReadyCreator.Finalize();
-		UpperReadyNode->ReconstructNode();
+			FGraphNodeCreator<UAnimGraphNode_SequencePlayer> SwordReadyCreator(*AnimGraph);
+			UAnimGraphNode_SequencePlayer* SwordReadyNode = SwordReadyCreator.CreateNode();
+			SwordReadyNode->SetAnimationAsset(SwordReadyIdle);
+			SwordReadyNode->NodePosX = -520;
+			SwordReadyNode->NodePosY = -320;
+			SwordReadyCreator.Finalize();
+			SwordReadyNode->ReconstructNode();
 
-		UEdGraphPin* UpperBasePin = FindPosePin(UpperReadyNode, EGPD_Input, 0);
-		UEdGraphPin* UpperLayerPin = FindPosePin(UpperReadyNode, EGPD_Input, 1);
-		if (!UpperBasePin || !UpperLayerPin)
-		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating UpperBodySwordReady LayeredBoneBlend pins"));
-			return nullptr;
+			FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> UpperReadyCreator(*AnimGraph);
+			UAnimGraphNode_LayeredBoneBlend* UpperReadyNode = UpperReadyCreator.CreateNode();
+			UpperReadyNode->NodePosX = -320;
+			UpperReadyNode->NodePosY = -140;
+			UpperReadyNode->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
+			UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
+			UpperReadyNode->Node.LayerSetup.SetNum(1);
+			{
+				FBranchFilter SpineFilter;
+				SpineFilter.BoneName = FName(TEXT("spine_02"));
+				SpineFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
+			}
+			UpperReadyNode->Node.BlendWeights.SetNum(1);
+			UpperReadyNode->Node.BlendWeights[0] = 0.78f;
+			UpperReadyCreator.Finalize();
+			UpperReadyNode->ReconstructNode();
+
+			UEdGraphPin* UpperBasePin = FindPosePin(UpperReadyNode, EGPD_Input, 0);
+			UEdGraphPin* UpperLayerPin = FindPosePin(UpperReadyNode, EGPD_Input, 1);
+			if (!UpperBasePin || !UpperLayerPin)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating UpperBodySwordReady LayeredBoneBlend pins"));
+				return nullptr;
+			}
+			FindPosePin(BSNode, EGPD_Output, 0)->MakeLinkTo(UpperBasePin);
+			FindPosePin(SwordReadyNode, EGPD_Output, 0)->MakeLinkTo(UpperLayerPin);
+			LocoOutNode = UpperReadyNode;
 		}
-		FindPosePin(BSNode, EGPD_Output, 0)->MakeLinkTo(UpperBasePin);
-		FindPosePin(SwordReadyNode, EGPD_Output, 0)->MakeLinkTo(UpperLayerPin);
 
 		// 2. Guard Loop Sequence Player
 		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> GuardCreator(*AnimGraph);
@@ -780,7 +804,7 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		BlockVar->GetValuePin()->MakeLinkTo(BlockCondPin);
 		FindPosePin(GuardNode, EGPD_Output, 0)->MakeLinkTo(BlockTruePin);
-		FindPosePin(UpperReadyNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
+		FindPosePin(LocoOutNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
 
 		// 5. BlendListByBool #2: bIsPostureBroken ? GroggyLoop : BlockBlend
 		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> GroggyBlendCreator(*AnimGraph);
@@ -919,14 +943,14 @@ bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
 
 	// Read montage specs directly from Config/Animation/Enemy3P_MontageTimings.json (emitted by ue5_retarget_enemy_3p.py)
 	TArray<FMontageSpec> MontageSpecs;
-	if (!LoadMontageSpecsFromJson(MontageSpecs))
+	if (!LoadMontageSpecsFromJsonFile(TEXT("Enemy3P_MontageTimings.json"), MontageSpecs))
 	{
 		return false;
 	}
 
 	for (const FMontageSpec& Spec : MontageSpecs)
 	{
-		if (!BuildSingleMontage(Spec, Skel, PreviewMesh))
+		if (!BuildSingleMontageInDir(MontageDir, Spec, Skel, PreviewMesh))
 		{
 			return false;
 		}
@@ -938,13 +962,225 @@ bool UAshenEnemyAnimBuilder::BuildEnemy3PAnimFoundation()
 		return false;
 	}
 
-	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprint(Skel, PreviewMesh, LocoBS, HandPoseSeq);
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprintFromSpec(
+		BaseDir, TEXT("ABP_Ashen_Enemy3P"),
+		Skel, PreviewMesh, LocoBS, HandPoseSeq,
+		TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop"),
+		TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop"),
+		TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"));
 	if (!AnimBP)
 	{
 		return false;
 	}
 
 	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+
+	static constexpr const TCHAR* GoblinBaseDir    = TEXT("/Game/Art/Animations/Goblin");
+	static constexpr const TCHAR* GoblinMontageDir = TEXT("/Game/Art/Animations/Goblin/Montages");
+	static constexpr const TCHAR* GoblinMeshPath   = TEXT("/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1.SKM_Monster_Goblin_Floor1");
+
+	USkeletalMesh* PreviewMesh = LoadObject<USkeletalMesh>(nullptr, GoblinMeshPath);
+	USkeleton* Skel = PreviewMesh ? PreviewMesh->GetSkeleton() : nullptr;
+	if (!Skel || !PreviewMesh)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinAnimFoundation: missing Goblin SkeletalMesh or Skeleton (%s)"), GoblinMeshPath);
+		return false;
+	}
+
+	const TArray<FBlendSampleSpec> GoblinLocoSpecs = {
+		// Speed 0: feral hunched goblin combat idle across heading ring
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"), -180.f, 0.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  -90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),    0.f, 0.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),   90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  180.f, 0.f },
+		// Speed 210: hunched 8-dir prowling walk
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 210.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 210.f },
+		// Speed 410: hunched 8-dir feral scurry run
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 410.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 410.f },
+	};
+
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 410.f, GoblinLocoSpecs);
+	if (!LocoBS)
+	{
+		return false;
+	}
+
+	TArray<FMontageSpec> MontageSpecs;
+	if (!LoadMontageSpecsFromJsonFile(TEXT("Goblin_MontageTimings.json"), MontageSpecs))
+	{
+		return false;
+	}
+
+	for (const FMontageSpec& Spec : MontageSpecs)
+	{
+		if (!BuildSingleMontageInDir(GoblinMontageDir, Spec, Skel, PreviewMesh))
+		{
+			return false;
+		}
+	}
+
+	UAnimSequence* HandPoseSeq = LoadClip(TEXT("/Game/Art/Animations/Goblin/A_Goblin_HandPose_Combat"));
+	if (!HandPoseSeq)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinAnimFoundation: missing A_Goblin_HandPose_Combat"));
+		return false;
+	}
+
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprintFromSpec(
+		GoblinBaseDir, TEXT("ABP_Ashen_Goblin"),
+		Skel, PreviewMesh, LocoBS, HandPoseSeq,
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"));
+	if (!AnimBP)
+	{
+		return false;
+	}
+
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::BuildGoblinPhysicsAssetAndVerifyGoreBones(USkeletalMesh* SkelMesh)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!SkelMesh || !SkelMesh->GetSkeleton())
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinPhysicsAssetAndVerifyGoreBones: null SkelMesh or Skeleton"));
+		return false;
+	}
+
+	const FString SkmPkg = SkelMesh->GetOutermost()->GetName();
+	const FString AssetName = FPackageName::GetShortName(SkmPkg);
+	const FString PaPkgName = FString::Printf(TEXT("%s_PhysicsAsset"), *SkmPkg);
+	const FString PaAssetName = FString::Printf(TEXT("%s_PhysicsAsset"), *AssetName);
+
+	UPackage* Pkg = CreatePackage(*PaPkgName);
+	if (!Pkg)
+	{
+		return false;
+	}
+	UPhysicsAsset* PhysAsset = FindObject<UPhysicsAsset>(Pkg, *PaAssetName);
+	if (!PhysAsset)
+	{
+		PhysAsset = NewObject<UPhysicsAsset>(Pkg, FName(*PaAssetName), RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(PhysAsset);
+	}
+
+	// MinBoneSize=2.0cm and bWalkPastSmall=false ensure small goblin gore bones (neck_01, lowerarm, calf) are never skipped!
+	FPhysAssetCreateParams Params;
+	Params.MinBoneSize = 2.0f;
+	Params.GeomType = EFG_Sphyl;
+	Params.VertWeight = EVW_DominantWeight;
+	Params.bAutoOrientToBone = true;
+	Params.bCreateConstraints = true;
+	Params.bWalkPastSmall = false;
+	Params.bBodyForAll = false;
+	Params.AngularConstraintMode = ACM_Limited;
+
+	FText ErrMsg;
+	if (!FPhysicsAssetUtils::CreateFromSkeletalMesh(PhysAsset, SkelMesh, Params, ErrMsg, true, false))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinPhysicsAssetAndVerifyGoreBones: CreateFromSkeletalMesh failed: %s"), *ErrMsg.ToString());
+		return false;
+	}
+
+	// Verify all 13 core + Branch 2 gore bones have bodies and (for non-pelvis) parent constraints!
+	static const FName RequiredGoreBones[] = {
+		TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_02"), TEXT("neck_01"), TEXT("head"),
+		TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("upperarm_r"), TEXT("lowerarm_r"),
+		TEXT("thigh_l"), TEXT("calf_l"), TEXT("thigh_r"), TEXT("calf_r")
+	};
+	TSet<FName> PresentBodies;
+	for (const USkeletalBodySetup* BS : PhysAsset->SkeletalBodySetups)
+	{
+		if (BS)
+		{
+			PresentBodies.Add(BS->BoneName);
+		}
+	}
+	TSet<FName> ConstrainedChildBones;
+	for (const UPhysicsConstraintTemplate* CT : PhysAsset->ConstraintSetup)
+	{
+		if (CT)
+		{
+			// ConstraintBone1 is the child body joined to its parent (ConstraintBone2) in UE PhysicsAssets
+			ConstrainedChildBones.Add(CT->DefaultInstance.ConstraintBone1);
+		}
+	}
+
+	TArray<FString> MissingBodies;
+	TArray<FString> MissingConstraints;
+	for (const FName& Bone : RequiredGoreBones)
+	{
+		if (!PresentBodies.Contains(Bone))
+		{
+			MissingBodies.Add(Bone.ToString());
+		}
+		if (Bone != TEXT("pelvis") && !ConstrainedChildBones.Contains(Bone))
+		{
+			MissingConstraints.Add(Bone.ToString());
+		}
+	}
+	if (MissingBodies.Num() > 0 || MissingConstraints.Num() > 0)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("GOBLIN_PHYS_GORE_GATE_FAIL missing_bodies=[%s] missing_constraints=[%s] total_bodies=%d"),
+			*FString::Join(MissingBodies, TEXT(",")), *FString::Join(MissingConstraints, TEXT(",")), PhysAsset->SkeletalBodySetups.Num());
+		return false;
+	}
+
+	PhysAsset->MarkPackageDirty();
+	SkelMesh->SetPhysicsAsset(PhysAsset);
+	SkelMesh->MarkPackageDirty();
+
+	// Lock Skeleton bone translation retargeting (root=Animation, pelvis=AnimationScaled, all other bones=Skeleton)
+	USkeleton* Skeleton = SkelMesh->GetSkeleton();
+	const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
+	for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+	{
+		const FName BName = RefSkel.GetBoneName(BoneIdx);
+		EBoneTranslationRetargetingMode::Type Mode = EBoneTranslationRetargetingMode::Skeleton;
+		if (BoneIdx == 0 || BName == TEXT("root"))
+		{
+			Mode = EBoneTranslationRetargetingMode::Animation;
+		}
+		else if (BName == TEXT("pelvis"))
+		{
+			Mode = EBoneTranslationRetargetingMode::AnimationScaled;
+		}
+		Skeleton->SetBoneTranslationRetargetingMode(BoneIdx, Mode, false);
+	}
+	Skeleton->MarkPackageDirty();
+
+	if (!SaveAssetPackage(PhysAsset) || !SaveAssetPackage(SkelMesh) || !SaveAssetPackage(Skeleton))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_PHYS_GORE_GATE_OK bodies=%d constraints=%d verified_gore_bones=13/13"),
+		PhysAsset->SkeletalBodySetups.Num(), PhysAsset->ConstraintSetup.Num());
 	return true;
 }
 

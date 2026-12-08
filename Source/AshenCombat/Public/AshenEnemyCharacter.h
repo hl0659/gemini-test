@@ -17,6 +17,7 @@ class UAshenAnimInstance;
 class UAshenAttributeSet;
 class UAshenCombatComponent;
 class UAshenEnemyAnimInstance;
+class UAshenEnemyVisualProfile;
 class UAshenEquipmentComponent;
 class UMaterialInstanceDynamic;
 class UMotionWarpingComponent;
@@ -139,6 +140,7 @@ protected:
 	void SetupEnemyWeaponProfiles();
 	void LoadEnemyAssets();
 	void LoadEnemy3PMontagesAndAnimBP();
+	bool LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile);
 	void LoadRoleVisualAssets();
 	void TickEmberCast(float DeltaTime);
 	void UpdateAttackMotionWarpTarget();
@@ -201,6 +203,12 @@ protected:
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageGroggyStart;
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageShout;
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageCastEmber;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAshenEnemyVisualProfile> ActiveVisualProfile;
+
+	UPROPERTY(Transient)
+	TMap<EAshenAttackVector, TObjectPtr<UAnimMontage>> ProfileAttackMontages;
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;

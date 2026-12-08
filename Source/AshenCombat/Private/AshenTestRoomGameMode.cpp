@@ -99,6 +99,10 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 	{
 		StartLive1v3Party();
 	}
+	else if (Action == EAshenDungeonInputAction::GoblinPreview)
+	{
+		StartLiveGoblinPreview(ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1);
+	}
 	else if (Action == EAshenDungeonInputAction::ShrineInteract)
 	{
 		const AAshenCharacter* Knight = ActingKnight.IsValid() ? ActingKnight.Get() : FindPrimaryTestRoomPlayer();
@@ -153,14 +157,20 @@ AAshenEnemyCharacter* AAshenTestRoomGameMode::SpawnArenaEnemy(
 		return nullptr;
 	}
 
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), Loc, Rot, Params);
+	const FTransform SpawnTM(Rot, Loc);
+	AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(),
+		SpawnTM,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 	if (!Enemy)
 	{
 		return nullptr;
 	}
+	// Apply archetype BEFORE BeginPlay so VisualProfile creatures (e.g. Goblin) never touch MetaHuman/Mutable!
 	Enemy->ApplyArchetype(Arch, 0);
+	Enemy->FinishSpawning(SpawnTM);
 	if (AAshenAIController* AI = Cast<AAshenAIController>(Enemy->GetController()))
 	{
 		AI->SetRequireLineOfSightToAggro(false);
@@ -218,6 +228,42 @@ bool AAshenTestRoomGameMode::StartLive1v3Party()
 	return true;
 }
 
+bool AAshenTestRoomGameMode::StartLiveGoblinPreview(bool bPackOfThree)
+{
+	ClearLiveArenaEnemies();
+	AAshenCharacter* Player = FindPrimaryTestRoomPlayer();
+
+	FAshenSquadConfig SquadCfg;
+	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	SquadCfg.MaxConcurrentAttackers = 2;
+	SquadCfg.MaxConcurrentHeavy = 1;
+	SquadCfg.MaxConcurrentSpecial = 1;
+
+	const FName SquadId(bPackOfThree ? TEXT("TestRoom_Goblin1v3") : TEXT("TestRoom_Goblin1v1"));
+	const FRotator FaceWest(0.f, 180.f, 0.f);
+	if (bPackOfThree)
+	{
+		AAshenEnemyCharacter* G1 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(740.f, -180.f, 75.f), FaceWest, SquadId, SquadCfg, Player);
+		AAshenEnemyCharacter* G2 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(780.f,    0.f, 75.f), FaceWest, SquadId, SquadCfg, Player);
+		AAshenEnemyCharacter* G3 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(740.f,  180.f, 75.f), FaceWest, SquadId, SquadCfg, Player);
+		if (!G1 || !G2 || !G3)
+		{
+			ClearLiveArenaEnemies();
+			return false;
+		}
+		ActiveArenaMode = EAshenTestRoomArenaMode::Goblin1v3;
+		return true;
+	}
+
+	AAshenEnemyCharacter* Goblin = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(800.f, -200.f, 75.f), FaceWest, SquadId, SquadCfg, Player);
+	if (!Goblin)
+	{
+		return false;
+	}
+	ActiveArenaMode = EAshenTestRoomArenaMode::Goblin1v1;
+	return true;
+}
+
 int32 AAshenTestRoomGameMode::GetSpawnedArenaEnemyCount() const
 {
 	int32 Count = 0;
@@ -258,11 +304,16 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 	}
 	else if (ActiveArenaMode == EAshenTestRoomArenaMode::Party1v3 && Total > 0)
 	{
-		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: 1v3 RPG PARTY (%d/%d ALIVE)  |  [V] 1v1  [N] 1v3 Party  [G] Reset"), Alive, Total);
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: 1v3 RPG PARTY (%d/%d ALIVE)  |  [V] 1v1  [N] 1v3 Party  [B] Goblin  [G] Reset"), Alive, Total);
+	}
+	else if ((ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1 || ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3) && Total > 0)
+	{
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3 Goblin  [V] Knight  [N] Party  [G] Reset"),
+			ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK") : TEXT("1v1 GOBLIN"), Alive, Total);
 	}
 	else
 	{
-		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Duel (Frontliner)  |  [N] 1v3 Party (Frontliner + Skirmisher + Mage)  |  [G] Reset");
+		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Floor 1 Goblin (1v1/1v3)  |  [G] Reset");
 	}
 
 	if (Knight)

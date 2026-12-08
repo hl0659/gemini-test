@@ -4,6 +4,7 @@
 # filter: AshenCombat+AshenWorld
 AshenCombat.AI.ArchetypeTemperamentAndDataAssets
 AshenCombat.AI.CombosFeintsAndReactiveBlock
+AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom
 AshenCombat.AI.HonestTimingAndPoise
 AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom
 AshenCombat.AI.StateTreeDirector1v3Party

@@ -24,6 +24,9 @@
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenEnemyStateTree.h"
+#include "AshenEnemyVisualProfile.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "AshenHUD.h"
@@ -4189,6 +4192,145 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 					}
 				}
 			}
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoblinVisualProfileAnimAndTestRoomTest,
+	"AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parameters)
+{
+	// 1. On-disk Goblin VisualProfile + Archetype DataAssets load & pass Validate()
+	UAshenEnemyVisualProfile* VP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("On-disk VP_Ashen_Goblin_Floor1 loads"), VP);
+	UAshenEnemyArchetype* GoblinArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinSwarmerPath);
+	TestNotNull(TEXT("On-disk DA_Archetype_GoblinSwarmer loads"), GoblinArch);
+	if (!VP || !GoblinArch)
+	{
+		return false;
+	}
+	FString VpErr;
+	const bool bVpValid = VP->Validate(VpErr);
+	TestTrue(FString::Printf(TEXT("VP_Ashen_Goblin_Floor1 Validate(): %s"), *VpErr), bVpValid);
+	FString ArchErr;
+	const bool bArchValid = GoblinArch->Validate(ArchErr);
+	TestTrue(FString::Printf(TEXT("DA_Archetype_GoblinSwarmer Validate(): %s"), *ArchErr), bArchValid);
+	TestEqual(TEXT("Goblin archetype uses EAshenEnemyRole::Goblin"), GoblinArch->EnemyRole, EAshenEnemyRole::Goblin);
+	TestEqual(TEXT("Default path for EAshenEnemyRole::Goblin resolves to GoblinSwarmer"),
+		FString(UAshenEnemyArchetype::GetDefaultPathForRole(EAshenEnemyRole::Goblin)),
+		FString(UAshenEnemyArchetype::GoblinSwarmerPath));
+
+	// 2. SkeletalMesh + socket + 13/13 Branch-2 gore bones in PhysicsAsset
+	USkeletalMesh* GoblinSKM = VP->SkeletalMesh.LoadSynchronous();
+	TestNotNull(TEXT("Goblin SkeletalMesh loads"), GoblinSKM);
+	if (!GoblinSKM)
+	{
+		return false;
+	}
+	TestNotNull(TEXT("Goblin SKM has weapon_r_socket"), GoblinSKM->FindSocket(TEXT("weapon_r_socket")));
+	UPhysicsAsset* PA = GoblinSKM->GetPhysicsAsset();
+	TestNotNull(TEXT("Goblin SKM has PhysicsAsset"), PA);
+	if (PA)
+	{
+		TSet<FName> BodyBones;
+		for (const USkeletalBodySetup* BS : PA->SkeletalBodySetups)
+		{
+			if (BS) { BodyBones.Add(BS->BoneName); }
+		}
+		static const FName GoreBones[] = {
+			TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_02"), TEXT("neck_01"), TEXT("head"),
+			TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("upperarm_r"), TEXT("lowerarm_r"),
+			TEXT("thigh_l"), TEXT("calf_l"), TEXT("thigh_r"), TEXT("calf_r")
+		};
+		for (const FName& Bone : GoreBones)
+		{
+			TestTrue(FString::Printf(TEXT("Goblin PhysicsAsset contains gore bone '%s'"), *Bone.ToString()), BodyBones.Contains(Bone));
+		}
+	}
+
+	// 3. Live Goblin spawn via VisualProfile never falls through to Rival Knight, binds ABP_Ashen_Goblin, Cleaver & Montages
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Create test world for Goblin validation"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Goblin test world valid"), World);
+	if (!World) { return false; }
+
+	WorldWrapper.BeginPlayInTestWorld();
+
+	AAshenEnemyCharacter* Goblin = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator);
+	TestNotNull(TEXT("Spawned AAshenEnemyCharacter for Goblin"), Goblin);
+	if (Goblin)
+	{
+		Goblin->ApplyArchetype(GoblinArch, 0);
+		TestFalse(TEXT("Goblin is NOT marked as Rival Climber (no Knight fallthrough)"), Goblin->IsRivalClimber());
+		TestTrue(TEXT("Goblin uses modern EnemyAnimBP path"), Goblin->IsUsingEnemyAnimBP());
+		TestNotNull(TEXT("Goblin AnimInstance is UAshenEnemyAnimInstance"), Goblin->GetEnemy3PAnimInstance());
+		TestEqual(TEXT("Goblin mesh is SKM_Monster_Goblin_Floor1"), Goblin->GetMesh()->GetSkeletalMeshAsset(), GoblinSKM);
+		TestNotNull(TEXT("Goblin RivalHeadMeshComp exists"), Goblin->GetRivalHeadMeshComp());
+		if (Goblin->GetRivalHeadMeshComp())
+		{
+			TestFalse(TEXT("Goblin hides MetaHuman RivalHeadMeshComp"), Goblin->GetRivalHeadMeshComp()->IsVisible());
+		}
+		if (UAshenEquipmentComponent* Equip = Goblin->GetEquipmentComponent())
+		{
+			TestFalse(TEXT("Goblin tears down Rival Mutable runtime"), Equip->IsUsingMutableRuntime());
+			if (Equip->GetHipScabbardComp())
+			{
+				TestFalse(TEXT("Goblin hides Rival hip scabbard"), Equip->GetHipScabbardComp()->IsVisible());
+			}
+		}
+		TestNotNull(TEXT("Goblin WeaponMeshComp exists"), Goblin->GetWeaponMeshComp());
+		if (Goblin->GetWeaponMeshComp())
+		{
+			TestTrue(TEXT("Goblin WeaponMeshComp visible with GoblinCleaver"), Goblin->GetWeaponMeshComp()->IsVisible() && Goblin->GetWeaponMeshComp()->GetStaticMesh() != nullptr);
+			TestEqual(TEXT("Goblin weapon attached to weapon_r_socket"), Goblin->GetWeaponMeshComp()->GetAttachSocketName(), FName(TEXT("weapon_r_socket")));
+		}
+
+		// Verify all 5 attack montages belong strictly to the Goblin skeleton (never MetaHuman) and MotionWarping ends <= WindupEndSec
+		const EAshenAttackVector Vectors[] = {
+			EAshenAttackVector::SlashRight, EAshenAttackVector::SlashLeft,
+			EAshenAttackVector::Overhead, EAshenAttackVector::Thrust, EAshenAttackVector::DashAttack
+		};
+		for (EAshenAttackVector Vec : Vectors)
+		{
+			UAnimMontage* M = Goblin->GetAttackMontageForVector(Vec);
+			const FAshenMontagePhaseTimings* T = Goblin->GetAttackMontageTimings(Vec);
+			TestNotNull(FString::Printf(TEXT("Goblin attack montage valid for vector %d"), static_cast<int32>(Vec)), M);
+			if (M)
+			{
+				TestEqual(FString::Printf(TEXT("Goblin attack montage '%s' uses Goblin skeleton"), *M->GetName()),
+					M->GetSkeleton(), GoblinSKM->GetSkeleton());
+			}
+			TestTrue(FString::Printf(TEXT("Goblin montage timings valid for vector %d"), static_cast<int32>(Vec)), T != nullptr && T->bValid);
+			if (T && T->bValid && T->bHasMotionWarpWindup)
+			{
+				TestTrue(FString::Printf(TEXT("Goblin MotionWarp ends <= WindupEndSec on vector %d (%.3f <= %.3f)"),
+					static_cast<int32>(Vec), T->MotionWarpEndSec, T->WindupEndSec),
+					T->MotionWarpEndSec <= T->WindupEndSec + 0.005f);
+			}
+		}
+
+		// Verify TestRoomGameMode StartLiveGoblinPreview spawns 1v1 and 1v3 live Goblins
+		AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>();
+		TestNotNull(TEXT("Spawned AAshenTestRoomGameMode"), TestGM);
+		if (TestGM)
+		{
+			TestTrue(TEXT("StartLiveGoblinPreview(false) spawns 1v1 Goblin"), TestGM->StartLiveGoblinPreview(false));
+			TestEqual(TEXT("1v1 Goblin preview mode active"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Goblin1v1);
+			TestEqual(TEXT("1v1 Goblin spawns 1 enemy"), TestGM->GetSpawnedArenaEnemyCount(), 1);
+
+			TestTrue(TEXT("StartLiveGoblinPreview(true) spawns 1v3 Goblin pack"), TestGM->StartLiveGoblinPreview(true));
+			TestEqual(TEXT("1v3 Goblin preview mode active"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Goblin1v3);
+			TestEqual(TEXT("1v3 Goblin spawns 3 enemies"), TestGM->GetSpawnedArenaEnemyCount(), 3);
+
+			TestGM->ClearLiveArenaEnemies();
 		}
 	}
 

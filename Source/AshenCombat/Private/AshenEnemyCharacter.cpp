@@ -13,6 +13,7 @@
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyAnimInstance.h"
+#include "AshenEnemyVisualProfile.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
 #include "AshenGameplayTags.h"
@@ -139,7 +140,11 @@ void AAshenEnemyCharacter::BeginPlay()
 		AttributeSet->SetDexterity(10.f);
 	}
 
-	LoadEnemyAssets();
+	const bool bHasVisualProfile = (ActiveArchetype && !ActiveArchetype->VisualProfile.IsNull()) || EnemyRole == EAshenEnemyRole::Goblin;
+	if (!bHasVisualProfile)
+	{
+		LoadEnemyAssets();
+	}
 	SetupEnemyWeaponProfiles();
 
 	if (CombatComponent)
@@ -198,13 +203,13 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	EnemyWeapon->BladeLengthCm = 92.f;
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
-	// Humanoid enemies (Rival Climbers & Training Dummies) derive phase timings from authored AM_Enemy3P_* montage notifies
-	// and use CMC montage root motion + MotionWarping. Legacy Floor-1 monsters (Ash Hound / Troll / Vault Guardian) keep
-	// their legacy lunge impulses and timings untouched until A3/A4.
-	const bool bIsHumanoidAnimBP = bUseEnemyAnimBP && (IsTrainingDummy() || EnemyRole == EAshenEnemyRole::RivalSwordsman || EnemyRole == EAshenEnemyRole::RivalPyromancer);
+	// Modern AnimBP enemies (humanoid Rival Climbers, Training Dummies, and any VisualProfile creature like Goblin)
+	// derive phase timings from authored montage notifies and use CMC montage root motion + MotionWarping.
+	// Legacy Floor-1 monsters (Ash Hound / Troll / Vault Guardian) keep their legacy lunge impulses until A4.
+	const bool bUseModernMontageTimings = bUseEnemyAnimBP && (ActiveVisualProfile != nullptr || IsTrainingDummy() || EnemyRole == EAshenEnemyRole::RivalSwordsman || EnemyRole == EAshenEnemyRole::RivalPyromancer);
 	auto ApplyMontageTimingsOrLegacy = [&](EAshenAttackVector Vec, FAshenAttackProfile& Prof, float MinReadableWindup, float LegacyWindup, float LegacyActive, float LegacyRecovery, float LegacyLunge)
 	{
-		if (bIsHumanoidAnimBP)
+		if (bUseModernMontageTimings)
 		{
 			if (const FAshenMontagePhaseTimings* T = AttackMontageTimings.Find(Vec))
 			{
@@ -224,38 +229,54 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		Prof.ForwardLungeImpulse = LegacyLunge;
 	};
 
+	const float WindupFloorBase = ActiveVisualProfile ? ActiveVisualProfile->MinReadableWindupSec : 0.46f;
+	const float LightDmgBase    = ActiveVisualProfile ? ActiveVisualProfile->BaseLightDamage : 24.f;
+	const float HeavyDmgBase    = ActiveVisualProfile ? ActiveVisualProfile->BaseHeavyDamage : 36.f;
+	const float PostureDmgBase  = ActiveVisualProfile ? ActiveVisualProfile->BasePostureDamage : 26.f;
+	const float ReachBase       = ActiveVisualProfile ? ActiveVisualProfile->WeaponReachCm : 175.f;
+	const float SweepBase       = ActiveVisualProfile ? ActiveVisualProfile->WeaponSweepRadiusCm : 28.f;
+	if (ActiveVisualProfile)
+	{
+		EnemyWeapon->WeaponDisplayName = FText::FromString(EnemyDisplayName + TEXT(" Weapon"));
+		if (!ActiveVisualProfile->PrimaryWeaponMesh.IsNull())
+		{
+			EnemyWeapon->WeaponMesh = ActiveVisualProfile->PrimaryWeaponMesh;
+		}
+		EnemyWeapon->BladeLengthCm = ActiveVisualProfile->WeaponBladeLengthCm;
+	}
+
 	EnemyWeapon->SlashRightProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
-	EnemyWeapon->SlashRightProfile.BaseDamage = 24.f;
-	EnemyWeapon->SlashRightProfile.PostureDamage = 26.f;
-	EnemyWeapon->SlashRightProfile.ReachCm = 175.f;
-	EnemyWeapon->SlashRightProfile.SweepRadiusCm = 28.f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashRight, EnemyWeapon->SlashRightProfile, WindupFloorBase, 0.58f, 0.20f, 0.42f, 140.f);
+	EnemyWeapon->SlashRightProfile.BaseDamage = LightDmgBase;
+	EnemyWeapon->SlashRightProfile.PostureDamage = PostureDmgBase;
+	EnemyWeapon->SlashRightProfile.ReachCm = ReachBase;
+	EnemyWeapon->SlashRightProfile.SweepRadiusCm = SweepBase;
 
 	EnemyWeapon->SlashLeftProfile = EnemyWeapon->SlashRightProfile;
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, 0.46f, 0.58f, 0.20f, 0.42f, 140.f);
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::SlashLeft, EnemyWeapon->SlashLeftProfile, WindupFloorBase, 0.58f, 0.20f, 0.42f, 140.f);
 
 	EnemyWeapon->ThrustProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, 0.50f, 0.52f, 0.20f, 0.38f, 210.f);
-	EnemyWeapon->ThrustProfile.BaseDamage = 22.f;
-	EnemyWeapon->ThrustProfile.PostureDamage = 22.f;
-	EnemyWeapon->ThrustProfile.ReachCm = 195.f;
-	EnemyWeapon->ThrustProfile.SweepRadiusCm = 22.f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Thrust, EnemyWeapon->ThrustProfile, ActiveVisualProfile ? WindupFloorBase : 0.50f, 0.52f, 0.20f, 0.38f, 210.f);
+	EnemyWeapon->ThrustProfile.BaseDamage = LightDmgBase * 0.92f;
+	EnemyWeapon->ThrustProfile.PostureDamage = PostureDmgBase * 0.85f;
+	EnemyWeapon->ThrustProfile.ReachCm = ReachBase + 18.f;
+	EnemyWeapon->ThrustProfile.SweepRadiusCm = FMath::Max(18.f, SweepBase - 4.f);
 
 	EnemyWeapon->OverheadProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, 0.58f, 0.72f, 0.22f, 0.46f, 170.f);
-	EnemyWeapon->OverheadProfile.BaseDamage = 36.f;
-	EnemyWeapon->OverheadProfile.PostureDamage = 44.f;
-	EnemyWeapon->OverheadProfile.ReachCm = 185.f;
-	EnemyWeapon->OverheadProfile.SweepRadiusCm = 28.f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::Overhead, EnemyWeapon->OverheadProfile, ActiveVisualProfile ? (WindupFloorBase + 0.08f) : 0.58f, 0.72f, 0.22f, 0.46f, 170.f);
+	EnemyWeapon->OverheadProfile.BaseDamage = HeavyDmgBase;
+	EnemyWeapon->OverheadProfile.PostureDamage = PostureDmgBase * 1.65f;
+	EnemyWeapon->OverheadProfile.ReachCm = ReachBase + 10.f;
+	EnemyWeapon->OverheadProfile.SweepRadiusCm = SweepBase;
 
 	EnemyWeapon->DashAttackProfile = FAshenAttackProfile();
-	ApplyMontageTimingsOrLegacy(EAshenAttackVector::DashAttack, EnemyWeapon->DashAttackProfile, 0.54f, 0.56f, 0.18f, 0.48f, 260.f);
-	EnemyWeapon->DashAttackProfile.BaseDamage = 28.f;
-	EnemyWeapon->DashAttackProfile.PostureDamage = 32.f;
-	EnemyWeapon->DashAttackProfile.ReachCm = 200.f;
-	EnemyWeapon->DashAttackProfile.SweepRadiusCm = 30.f;
+	ApplyMontageTimingsOrLegacy(EAshenAttackVector::DashAttack, EnemyWeapon->DashAttackProfile, ActiveVisualProfile ? (WindupFloorBase + 0.06f) : 0.54f, 0.56f, 0.18f, 0.48f, 260.f);
+	EnemyWeapon->DashAttackProfile.BaseDamage = (LightDmgBase + HeavyDmgBase) * 0.5f;
+	EnemyWeapon->DashAttackProfile.PostureDamage = PostureDmgBase * 1.2f;
+	EnemyWeapon->DashAttackProfile.ReachCm = ReachBase + 22.f;
+	EnemyWeapon->DashAttackProfile.SweepRadiusCm = SweepBase + 2.f;
 
-	CombatComponent->SetUseMontageRootMotion(bIsHumanoidAnimBP);
+	CombatComponent->SetUseMontageRootMotion(bUseModernMontageTimings && (!ActiveVisualProfile || ActiveVisualProfile->bUsesRootMotionMontages));
 
 	if (EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
@@ -286,6 +307,13 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 {
 	bUseEnemyAnimBP = false;
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
+	ProfileAttackMontages.Reset();
 	AttackMontageTimings.Reset();
 
 	auto LoadRequiredMontage = [](const TCHAR* AssetPath) -> UAnimMontage*
@@ -447,8 +475,264 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	}
 }
 
+bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile)
+{
+	bUseEnemyAnimBP = false;
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
+	ProfileAttackMontages.Reset();
+	AttackMontageTimings.Reset();
+
+	if (!Profile || !GetMesh())
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: null Profile or Mesh on '%s'."), *GetName());
+		return false;
+	}
+	FString Err;
+	if (!Profile->Validate(Err))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: profile '%s' failed Validate(): %s"),
+			*GetNameSafe(Profile), *Err);
+		return false;
+	}
+
+	USkeletalMesh* SkelMesh = Profile->SkeletalMesh.LoadSynchronous();
+	UClass* AnimClass = Profile->AnimBlueprintClass.LoadSynchronous();
+	if (!SkelMesh || !AnimClass)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing SkeletalMesh ('%s') or AnimClass ('%s') on '%s' (no silent fallback)."),
+			*Profile->SkeletalMesh.ToString(), *Profile->AnimBlueprintClass.ToString(), *GetNameSafe(Profile));
+		return false;
+	}
+
+	// Tear down any Rival Climber Mutable / modular armor / hip scabbard bindings so Mutable async updates
+	// can NEVER overwrite this creature's SkeletalMeshAsset with headless MHC_JohnAshenSpire_Body!
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	// Hide MetaHuman-specific child visuals (non-MetaHuman single-mesh creatures)
+	if (RivalHeadMeshComp)
+	{
+		RivalHeadMeshComp->SetLeaderPoseComponent(nullptr);
+		RivalHeadMeshComp->SetSkeletalMeshAsset(nullptr);
+		RivalHeadMeshComp->SetVisibility(false);
+	}
+	if (HeadAccessoryMeshComp)
+	{
+		HeadAccessoryMeshComp->SetVisibility(false);
+	}
+
+	if (GetCapsuleComponent())
+	{
+		GetCapsuleComponent()->SetCapsuleSize(Profile->CapsuleRadiusCm, Profile->CapsuleHalfHeightCm);
+	}
+	RoleMeshBaseZ = Profile->MeshZOffsetCm;
+	RoleMeshBaseYaw = Profile->MeshYawDeg;
+	GetMesh()->SetSkeletalMeshAsset(SkelMesh);
+	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, RoleMeshBaseZ));
+	GetMesh()->SetRelativeRotation(FRotator(0.f, RoleMeshBaseYaw, 0.f));
+	GetMesh()->SetRenderInMainPass(true);
+	GetMesh()->SetCastShadow(true);
+
+	if (GetMesh()->GetAnimClass() != AnimClass)
+	{
+		GetMesh()->SetAnimInstanceClass(AnimClass);
+	}
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	if (UAshenEnemyAnimInstance* EnemyAnim = Cast<UAshenEnemyAnimInstance>(GetMesh()->GetAnimInstance()))
+	{
+		EnemyAnim->SetRootMotionMode((IsTrainingDummy() || !Profile->bUsesRootMotionMontages)
+			? ERootMotionMode::IgnoreRootMotion
+			: ERootMotionMode::RootMotionFromMontagesOnly);
+	}
+
+	// Clear legacy MetaHuman attack montages so a missing Goblin/creature montage can never fall back to a wrong skeleton (Rule 6)
+	MontageSlashRight = nullptr;
+	MontageHeavySlash = nullptr;
+	MontageOverhead = nullptr;
+	MontageThrust = nullptr;
+	MontageDashAttack = nullptr;
+	ProfileAttackMontages.Reset();
+	AttackMontageTimings.Reset();
+
+	// Load attack montages & cache single-source phase timings from UAshenANS_AttackPhaseWindow notifies (fail-closed)
+	bool bAllMontagesLoaded = true;
+	for (const TPair<EAshenAttackVector, TSoftObjectPtr<UAnimMontage>>& Pair : Profile->AttackMontages)
+	{
+		UAnimMontage* M = Pair.Value.LoadSynchronous();
+		if (!M)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing attack montage '%s' for vector %d on '%s'."),
+				*Pair.Value.ToString(), static_cast<int32>(Pair.Key), *GetNameSafe(Profile));
+			bAllMontagesLoaded = false;
+			continue;
+		}
+		if (M->GetSkeleton() != SkelMesh->GetSkeleton())
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: montage '%s' skeleton '%s' does not match '%s'."),
+				*GetNameSafe(M), *GetNameSafe(M->GetSkeleton()), *GetNameSafe(SkelMesh->GetSkeleton()));
+			bAllMontagesLoaded = false;
+			continue;
+		}
+		ProfileAttackMontages.Add(Pair.Key, M);
+		FAshenMontagePhaseTimings Timings;
+		if (UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(M, Timings))
+		{
+			AttackMontageTimings.Add(Pair.Key, Timings);
+		}
+		else
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(M));
+			bAllMontagesLoaded = false;
+		}
+	}
+	if (!bAllMontagesLoaded || ProfileAttackMontages.Num() == 0)
+	{
+		if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
+		bUseEnemyAnimBP = false;
+		return false;
+	}
+
+	auto LoadOptionalReact = [&](const TSoftObjectPtr<UAnimMontage>& Ptr, const TCHAR* Label) -> UAnimMontage*
+	{
+		if (Ptr.IsNull()) { return nullptr; }
+		UAnimMontage* M = Ptr.LoadSynchronous();
+		if (!M)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing reaction montage %s ('%s') on '%s'."),
+				Label, *Ptr.ToString(), *GetNameSafe(Profile));
+		}
+		return M;
+	};
+	MontageHitFront    = LoadOptionalReact(Profile->MontageHitFront,    TEXT("HitFront"));
+	MontageHitBack     = LoadOptionalReact(Profile->MontageHitBack,     TEXT("HitBack"));
+	MontageHitLeft     = LoadOptionalReact(Profile->MontageHitLeft,     TEXT("HitLeft"));
+	MontageHitRight    = LoadOptionalReact(Profile->MontageHitRight,    TEXT("HitRight"));
+	MontageParry       = LoadOptionalReact(Profile->MontageParry,       TEXT("Parry"));
+	MontageGroggyStart = LoadOptionalReact(Profile->MontageGroggyStart, TEXT("GroggyStart"));
+	MontageShout       = LoadOptionalReact(Profile->MontageShout,       TEXT("Shout"));
+	MontageCastEmber   = nullptr;
+
+	if (CombatComponent)
+	{
+		CombatComponent->bHasMetalArmor = Profile->bHasMetalArmor;
+		CombatComponent->bHasMetalHelm = Profile->bHasMetalHelm;
+		CombatComponent->SetUseMontageRootMotion(Profile->bUsesRootMotionMontages);
+	}
+
+	// Attach physical weapon strictly to authored WeaponSocketName (Rule 6: no silent fallback to raw bone)
+	if (WeaponMeshComp)
+	{
+		if (!Profile->PrimaryWeaponMesh.IsNull())
+		{
+			UStaticMesh* WMesh = Profile->PrimaryWeaponMesh.LoadSynchronous();
+			if (!WMesh)
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing weapon mesh '%s' on '%s'."),
+					*Profile->PrimaryWeaponMesh.ToString(), *GetNameSafe(Profile));
+				WeaponMeshComp->SetStaticMesh(nullptr);
+				WeaponMeshComp->SetVisibility(false);
+			}
+			else if (!GetMesh()->DoesSocketExist(Profile->WeaponSocketName))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing required socket '%s' on '%s'."),
+					*Profile->WeaponSocketName.ToString(), *GetNameSafe(SkelMesh));
+				WeaponMeshComp->SetStaticMesh(nullptr);
+				WeaponMeshComp->SetVisibility(false);
+			}
+			else
+			{
+				WeaponMeshComp->SetStaticMesh(WMesh);
+				WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Profile->WeaponSocketName);
+				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+				WeaponMeshComp->SetVisibility(true);
+			}
+		}
+		else
+		{
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+	}
+
+	ActiveVisualProfile = const_cast<UAshenEnemyVisualProfile*>(Profile);
+	bUseEnemyAnimBP = true;
+	return true;
+}
+
 void AAshenEnemyCharacter::LoadRoleVisualAssets()
 {
+	RoleWindupSFX = nullptr;
+	RoleImpactSFX = nullptr;
+	if (PyroCastLight) { PyroCastLight->SetVisibility(false); PyroCastLight->SetIntensity(0.f); }
+
+	// Data-driven VisualProfile path (Goblin and future A4 creatures — Rule 6: fail loud & never fall back to MetaHuman/John)
+	auto HandleProfileLoadFailure = [&](const TCHAR* Reason)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadRoleVisualAssets: %s — clearing mesh/anim instead of falling back to MetaHuman."), Reason);
+		if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
+		ProfileAttackMontages.Reset();
+		AttackMontageTimings.Reset();
+		bUseEnemyAnimBP = false;
+		if (GetMesh())
+		{
+			GetMesh()->SetSkeletalMeshAsset(nullptr);
+			GetMesh()->SetAnimInstanceClass(nullptr);
+		}
+		if (RivalHeadMeshComp)
+		{
+			RivalHeadMeshComp->SetVisibility(false);
+		}
+		if (WeaponMeshComp)
+		{
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+	};
+	if (ActiveArchetype && !ActiveArchetype->VisualProfile.IsNull())
+	{
+		UAshenEnemyVisualProfile* Profile = ActiveArchetype->VisualProfile.LoadSynchronous();
+		if (!LoadVisualProfileAssets(Profile))
+		{
+			HandleProfileLoadFailure(TEXT("archetype VisualProfile failed to load"));
+		}
+		return;
+	}
+	if (EnemyRole == EAshenEnemyRole::Goblin)
+	{
+		UAshenEnemyVisualProfile* DefaultGoblinProfile = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
+		if (!LoadVisualProfileAssets(DefaultGoblinProfile))
+		{
+			HandleProfileLoadFailure(TEXT("default Goblin VisualProfile failed to load"));
+		}
+		return;
+	}
+
+	if (!bIsRivalClimber && EquipmentComponent)
+	{
+		EquipmentComponent->TeardownEquipment();
+	}
+
+	ActiveVisualProfile = nullptr;
+	ProfileAttackMontages.Reset();
 	auto SafeLoadAnim = [](const TCHAR* PkgPath, const TCHAR* ObjPath) -> UAnimSequence*
 	{
 		return FPackageName::DoesPackageExist(PkgPath) ? LoadObject<UAnimSequence>(nullptr, ObjPath) : nullptr;
@@ -563,10 +847,6 @@ void AAshenEnemyCharacter::LoadRoleVisualAssets()
 		}
 		return true;
 	};
-
-	RoleWindupSFX = nullptr;
-	RoleImpactSFX = nullptr;
-	if (PyroCastLight) { PyroCastLight->SetVisibility(false); PyroCastLight->SetIntensity(0.f); }
 
 	if (EnemyRole == EAshenEnemyRole::PackSwarmer)
 	{
@@ -714,6 +994,11 @@ UAshenEnemyAnimInstance* AAshenEnemyCharacter::GetEnemy3PAnimInstance() const
 
 UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector Vector) const
 {
+	if (ActiveVisualProfile)
+	{
+		const TObjectPtr<UAnimMontage>* Found = ProfileAttackMontages.Find(Vector);
+		return Found ? Found->Get() : nullptr;
+	}
 	switch (Vector)
 	{
 	case EAshenAttackVector::SlashRight: return MontageSlashRight;
@@ -1049,8 +1334,17 @@ void AAshenEnemyCharacter::ApplyRoleIdentity(EAshenEnemyRole InRole, int32 Diffi
 		AshShardReward = 35 + DifficultyTier * 8;
 		break;
 
+	case EAshenEnemyRole::Goblin:
+		NaturalWalkSpeedCmS = 185.f;
+		KnockdownResistanceThreshold = 220.f;
+		bHyperArmorAttacks = false;
+		bIsRivalClimber = false;
+		RivalClassShardId = NAME_None;
+		RivalClassDisplayName = TEXT("");
+		AshShardReward = 14 + DifficultyTier * 4;
+		break;
+
 	case EAshenEnemyRole::RivalSwordsman:
-	default:
 		NaturalWalkSpeedCmS = 148.f;
 		KnockdownResistanceThreshold = 460.f;
 		bHyperArmorAttacks = false;
@@ -1058,6 +1352,14 @@ void AAshenEnemyCharacter::ApplyRoleIdentity(EAshenEnemyRole InRole, int32 Diffi
 		RivalClassShardId = TEXT("Knight");
 		RivalClassDisplayName = TEXT("KNIGHT");
 		AshShardReward = 32 + DifficultyTier * 8;
+		break;
+
+	default:
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyRoleIdentity: unhandled EAshenEnemyRole %d on '%s' (no silent Rival fallback)."),
+			static_cast<int32>(InRole), *GetName());
+		bIsRivalClimber = false;
+		RivalClassShardId = NAME_None;
+		RivalClassDisplayName = TEXT("");
 		break;
 	}
 }

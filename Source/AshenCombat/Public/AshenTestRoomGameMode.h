@@ -15,7 +15,9 @@ enum class EAshenTestRoomArenaMode : uint8
 {
 	None,
 	Duel1v1,
-	Party1v3
+	Party1v3,
+	Goblin1v1,
+	Goblin1v3
 };
 
 /**
@@ -48,6 +50,10 @@ public:
 	/** Spawns Station E: 1v3 live RPG Party (Frontliner + Skirmisher + FireballMage) registered in one Director squad. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	bool StartLive1v3Party();
+
+	/** Spawns live Floor 1 Goblin preview (1v1 or 1v3 pack) on the arena ring via [B]. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveGoblinPreview(bool bPackOfThree = false);
 
 	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")

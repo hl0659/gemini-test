@@ -96,7 +96,7 @@ are never "dungeon-painted" to look moody.
   Material Maker + `pack_pbr.py`; Blender + `tools/blender/lib/` for rigs/anims/cleanup; Fab/Quixel free packs; Poly
   Haven/AmbientCG via `fetch_cc0.py`; UE Game Animation Sample + Mixamo bases.
 - **Meshy (hero assets only, concept image first, Hayden approves spend):** never on walls, floors, rocks, crates or
-  barrels. Starting balance 3,100; logged spend 279; last live `get_balance` 2,926 (after the gambeson).
+  barrels. Starting balance 3,100; logged spend 314; live `get_balance` 2,946 prior to Floor 1 Goblin (35 cr → ~2,911).
 
 | Date | Asset | Operation | Tokens | Notes |
 |---|---|---|---|---|
@@ -109,3 +109,4 @@ are never "dungeon-painted" to look moody.
 | 2026-12-04 | Highland Troll rig + anims benchmark | remesh 5 + check_rigging 1 + rig 5 + animate ×2 6 | 17 | Approved; `ArtSource/Meshy/RigTest/Troll/` |
 | 2026-12-04 | Ash Hound rig + anims benchmark | remesh 5 + check_rigging 1 + rig 5 + animate ×2 6 | 17 | Approved; `ArtSource/Meshy/RigTest/Hound/` |
 | 2026-12-05 | Frontier Sellsword Quilted Gambeson (`concept_starter_gambeson_crop_v1.png`) | `image_to_3d` (`meshy-7.1` 2k, `meshy-7` 2k PBR) | 35 | `task_id=01a245b1-efc9-710f-acf9-045428de1d4b`; `request_id=9c4e7b18-63d2-4f91-a805-2d71e9b4c63a`; A/B test vs ROG Fab; `ArtSource/Meshy/starter_gambeson_v1/` |
+| 2026-12-08 | Floor 1 Nocturnal Goblin (`docs/concept/concept_goblin_v1.jpg`, Concept C) | `image_to_3d` (`meshy-7.1` 2k, `meshy-7` 2k PBR, a-pose) | 35 | `task_id=01a25741-0360-7683-949a-43e09dc4fea2`; `request_id=e7b49c21-6f08-4d3a-9e52-84c1a7f3b902`; Skaven-sized ~145 cm pack swarmer; `ArtSource/Meshy/goblin_v1/` |

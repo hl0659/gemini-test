@@ -5,6 +5,7 @@
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyStateTree.h"
+#include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
@@ -323,6 +324,92 @@ namespace AshenEnemyAIBuilderInternal
 		};
 	}
 
+	bool BuildGoblinVisualProfile()
+	{
+		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_Goblin_Floor1"));
+		if (!VP)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_Goblin_Floor1"));
+			return false;
+		}
+		VP->Modify();
+		VP->SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1.SKM_Monster_Goblin_Floor1")));
+		VP->AnimBlueprintClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/ABP_Ashen_Goblin.ABP_Ashen_Goblin_C")));
+		VP->CapsuleRadiusCm = 32.f;
+		VP->CapsuleHalfHeightCm = 72.f;
+		VP->MeshZOffsetCm = -72.f;
+		VP->MeshYawDeg = -90.f;
+		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_GoblinCleaver_01.SM_Weapon_GoblinCleaver_01")));
+		VP->WeaponSocketName = TEXT("weapon_r_socket");
+		VP->WeaponBladeLengthCm = 44.f;
+		VP->WeaponReachCm = 145.f;
+		VP->WeaponSweepRadiusCm = 24.f;
+		VP->BaseLightDamage = 15.f;
+		VP->BaseHeavyDamage = 24.f;
+		VP->BasePostureDamage = 18.f;
+		VP->MinReadableWindupSec = 0.42f;
+		VP->bUsesRootMotionMontages = true;
+		VP->bHasMetalArmor = false;
+		VP->bHasMetalHelm = false;
+
+		VP->AttackMontages.Reset();
+		VP->AttackMontages.Add(EAshenAttackVector::SlashRight, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight.AM_Goblin_SlashRight"))));
+		VP->AttackMontages.Add(EAshenAttackVector::SlashLeft,  TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft.AM_Goblin_SlashLeft"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Overhead,   TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead.AM_Goblin_Overhead"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"))));
+		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_DashAttack.AM_Goblin_DashAttack"))));
+
+		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
+		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
+		VP->MontageHitLeft     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Left.AM_Goblin_Hit_Left")));
+		VP->MontageHitRight    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Right.AM_Goblin_Hit_Right")));
+		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
+		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
+		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
+
+		FString Err;
+		if (!VP->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_Goblin_Floor1: %s"), *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(VP))
+		{
+			return false;
+		}
+		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_VISUAL_PROFILE_OK VP_Ashen_Goblin_Floor1 attacks=%d"), VP->AttackMontages.Num());
+		return true;
+	}
+
+	void ConfigureGoblinSwarmer(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("GOBLIN SCAVENGER");
+		A->EnemyRole = EAshenEnemyRole::Goblin;
+		A->RoleTag = AI_Role_Skirmisher;
+		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::GoblinFloor1Path));
+		A->PreferredSlot = EAshenSlotKind::Flank;
+		A->PreferredSpacingMinCm = 120.f;
+		A->PreferredSpacingMaxCm = 210.f;
+		SetTemperament(A, 0.78f, 0.12f, 0.55f, 2, 0.15f, 0.75f, 0.15f, 0.25f, 0.10f);
+		A->ReactionDelayMinSec = 0.18f;
+		A->ReactionDelayMaxSec = 0.32f;
+		A->Courage = 0.45f; // cowardly nocturnal pack fighter (morale breaks in Branch 3)
+		A->TellLeadSec = 0.38f;
+		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
+		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 210.f, 410.f, 1.12f, 0.95f, 0.90f, 1.9f);
+		A->MeshScale = 1.0f; // 150 cm A-pose / ~140 cm hunched native mesh scale
+		A->bShowHelm = false;
+		A->bUseArmorTint = false;
+		A->Attacks = {
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 165.f, 1.1f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 165.f, 1.0f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 160.f, 0.7f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 155.f, 275.f, 0.9f, true, false, 45.f, 3.8f),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 260.f, 440.f, 0.8f, true, false, 45.f, 4.8f)
+		};
+	}
+
 	bool BuildOneArchetype(const TCHAR* AssetName, void (*Configure)(UAshenEnemyArchetype*))
 	{
 		UAshenEnemyArchetype* Arch = LoadOrCreateAsset<UAshenEnemyArchetype>(AssetName);
@@ -358,6 +445,10 @@ namespace AshenEnemyAIBuilderInternal
 bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 {
 	using namespace AshenEnemyAIBuilderInternal;
+	if (!BuildGoblinVisualProfile())
+	{
+		return false;
+	}
 	struct FEntry { const TCHAR* Name; void (*Configure)(UAshenEnemyArchetype*); };
 	const FEntry Entries[] = {
 		{ TEXT("DA_Archetype_Frontliner"),      &ConfigureFrontliner },
@@ -365,7 +456,8 @@ bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 		{ TEXT("DA_Archetype_FireballMage"),    &ConfigureFireballMage },
 		{ TEXT("DA_Archetype_PackSwarmer"),     &ConfigurePackSwarmer },
 		{ TEXT("DA_Archetype_HeavyBrute"),      &ConfigureHeavyBrute },
-		{ TEXT("DA_Archetype_DungeonMiniBoss"), &ConfigureDungeonMiniBoss }
+		{ TEXT("DA_Archetype_DungeonMiniBoss"), &ConfigureDungeonMiniBoss },
+		{ TEXT("DA_Archetype_GoblinSwarmer"),   &ConfigureGoblinSwarmer }
 	};
 	int32 NumOk = 0;
 	for (const FEntry& E : Entries)

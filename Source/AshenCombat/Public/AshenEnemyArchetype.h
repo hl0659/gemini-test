@@ -15,7 +15,8 @@ enum class EAshenEnemyRole : uint8
 	RivalPyromancer UMETA(DisplayName = "Rival Pyromancer"),
 	PackSwarmer     UMETA(DisplayName = "Ash Hound (Pack Swarmer)"),
 	HeavyBrute      UMETA(DisplayName = "Highland Troll (Heavy Brute)"),
-	DungeonMiniBoss UMETA(DisplayName = "Cairn Vault Guardian (Mini-Boss)")
+	DungeonMiniBoss UMETA(DisplayName = "Cairn Vault Guardian (Mini-Boss)"),
+	Goblin          UMETA(DisplayName = "Goblin (Nocturnal Swarmer)")
 };
 
 /** Attack token pool category governed by UAshenCombatDirectorSubsystem. */
@@ -333,6 +334,10 @@ public:
 	bool bRespectsFriendlyFire = true;
 
 	// --- Visual distinction ---
+	/** Optional data-driven visual/rig/montage profile (used by Goblin and future A4 creature upgrades; null = legacy role path). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	TSoftObjectPtr<class UAshenEnemyVisualProfile> VisualProfile;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals", meta = (ClampMin = "0.75", ClampMax = "1.35"))
 	float MeshScale = 1.f;
 
@@ -378,6 +383,7 @@ public:
 	static const TCHAR* PackSwarmerPath;
 	static const TCHAR* HeavyBrutePath;
 	static const TCHAR* DungeonMiniBossPath;
+	static const TCHAR* GoblinSwarmerPath;
 
 	/** Default on-disk archetype path for a legacy EAshenEnemyRole (RivalSwordsman -> Frontliner, RivalPyromancer -> FireballMage). */
 	static const TCHAR* GetDefaultPathForRole(EAshenEnemyRole Role);
