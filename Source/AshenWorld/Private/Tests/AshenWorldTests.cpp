@@ -4389,10 +4389,12 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 5)
 			{
-				// 06: Sasuke-style Open-Left-Palm Blade-Brace Shove at peak extension!
-				if (StepTicks == 0 && ArmsAnim && Weapon)
+				// 06: Sasuke-style Open-Left-Palm Blade-Brace Shove at peak extension (step clear of SparDummy 240cm ring & Step 4 sparks!)
+				if (StepTicks == 0 && ArmsAnim && Weapon && StrikeDummy.IsValid())
 				{
 					Combat->StopBlock();
+					Char->SetActorLocation(StrikeDummy->GetActorLocation() + FVector(-220.f, 0.f, 0.f));
+					PC->SetControlRotation(FRotator(-2.f, 0.f, 0.f));
 					const FAshenComboNode* PushN = Weapon->GetComboNode(Weapon->FindNodeIndexById(TEXT("Push")));
 					if (PushN && Weapon->ResolveFirstPersonAnimForNode(*PushN))
 					{

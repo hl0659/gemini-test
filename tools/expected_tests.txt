@@ -13,7 +13,7 @@ AshenCombat.Combat.SwingPathAndUnifiedSweep
 AshenCombat.DestructiblePhysicsPropShatter
 AshenCombat.Director.ArchetypeValidation
 AshenCombat.Director.TwelveEnemySoak120s
-AshenCombat.Dismemberment.BodyTermAndRespawn
+AshenCombat.Death.RagdollAndRespawn
 AshenCombat.DuelWaves.DefaultConfigValidation
 AshenCombat.Foundations.AudioVFXDataAssetAndTrail
 AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory

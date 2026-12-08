@@ -319,11 +319,11 @@ bool FAshenAnimInstanceBlendAndHitstopTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAshenDismembermentBodyTermAndRespawnTest,
-	"AshenCombat.Dismemberment.BodyTermAndRespawn",
+	FAshenDeathRagdollAndRespawnTest,
+	"AshenCombat.Death.RagdollAndRespawn",
 	AshenCombatTestHelpers::TestFlags)
 
-bool FAshenDismembermentBodyTermAndRespawnTest::RunTest(const FString& Parameters)
+bool FAshenDeathRagdollAndRespawnTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper WorldWrapper;
 	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
@@ -344,95 +344,37 @@ bool FAshenDismembermentBodyTermAndRespawnTest::RunTest(const FString& Parameter
 		return false;
 	}
 
-	// Verify modular slot components exist
-	TestNotNull(TEXT("HelmMeshComp exists"), Enemy->GetHelmMeshComp());
-	TestNotNull(TEXT("CuirassMeshComp exists"), Enemy->GetCuirassMeshComp());
-	TestNotNull(TEXT("ArmsMeshComp exists"), Enemy->GetArmsMeshComp());
-	TestNotNull(TEXT("GreavesMeshComp exists"), Enemy->GetGreavesMeshComp());
-
 	TestNotNull(TEXT("Enemy has skeletal mesh assigned"), Enemy->GetMesh()->GetSkeletalMeshAsset());
 	if (Enemy->GetMesh()->GetSkeletalMeshAsset())
 	{
 		TestNotNull(TEXT("Enemy uses UAshenAnimInstance"), Cast<UAshenAnimInstance>(Enemy->GetMesh()->GetAnimInstance()));
-		TestTrue(TEXT("head bone exists on Enemy SKM"), Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE);
-		TestTrue(TEXT("lowerarm_r bone exists on Enemy SKM"), Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE);
 	}
 
-	// 1. Trigger lethal decapitation
-	FAshenMeleeHitInfo DecapHit;
-	DecapHit.AttackVector = EAshenAttackVector::Overhead;
-	DecapHit.BaseDamage = 999.f;
-	DecapHit.PostureDamage = 50.f;
-	DecapHit.bIsHeavy = true;
-	DecapHit.HitBoneName = TEXT("head");
-	DecapHit.HitLocation = Enemy->GetActorLocation() + FVector(0.f, 0.f, 70.f);
-	DecapHit.SwingDirection = FVector::ForwardVector;
+	// 1. Trigger lethal hit -> clean full-body ragdoll (legacy static-chunk dismemberment removed until A3 real gore system)
+	FAshenMeleeHitInfo LethalHit;
+	LethalHit.AttackVector = EAshenAttackVector::Overhead;
+	LethalHit.BaseDamage = 999.f;
+	LethalHit.PostureDamage = 50.f;
+	LethalHit.bIsHeavy = true;
+	LethalHit.HitBoneName = TEXT("head");
+	LethalHit.HitLocation = Enemy->GetActorLocation() + FVector(0.f, 0.f, 70.f);
+	LethalHit.SwingDirection = FVector::ForwardVector;
 
-	const EAshenHitOutcome Outcome1 = Enemy->GetCombatComponent()->ReceiveMeleeHit(DecapHit);
-	TestEqual(TEXT("Decapitation registers LethalHit"), Outcome1, EAshenHitOutcome::LethalHit);
+	const EAshenHitOutcome Outcome = Enemy->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+	TestEqual(TEXT("Lethal overhead registers LethalHit"), Outcome, EAshenHitOutcome::LethalHit);
 	TestTrue(TEXT("Enemy marked defeated"), Enemy->IsDefeated());
-	TestTrue(TEXT("Ragdoll physics active on torso"), Enemy->GetMesh()->IsSimulatingPhysics());
-
+	TestTrue(TEXT("Ragdoll physics active on lethal death"), Enemy->GetMesh()->IsSimulatingPhysics());
 	if (Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
 	{
-		TestEqual(TEXT("Last severed bone is head"), Enemy->GetLastSeveredBone(), FName(TEXT("head")));
-		TestTrue(TEXT("head bone is hidden after decapitation"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
-		if (Enemy->GetHelmMeshComp() && Enemy->GetHelmMeshComp()->GetSkeletalMeshAsset())
-		{
-			TestFalse(TEXT("HelmMeshComp hidden on decapitation"), Enemy->GetHelmMeshComp()->IsVisible());
-		}
-
-		// Verify any physics body bound to head was terminated by TermBodiesBelow
-		if (UPhysicsAsset* PhysAsset = Enemy->GetMesh()->GetPhysicsAsset())
-		{
-			for (int32 Idx = 0; Idx < Enemy->GetMesh()->Bodies.Num(); ++Idx)
-			{
-				const FBodyInstance* BI = Enemy->GetMesh()->Bodies[Idx];
-				if (BI && PhysAsset->SkeletalBodySetups.IsValidIndex(Idx) && PhysAsset->SkeletalBodySetups[Idx]->BoneName == TEXT("head"))
-				{
-					TestFalse(TEXT("head physics body terminated via TermBodiesBelow"), BI->IsValidBodyInstance());
-				}
-			}
-		}
+		TestFalse(TEXT("head bone stays intact (no legacy phantom-helm bone hiding)"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
 	}
-	TestTrue(TEXT("Debris chunks spawned"), Enemy->GetSpawnedDebrisCount() >= 1);
 
-	// 2. Respawn cleanly and verify full physics + bone restoration
+	// 2. Respawn cleanly and verify full physics + health restoration
 	Enemy->RespawnForNewDuel();
 	TestFalse(TEXT("Respawn clears bIsDefeated"), Enemy->IsDefeated());
 	TestFalse(TEXT("Respawn disables ragdoll simulation"), Enemy->GetMesh()->IsSimulatingPhysics());
-	TestEqual(TEXT("Respawn destroys previous debris"), Enemy->GetSpawnedDebrisCount(), 0);
 	TestTrue(TEXT("Respawn recreates valid physics state"), Enemy->GetMesh()->HasValidPhysicsState());
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("head")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("head bone unhidden on respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("head")));
-	}
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("lowerarm_r bone unhidden on respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
 	TestEqual(TEXT("Health restored to MaxHealth on respawn"), Enemy->GetAttributeSet()->GetHealth(), Enemy->GetAttributeSet()->GetMaxHealth());
-
-	// 3. Trigger right-arm sever and verify clean restoration on second respawn
-	FAshenMeleeHitInfo ArmSeverHit;
-	ArmSeverHit.AttackVector = EAshenAttackVector::SlashRight;
-	ArmSeverHit.BaseDamage = 999.f;
-	ArmSeverHit.bIsHeavy = true;
-	ArmSeverHit.HitBoneName = TEXT("lowerarm_r");
-	ArmSeverHit.HitLocation = Enemy->GetActorLocation();
-	ArmSeverHit.SwingDirection = FVector::ForwardVector;
-
-	Enemy->GetCombatComponent()->ReceiveMeleeHit(ArmSeverHit);
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestEqual(TEXT("Last severed bone is lowerarm_r"), Enemy->GetLastSeveredBone(), FName(TEXT("lowerarm_r")));
-		TestTrue(TEXT("lowerarm_r bone hidden after arm sever"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
-	Enemy->RespawnForNewDuel();
-	if (Enemy->GetMesh()->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-	{
-		TestFalse(TEXT("lowerarm_r bone restored on second respawn"), Enemy->GetMesh()->IsBoneHiddenByName(TEXT("lowerarm_r")));
-	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
