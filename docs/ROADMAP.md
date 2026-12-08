@@ -100,8 +100,8 @@ slice (A3.5).
       phase-locked `Arms1P` combo playback (`l1_live_sweep_align_max_deg <= 6.0°`, socket-space). Branch 3
       (`a15/fab-1p-and-testroom`, Checked 2026-12-07): retargeted Exouch 1P Sword onto `Arms1P` for all 8 Arming Sword
       nodes (`L1–L3`, `H1–H3`, Block-based `Push`, `PushAttack`) + `GuardIdle` + `Block`/`ParrySnap`/`BlockHit_01/02`,
-      swapped 1P Kick to Motifect `front_kick.fbx`, exported all 8 `SwingPath`s (`l1_live_sweep_align_max_deg=2.33°`),
-      wired `cplomedia` SFX + CGHOW `NS_Sparks08` + floor-projected Vefects blood splat, added S2 active sway cut, and
+      swapped 1P Kick to Motifect `front_kick.fbx`, exported all 8 `SwingPath`s (`l1_live_sweep_align_max_deg=2.03°`, S2
+      active sway cut enabled), wired `cplomedia` SFX + CGHOW `NS_Sparks08` + floor-projected Vefects blood splat, and
       built well-lit `/Game/Maps/L_CombatTestRoom` (`AAshenTrainingDummy` Strike + 240 cm Parry Sparring stations). Next:
       Hayden live PIE sign-off in `L_CombatTestRoom`.
 - [ ] **A2 — AI architecture rebuild** (phase 3): minimal AnimBP with a montage slot + Motion Warping on new rigs;

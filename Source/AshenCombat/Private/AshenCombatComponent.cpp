@@ -1895,12 +1895,16 @@ void UAshenCombatComponent::SpawnCombatVFX(const TSoftObjectPtr<UNiagaraSystem>&
 			if (AutoDeactivateSeconds > 0.f)
 			{
 				TWeakObjectPtr<UNiagaraComponent> WeakComp(Comp);
+				TWeakObjectPtr<UNiagaraSystem> WeakSys(System);
 				FTimerHandle DeactHandle;
-				GetWorld()->GetTimerManager().SetTimer(DeactHandle, FTimerDelegate::CreateLambda([WeakComp]()
+				GetWorld()->GetTimerManager().SetTimer(DeactHandle, FTimerDelegate::CreateLambda([WeakComp, WeakSys]()
 				{
 					if (UNiagaraComponent* LiveComp = WeakComp.Get())
 					{
-						LiveComp->Deactivate();
+						if (LiveComp->GetAsset() == WeakSys.Get())
+						{
+							LiveComp->Deactivate();
+						}
 					}
 				}), AutoDeactivateSeconds, false);
 			}

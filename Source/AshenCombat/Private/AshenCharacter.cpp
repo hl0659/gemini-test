@@ -631,12 +631,18 @@ void AAshenCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshe
 		{
 			PlayCompatibleBodyAnim(BodyBlockAnim, 0.07f, 0.13f, !bParrySnap, 1.0f);
 		}
-		UAnimSequence* ArmsBlockAnim = bParrySnap
-			? (!Weapon->Anim1P_ParrySnap.IsNull() ? Weapon->Anim1P_ParrySnap.LoadSynchronous() : BodyBlockAnim)
-			: (!Weapon->Anim1P_BlockLoop.IsNull() ? Weapon->Anim1P_BlockLoop.LoadSynchronous() : BodyBlockAnim);
+		const TSoftObjectPtr<UAnimSequence>& ArmsBlockPtr = bParrySnap
+			? Weapon->Anim1P_ParrySnap
+			: Weapon->Anim1P_BlockLoop;
+		UAnimSequence* ArmsBlockAnim = ArmsBlockPtr.LoadSynchronous();
 		if (ArmsBlockAnim)
 		{
 			PlayCompatibleFirstPersonArmsAnim(ArmsBlockAnim, 0.05f, 0.10f, !bParrySnap, 1.0f);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("AAshenCharacter: Missing 1P %s animation on weapon '%s' (no silent 3P fallback)"),
+				bParrySnap ? TEXT("ParrySnap") : TEXT("BlockLoop"), *GetNameSafe(Weapon));
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Idle)
@@ -907,9 +913,16 @@ void AAshenCharacter::Tick(float DeltaTime)
 						UAnimSequence* BlockLoop1P = Weapon->Anim1P_BlockLoop.LoadSynchronous();
 						const bool bReactFinished = !ActiveSeq
 							|| (ActiveSeq != BlockLoop1P && ArmsAnim->GetActiveActionTime() >= FMath::Max(0.02f, ActiveSeq->GetPlayLength() - 0.02f));
-						if (BlockLoop1P && bReactFinished)
+						if (bReactFinished)
 						{
-							PlayCompatibleFirstPersonArmsAnim(BlockLoop1P, 0.08f, 0.12f, true, 1.0f);
+							if (BlockLoop1P)
+							{
+								PlayCompatibleFirstPersonArmsAnim(BlockLoop1P, 0.08f, 0.12f, true, 1.0f);
+							}
+							else
+							{
+								UE_LOG(LogTemp, Error, TEXT("AAshenCharacter: Missing 1P BlockLoop animation on weapon '%s' while resuming held block"), *GetNameSafe(Weapon));
+							}
 						}
 					}
 				}
@@ -1194,12 +1207,16 @@ void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshe
 		CameraPunchPitch = +3.2f;
 		CameraPunchRoll = -4.2f;
 		HitConfirmRattleAlpha = 0.85f;
-		if (CombatComponent && CombatComponent->GetEquippedWeapon())
+		if (IsLocalFirstPersonViewer() && CombatComponent && CombatComponent->GetEquippedWeapon())
 		{
 			const UWeaponDataAsset* W = CombatComponent->GetEquippedWeapon();
 			if (UAnimSequence* ParryReact = W->Anim1P_ParrySnap.LoadSynchronous())
 			{
 				PlayCompatibleFirstPersonArmsAnim(ParryReact, 0.02f, 0.12f, false, 1.35f);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("AAshenCharacter: Missing 1P ParrySnap animation on weapon '%s'"), *GetNameSafe(W));
 			}
 		}
 	}
@@ -1208,7 +1225,7 @@ void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshe
 		CameraPunchPitch = -2.4f;
 		CameraPunchRoll = +2.8f;
 		HitConfirmRattleAlpha = 0.72f;
-		if (CombatComponent && CombatComponent->GetEquippedWeapon())
+		if (IsLocalFirstPersonViewer() && CombatComponent && CombatComponent->GetEquippedWeapon())
 		{
 			const UWeaponDataAsset* W = CombatComponent->GetEquippedWeapon();
 			bAlternateBlockHitReact = !bAlternateBlockHitReact;
@@ -1216,6 +1233,11 @@ void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshe
 			if (UAnimSequence* BlockReact = ReactPtr.LoadSynchronous())
 			{
 				PlayCompatibleFirstPersonArmsAnim(BlockReact, 0.02f, 0.10f, false, 1.25f);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("AAshenCharacter: Missing 1P BlockHit_%s animation on weapon '%s'"),
+					bAlternateBlockHitReact ? TEXT("01") : TEXT("02"), *GetNameSafe(W));
 			}
 		}
 	}

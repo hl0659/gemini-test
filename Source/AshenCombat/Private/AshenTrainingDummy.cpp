@@ -74,21 +74,25 @@ void AAshenTrainingDummy::ConfigureDummyStatsAndProfile()
 		}
 		CombatComponent->PostureBreakDurationOverride = 2.40f;
 
-		// Give ParrySparring a crisp, readable windup cadence so timed parry & block reacts are a joy to practice
-		if (UWeaponDataAsset* W = const_cast<UWeaponDataAsset*>(CombatComponent->GetEquippedWeapon()))
+		// Duplicate the weapon asset before tuning sparring timings so a shared DataAsset can never be mutated.
+		if (const UWeaponDataAsset* SrcWeapon = CombatComponent->GetEquippedWeapon())
 		{
-			W->SlashLeftProfile.WindupTime = 0.54f;
-			W->SlashLeftProfile.ActiveTime = 0.22f;
-			W->SlashLeftProfile.RecoveryTime = 0.42f;
-			W->SlashLeftProfile.BaseDamage = 14.f;
-			W->SlashLeftProfile.PostureDamage = 18.f;
-			W->SlashRightProfile = W->SlashLeftProfile;
+			if (UWeaponDataAsset* W = DuplicateObject<UWeaponDataAsset>(SrcWeapon, this))
+			{
+				W->SlashLeftProfile.WindupTime = 0.54f;
+				W->SlashLeftProfile.ActiveTime = 0.22f;
+				W->SlashLeftProfile.RecoveryTime = 0.42f;
+				W->SlashLeftProfile.BaseDamage = 14.f;
+				W->SlashLeftProfile.PostureDamage = 18.f;
+				W->SlashRightProfile = W->SlashLeftProfile;
 
-			W->OverheadProfile.WindupTime = 0.68f;
-			W->OverheadProfile.ActiveTime = 0.22f;
-			W->OverheadProfile.RecoveryTime = 0.48f;
-			W->OverheadProfile.BaseDamage = 20.f;
-			W->OverheadProfile.PostureDamage = 26.f;
+				W->OverheadProfile.WindupTime = 0.68f;
+				W->OverheadProfile.ActiveTime = 0.22f;
+				W->OverheadProfile.RecoveryTime = 0.48f;
+				W->OverheadProfile.BaseDamage = 20.f;
+				W->OverheadProfile.PostureDamage = 26.f;
+				CombatComponent->EquippedWeapon = W;
+			}
 		}
 	}
 }

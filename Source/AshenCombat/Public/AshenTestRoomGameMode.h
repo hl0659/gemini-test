@@ -23,16 +23,16 @@ public:
 	AAshenTestRoomGameMode();
 
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaTime) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
 
-	/** Resets player vitals and all training dummies in the test room without spawning a Gauntlet duelist. */
+	/** Resets all players' vitals and all training dummies in the test room without spawning a Gauntlet duelist. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	void ResetTestRoom();
 
 protected:
-	void EnsurePlayerBound();
+	void BindPlayerCharacter(AAshenCharacter* Knight);
 	void HandleTestRoomInputAction(EAshenDungeonInputAction Action);
 
 	UPROPERTY(Transient)
-	TWeakObjectPtr<AAshenCharacter> BoundKnight;
+	TArray<TWeakObjectPtr<AAshenCharacter>> BoundKnights;
 };

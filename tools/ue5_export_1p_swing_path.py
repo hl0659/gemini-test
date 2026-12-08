@@ -174,7 +174,7 @@ def _export_node(
         "play_length_s": round(play_len, 4),
         "durations_s": [w, a, r],
         "is_heavy": is_heavy,
-        "heavy_apex_hold_s": hold_sec,
+        "heavy_apex_hold_s": hold_sec if is_heavy else 0.0,
         "keys": keys,
         "cpp_lines": cpp_lines,
     }

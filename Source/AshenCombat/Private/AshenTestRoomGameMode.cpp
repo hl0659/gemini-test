@@ -1,16 +1,17 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenTestRoomGameMode.h"
+#include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "AshenHUD.h"
 #include "AshenTrainingDummy.h"
 #include "EngineUtils.h"
-#include "Kismet/GameplayStatics.h"
+#include "GameFramework/Controller.h"
 
 AAshenTestRoomGameMode::AAshenTestRoomGameMode()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 	DefaultPawnClass = AAshenCharacter::StaticClass();
 	HUDClass = AAshenHUD::StaticClass();
 }
@@ -20,42 +21,40 @@ void AAshenTestRoomGameMode::BeginPlay()
 	// Skip AAshenGameMode::BeginPlay() so NO Gauntlet wave duelist is spawned in the Combat Test Room!
 	AGameModeBase::BeginPlay();
 	DuelWaveData = nullptr;
-	EnsurePlayerBound();
-}
-
-void AAshenTestRoomGameMode::Tick(float DeltaTime)
-{
-	AGameModeBase::Tick(DeltaTime);
-	EnsurePlayerBound();
-}
-
-void AAshenTestRoomGameMode::EnsurePlayerBound()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	AAshenCharacter* Knight = Cast<AAshenCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
-	if (!Knight)
+	if (UWorld* World = GetWorld())
 	{
 		for (TActorIterator<AAshenCharacter> It(World); It; ++It)
 		{
-			Knight = *It;
-			break;
+			BindPlayerCharacter(*It);
 		}
 	}
+}
 
-	if (Knight && Knight != BoundKnight.Get())
+void AAshenTestRoomGameMode::RestartPlayer(AController* NewPlayer)
+{
+	Super::RestartPlayer(NewPlayer);
+	if (NewPlayer)
 	{
-		if (BoundKnight.IsValid())
-		{
-			BoundKnight->OnDungeonInputAction.RemoveAll(this);
-		}
-		BoundKnight = Knight;
-		BoundKnight->OnDungeonInputAction.AddUObject(this, &AAshenTestRoomGameMode::HandleTestRoomInputAction);
+		BindPlayerCharacter(Cast<AAshenCharacter>(NewPlayer->GetPawn()));
 	}
+}
+
+void AAshenTestRoomGameMode::BindPlayerCharacter(AAshenCharacter* Knight)
+{
+	if (!Knight)
+	{
+		return;
+	}
+	BoundKnights.RemoveAll([](const TWeakObjectPtr<AAshenCharacter>& Entry) { return !Entry.IsValid(); });
+	for (const TWeakObjectPtr<AAshenCharacter>& Entry : BoundKnights)
+	{
+		if (Entry.Get() == Knight)
+		{
+			return;
+		}
+	}
+	BoundKnights.Add(Knight);
+	Knight->OnDungeonInputAction.AddUObject(this, &AAshenTestRoomGameMode::HandleTestRoomInputAction);
 }
 
 void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction Action)
@@ -68,9 +67,27 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 
 void AAshenTestRoomGameMode::ResetTestRoom()
 {
-	ResetPlayerKnightForDuel();
 	if (UWorld* World = GetWorld())
 	{
+		for (TActorIterator<AAshenCharacter> It(World); It; ++It)
+		{
+			AAshenCharacter* Knight = *It;
+			if (!Knight)
+			{
+				continue;
+			}
+			if (UAshenAttributeSet* Attr = Knight->GetAttributeSet())
+			{
+				Attr->SetHealth(Attr->GetMaxHealth());
+				Attr->SetStamina(Attr->GetMaxStamina());
+				Attr->SetMana(Attr->GetMaxMana());
+				Attr->SetPosture(Attr->GetMaxPosture());
+			}
+			if (UAshenCombatComponent* Combat = Knight->GetCombatComponent())
+			{
+				Combat->ResetCombatState();
+			}
+		}
 		for (TActorIterator<AAshenTrainingDummy> It(World); It; ++It)
 		{
 			It->ResetToStation();
