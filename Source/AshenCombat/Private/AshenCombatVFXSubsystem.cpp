@@ -410,12 +410,15 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	for (int32 i = 0; i < ClusterCount; ++i)
 	{
 		const bool bIsCore = (i == 0);
-		const float ForwardOffsetCm = bIsCore
-			? Rng.FRandRange(34.f, 56.f) * (bIsHeavy || bIsLethal ? 1.15f : 1.0f)
-			: Rng.FRandRange(52.f, 96.f) * (0.85f + 0.15f * i);
+		// Keep non-lethal splatters tight behind the struck body (22..54 cm); lethal pools settle directly under/beside the fallen body!
+		const float ForwardOffsetCm = (bIsCore && bIsLethal)
+			? Rng.FRandRange(12.f, 28.f)
+			: (bIsCore
+				? Rng.FRandRange(24.f, 44.f)
+				: Rng.FRandRange(38.f, 70.f) * (0.85f + 0.12f * i));
 		const float SideScatterCm = bIsCore
-			? Rng.FRandRange(-16.f, 16.f)
-			: ((i % 2 == 1 ? 1.f : -1.f) * Rng.FRandRange(16.f, 44.f));
+			? Rng.FRandRange(-12.f, 12.f)
+			: ((i % 2 == 1 ? 1.f : -1.f) * Rng.FRandRange(12.f, 30.f));
 
 		const FVector DropStart = ComputeFloorDecalDropPoint(ImpactLocation, FlatSpray, ForwardOffsetCm) + Lateral * SideScatterCm;
 		const FVector DropEnd = DropStart - FVector(0.f, 0.f, 280.f);
@@ -425,18 +428,15 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 			continue;
 		}
 
-		// Core hit on big/lethal damage uses MI_Blood_PoolFootprints or large MI_Blood_Splatter; secondary splashes use MI_Blood_Splatter!
-		UMaterialInterface* FloorMat = BloodDecalSplatterMat.Get();
-		if (bIsCore && (bIsLethal || DamageAmount >= 32.f) && BloodDecalPoolMat && Rng.FRand() < 0.45f)
-		{
-			FloorMat = BloodDecalPoolMat.Get();
-		}
+		// Reserve large arterial pool (MI_Blood_PoolFootprints) strictly for LETHAL kills; living hits use clean MI_Blood_Splatter!
+		UMaterialInterface* FloorMat = (bIsCore && bIsLethal && BloodDecalPoolMat)
+			? BloodDecalPoolMat.Get()
+			: BloodDecalSplatterMat.Get();
 		const float SubScale = bIsCore
-			? BaseScale * Rng.FRandRange(0.92f, 1.14f)
-			: BaseScale * Rng.FRandRange(0.42f, 0.70f);
-		// Square/organic aspect ratio + full 360-deg random yaw so radial splatters never look like repeated identical stamps!
-		const float RadiusY = 48.f * SubScale * Rng.FRandRange(0.88f, 1.15f);
-		const float RadiusZ = 48.f * SubScale * Rng.FRandRange(0.88f, 1.15f);
+			? BaseScale * Rng.FRandRange(0.86f, 1.08f)
+			: BaseScale * Rng.FRandRange(0.38f, 0.62f);
+		const float RadiusY = 44.f * SubScale * Rng.FRandRange(0.88f, 1.14f);
+		const float RadiusZ = 44.f * SubScale * Rng.FRandRange(0.88f, 1.14f);
 		const FVector FloorSize(24.f, RadiusY, RadiusZ);
 		if (UDecalComponent* Spawned = SpawnOneDecal(FloorHit, FloorMat, FloorSize, FlatSpray, Rng.FRandRange(0.f, 360.f)))
 		{

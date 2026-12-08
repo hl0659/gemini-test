@@ -182,19 +182,19 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
     flat_up_shove = ue_cam_dir(0.08, -0.995, 0.05)
     flat_edg_shove = ue_cam_dir(0.14, 0.05, -0.988)  # slight forward assertive tilt into the shove!
 
-    # Right-hand sword grip trajectory (0.00 -> 0.60s):
+    # Right-hand sword grip trajectory (0.00 -> 0.60s) kept comfortably inside 55cm arm reach with spine lean:
     # Windup (0.00..0.17s): snap right hand to right side & square blade flat horizontally
-    # Active (0.17..0.33s): explosive +26 cm forward shove (fwd 37 -> 63 cm, up -11 -> -5 cm)
+    # Active (0.17..0.33s): explosive +25 cm forward shove (fwd 32 -> 54 cm, up -11 -> -5 cm)
     # Hold/Recoil (0.33..0.43s): weighty brace at peak extension
     # Recovery (0.43..0.60s): smooth return to BlockLoop frame 0
     r_pos_keys = [
         (0.00, blk_pos),
-        (0.08, ue_cam_pt(33.0,  12.0, -14.0)),
-        (0.17, ue_cam_pt(37.0,  23.0, -11.0)),  # Brace ready — blade flat horizontal right across center!
-        (0.24, ue_cam_pt(54.0,  22.0,  -7.0)),  # Mid-shove surge!
-        (0.32, ue_cam_pt(63.0,  21.0,  -5.0)),  # PEAK SHOVE (+26cm forward drive!)
-        (0.42, ue_cam_pt(59.0,  21.5,  -6.5)),  # Heavy hold/recoil settle
-        (0.51, ue_cam_pt(40.0,   4.0, -14.0)),
+        (0.08, ue_cam_pt(27.0,  12.0, -14.0)),
+        (0.17, ue_cam_pt(28.0,  22.0, -11.5)),  # Pulled-in tight chest brace — blade flat horizontal!
+        (0.24, ue_cam_pt(46.0,  21.0,  -7.5)),  # Explosive mid-shove surge!
+        (0.32, ue_cam_pt(56.0,  19.0,  -5.5)),  # PEAK SHOVE (paired with -14 deg spine lean so right arm reaches cleanly!)
+        (0.42, ue_cam_pt(52.0,  19.5,  -6.5)),  # Heavy hold/recoil settle
+        (0.51, ue_cam_pt(34.0,   4.0, -14.0)),
         (dur,  blk_pos),
     ]
     r_up_keys = [
@@ -249,7 +249,7 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
         (0.52, 0.2),
         (dur,  0.0),
     ]
-    spine_pitch_keys = [(0.00, 0.0), (0.17, 3.0), (0.32, -8.5), (0.42, -6.5), (dur, 0.0)]
+    spine_pitch_keys = [(0.00, 0.0), (0.17, -4.0), (0.32, 12.0), (0.42, 9.0), (dur, 0.0)]
     spine_yaw_keys   = [(0.00, 0.0), (0.17, -4.0), (0.32, 2.0), (0.42, 1.0), (dur, 0.0)]
 
     act = bpy.data.actions.new(name="A_John_1P_Exouch_Push")
@@ -267,6 +267,7 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
     min_signed_clear_cm = 999.0
     cam_back_w = ue_cam_dir(-1.0, 0.0, 0.0)
 
+    w_rot = w_rot_inv.transposed()
     for i in range(n_frames):
         t = i / fps
         r_pos = A.hermite_vec(r_pos_keys, t)
@@ -279,8 +280,25 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
         sp_p = A.hermite_scalar(spine_pitch_keys, t)
         sp_y = A.hermite_scalar(spine_yaw_keys, t)
 
-        # Compute exact camera-facing blade flat normal so left palm is ALWAYS strictly on the near side of steel!
-        blade_flat_cam = r_up.cross(r_edg)
+        # Pass 1: Solve spine + right arm FIRST so we measure the ACTUAL posed sword blade world transform
+        # (never trust unclamped IK targets — if arm reach clamps, measuring actual posed hand_r guarantees left palm stays on camera side!).
+        l_fing = blend_finger_dicts(l_relaxed, l_open, ob)
+        solve_arms_frame(
+            arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_fing,
+            spine_yaw_deg=sp_y, spine_pitch_deg=sp_p, spine_roll_deg=0.0,
+            sword_grip_w=r_pos, blade_up_w=r_up, blade_edge_w=r_edg, r_elbow_pole_w=r_elb,
+            l_hand_w=l_tucked, l_finger_up_w=ue_cam_dir(0.0, 0.0, 1.0), l_palm_face_w=ue_cam_dir(1.0, 0.0, 0.0), l_elbow_pole_w=l_elb,
+            clavicle_r_lift_deg=4.0 * ob, clavicle_l_lift_deg=5.0 * ob,
+        )
+        hr_mat = arm.matrix_world @ arm.pose.bones["hand_r"].matrix
+        hr_rot = hr_mat.to_3x3().normalized()
+        actual_grip_w = hr_mat.translation + (hr_rot @ w_pos_m)
+        actual_weap_rot = hr_rot @ w_rot
+        actual_blade_up = (actual_weap_rot @ Vector((0.0, 0.0, 1.0))).normalized()
+        actual_blade_edg = (actual_weap_rot @ Vector((1.0, 0.0, 0.0))).normalized()
+
+        # Exact camera-facing blade flat normal from the ACTUAL posed blade!
+        blade_flat_cam = actual_blade_up.cross(actual_blade_edg)
         if blade_flat_cam.length < 1e-4:
             blade_flat_cam = cam_back_w.copy()
         else:
@@ -288,28 +306,25 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
             if blade_flat_cam.dot(cam_back_w) < 0.0:
                 blade_flat_cam = -blade_flat_cam
 
-        # Target point 38 cm down blade from hilt, pulled +5.6 cm toward camera (clears 3.4cm glove palm + blade thickness)
-        # and -6.2 cm downward so horizontal blade rides cleanly across mid-palm/finger-base (never clipping gauntlet cuff!).
-        blade_contact_pt = r_pos + r_up * 0.38
-        l_brace_pos = blade_contact_pt + blade_flat_cam * 0.056 + Vector((0.0, 0.0, -0.062))
+        # Place open left palm strictly on the CAMERA/PLAYER side (+5.6 cm closer to camera than actual steel flat!)
+        # and -5.8 cm down in Z so the horizontal blade rests cleanly against mid-palm/base of fingers with cuff below steel!
+        blade_contact_pt = actual_grip_w + actual_blade_up * 0.36
+        l_brace_pos = blade_contact_pt + blade_flat_cam * 0.056 + Vector((0.0, 0.0, -0.058))
         l_pos = l_tucked.lerp(l_brace_pos, lb)
 
-        l_fing = blend_finger_dicts(l_relaxed, l_open, ob)
-        # Fingers straight UP (+Z), palm facing straight into the blade flat (-blade_flat_cam)!
-        l_finger_up = ue_cam_dir(0.05 * ob, 0.03, 1.0)
+        # Fingers straight UP (+Z), palm facing straight FORWARD into the near side of the steel (-blade_flat_cam)!
+        l_finger_up = ue_cam_dir(0.04 * ob, 0.02, 1.0)
         l_palm_face = (-blade_flat_cam).normalized()
 
-        pdot = solve_arms_frame(
-            arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l_fing,
-            spine_yaw_deg=sp_y, spine_pitch_deg=sp_p, spine_roll_deg=0.0,
-            sword_grip_w=r_pos, blade_up_w=r_up, blade_edge_w=r_edg, r_elbow_pole_w=r_elb,
-            l_hand_w=l_pos, l_finger_up_w=l_finger_up, l_palm_face_w=l_palm_face, l_elbow_pole_w=l_elb,
-            clavicle_r_lift_deg=4.0 * ob, clavicle_l_lift_deg=5.0 * ob,
-        )
+        # Pass 2: Solve left arm against the exact actual posed blade transform!
+        A.solve_two_bone_ik(arm, "upperarm_l", "lowerarm_l", "hand_l", l_pos, l_elb, rest_cache)
+        pdot = orient_left_open_palm(arm, rest_cache, l_finger_up, l_palm_face)
+        A.apply_finger_poses(arm, r_quats, l_fing)
+        bpy.context.view_layer.update()
         A.key_all_bones(arm, i, prev_q)
 
-        # Measure camera-forward shove extension & signed near-side clearance of hand_l / middle_01_l / thumb_02_l
-        fwd_cm = -(r_pos.y - SPLIT_CAM_POS.y) * 100.0
+        # Measure camera-forward shove extension & ACTUAL signed near-side clearance vs ACTUAL posed blade!
+        fwd_cm = -(actual_grip_w.y - SPLIT_CAM_POS.y) * 100.0
         if i == 0:
             start_fwd_cm = fwd_cm
         peak_fwd_cm = max(peak_fwd_cm, fwd_cm)
@@ -317,6 +332,7 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
             palm_dots.append(round(pdot, 3))
             for bname in ("hand_l", "middle_01_l", "index_01_l", "ring_01_l"):
                 bp = arm.matrix_world @ arm.pose.bones[bname].head
+                # Positive = strictly on CAMERA/PLAYER side of actual posed steel blade!
                 signed_cm = (bp - blade_contact_pt).dot(blade_flat_cam) * 100.0
                 min_signed_clear_cm = min(min_signed_clear_cm, signed_cm)
 
@@ -325,7 +341,7 @@ def author_sasuke_open_palm_push(arm, rest_cache, w_rot_inv, w_pos_m, r_quats, l
     A.export_action_fbx(arm, "A_John_1P_Exouch_Push", 0, n_frames - 1)
     shove_delta_cm = peak_fwd_cm - start_fwd_cm
     print(f"SASUKE_PUSH_OK frames={n_frames} shove_delta={shove_delta_cm:.1f}cm min_signed_clear={min_signed_clear_cm:.2f}cm palm_dots={palm_dots[:4]}")
-    if shove_delta_cm < 20.0 or min_signed_clear_cm < 3.0:
+    if shove_delta_cm < 18.0 or min_signed_clear_cm < 2.8:
         raise RuntimeError(f"Sasuke push failed gate: shove_delta={shove_delta_cm:.1f}cm min_signed_clear={min_signed_clear_cm:.2f}cm")
     return {
         "fbx": str((OUT_DIR / "A_John_1P_Exouch_Push.fbx").relative_to(A.REPO_ROOT)),

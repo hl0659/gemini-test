@@ -256,13 +256,13 @@ CUE_SPECS = {
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield111",
         ],
     ),
-    # Heavy guard/posture break crack (replaces old MS_Ashen_PostureBreak!)
+    # Heavy guard/posture break metallic stagger shatter (no wooden catapult clacks on flesh/guard breaks!)
     "SC_Ashen_Fab_PostureBreak": (
-        0.88, 0.98, 0.98, 1.08,
+        0.66, 0.78, 0.94, 1.06,
         [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult08",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult34",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_Catapult39",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingArmor001",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingArmor002",
+            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingArmor003",
         ],
     ),
     # Crisp wooden crate shatter (ear-safe volume + woody break snaps; paired with 90ms AudioSubsystem cooldown!)
@@ -525,30 +525,25 @@ def main():
         if name == "SC_Ashen_Fab_HitFlesh":
             continue
         cues[name] = _build_sound_cue(name, pmin, pmax, vmin, vmax, wavs, mix["combat"], mix["atten"])
-    # Meaty two-layer flesh impacts (wet cut + deep low-end body thump, distinct Light vs Heavy/L3 cleave!)
+    # Pure 100%-flesh two-layer impacts (crisp wet cut + deep pitched-down meat thud — ZERO wooden shield WAVs!)
     flesh_cuts = [
         "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact014",
         "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact016",
         "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact015",
         "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact011",
     ]
-    flesh_thumps = [
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield001",
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield005",
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield006",
-    ]
     cues["SC_Ashen_Fab_HitFlesh"] = _build_layered_flesh_cue(
         "SC_Ashen_Fab_HitFlesh",
-        cut_pitch=(0.76, 0.90), cut_vol=(0.92, 1.04),
-        thump_pitch=(0.56, 0.68), thump_vol=(0.45, 0.58),
-        cut_wavs=flesh_cuts, thump_wavs=flesh_thumps,
+        cut_pitch=(0.82, 0.96), cut_vol=(0.94, 1.06),
+        thump_pitch=(0.54, 0.64), thump_vol=(0.55, 0.68),
+        cut_wavs=flesh_cuts, thump_wavs=flesh_cuts,
         sound_class=mix["combat"], atten=mix["atten"],
     )
     cues["SC_Ashen_Fab_HitFleshHeavy"] = _build_layered_flesh_cue(
         "SC_Ashen_Fab_HitFleshHeavy",
-        cut_pitch=(0.58, 0.72), cut_vol=(1.00, 1.12),
-        thump_pitch=(0.44, 0.56), thump_vol=(0.75, 0.90),
-        cut_wavs=flesh_cuts, thump_wavs=flesh_thumps,
+        cut_pitch=(0.66, 0.78), cut_vol=(1.00, 1.12),
+        thump_pitch=(0.44, 0.54), thump_vol=(0.82, 0.96),
+        cut_wavs=flesh_cuts, thump_wavs=flesh_cuts,
         sound_class=mix["combat"], atten=mix["atten"],
     )
     da = _build_combat_audio_config(mix, cues)
