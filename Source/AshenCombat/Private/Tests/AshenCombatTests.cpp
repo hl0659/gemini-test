@@ -3237,7 +3237,59 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("Montage cursor matches ActiveStartSec within <= 1 frame (drift=%.4fs)"), ActiveBoundaryDriftSec),
 		ActiveBoundaryDriftSec <= 0.0175f);
 
-	// 4. Verify cosmetic MulticastPlayHitReaction plays directional hit montage cleanly
+	// 4. Verify live ABP_Ashen_Enemy3P LayeredBoneBlend hand-grip contact on weapon_r_socket (proves A_Enemy3P_HandPose_Combat
+	//    overrides IK-retargeted pretzel fingers at runtime: all finger joints stay within <= 3.8 cm of the grip axis).
+	if (USkeletalMeshComponent* EnemyMesh = Enemy->GetMesh())
+	{
+		const FTransform WepSock = EnemyMesh->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+		const FVector GripA = WepSock.TransformPosition(FVector(0.f, 0.f, -3.8f));
+		const FVector GripB = WepSock.TransformPosition(FVector(0.f, 0.f, 7.6f));
+		static const FName FingerBones[] = {
+			FName(TEXT("index_02_r")), FName(TEXT("middle_02_r")),
+			FName(TEXT("ring_02_r")),  FName(TEXT("pinky_02_r")),
+			FName(TEXT("thumb_02_r"))
+		};
+		for (FName BoneName : FingerBones)
+		{
+			const FVector BonePos = EnemyMesh->GetSocketLocation(BoneName);
+			const FVector Closest = FMath::ClosestPointOnSegment(BonePos, GripA, GripB);
+			const float DistCm = FVector::Dist(BonePos, Closest);
+			TestTrue(FString::Printf(TEXT("Live ABP_Ashen_Enemy3P %s wraps weapon_r_socket grip cleanly (dist=%.2f cm <= 3.8)"),
+				*BoneName.ToString(), DistCm), DistCm > 0.5f && DistCm <= 3.8f);
+		}
+	}
+
+	// 5. Verify Thrust montage carries a real root-motion gap-closer clip
+	if (UAnimMontage* ThrustM = Enemy->GetAttackMontageForVector(EAshenAttackVector::Thrust))
+	{
+		bool bHasRootMotionClip = false;
+		for (const FSlotAnimationTrack& Track : ThrustM->SlotAnimTracks)
+		{
+			for (const FAnimSegment& Seg : Track.AnimTrack.AnimSegments)
+			{
+				if (const UAnimSequence* Seq = Cast<UAnimSequence>(Seg.GetAnimReference()))
+				{
+					bHasRootMotionClip |= Seq->bEnableRootMotion;
+				}
+			}
+		}
+		TestTrue(TEXT("AM_Enemy3P_Thrust uses a real root-motion lunge clip for frontliner gap-closing"), bHasRootMotionClip);
+	}
+
+	// 6. Verify Timed Parry stays standing (Riposte-open, NOT kneeling Groggy) vs Posture Break kneeling
+	Enemy->GetCombatComponent()->TriggerStagger(1.8f, true, TEXT("PARRY TEST"), /*bFromParry=*/true);
+	WorldWrapper.TickTestWorld(StepDt);
+	TestTrue(TEXT("Timed Parry keeps IsPostureBroken true for Riposte"), Enemy->GetCombatComponent()->IsPostureBroken());
+	TestTrue(TEXT("Timed Parry marks IsParriedStagger true"), Enemy->GetCombatComponent()->IsParriedStagger());
+	TestFalse(TEXT("Timed Parry does NOT mark IsKneelingPostureBreak"), Enemy->GetCombatComponent()->IsKneelingPostureBreak());
+	TestFalse(TEXT("Timed Parry keeps ABP_Ashen_Enemy3P bIsPostureBroken false (stays standing)"), EnemyAnim && EnemyAnim->bIsPostureBroken);
+
+	Enemy->GetCombatComponent()->TriggerStagger(1.8f, true, TEXT("BREAK TEST"), /*bFromParry=*/false);
+	WorldWrapper.TickTestWorld(StepDt);
+	TestTrue(TEXT("Guard/Posture Break marks IsKneelingPostureBreak true"), Enemy->GetCombatComponent()->IsKneelingPostureBreak());
+	TestTrue(TEXT("Guard/Posture Break sets ABP_Ashen_Enemy3P bIsPostureBroken true (kneels)"), EnemyAnim && EnemyAnim->bIsPostureBroken);
+
+	// 7. Verify cosmetic MulticastPlayHitReaction plays directional hit montage cleanly
 	Enemy->MulticastPlayHitReaction(EAshenHitOutcome::CleanHit, FVector::ForwardVector);
 	TestTrue(TEXT("MulticastPlayHitReaction plays a DefaultSlot hit reaction montage"), EnemyAnim && EnemyAnim->IsAnyMontagePlaying());
 
