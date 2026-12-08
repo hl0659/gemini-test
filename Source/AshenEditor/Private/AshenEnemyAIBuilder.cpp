@@ -89,7 +89,8 @@ namespace AshenEnemyAIBuilderInternal
 	}
 
 	FAshenArchetypeAttack MakeAttack(const FGameplayTag& Tag, EAshenTokenKind Kind, float MinCm, float MaxCm, float Weight = 1.f,
-		bool bGapCloser = false, bool bRequiresOpening = false, float ConeDeg = 45.f, float CooldownSec = 1.0f)
+		bool bGapCloser = false, bool bRequiresOpening = false, float ConeDeg = 45.f, float CooldownSec = 1.0f,
+		float FriendlyFireSplashCm = 0.f, float ProjectileCorridorCm = 0.f, bool bRequiresClearSightline = false)
 	{
 		FAshenArchetypeAttack Atk;
 		Atk.AttackTag = Tag;
@@ -101,6 +102,9 @@ namespace AshenEnemyAIBuilderInternal
 		Atk.bRequiresOpening = bRequiresOpening;
 		Atk.ConeHalfAngleDeg = ConeDeg;
 		Atk.CooldownSec = CooldownSec;
+		Atk.FriendlyFireSplashRadiusCm = FriendlyFireSplashCm;
+		Atk.ProjectileCorridorRadiusCm = ProjectileCorridorCm;
+		Atk.bRequiresClearSightline = bRequiresClearSightline;
 		return Atk;
 	}
 
@@ -227,12 +231,16 @@ namespace AshenEnemyAIBuilderInternal
 		A->RushDistanceCm = 400.f;
 		A->RangedCastCooldownMinSec = 3.2f;
 		A->RangedCastCooldownMaxSec = 4.6f;
+		A->bRespectsFriendlyFire = true;
 		A->bShowHelm = true;
 		A->bUseArmorTint = false; // dedicated MI_Ashen_RivalPyroArmor on all slots
 		A->ArmorTint = FLinearColor(0.28f, 0.11f, 0.10f, 1.f);
 		A->TrimTint = FLinearColor(0.86f, 0.42f, 0.14f, 1.f);
 		A->Attacks = {
-			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f, false, false, 30.f, 3.2f)
+			// AoE Fireball (preferred when target is isolated): 165 cm blast + 50 cm capsule margin = 215 cm splash, 90 cm corridor.
+			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f,  false, false, 30.f, 3.2f, 215.f, 90.f, true),
+			// Single-target Fire Bolt (ally-safe fallback when allies are in melee; still requires an open 75 cm sightline corridor).
+			MakeAttack(Skill_Elementalist_FireBolt, EAshenTokenKind::Special, 350.f, 1200.f, 0.75f, false, false, 25.f, 2.6f, 0.f,   75.f, true)
 		};
 	}
 

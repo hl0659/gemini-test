@@ -15,6 +15,7 @@
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenGameplayTags.h"
 #include "AshenHUD.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -1118,10 +1119,23 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		TickEmberCast(DeltaTime);
 	}
 
-	if (GetCharacterMovement())
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
-		const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
-		GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
+		if (EmberCastRemaining > 0.f)
+		{
+			// Planted casting stance: zero locomotion speed and planar slide while channeling a spell.
+			Move->MaxWalkSpeed = 0.f;
+			if (Move->Velocity.SizeSquared2D() > 1.f)
+			{
+				Move->Velocity.X = 0.f;
+				Move->Velocity.Y = 0.f;
+			}
+		}
+		else
+		{
+			const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
+			Move->MaxWalkSpeed = FMath::FInterpTo(Move->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
+		}
 	}
 
 	if (!bUseEnemyAnimBP)
@@ -1149,7 +1163,7 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
-bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec)
+bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec, FGameplayTag SpellTag)
 {
 	if (bIsDefeated || IsKnockedDown() || EmberCastRemaining > 0.f || !TargetActor || EnemyRole != EAshenEnemyRole::RivalPyromancer)
 	{
@@ -1163,6 +1177,13 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 	EmberCastTarget = TargetActor;
 	EmberCastRemaining = 1.18f + FMath::Max(0.f, ExtraWindupSec);
 	bEmberProjectileLaunched = false;
+	ActiveEmberSpellTag = SpellTag.IsValid() ? SpellTag : AshenGameplayTags::Skill_Elementalist_Fireball;
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->MaxWalkSpeed = 0.f;
+	}
 
 	if (PyroCastLight)
 	{
@@ -1206,16 +1227,37 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			if (AAshenFireballProjectile* Bolt = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), MuzzleLoc, AimDir.Rotation(), Params))
 			{
-				Bolt->SetActorScale3D(FVector(0.68f));
-				Bolt->InitializeFireball(this, AimDir, 18.f, 20.f, 165.f, 210.f, TSoftObjectPtr<USoundBase>());
+				const bool bSingleTargetBolt = (ActiveEmberSpellTag == AshenGameplayTags::Skill_Elementalist_FireBolt);
+				if (bSingleTargetBolt)
+				{
+					// Precision single-target Fire Bolt: zero AoE splash so allies engaged in melee are safe (friendly fire still applies on direct hit).
+					Bolt->SetActorScale3D(FVector(0.36f));
+					Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, TSoftObjectPtr<USoundBase>());
+				}
+				else
+				{
+					Bolt->SetActorScale3D(FVector(0.68f));
+					Bolt->InitializeFireball(this, AimDir, 18.f, 20.f, 165.f, 210.f, TSoftObjectPtr<USoundBase>());
+				}
 			}
 		}
 	}
 
-	if (EmberCastRemaining <= 0.f && PyroCastLight)
+	if (EmberCastRemaining <= 0.f)
 	{
-		PyroCastLight->SetIntensity(0.f);
-		PyroCastLight->SetVisibility(false);
+		if (PyroCastLight)
+		{
+			PyroCastLight->SetIntensity(0.f);
+			PyroCastLight->SetVisibility(false);
+		}
+		// Cleanly blend out the 2.97 s cast montage tail so the caster never glides while finishing hand gestures.
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (MontageCastEmber && EnemyAnim->Montage_IsPlaying(MontageCastEmber))
+			{
+				EnemyAnim->StopEnemyMontages(0.28f);
+			}
+		}
 	}
 }
 

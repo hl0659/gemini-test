@@ -10,6 +10,8 @@
 #include "AshenEnemyCharacter.h"
 #include "AshenGameplayTags.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationSystem.h"
 #include "StateTreeExecutionContext.h"
 
 namespace
@@ -225,6 +227,151 @@ namespace
 		return Best;
 	}
 
+	/** Gathers living enemy allies (excluding Self and training dummies) within tactical range for friendly-fire & sightline checks. */
+	void GatherLivingAllyLocations(const AAshenAIController* AI, TArray<FVector>& OutAllies)
+	{
+		OutAllies.Reset();
+		const AAshenEnemyCharacter* Self = AI ? AI->GetEnemyPawn() : nullptr;
+		UWorld* World = AI ? AI->GetWorld() : nullptr;
+		if (!Self || !World)
+		{
+			return;
+		}
+		const FVector SelfLoc = Self->GetActorLocation();
+		const float MaxCheckSq = FMath::Square(2600.f);
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			const AAshenEnemyCharacter* Ally = *It;
+			if (!Ally || Ally == Self || Ally->IsDefeated() || Ally->IsTrainingDummy())
+			{
+				continue;
+			}
+			if (const UAshenCombatComponent* AllyCombat = Ally->GetCombatComponent())
+			{
+				if (AllyCombat->IsDead())
+				{
+					continue;
+				}
+			}
+			const FVector AllyLoc = Ally->GetActorLocation();
+			if (FVector::DistSquared2D(SelfLoc, AllyLoc) <= MaxCheckSq)
+			{
+				OutAllies.Add(AllyLoc);
+			}
+		}
+	}
+
+	/**
+	 * Actively searches lateral vantage points around Target for an open world sightline and clean spell corridor.
+	 * Rewards full spell clearance (+1000) first, then clear projectile corridor off the frontliner's back (+400),
+	 * minus travel distance so disciplined casters flank smoothly rather than sitting behind allies.
+	 */
+	bool FindBestSightlineVantage(
+		const AAshenAIController* AI,
+		const FVector& MyLoc,
+		const FVector& TargetLoc,
+		const TArray<FVector>& LivingAllies,
+		float DesiredRangeCm,
+		float CorridorRadiusCm,
+		float SplashRadiusCm,
+		FVector& OutVantage)
+	{
+		const AAshenEnemyCharacter* Self = AI ? AI->GetEnemyPawn() : nullptr;
+		const AAshenCharacter* Target = AI ? AI->GetCombatContext().Target.Get() : nullptr;
+		UWorld* World = AI ? AI->GetWorld() : nullptr;
+		if (!Self || !Target || !World)
+		{
+			return false;
+		}
+
+		FVector BaseRadial = (MyLoc - TargetLoc).GetSafeNormal2D();
+		if (BaseRadial.IsNearlyZero())
+		{
+			BaseRadial = FVector::ForwardVector;
+		}
+
+		const float StrafeSign = AI->GetCombatContext().StrafeSign >= 0.f ? 1.f : -1.f;
+		const float CandidateAnglesDeg[] = {
+			StrafeSign * 35.f, -StrafeSign * 35.f,
+			StrafeSign * 65.f, -StrafeSign * 65.f,
+			StrafeSign * 95.f, -StrafeSign * 95.f,
+			StrafeSign * 125.f, -StrafeSign * 125.f
+		};
+
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		const bool bHasNav = (NavSys && NavSys->GetDefaultNavDataInstance() != nullptr);
+
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(AshenSightlineVantage), false, Self);
+		TraceParams.AddIgnoredActor(Target);
+
+		bool bFound = false;
+		float BestScore = -TNumericLimits<float>::Max();
+		FVector BestPoint = MyLoc;
+
+		for (const float AngleDeg : CandidateAnglesDeg)
+		{
+			const FVector Dir = BaseRadial.RotateAngleAxis(AngleDeg, FVector::UpVector);
+			FVector Cand = TargetLoc + Dir * DesiredRangeCm;
+			Cand.Z = MyLoc.Z;
+
+			if (bHasNav)
+			{
+				FNavLocation NavLoc;
+				if (!NavSys->ProjectPointToNavigation(Cand, NavLoc, FVector(120.f, 120.f, 220.f)))
+				{
+					continue;
+				}
+				Cand = NavLoc.Location;
+			}
+
+			// World geometry LOS check from candidate eye height to target chest
+			FHitResult Hit;
+			const FVector Start = Cand + FVector(0.f, 0.f, 70.f);
+			const FVector End = TargetLoc + FVector(0.f, 0.f, 55.f);
+			if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, TraceParams))
+			{
+				continue;
+			}
+
+			float Score = 0.f;
+			if (AshenAIBrain::IsSpellLaneClearOfAllies(Cand, TargetLoc, LivingAllies, CorridorRadiusCm, SplashRadiusCm))
+			{
+				Score += 1000.f;
+			}
+			else if (AshenAIBrain::IsSpellLaneClearOfAllies(Cand, TargetLoc, LivingAllies, CorridorRadiusCm, 0.f))
+			{
+				// Even while a Frontliner hugs the target's splash radius, move off the Frontliner's back to a clean angle.
+				Score += 400.f;
+			}
+
+			// Measure minimum lateral clearance from living allies to the Cand -> Target ray
+			float MinCorridorClearCm = 400.f;
+			const FVector2D SegA(Cand.X, Cand.Y);
+			const FVector2D SegB(TargetLoc.X, TargetLoc.Y);
+			for (const FVector& AllyLoc : LivingAllies)
+			{
+				const FVector2D Ally2D(AllyLoc.X, AllyLoc.Y);
+				const FVector2D Closest = FMath::ClosestPointOnSegment2D(Ally2D, SegA, SegB);
+				MinCorridorClearCm = FMath::Min(MinCorridorClearCm, FVector2D::Distance(Ally2D, Closest));
+			}
+			Score += FMath::Min(MinCorridorClearCm, 350.f) * 0.6f;
+			Score -= FVector::Dist2D(MyLoc, Cand) * 0.30f;
+
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				BestPoint = Cand;
+				bFound = true;
+			}
+		}
+
+		if (bFound)
+		{
+			OutVantage = BestPoint;
+		}
+		return bFound;
+	}
+
 	void FinishAttackCycle(AAshenAIController* AI)
 	{
 		FAshenAICombatContext& Ctx = AI->GetCombatContext();
@@ -246,6 +393,86 @@ EAshenAttackVector AshenAIBrain::AttackTagToVector(const FGameplayTag& Tag)
 	if (Tag == AshenGameplayTags::Combat_Attack_Overhead)   { return EAshenAttackVector::Overhead; }
 	if (Tag == AshenGameplayTags::Combat_Attack_DashAttack) { return EAshenAttackVector::DashAttack; }
 	return EAshenAttackVector::None;
+}
+
+bool AshenAIBrain::IsSpellLaneClearOfAllies(
+	const FVector& CasterLoc,
+	const FVector& TargetLoc,
+	const TArray<FVector>& AllyLocations,
+	float CorridorRadiusCm,
+	float SplashRadiusCm)
+{
+	const float SplashSq = (SplashRadiusCm > 0.f) ? FMath::Square(SplashRadiusCm) : 0.f;
+	const float CorridorSq = (CorridorRadiusCm > 0.f) ? FMath::Square(CorridorRadiusCm) : 0.f;
+	const FVector2D SegA(CasterLoc.X, CasterLoc.Y);
+	const FVector2D SegB(TargetLoc.X, TargetLoc.Y);
+
+	for (const FVector& AllyLoc : AllyLocations)
+	{
+		if (SplashSq > 0.f && FVector::DistSquared2D(AllyLoc, TargetLoc) < SplashSq)
+		{
+			return false;
+		}
+		if (CorridorSq > 0.f)
+		{
+			const FVector2D Ally2D(AllyLoc.X, AllyLoc.Y);
+			const FVector2D Closest = FMath::ClosestPointOnSegment2D(Ally2D, SegA, SegB);
+			if (FVector2D::DistSquared(Ally2D, Closest) < CorridorSq)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+const FAshenArchetypeAttack* AshenAIBrain::PickClearRangedSpell(
+	const UAshenEnemyArchetype* Arch,
+	float DistanceCm,
+	bool bHasLineOfSight,
+	const FVector& CasterLoc,
+	const FVector& TargetLoc,
+	const TArray<FVector>& LivingAllyLocations,
+	bool& OutBlockedByAlly)
+{
+	OutBlockedByAlly = false;
+	if (!Arch)
+	{
+		return nullptr;
+	}
+
+	const FAshenArchetypeAttack* BestSpell = nullptr;
+	float BestWeight = -1.f;
+	for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+	{
+		// Skip melee attack vectors and disabled entries
+		if (AttackTagToVector(Atk.AttackTag) != EAshenAttackVector::None || Atk.SelectionWeight <= 0.f)
+		{
+			continue;
+		}
+		if (DistanceCm < Atk.RangeMinCm || DistanceCm > Atk.RangeMaxCm)
+		{
+			continue;
+		}
+		// Check friendly-fire corridor/splash BEFORE sightline LOS so an ally standing directly on the ray still reports OutBlockedByAlly.
+		if (Arch->bRespectsFriendlyFire
+			&& (Atk.FriendlyFireSplashRadiusCm > 0.f || Atk.ProjectileCorridorRadiusCm > 0.f)
+			&& !IsSpellLaneClearOfAllies(CasterLoc, TargetLoc, LivingAllyLocations, Atk.ProjectileCorridorRadiusCm, Atk.FriendlyFireSplashRadiusCm))
+		{
+			OutBlockedByAlly = true;
+			continue;
+		}
+		if (Atk.bRequiresClearSightline && !bHasLineOfSight)
+		{
+			continue;
+		}
+		if (Atk.SelectionWeight > BestWeight)
+		{
+			BestWeight = Atk.SelectionWeight;
+			BestSpell = &Atk;
+		}
+	}
+	return BestSpell;
 }
 
 bool AshenAIBrain::IsIncapacitated(const AAshenAIController* AI)
@@ -1105,6 +1332,10 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 	if (Inst.bCasting)
 	{
 		AI->HaltMovement();
+		if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+		}
 		AI->FaceActorSmoothly(Target, DeltaTime, 10.f);
 		Inst.CastElapsed += DeltaTime;
 		if (!Enemy->IsCastingEmber() || Inst.CastElapsed > 2.5f)
@@ -1122,6 +1353,7 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		return EStateTreeRunStatus::Succeeded;
 	}
 	Inst.YieldTimer -= DeltaTime;
+	Inst.VantageRefreshTimer = FMath::Max(0.f, Inst.VantageRefreshTimer - DeltaTime);
 	const EStateTreeRunStatus YieldStatus = (Inst.YieldTimer <= 0.f) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 
 	const FVector MyLoc = Enemy->GetActorLocation();
@@ -1131,6 +1363,7 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 	// Rushed: kite toward the nearest Frontliner (RushedBackliner already published above).
 	if (bIsRushed)
 	{
+		Inst.bHasVantageGoal = false;
 		FVector RetreatDir = (MyLoc - TargetLoc).GetSafeNormal2D();
 		if (const AAshenEnemyCharacter* Frontliner = FindNearestFrontliner(AI))
 		{
@@ -1140,44 +1373,98 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		return YieldStatus;
 	}
 
-	// Cast at Ranged distance with a clear lane (Special token, held for the cast).
+	// Evaluate spell kit clearance against living allies (systemic friendly-fire discipline + future multi-spell selection).
+	TArray<FVector> LivingAllies;
+	GatherLivingAllyLocations(AI, LivingAllies);
+
+	bool bSpellBlockedByAlly = false;
+	const FAshenArchetypeAttack* SelectedSpell = AshenAIBrain::PickClearRangedSpell(
+		Arch, Ctx.DistanceCm, Ctx.bHasLineOfSight, MyLoc, TargetLoc, LivingAllies, bSpellBlockedByAlly);
+
+	// Cast at Ranged distance when a clear spell is available (Special token, held for the cast).
 	const bool bInBand = Ctx.DistanceCm >= Arch->RangedCastMinCm && Ctx.DistanceCm <= Arch->RangedCastMaxCm;
-	if (Ctx.RangedCastCooldownRemaining <= 0.f && bInBand && Ctx.bHasLineOfSight
+	if (Ctx.RangedCastCooldownRemaining <= 0.f && bInBand
 		&& FMath::Abs(Ctx.HeightDeltaCm) <= 220.f && Combat->GetPhase() == EAshenCombatPhase::Idle)
 	{
-		EAshenTokenKind Kind = EAshenTokenKind::Special;
-		for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+		if (SelectedSpell)
 		{
-			if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball)
+			EAshenTokenDenial Denial = EAshenTokenDenial::None;
+			if (AI->RequestAttackToken(SelectedSpell->TokenKind, Denial))
 			{
-				Kind = Atk.TokenKind;
-				break;
-			}
-		}
-		EAshenTokenDenial Denial = EAshenTokenDenial::None;
-		if (AI->RequestAttackToken(Kind, Denial))
-		{
-			AI->HaltMovement();
-			const float ExtraWindup = (Ctx.bOffScreen && Director) ? Director->GetTuning().OffScreenExtraWindupSec : 0.f;
-			if (Enemy->TriggerRivalEmberCast(Target, ExtraWindup))
-			{
-				if (Ctx.bOffScreen)
+				AI->HaltMovement();
+				if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
 				{
-					Target->ClientNotifyOffScreenThreat(Enemy->GetActorLocation(), 0.85f + ExtraWindup);
-					Telemetry.OffScreenAttacksStarted++;
-					Telemetry.LastOffScreenExtraWindupSec = ExtraWindup;
+					Move->StopMovementImmediately();
 				}
-				Inst.bCasting = true;
-				Inst.CastElapsed = 0.f;
-				Telemetry.RangedCastsStarted++;
-				return EStateTreeRunStatus::Running;
+				const float ExtraWindup = (Ctx.bOffScreen && Director) ? Director->GetTuning().OffScreenExtraWindupSec : 0.f;
+				if (Enemy->TriggerRivalEmberCast(Target, ExtraWindup, SelectedSpell->AttackTag))
+				{
+					if (Ctx.bOffScreen)
+					{
+						Target->ClientNotifyOffScreenThreat(Enemy->GetActorLocation(), 0.85f + ExtraWindup);
+						Telemetry.OffScreenAttacksStarted++;
+						Telemetry.LastOffScreenExtraWindupSec = ExtraWindup;
+					}
+					Inst.bCasting = true;
+					Inst.bHasVantageGoal = false;
+					Inst.CastElapsed = 0.f;
+					Telemetry.RangedCastsStarted++;
+					return EStateTreeRunStatus::Running;
+				}
+				AI->ReleaseHeldToken(true);
 			}
-			AI->ReleaseHeldToken(true);
+			Ctx.RangedCastCooldownRemaining = 0.25f; // retry soon (token denied or cast refused)
 		}
-		Ctx.RangedCastCooldownRemaining = 0.25f; // retry soon (token denied or cast refused)
+		else if (bSpellBlockedByAlly)
+		{
+			// Disciplined caster holds AoE fire instead of blowing up the Frontliner; briefly throttle re-check and seek sightline.
+			Telemetry.RangedCastsHeldForFriendlyFire++;
+			Ctx.RangedCastCooldownRemaining = 0.35f;
+		}
 	}
 
-	// Hold the Ranged ring slot behind the frontliners.
+	// Active sightline-seeking: if geometry or an ally blocks our spell lane, reposition laterally for an open sightline.
+	const bool bNeedsBetterSightline = !Ctx.bHasLineOfSight || (bSpellBlockedByAlly && !SelectedSpell);
+	if (bNeedsBetterSightline)
+	{
+		if (!Inst.bHasVantageGoal || Inst.VantageRefreshTimer <= 0.f || FVector::Dist2D(MyLoc, Inst.VantageGoal) < 75.f)
+		{
+			// Seek a vantage that unlocks the most accessible in-range spell (e.g., FireBolt's corridor even when Fireball splash is blocked).
+			float CorridorCm = TNumericLimits<float>::Max();
+			float SplashCm = TNumericLimits<float>::Max();
+			for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+			{
+				if (AshenAIBrain::AttackTagToVector(Atk.AttackTag) == EAshenAttackVector::None && Atk.SelectionWeight > 0.f)
+				{
+					CorridorCm = FMath::Min(CorridorCm, Atk.ProjectileCorridorRadiusCm);
+					SplashCm = FMath::Min(SplashCm, Atk.FriendlyFireSplashRadiusCm);
+				}
+			}
+			if (CorridorCm >= TNumericLimits<float>::Max() * 0.5f) { CorridorCm = 75.f; }
+			if (SplashCm >= TNumericLimits<float>::Max() * 0.5f) { SplashCm = 0.f; }
+			const float DesiredRange = FMath::Clamp(Ctx.DistanceCm, Arch->RangedCastMinCm + 120.f, Arch->RangedCastMaxCm - 150.f);
+			FVector NewVantage = FVector::ZeroVector;
+			if (FindBestSightlineVantage(AI, MyLoc, TargetLoc, LivingAllies, DesiredRange, CorridorCm, SplashCm, NewVantage))
+			{
+				Inst.VantageGoal = NewVantage;
+				Inst.bHasVantageGoal = true;
+				Inst.VantageRefreshTimer = 0.55f;
+				Telemetry.RangedSightlineRepositions++;
+			}
+		}
+		if (Inst.bHasVantageGoal)
+		{
+			const float Speed = FVector::Dist2D(MyLoc, Inst.VantageGoal) > 260.f ? Arch->ChaseSpeed : Arch->WalkSpeed;
+			AI->MoveTowardLocation(Inst.VantageGoal, 45.f, Speed);
+			return YieldStatus;
+		}
+	}
+	else
+	{
+		Inst.bHasVantageGoal = false;
+	}
+
+	// Hold the Ranged ring slot with a clear lane.
 	FVector Goal = (Ctx.SlotIndex != INDEX_NONE)
 		? Ctx.SlotLocation
 		: TargetLoc + (MyLoc - TargetLoc).GetSafeNormal2D() * (0.5f * (Arch->RangedCastMinCm + Arch->RangedCastMaxCm));

@@ -101,6 +101,24 @@ struct ASHENCOMBAT_API FAshenArchetypeAttack
 	/** Relative pick weight among the attacks valid at the current distance. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0.0"))
 	float SelectionWeight = 1.f;
+
+	/**
+	 * AoE blast clearance radius around the target (cm). When the caster's archetype sets bRespectsFriendlyFire=true,
+	 * living allies inside this radius block this spell so disciplined casters hold fire or pick an ally-safe spell.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spell|FriendlyFire", meta = (ClampMin = "0.0"))
+	float FriendlyFireSplashRadiusCm = 0.f;
+
+	/**
+	 * Direct-projectile corridor clearance radius along caster -> target (cm). Living allies inside this cylinder
+	 * block direct shots when bRespectsFriendlyFire=true and trigger lateral sightline-seeking.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spell|FriendlyFire", meta = (ClampMin = "0.0"))
+	float ProjectileCorridorRadiusCm = 0.f;
+
+	/** True for direct-fire projectiles/beams that require unobstructed sightlines (false for wards/buffs/indirect zones). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spell|FriendlyFire")
+	bool bRequiresClearSightline = false;
 };
 
 /**
@@ -306,6 +324,13 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.5"))
 	float RangedCastCooldownMaxSec = 4.6f;
+
+	/**
+	 * True for disciplined casters (Rival Climber mages) who avoid blowing up allies with AoE/corridor spells and
+	 * actively seek open sightlines or ally-safe spells; false for reckless monsters (e.g. Goblin Shamans).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster"))
+	bool bRespectsFriendlyFire = true;
 
 	// --- Visual distinction ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals", meta = (ClampMin = "0.75", ClampMax = "1.35"))

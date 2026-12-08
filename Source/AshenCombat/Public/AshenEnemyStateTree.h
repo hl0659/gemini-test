@@ -12,6 +12,8 @@
 #include "AshenEnemyStateTree.generated.h"
 
 class AAshenAIController;
+class UAshenEnemyArchetype;
+struct FAshenArchetypeAttack;
 
 /*
  * C++ StateTree nodes for /Game/Data/AI/ST_Ashen_HumanoidCombat (built by UAshenEnemyAIBuilder).
@@ -170,6 +172,9 @@ struct ASHENCOMBAT_API FAshenST_RangedCastInstanceData
 	UPROPERTY() bool bCasting = false;
 	UPROPERTY() float YieldTimer = 0.f;
 	UPROPERTY() float CastElapsed = 0.f;
+	UPROPERTY() bool bHasVantageGoal = false;
+	UPROPERTY() FVector VantageGoal = FVector::ZeroVector;
+	UPROPERTY() float VantageRefreshTimer = 0.f;
 };
 
 /** Fireball Mage: Special token -> StartEmberCast at Ranged distance; retreats toward a Frontliner and publishes RushedBackliner when rushed. */
@@ -192,4 +197,29 @@ namespace AshenAIBrain
 	ASHENCOMBAT_API bool IsRangedCasterWithTarget(const AAshenAIController* AI);
 	ASHENCOMBAT_API bool CanMeleeAttack(const AAshenAIController* AI);
 	ASHENCOMBAT_API EAshenAttackVector AttackTagToVector(const FGameplayTag& Tag);
+
+	/**
+	 * Pure 2D spell friendly-fire geometry check: returns false if any living ally stands inside SplashRadiusCm
+	 * around TargetLoc or within CorridorRadiusCm of the CasterLoc -> TargetLoc projectile line segment.
+	 */
+	ASHENCOMBAT_API bool IsSpellLaneClearOfAllies(
+		const FVector& CasterLoc,
+		const FVector& TargetLoc,
+		const TArray<FVector>& AllyLocations,
+		float CorridorRadiusCm,
+		float SplashRadiusCm);
+
+	/**
+	 * Picks the highest-weight ranged spell on Arch valid at DistanceCm whose sightline & friendly-fire constraints
+	 * pass (when Arch->bRespectsFriendlyFire is true). OutBlockedByAlly is set if at least one in-range spell was
+	 * skipped due to an ally in its corridor or splash zone (triggers active sightline-seeking).
+	 */
+	ASHENCOMBAT_API const FAshenArchetypeAttack* PickClearRangedSpell(
+		const UAshenEnemyArchetype* Arch,
+		float DistanceCm,
+		bool bHasLineOfSight,
+		const FVector& CasterLoc,
+		const FVector& TargetLoc,
+		const TArray<FVector>& LivingAllyLocations,
+		bool& OutBlockedByAlly);
 }

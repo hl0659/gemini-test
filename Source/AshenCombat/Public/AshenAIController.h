@@ -114,6 +114,8 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	float LastOffScreenExtraWindupSec = 0.f;
 	float MinObservedReactionDelaySec = TNumericLimits<float>::Max();
 	int32 RangedCastsStarted = 0;
+	int32 RangedCastsHeldForFriendlyFire = 0;
+	int32 RangedSightlineRepositions = 0;
 	int32 RushedBacklinerEventsPublished = 0;
 	int32 TargetOpenedEventsPublished = 0;
 	int32 PeelResponses = 0;

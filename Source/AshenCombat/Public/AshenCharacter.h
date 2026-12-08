@@ -272,7 +272,7 @@ protected:
 
 	/** Eye point = head bone + this offset in control-yaw space (forward, right, up), cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	FVector LookDownEyeOffsetCm = FVector(22.f, 0.f, 10.f);
+	FVector LookDownEyeOffsetCm = FVector(17.f, 0.f, 9.f);
 
 	// --- Movement Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")

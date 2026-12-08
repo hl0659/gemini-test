@@ -108,7 +108,8 @@ public:
 	FName GetRivalClassShardId() const { return RivalClassShardId; }
 	FString GetRivalClassDisplayName() const { return RivalClassDisplayName; }
 	bool IsCastingEmber() const { return EmberCastRemaining > 0.f; }
-	bool TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec = 0.f);
+	bool TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec = 0.f, FGameplayTag SpellTag = FGameplayTag());
+	FGameplayTag GetLastEmberSpellTag() const { return ActiveEmberSpellTag; }
 	UStaticMeshComponent* GetHeadAccessoryMeshComp() const { return HeadAccessoryMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
 
@@ -118,6 +119,7 @@ public:
 	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const;
 	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const;
 	UAnimMontage* GetActiveAttackMontage() const { return ActiveAttackMontage.Get(); }
+	UAnimMontage* GetCastEmberMontage() const { return MontageCastEmber; }
 	bool PlayBarkShoutMontage();
 
 	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
@@ -258,6 +260,7 @@ protected:
 
 	float EmberCastRemaining = 0.f;
 	bool bEmberProjectileLaunched = false;
+	FGameplayTag ActiveEmberSpellTag;
 	TWeakObjectPtr<AActor> EmberCastTarget;
 
 	EAshenKnockdownState KnockdownState = EAshenKnockdownState::Standing;

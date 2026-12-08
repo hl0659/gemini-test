@@ -227,6 +227,12 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 				i, *Atk.AttackTag.ToString());
 			return false;
 		}
+		if (Atk.FriendlyFireSplashRadiusCm < 0.f || Atk.ProjectileCorridorRadiusCm < 0.f)
+		{
+			OutError = FString::Printf(TEXT("Attack[%d] '%s' must have non-negative FriendlyFireSplashRadiusCm (%.1f) and ProjectileCorridorRadiusCm (%.1f)"),
+				i, *Atk.AttackTag.ToString(), Atk.FriendlyFireSplashRadiusCm, Atk.ProjectileCorridorRadiusCm);
+			return false;
+		}
 	}
 
 	OutError.Empty();
