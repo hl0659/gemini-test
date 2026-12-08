@@ -52,7 +52,9 @@ import numpy as np  # noqa: E402
 
 _TOOLS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_TOOLS_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ashen_paths import REPO_ROOT, blender_exe, local_ai_repos, repo_path  # noqa: E402
+from stick_tracker import StickColorSpec, detect_marker_2d, sample_hsv_patch, track_stick_video  # noqa: E402
 
 def _resolve_gemx_root() -> Path:
     if os.environ.get("ASHEN_LOCAL_AI_REPOS"):
@@ -214,6 +216,8 @@ class GemXRunner:
         arms1p_offset: str,
         status_cb=None,
         cancel_event: threading.Event | None = None,
+        stick_spec: StickColorSpec | None = None,
+        stick_len_m: float = 0.80,
     ) -> dict:
         from gem.inference.body_video import run_body_video
         from gem.inference.postprocess import postprocess_motion_result
@@ -253,16 +257,18 @@ class GemXRunner:
         save_predictions(result, pt_path)
         t_gemx = time.time() - t0
 
-        # 2. Export canonical SOMA .npz (77/78 joints in Ashen/Blender coords)
+        # 2. Export canonical SOMA .npz (+ optional colored-tip stick 3D tracking!)
         t0 = time.time()
-        _say("2/4 Exporting SOMA .npz + webcam skeleton overlay...")
+        _say("2/4 Exporting SOMA .npz + tracking stick tip & overlay...")
         npz_path = take_dir / f"{take_name}_soma.npz"
-        self._export_soma_npz(result, npz_path)
+        stick_data = self._export_soma_and_stick(
+            result, video_path, npz_path, stick_spec=stick_spec, stick_len_m=stick_len_m
+        )
         _check_cancel()
 
-        # 3. Render fast 2D skeleton overlay on webcam video (~1-2s)
+        # 3. Render fast 2D skeleton + stick overlay on webcam video (~1-2s)
         overlay_mp4 = take_dir / "preview_overlay.mp4"
-        self._render_fast_overlay(result, video_path, overlay_mp4)
+        self._render_fast_overlay(result, video_path, overlay_mp4, stick_data=stick_data)
         _check_cancel()
         t_overlay = time.time() - t0
 
@@ -315,6 +321,7 @@ class GemXRunner:
             "mp4_overlay": str(overlay_mp4),
             "frames": ret_json["frames"],
             "duration_s": ret_json["duration_s"],
+            "stick_tracked_pct": ret_json.get("stick_tracked_pct", 0.0),
             "timings_s": {
                 "gemx_gpu": round(t_gemx, 2),
                 "npz_overlay": round(t_overlay, 2),
@@ -326,18 +333,26 @@ class GemXRunner:
         _say(f"Done in {summary['timings_s']['total']:.1f}s!")
         return summary
 
-    def _export_soma_npz(self, data: dict, npz_path: Path):
-        params = data["pred_soma_params_global"]
+    def _export_soma_and_stick(
+        self,
+        data: dict,
+        video_path: Path,
+        npz_path: Path,
+        stick_spec: StickColorSpec | None = None,
+        stick_len_m: float = 0.80,
+    ) -> dict | None:
+        params_g = data["pred_soma_params_global"]
+        params_c = data["pred_soma_params_incam"]
         prev_tf32 = torch.backends.cuda.matmul.allow_tf32
         torch.backends.cuda.matmul.allow_tf32 = False
         try:
             with torch.inference_mode():
-                out = self._adapter(
-                    global_orient=params["global_orient"].to("cuda"),
-                    body_pose=params["body_pose"].to("cuda"),
-                    transl=params["transl"].to("cuda"),
-                    identity_coeffs=params["identity_coeffs"].to("cuda"),
-                    scale_params=params["scale_params"].to("cuda"),
+                out_g = self._adapter(
+                    global_orient=params_g["global_orient"].to("cuda"),
+                    body_pose=params_g["body_pose"].to("cuda"),
+                    transl=params_g["transl"].to("cuda"),
+                    identity_coeffs=params_g["identity_coeffs"].to("cuda"),
+                    scale_params=params_g["scale_params"].to("cuda"),
                     pose2rot=True,
                     return_joints_only=False,
                 )
@@ -351,7 +366,7 @@ class GemXRunner:
                 bind_mats = rt.public_bind_transforms_world().detach().cpu().numpy()
                 if bind_mats.ndim == 4:
                     bind_mats = bind_mats[0]
-                world_mats = out["transforms"][0].detach().cpu().numpy()
+                world_mats = out_g["transforms"][0].detach().cpu().numpy()
 
                 J = world_mats.shape[1]
                 if J == len(all_names) - 1:
@@ -374,6 +389,40 @@ class GemXRunner:
                 if "timeline" in data and isinstance(data["timeline"], dict) and "fps" in data["timeline"]:
                     fps = float(data["timeline"]["fps"])
 
+                stick_data = None
+                extra_npz = {}
+                if stick_spec is not None and "RightHand" in names:
+                    out_c = self._adapter(
+                        global_orient=params_c["global_orient"].to("cuda"),
+                        body_pose=params_c["body_pose"].to("cuda"),
+                        transl=params_c["transl"].to("cuda"),
+                        identity_coeffs=params_c["identity_coeffs"].to("cuda"),
+                        scale_params=params_c["scale_params"].to("cuda"),
+                        pose2rot=True,
+                        return_joints_only=False,
+                    )
+                    incam_mats = out_c["transforms"][0].detach().cpu().numpy()
+                    rh_i = names.index("RightHand")
+                    idx_i = names.index("RightHandIndex1") if "RightHandIndex1" in names else rh_i
+                    pnk_i = names.index("RightHandPinky1") if "RightHandPinky1" in names else rh_i
+                    K_seq = torch.as_tensor(data["conditions"]["K_fullimg"]).cpu().numpy()[0]
+                    stick_data = track_stick_video(
+                        video_path=video_path,
+                        spec=stick_spec,
+                        stick_len_m=stick_len_m,
+                        K_seq=K_seq,
+                        hand_mats_incam=incam_mats[:, rh_i],
+                        hand_mats_global=world_mats[:, rh_i],
+                        index1_pos_incam=incam_mats[:, idx_i, :3, 3],
+                        pinky1_pos_incam=incam_mats[:, pnk_i, :3, 3],
+                        c_soma_to_ashen=C_SOMA_TO_ASHEN,
+                    )
+                    extra_npz["stick_uv"] = stick_data["stick_uv"]
+                    extra_npz["stick_conf"] = stick_data["stick_conf"]
+                    extra_npz["stick_dir_ashen"] = stick_data["stick_dir_ashen"]
+                    pct = 100.0 * float((stick_data["stick_conf"] > 0.2).mean())
+                    print(f"[STICK] Tracked colored tip on {pct:.1f}% of frames (L={stick_len_m:.2f}m)", flush=True)
+
                 np.savez_compressed(
                     str(npz_path),
                     fps=np.array(fps, dtype=np.float32),
@@ -382,11 +431,13 @@ class GemXRunner:
                     bind_world=bind_ashen,
                     world_mats=world_ashen,
                     foot_contacts=contacts,
+                    **extra_npz,
                 )
+                return stick_data
         finally:
             torch.backends.cuda.matmul.allow_tf32 = prev_tf32
 
-    def _render_fast_overlay(self, data: dict, video_path: Path, out_mp4: Path):
+    def _render_fast_overlay(self, data: dict, video_path: Path, out_mp4: Path, stick_data: dict | None = None):
         """Fast 3D-joint skeleton overlay directly onto the webcam clip (~1s for 120 frames)."""
         params = data["pred_soma_params_incam"]
         K = torch.as_tensor(data["conditions"]["K_fullimg"]).cpu().numpy()[0]
@@ -431,6 +482,7 @@ class GemXRunner:
             ],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
+        rh_idx = jnames.index("RightHand") if "RightHand" in jnames else -1
         for t in range(T):
             ok, frame = cap.read()
             if not ok:
@@ -444,6 +496,11 @@ class GemXRunner:
             for a, b in body_edges:
                 cv2.line(frame, (int(jx[a]), int(jy[a])), (int(jx[b]), int(jy[b])), (0, 255, 180), 2, cv2.LINE_AA)
                 cv2.circle(frame, (int(jx[b]), int(jy[b])), 3, (0, 255, 255), -1, cv2.LINE_AA)
+            if stick_data is not None and t < len(stick_data["stick_conf"]) and stick_data["stick_conf"][t] > 0.2:
+                su, sv = int(round(stick_data["stick_uv"][t, 0])), int(round(stick_data["stick_uv"][t, 1]))
+                if rh_idx >= 0:
+                    cv2.line(frame, (int(jx[rh_idx]), int(jy[rh_idx])), (su, sv), (255, 60, 240), 3, cv2.LINE_AA)
+                cv2.circle(frame, (su, sv), 10, (255, 80, 255), 2, cv2.LINE_AA)
             ff.stdin.write(frame.tobytes())
         cap.release()
         ff.stdin.close()
@@ -544,6 +601,18 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     active_take_dir: Path | None = None
     move_tag_var = None  # initialized once Tk root exists
     note_var = None
+    stick_enabled = True
+    stick_spec = StickColorSpec()  # Defaults to bright green balloon
+    stick_len_var = None
+    picking_stick_color = False
+    last_mirrored_raw: dict = {"frame": None, "disp_wh": (1, 1)}
+
+    def _get_stick_len_m() -> float:
+        try:
+            cm = float(stick_len_var.get().strip()) if stick_len_var is not None else 80.0
+            return max(0.30, min(1.80, cm / 100.0))
+        except Exception:
+            return 0.80
 
     def _safe_tag_slug() -> str:
         raw = move_tag_var.get().strip() if move_tag_var is not None else "Take"
@@ -586,6 +655,8 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         proc_result = None
         proc_error = None
         offset_str = args.arms1p_offset if framed_1p else "0.0,0.0,0.0"
+        cur_stick_spec = stick_spec if stick_enabled else None
+        cur_stick_len = _get_stick_len_m()
 
         def _worker():
             nonlocal state, proc_status, proc_result, proc_error, preview_cache, preview_idx, active_cancel
@@ -597,6 +668,8 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                     vid_path, take_dir, take_name, offset_str,
                     status_cb=lambda m: _set_status(m),
                     cancel_event=cancel_ev,
+                    stick_spec=cur_stick_spec,
+                    stick_len_m=cur_stick_len,
                 )
                 if cancel_ev.is_set():
                     raise CancelledTakeError("Cancelled after solve")
@@ -676,6 +749,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
 
     move_tag_var = tk.StringVar(value=MOVE_TAGS[0])
     note_var = tk.StringVar(value="")
+    stick_len_var = tk.StringVar(value="80")
 
     # Pack bottom toolbars BEFORE expanding video label so buttons are NEVER pushed off-screen!
     bar = tk.Frame(root, bg="#181c22")
@@ -886,9 +960,65 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     tag_menu.pack(side=tk.LEFT, padx=(0, 10), pady=3)
     tk.Label(meta_bar, text="Notes:", bg="#171b23", fg="#a8bacd", font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=(4, 4), pady=4)
     note_entry = tk.Entry(meta_bar, textvariable=note_var, bg="#232933", fg="#ffffff", insertbackground="#ffffff",
-                          relief=tk.FLAT, font=("Segoe UI", 9), width=42)
+                          relief=tk.FLAT, font=("Segoe UI", 9), width=26)
     note_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8), pady=4, ipady=3)
     note_entry.bind("<Return>", lambda e: root.focus_set())
+
+    def _toggle_stick():
+        nonlocal stick_enabled
+        stick_enabled = not stick_enabled
+        btn_stick.configure(
+            text=("Stick: ON" if stick_enabled else "Stick: OFF"),
+            bg=("#1f6b4e" if stick_enabled else "#3a3f4a"),
+        )
+
+    def _start_pick_color():
+        nonlocal picking_stick_color, stick_enabled, state
+        stick_enabled = True
+        btn_stick.configure(text="Stick: ON", bg="#1f6b4e")
+        if state == "PREVIEW":
+            state = "LIVE"
+        picking_stick_color = True
+        video_lbl.configure(cursor="crosshair")
+
+    def _on_video_click(event):
+        nonlocal picking_stick_color, stick_spec, proc_error
+        if not picking_stick_color:
+            return
+        fr = last_mirrored_raw.get("frame")
+        dw, dh = last_mirrored_raw.get("disp_wh", (1, 1))
+        if fr is None or dw <= 1 or dh <= 1:
+            return
+        # Map click inside centered Tk label image back to mirrored webcam pixel coordinates
+        lw = max(1, video_lbl.winfo_width())
+        lh = max(1, video_lbl.winfo_height())
+        ox = max(0, (lw - dw) // 2)
+        oy = max(0, (lh - dh) // 2)
+        ix = event.x - ox
+        iy = event.y - oy
+        if 0 <= ix < dw and 0 <= iy < dh:
+            fx = int(round(ix * fr.shape[1] / float(dw)))
+            fy = int(round(iy * fr.shape[0] / float(dh)))
+            stick_spec = sample_hsv_patch(fr, fx, fy, radius=7)
+            picking_stick_color = False
+            video_lbl.configure(cursor="")
+            proc_error = f"Picked stick color HSV=({stick_spec.h},{stick_spec.s},{stick_spec.v})"
+            play_beeps([(980, 90)])
+            print(f"[STICK] Calibrated HSV={stick_spec}", flush=True)
+
+    video_lbl.bind("<Button-1>", _on_video_click)
+
+    btn_stick = tk.Button(meta_bar, text="Stick: ON", command=_toggle_stick, bg="#1f6b4e", fg="#ffffff",
+                          activebackground="#288561", relief=tk.FLAT, padx=8, pady=4, font=("Segoe UI", 9, "bold"))
+    btn_stick.pack(side=tk.LEFT, padx=3, pady=3)
+    tk.Button(meta_bar, text="Pick Tip Color", command=_start_pick_color, bg="#4a386e", fg="#ffffff",
+              activebackground="#614a8f", relief=tk.FLAT, padx=8, pady=4, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=3, pady=3)
+    tk.Label(meta_bar, text="Len cm:", bg="#171b23", fg="#a8bacd", font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=(4, 2))
+    stick_len_entry = tk.Entry(meta_bar, textvariable=stick_len_var, bg="#232933", fg="#ffffff", insertbackground="#ffffff",
+                               relief=tk.FLAT, font=("Segoe UI", 9), width=4)
+    stick_len_entry.pack(side=tk.LEFT, padx=(0, 6), pady=4, ipady=2)
+    stick_len_entry.bind("<Return>", lambda e: root.focus_set())
+
     tk.Button(meta_bar, text="Keep Full w/ Tag (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
               activebackground="#366c9e", relief=tk.FLAT, padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=3)
     tk.Button(meta_bar, text="Trash / Cancel Take (X)", command=_cancel_or_trash_take, bg="#9e4718", fg="#ffffff",
@@ -940,8 +1070,8 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
 
     def _hotkey(fn):
         def _wrapped(event):
-            # Don't trigger studio hotkeys while typing in the Notes box!
-            if event.widget is note_entry:
+            # Don't trigger studio hotkeys while typing in Entry fields!
+            if event.widget in (note_entry, stick_len_entry):
                 return
             fn()
         return _wrapped
@@ -951,7 +1081,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
 
     root.protocol("WM_DELETE_WINDOW", _quit)
     root.bind("<space>", _hotkey(_toggle_rec))
-    root.bind("<Escape>", lambda e: root.focus_set() if e.widget is note_entry else _quit())
+    root.bind("<Escape>", lambda e: root.focus_set() if e.widget in (note_entry, stick_len_entry) else _quit())
     root.bind("q", _hotkey(_quit))
     root.bind("Q", _hotkey(_quit))
     root.bind("x", _hotkey(_cancel_or_trash_take))
@@ -1060,17 +1190,34 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             draw_hud(disp, top, bot, accent=(80, 240, 160))
         else:
             disp = cv2.flip(raw_frame, 1)
+            last_mirrored_raw["frame"] = disp.copy()
             h, w = disp.shape[:2]
             gx0, gx1 = int(w * 0.24), int(w * 0.76)
             gy0, gy1 = int(h * 0.08), int(h * 0.94)
             guide_col = (0, 60, 255) if state == "RECORDING" else (80, 210, 120)
             cv2.rectangle(disp, (gx0, gy0), (gx1, gy1), guide_col, 2)
 
-            if state == "COUNTDOWN":
+            # Live green-balloon / colored-tip lock indicator so Hayden sees it tracking before recording!
+            stick_lock_txt = "OFF"
+            if stick_enabled and state in ("LIVE", "COUNTDOWN"):
+                su, sv, srad, sconf = detect_marker_2d(disp, stick_spec)
+                if sconf > 0.0:
+                    stick_lock_txt = "LOCKED"
+                    r_px = max(10, int(round(srad + 4)))
+                    cv2.circle(disp, (int(round(su)), int(round(sv))), r_px, (255, 60, 240), 2, cv2.LINE_AA)
+                    cv2.putText(disp, "STICK TIP", (int(round(su)) + r_px + 4, int(round(sv)) + 5),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 110, 255), 2, cv2.LINE_AA)
+                else:
+                    stick_lock_txt = "SEARCHING"
+
+            if picking_stick_color:
+                top = "CLICK DIRECTLY ON YOUR GREEN BALLOON / STICK TIP TO CALIBRATE COLOR"
+                accent = (255, 120, 255)
+            elif state == "COUNTDOWN":
                 rem_i = max(1, int(math.ceil(countdown_end - now)))
                 cv2.putText(disp, str(rem_i), (w // 2 - 45, h // 2 + 55),
                             cv2.FONT_HERSHEY_SIMPLEX, 5.0, (0, 230, 255), 10, cv2.LINE_AA)
-                top = f"GET IN STANCE... {rem_i}"
+                top = f"GET IN STANCE (45 deg left of cam!)... {rem_i}"
                 accent = (0, 230, 255)
             elif state == "RECORDING":
                 el = now - rec_start_t
@@ -1088,21 +1235,22 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             else:
                 gpu_txt = "GPU READY" if warm_state["ready"] else "WARMING GPU..."
                 f_txt = "1P:SPLIT-RIG" if framed_1p else "1P:RAW-EYES"
-                top = f"READY ({gpu_txt})  |  MIC:{voice.status}  |  {f_txt}"
+                top = f"READY ({gpu_txt}) | MIC:{voice.status} | STICK:{stick_lock_txt} | {f_txt}"
                 accent = (80, 235, 145) if warm_state["ready"] else (0, 210, 255)
                 if proc_error:
-                    cv2.putText(disp, f"ERR: {proc_error[:78]}", (16, h - 52),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (70, 90, 255), 2, cv2.LINE_AA)
+                    cv2.putText(disp, f"{proc_error[:84]}", (16, h - 52),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (120, 210, 255), 2, cv2.LINE_AA)
 
-            bot = "Say 'ACTION' / SPACE = Record  |  'CUT' = Stop & Solve  |  'CANCEL' / X = Abort  |  F = 1P Offset"
+            bot = "Stand 45 deg left of cam (sword arm toward cam) | 'ACTION'/Space=Record | 'CUT'=Stop | Pick Tip Color"
             draw_hud(disp, top, bot, accent=accent)
 
-        # Fit frame neatly inside video_lbl (leave room for both bottom bars!)
+        # Fit frame neatly inside video_lbl (leave room for bottom bars!)
         lw = max(320, video_lbl.winfo_width() - 4)
         lh = max(240, video_lbl.winfo_height() - 4)
         dh, dw = disp.shape[:2]
         scale = min(lw / dw, lh / dh)
         nw, nh = max(2, int(round(dw * scale))), max(2, int(round(dh * scale)))
+        last_mirrored_raw["disp_wh"] = (nw, nh)
         if nw != dw or nh != dh:
             disp = cv2.resize(disp, (nw, nh), interpolation=cv2.INTER_LINEAR)
 

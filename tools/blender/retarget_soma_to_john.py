@@ -477,6 +477,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--res-y", type=int, default=384)
     ap.add_argument("--arms1p-offset", type=str, default="0.0,-0.16,0.12",
                     help="Camera-space Split-Rig offset X,Y,Z meters (Y negative = forward, Z positive = up)")
+    ap.add_argument("--no-stick", action="store_true", help="Ignore stick_dir_ashen even if present in .npz")
     return ap.parse_args(argv)
 
 
@@ -501,20 +502,41 @@ def main() -> int:
     Rz180 = make_z_rot4(math.pi)
     bind_180 = np.einsum("ab,jbc->jac", Rz180, bind_raw)
 
-    # Estimate facing heading from initial frames of the take (first ~0.5 s)
+    # Estimate facing heading from initial ~0.5 s using 70% hips (RightLeg-LeftLeg) + 30% shoulders
+    # so starting in a raised sword guard does not skew the character's forward yaw!
     cal_end = min(world_raw.shape[0], f0 + max(5, int(round(0.5 * src_fps))))
-    sh_r = world_raw[f0:cal_end, soma_names.index("RightArm"), :3, 3]
-    sh_l = world_raw[f0:cal_end, soma_names.index("LeftArm"), :3, 3]
-    lr = (sh_r - sh_l).mean(axis=0)
-    lr[2] = 0.0
-    norm = float(np.linalg.norm(lr))
-    if norm < 1e-4:
-        raise RuntimeError("Degenerate shoulder vector during heading calibration")
-    right_axis = lr / norm
+    sh_lr = (world_raw[f0:cal_end, soma_names.index("RightArm"), :3, 3]
+             - world_raw[f0:cal_end, soma_names.index("LeftArm"), :3, 3]).mean(axis=0)
+    hip_lr = (world_raw[f0:cal_end, soma_names.index("RightLeg"), :3, 3]
+              - world_raw[f0:cal_end, soma_names.index("LeftLeg"), :3, 3]).mean(axis=0)
+    sh_lr[2] = 0.0
+    hip_lr[2] = 0.0
+    sh_n = float(np.linalg.norm(sh_lr))
+    hip_n = float(np.linalg.norm(hip_lr))
+    if hip_n > 1e-4 and sh_n > 1e-4:
+        lr = 0.70 * (hip_lr / hip_n) + 0.30 * (sh_lr / sh_n)
+    elif sh_n > 1e-4:
+        lr = sh_lr / sh_n
+    else:
+        raise RuntimeError("Degenerate hip/shoulder vectors during heading calibration")
+    right_axis = lr / max(1e-6, float(np.linalg.norm(lr)))
     fwd_axis = np.cross(np.array([0.0, 0.0, 1.0]), right_axis)
     cur_yaw = math.atan2(float(fwd_axis[1]), float(fwd_axis[0]))
     yaw_corr = (-math.pi * 0.5) - cur_yaw
-    world_aligned = np.einsum("ab,tjbc->tjac", make_z_rot4(yaw_corr), world_raw[f0:f1 + 1])
+    Rz_heading = make_z_rot4(yaw_corr)
+    world_aligned = np.einsum("ab,tjbc->tjac", Rz_heading, world_raw[f0:f1 + 1])
+
+    # Optional tracked physical stick direction (from colored tip marker in webcam_studio)
+    stick_dirs_w = None
+    stick_confs = None
+    if (not args.no_stick) and ("stick_dir_ashen" in d) and ("stick_conf" in d):
+        s_raw = d["stick_dir_ashen"][f0:f1 + 1].astype(np.float64)
+        c_raw = d["stick_conf"][f0:f1 + 1].astype(np.float64)
+        if len(s_raw) == world_aligned.shape[0] and np.any(c_raw > 0.2):
+            Rz3 = Rz_heading[:3, :3]
+            stick_dirs_w = (Rz3 @ s_raw.T).T
+            stick_dirs_w /= np.maximum(np.linalg.norm(stick_dirs_w, axis=-1, keepdims=True), 1e-8)
+            stick_confs = c_raw
 
     hips_idx = soma_names.index("Hips")
     xy0 = world_aligned[0, hips_idx, :2, 3].copy()
@@ -553,12 +575,26 @@ def main() -> int:
             qs = gaussian_smooth_quats(qs, sig)
         bone_quats[t_name] = qs
 
+    # Preload Hayden's approved weapon_matrix_in_hand_space so stick aim drives the real blade +Z axis
+    poses_data = json.loads(A.POSES_JSON.read_text(encoding="utf-8"))
+    w_in_hand = Matrix(poses_data["step6_four_fingers_pressed"]["weapon_matrix_in_hand_space"])
+    w_rot = w_in_hand.to_3x3().normalized()
+    w_rot_inv = w_rot.transposed()
+
+    # Precompute approximate blade tip world velocity for automatic edge-leads-cut alignment during fast slashes
+    tip_vel_w = None
+    if stick_dirs_w is not None:
+        rh_idx = soma_names.index("RightHand")
+        tip_pts = world_aligned[:, rh_idx, :3, 3] * height_scale + 0.80 * stick_dirs_w
+        tip_vel_w = np.gradient(tip_pts, 1.0 / max(1.0, src_fps), axis=0)
+
     act = bpy.data.actions.new(args.name)
     arm.animation_data_create().action = act
     prev_q = {}
     pelvis_bone = arm.data.bones["pelvis"]
     arm_inv = arm.matrix_world.inverted()
     pelvis_rest_inv = pelvis_bone.matrix_local.inverted()
+    stick_frames_used = 0
 
     for t in range(N):
         hp = world_aligned[t, hips_idx, :3, 3] * height_scale
@@ -568,7 +604,48 @@ def main() -> int:
         pelvis_pb.location = pelvis_rest_inv.to_3x3() @ delta_arm
 
         for t_name, *_ in BONE_SPECS:
-            A.set_bone_world_rot(arm, t_name, bone_quats[t_name][t].to_matrix())
+            rot_m = bone_quats[t_name][t].to_matrix()
+            if t_name == "hand_r" and stick_dirs_w is not None and stick_confs is not None and stick_confs[t] > 0.2:
+                conf = float(min(1.0, stick_confs[t]))
+                # Sword world frame from GEM-X hand_r: col[2] = blade_up (+Z), col[0] = cutting edge (+X)
+                r_sw = rot_m @ w_rot
+                cur_up = Vector(r_sw.col[2]).normalized()
+                cur_edge = Vector(r_sw.col[0]).normalized()
+                tgt_up = Vector((float(stick_dirs_w[t, 0]), float(stick_dirs_w[t, 1]), float(stick_dirs_w[t, 2]))).normalized()
+
+                # Shortest swing rotation from GEM-X blade_up -> tracked physical stick direction (clamped <= 75 deg)
+                dq = cur_up.rotation_difference(tgt_up)
+                ang = min(dq.angle, math.radians(75.0)) * conf
+                q_swing = Quaternion(dq.axis, ang) if dq.angle > 1e-5 else Quaternion((1.0, 0.0, 0.0, 0.0))
+                new_up = (q_swing @ cur_up).normalized()
+                new_edge = (q_swing @ cur_edge).normalized()
+
+                # During fast cuts (>2.2 m/s), gently align the sharp edge (+X) into the blade tip travel velocity
+                if tip_vel_w is not None:
+                    tv = Vector((float(tip_vel_w[t, 0]), float(tip_vel_w[t, 1]), float(tip_vel_w[t, 2])))
+                    tv_perp = tv - new_up * tv.dot(new_up)
+                    spd = tv_perp.length
+                    if spd > 2.2:
+                        edge_vel = tv_perp / spd
+                        # Keep same hemisphere as current edge so blade never flips 180 deg mid-swing
+                        if edge_vel.dot(new_edge) < 0.0:
+                            edge_vel = -edge_vel
+                        w_edge = min(0.70, (spd - 2.2) / 3.5) * conf
+                        new_edge = (new_edge * (1.0 - w_edge) + edge_vel * w_edge).normalized()
+
+                # Re-orthonormalize sword matrix (X=edge, Z=blade_up, Y=Z x X) -> hand_r world rotation
+                x_ax = (new_edge - new_up * new_edge.dot(new_up))
+                if x_ax.length > 1e-5:
+                    x_ax.normalize()
+                    y_ax = new_up.cross(x_ax).normalized()
+                    r_sw_new = Matrix((
+                        (x_ax.x, y_ax.x, new_up.x),
+                        (x_ax.y, y_ax.y, new_up.y),
+                        (x_ax.z, y_ax.z, new_up.z),
+                    ))
+                    rot_m = r_sw_new @ w_rot_inv
+                    stick_frames_used += 1
+            A.set_bone_world_rot(arm, t_name, rot_m)
 
         bpy.context.view_layer.update()
         min_z = min(
@@ -597,6 +674,7 @@ def main() -> int:
         "fps": int(round(src_fps)),
         "duration_s": round((N - 1) / max(1.0, src_fps), 3),
         "yaw_corr_deg": round(math.degrees(yaw_corr), 1),
+        "stick_tracked_pct": round(100.0 * stick_frames_used / max(1, N), 1),
     }
 
     if args.render_preview:
