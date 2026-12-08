@@ -6,7 +6,7 @@
 
 ## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, Flanking, Athletic 3P Loco & Disciplined Caster Kit   (branch: a2/squad-barks-testroom, commits: 8d234d1..HEAD)
 
-Status: Checked (built, assets rebuilt, 30/30 logic + 6/6 render PASS, Claude cold review 0 Blockers + Hayden PIE #1 & #2 fixes applied; awaiting Hayden live PIE sign-off)
+Status: Hayden-approved (live PIE sign-off 2026-12-08 + Rule-5 commits `079b8cd`/`1cf138f`/`c65fa71`/`102bcdd`/`b70d4d6`/`efcb882`/`27d254a` approved; merged with `a2/statetree-brain` into `main` to close Milestone A2)
 
 Changed:
 - `AshenEnemyArchetype`, `AshenGameplayTags`, `AshenEnemyStateTree`, `AshenEnemyCharacter`, `AshenFireballProjectile`, `AshenEnemyAIBuilder`, `Content/Data/AI/*`: systemic caster friendly-fire schema (`FriendlyFireSplashRadiusCm`, `ProjectileCorridorRadiusCm`, `bRequiresClearSightline`, `bRespectsFriendlyFire`), `DA_Archetype_FireballMage` 2-spell kit (`Fireball` AoE when isolated + single-target `FireBolt` `0 cm` splash / `75 cm` corridor when allies are in melee via `PickClearRangedSpell`), active lateral sightline-seeking (`FindBestSightlineVantage`), and 100% planted casting (`StopMovementImmediately`, `MaxWalkSpeed=0`, `0.28 s` `MontageCastEmber` blend-out on completion).
@@ -24,16 +24,16 @@ Known problems / still broken:
 - `A_Enemy3P_DashAttack` starts crouched (judge on flanking Skirmisher in PIE); Test Room `[V]`/`[N]`/`[X]`/`[G]` & `GetAuthGameMode` HUD prompt are host/solo-only (tracked in `ROADMAP.md`).
 
 Needs from Hayden:
-- Combined live PIE sign-off on A2 Branches 2 + 3 in `L_CombatTestRoom` + Rule-5 sign-off on the flagged test commits.
+- Nothing — Milestone A2 signed off and merged to `main`.
 
 Next step:
-- Hayden live PIE playtest in `L_CombatTestRoom`, then merge `a2/statetree-brain` + `a2/squad-barks-testroom` to `main` to close A2.
+- Start **A3 — Goblin pack vertical slice** (free concept preview first before any Meshy spend; optional Infra #3 Git LFS first if Hayden wants).
 
 ---
 
 ## 2026-12-08 — Claude + Gemini (Review) — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..1cf138f)
 
-Status: Checked (Claude built, Gemini cold-reviewed + built assets + verified; awaiting Hayden live PIE & Rule-5 sign-off)
+Status: Hayden-approved (Claude built, Gemini cold-reviewed + built assets + verified; combined live PIE & Rule-5 sign-off 2026-12-08, merged to `main` with `a2/squad-barks-testroom`)
 
 Changed:
 - `AshenEnemyArchetype.{h,cpp}`, `Content/Data/AI/DA_Archetype_*.uasset` (6 archetypes): sole enemy config (`Aggression`/`Defense` + weights, poise/timing, vitals, visuals, ranged band); pure `EvaluateTemperament`; `Validate()` keeps `0.15 s` reaction floor.
