@@ -2,6 +2,7 @@
 
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
+#include "AshenEnemyCharacter.h"
 #include "AshenGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -118,6 +119,14 @@ bool UAshenCombatDirectorSubsystem::RegisterAgent(AActor* Agent, const UAshenEne
 	Rec.SquadId = SquadId;
 	Rec.WaitingSinceTime = -1.0;
 	Rec.LastRequestTime = -1.0;
+	if (!SquadId.IsNone())
+	{
+		if (FSquadState* Squad = Squads.Find(SquadId))
+		{
+			const int32 LivingNow = GetLivingSquadMemberCount(SquadId);
+			Squad->PeakMemberCount = FMath::Max(Squad->PeakMemberCount, LivingNow);
+		}
+	}
 	return true;
 }
 
@@ -221,7 +230,7 @@ const UDataTable* UAshenCombatDirectorSubsystem::LoadSquadBarksTable()
 	return Table;
 }
 
-bool UAshenCombatDirectorSubsystem::TrySelectSquadBarkRow(FName SquadId, EAshenSquadEventKind Kind, const FGameplayTag& SpeakerRoleTag, FName& OutRowName)
+bool UAshenCombatDirectorSubsystem::TrySelectSquadBarkRow(FName SquadId, EAshenSquadEventKind Kind, const FGameplayTag& SpeakerRoleTag, FName& OutRowName, bool bBypassCooldown)
 {
 	OutRowName = NAME_None;
 	if (!EnsureServerAuthority(TEXT("TrySelectSquadBarkRow")) || SquadId.IsNone())
@@ -271,7 +280,7 @@ bool UAshenCombatDirectorSubsystem::TrySelectSquadBarkRow(FName SquadId, EAshenS
 	const int32 PickIdx = Squad->BarkPickCursor % Pool.Num();
 	const auto& Picked = Pool[PickIdx];
 	const float Cooldown = FMath::Max(0.5f, Picked.Value->SquadCooldownSec);
-	if (Now - Squad->LastBarkTime < static_cast<double>(Cooldown))
+	if (!bBypassCooldown && Now - Squad->LastBarkTime < static_cast<double>(Cooldown))
 	{
 		return false;
 	}
@@ -280,6 +289,57 @@ bool UAshenCombatDirectorSubsystem::TrySelectSquadBarkRow(FName SquadId, EAshenS
 	Squad->BarkPickCursor++;
 	OutRowName = Picked.Key;
 	return true;
+}
+
+int32 UAshenCombatDirectorSubsystem::GetLivingSquadMemberCount(FName SquadId, const AActor* ExcludeActor) const
+{
+	if (SquadId.IsNone())
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const auto& Pair : RegisteredAgents)
+	{
+		const FAgentRecord& Rec = Pair.Value;
+		const AActor* Agent = Rec.Agent.Get();
+		if (!Agent || Agent == ExcludeActor || Rec.SquadId != SquadId)
+		{
+			continue;
+		}
+		if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(Agent))
+		{
+			if (Enemy->IsDefeated())
+			{
+				continue;
+			}
+		}
+		Count++;
+	}
+	return Count;
+}
+
+int32 UAshenCombatDirectorSubsystem::GetSquadPeakMemberCount(FName SquadId) const
+{
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	return Squad ? Squad->PeakMemberCount : 0;
+}
+
+bool UAshenCombatDirectorSubsystem::CanSquadUseGapCloser(FName SquadId, float MinGapSec) const
+{
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return true;
+	}
+	return (GetDirectorTimeSec() - Squad->LastGapCloserTime) >= static_cast<double>(FMath::Max(0.f, MinGapSec));
+}
+
+void UAshenCombatDirectorSubsystem::RecordSquadGapCloser(FName SquadId)
+{
+	if (FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId))
+	{
+		Squad->LastGapCloserTime = GetDirectorTimeSec();
+	}
 }
 
 void UAshenCombatDirectorSubsystem::BuildDefaultSlotsForRing(FTargetRing& Ring) const
@@ -314,13 +374,13 @@ void UAshenCombatDirectorSubsystem::BuildDefaultSlotsForRing(FTargetRing& Ring) 
 	}
 	AddBand(EAshenSlotKind::Front, Tuning.FrontSlotCount, Tuning.FrontRadiusCm, FrontAngles);
 
-	// Flank slots: 75..105 deg left/right
+	// Flank slots: true wide flanks at +-115..145 deg (genuinely beside/behind the player's view cone, not dead-center)
 	TArray<float> FlankAngles;
 	for (int32 i = 0; i < Tuning.FlankSlotCount; ++i)
 	{
 		const float Sign = (i % 2 == 0) ? -1.f : 1.f;
 		const int32 PairIdx = i / 2;
-		FlankAngles.Add(Sign * (85.f + PairIdx * 20.f));
+		FlankAngles.Add(Sign * (115.f + PairIdx * 30.f));
 	}
 	AddBand(EAshenSlotKind::Flank, Tuning.FlankSlotCount, Tuning.FlankRadiusCm, FlankAngles);
 

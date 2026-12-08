@@ -65,7 +65,7 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	uint32 HeldTokenHandle = 0;
 	EAshenTokenKind HeldTokenKind = EAshenTokenKind::Light;
 
-	// Squad events
+	// Squad state
 	bool bSquadRushedBackliner = false;
 	TWeakObjectPtr<AActor> RushedBackliner;
 	TWeakObjectPtr<AActor> Rusher;
@@ -73,6 +73,10 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	bool bTargetWasStaggered = false;
 	/** Frontliner currently peeling toward a rushed backliner's attacker. */
 	bool bPeeling = false;
+	/** Living registered teammates in the same squad (excluding self). 0 => solo / last survivor. */
+	int32 LivingOtherAllies = 0;
+	/** True when this squad ever had >= 2 members (distinguishes a panicked last survivor from a 1v1 duelist). */
+	bool bSquadHadAllies = false;
 
 	// Timers & pending decisions
 	float AttackCooldownRemaining = 0.5f;
@@ -80,6 +84,7 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	float RushEventCooldownRemaining = 0.f;
 	bool bWantsGapCloser = false;
 	float GapCloserRerollTimer = 1.5f;
+	float GapCloserCooldownRemaining = 0.f;
 	bool bPendingPostAttackGuard = false;
 	bool bPendingBlockCounter = false;
 	bool bPendingComboBreaker = false;
@@ -87,6 +92,7 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	uint8 LastAttackVector = 0; // EAshenAttackVector
 	float StrafeSign = 1.f;
 	float StrafeFlipTimer = 1.2f;
+	float ApproachArcSign = 1.f;
 
 	EAshenAIBrainTask ActiveTask = EAshenAIBrainTask::None;
 };

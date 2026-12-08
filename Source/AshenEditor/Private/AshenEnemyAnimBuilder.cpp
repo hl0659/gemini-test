@@ -145,32 +145,32 @@ namespace AshenEnemyAnimBuilderInternal
 
 		struct FSampleSpec { const TCHAR* Clip; float DirDeg; float Speed; };
 		const TArray<FSampleSpec> Specs = {
-			// Speed 0: 1H sword-only combat idle across full heading ring (replaces AniBearlee shield-arm idle; Hayden 2026-12-08)
+			// Speed 0: 1H sword-only combat idle across full heading ring (Hayden 2026-12-08)
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"), -180.f, 0.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),  -90.f, 0.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),    0.f, 0.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),   90.f, 0.f },
 			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"),  180.f, 0.f },
-			// Speed 180: 8-direction Combat Walk
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B"),  -180.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BL"), -135.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_L"),   -90.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FL"),  -45.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_F"),     0.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FR"),   45.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_R"),    90.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BR"),  135.f, 180.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B"),   180.f, 180.f },
-			// Speed 430: 8-direction Combat Run
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_B"),  -180.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BL"), -135.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_L"),   -90.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FL"),  -45.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_F"),     0.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FR"),   45.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_R"),    90.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BR"),  135.f, 430.f },
-			{ TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_B"),   180.f, 430.f },
+			// Speed 180: Athletic 8-direction mocap Walk (replaces AniBearlee crouched shield-walk; upper body layered with sword-ready idle in ABP)
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_B"),  -180.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_BL"), -135.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_LL"),  -90.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_FL"),  -45.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_F"),     0.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_FR"),   45.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_RL"),   90.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_BR"),  135.f, 180.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_B"),   180.f, 180.f },
+			// Speed 430: Athletic 8-direction mocap Run (upper body layered with sword-ready idle in ABP)
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_B"),  -180.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_BL"), -135.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_LL"),  -90.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_FL"),  -45.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_F"),     0.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_FR"),   45.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_RL"),   90.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_BR"),  135.f, 430.f },
+			{ TEXT("/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_B"),   180.f, 430.f },
 		};
 
 		for (const FSampleSpec& S : Specs)
@@ -607,7 +607,8 @@ namespace AshenEnemyAnimBuilderInternal
 	{
 		UAnimSequence* GuardLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop"));
 		UAnimSequence* GroggyLoop = LoadClip(TEXT("/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop"));
-		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq)
+		UAnimSequence* SwordReadyIdle = LoadClip(TEXT("/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01"));
+		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq || !SwordReadyIdle)
 		{
 			return nullptr;
 		}
@@ -705,6 +706,43 @@ namespace AshenEnemyAnimBuilderInternal
 		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
 		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
 
+		// 1b. Upper-body sword-ready layer (A_John_Combat_Idle_01 on spine_02+) over athletic Neutral walk/run legs
+		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> SwordReadyCreator(*AnimGraph);
+		UAnimGraphNode_SequencePlayer* SwordReadyNode = SwordReadyCreator.CreateNode();
+		SwordReadyNode->SetAnimationAsset(SwordReadyIdle);
+		SwordReadyNode->NodePosX = -520;
+		SwordReadyNode->NodePosY = -320;
+		SwordReadyCreator.Finalize();
+		SwordReadyNode->ReconstructNode();
+
+		FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> UpperReadyCreator(*AnimGraph);
+		UAnimGraphNode_LayeredBoneBlend* UpperReadyNode = UpperReadyCreator.CreateNode();
+		UpperReadyNode->NodePosX = -320;
+		UpperReadyNode->NodePosY = -140;
+		UpperReadyNode->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
+		UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
+		UpperReadyNode->Node.LayerSetup.SetNum(1);
+		{
+			FBranchFilter SpineFilter;
+			SpineFilter.BoneName = FName(TEXT("spine_02"));
+			SpineFilter.BlendDepth = 0;
+			UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
+		}
+		UpperReadyNode->Node.BlendWeights.SetNum(1);
+		UpperReadyNode->Node.BlendWeights[0] = 0.78f;
+		UpperReadyCreator.Finalize();
+		UpperReadyNode->ReconstructNode();
+
+		UEdGraphPin* UpperBasePin = FindPosePin(UpperReadyNode, EGPD_Input, 0);
+		UEdGraphPin* UpperLayerPin = FindPosePin(UpperReadyNode, EGPD_Input, 1);
+		if (!UpperBasePin || !UpperLayerPin)
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating UpperBodySwordReady LayeredBoneBlend pins"));
+			return nullptr;
+		}
+		FindPosePin(BSNode, EGPD_Output, 0)->MakeLinkTo(UpperBasePin);
+		FindPosePin(SwordReadyNode, EGPD_Output, 0)->MakeLinkTo(UpperLayerPin);
+
 		// 2. Guard Loop Sequence Player
 		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> GuardCreator(*AnimGraph);
 		UAnimGraphNode_SequencePlayer* GuardNode = GuardCreator.CreateNode();
@@ -742,7 +780,7 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		BlockVar->GetValuePin()->MakeLinkTo(BlockCondPin);
 		FindPosePin(GuardNode, EGPD_Output, 0)->MakeLinkTo(BlockTruePin);
-		FindPosePin(BSNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
+		FindPosePin(UpperReadyNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
 
 		// 5. BlendListByBool #2: bIsPostureBroken ? GroggyLoop : BlockBlend
 		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> GroggyBlendCreator(*AnimGraph);

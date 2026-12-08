@@ -33,16 +33,36 @@ namespace
 		return Ctx.bSquadTargetOpened || (TC && (TC->IsStaggered() || TC->GetPhase() == EAshenCombatPhase::Recovery));
 	}
 
-	/** True if Atk can be used right now (distance, gap-closer wish, opening requirement, facing cone). No RNG. */
-	bool IsAttackUsable(const FAshenArchetypeAttack& Atk, const FAshenAICombatContext& Ctx)
+	/** True if Atk can be used right now (distance, gap-closer wish/cooldown/flank angle, opening requirement, facing cone). No RNG. */
+	bool IsAttackUsable(const FAshenArchetypeAttack& Atk, const FAshenAICombatContext& Ctx, const AAshenAIController* AI = nullptr)
 	{
 		if (AshenAIBrain::AttackTagToVector(Atk.AttackTag) == EAshenAttackVector::None || Atk.SelectionWeight <= 0.f)
 		{
 			return false;
 		}
-		if (Atk.bIsGapCloser && !Ctx.bWantsGapCloser)
+		if (Atk.bIsGapCloser)
 		{
-			return false;
+			if (!Ctx.bWantsGapCloser || Ctx.GapCloserCooldownRemaining > 0.f)
+			{
+				return false;
+			}
+			// Prevent two squadmates from spamming gap-closers back-to-back
+			if (AI && Ctx.LivingOtherAllies > 0)
+			{
+				if (const UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+				{
+					if (!Director->CanSquadUseGapCloser(AI->GetSquadId(), 2.8f))
+					{
+						return false;
+					}
+				}
+			}
+			// In a live squad, Skirmisher flanks off the player's centerline before launching DashAttack (no straight-ahead spam!)
+			if (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack && Ctx.LivingOtherAllies > 0
+				&& Ctx.AngleOffTargetViewDeg < 40.f && !IsTargetOpen(Ctx))
+			{
+				return false;
+			}
 		}
 		if (Atk.bRequiresOpening && !IsTargetOpen(Ctx))
 		{
@@ -79,7 +99,7 @@ namespace
 					continue;
 				}
 			}
-			else if (!IsAttackUsable(Atk, Ctx))
+			else if (!IsAttackUsable(Atk, Ctx, AI))
 			{
 				continue;
 			}
@@ -148,8 +168,26 @@ namespace
 		{
 			return;
 		}
+		const FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		EAshenSquadEventKind EffectiveKind = Kind;
+		// Never shout tactical squad commands to dead teammates!
+		if (Ctx.LivingOtherAllies == 0)
+		{
+			if (!Ctx.bSquadHadAllies)
+			{
+				return;
+			}
+			if (Kind == EAshenSquadEventKind::RushedBackliner || Kind == EAshenSquadEventKind::GapCloser)
+			{
+				EffectiveKind = EAshenSquadEventKind::LastSurvivor;
+			}
+			else if (Kind != EAshenSquadEventKind::LastSurvivor)
+			{
+				return;
+			}
+		}
 		FName RowName;
-		if (Director->TrySelectSquadBarkRow(AI->GetSquadId(), Kind, Arch->RoleTag, RowName))
+		if (Director->TrySelectSquadBarkRow(AI->GetSquadId(), EffectiveKind, Arch->RoleTag, RowName))
 		{
 			Enemy->MulticastPlaySquadBark(RowName);
 		}
@@ -279,7 +317,7 @@ bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
 
 	for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
 	{
-		if (IsAttackUsable(Atk, Ctx))
+		if (IsAttackUsable(Atk, Ctx, AI))
 		{
 			return true;
 		}
@@ -299,6 +337,7 @@ void FAshenST_CombatContextEvaluator::TreeStart(FStateTreeExecutionContext& Cont
 		{
 			Ctx.Temperament = Arch->EvaluateTemperament();
 			Ctx.bWantsGapCloser = RollChance(AI, Ctx.Temperament.GapCloserEagerness);
+			Ctx.ApproachArcSign = (AI->GetAIRng().FRand() < 0.5f) ? -1.f : 1.f;
 		}
 	}
 }
@@ -330,11 +369,16 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	Ctx.AttackCooldownRemaining = FMath::Max(0.f, Ctx.AttackCooldownRemaining - DeltaTime);
 	Ctx.RangedCastCooldownRemaining = FMath::Max(0.f, Ctx.RangedCastCooldownRemaining - DeltaTime);
 	Ctx.RushEventCooldownRemaining = FMath::Max(0.f, Ctx.RushEventCooldownRemaining - DeltaTime);
+	Ctx.GapCloserCooldownRemaining = FMath::Max(0.f, Ctx.GapCloserCooldownRemaining - DeltaTime);
 	Ctx.StrafeFlipTimer -= DeltaTime;
 	if (Ctx.StrafeFlipTimer <= 0.f)
 	{
 		Ctx.StrafeSign = -Ctx.StrafeSign;
-		Ctx.StrafeFlipTimer = AI->GetAIRng().FRandRange(1.0f, 1.6f);
+		if (AI->GetAIRng().FRand() < 0.40f)
+		{
+			Ctx.ApproachArcSign = -Ctx.ApproachArcSign;
+		}
+		Ctx.StrafeFlipTimer = AI->GetAIRng().FRandRange(1.1f, 1.8f);
 	}
 	// Re-roll the gap-closer wish periodically so a fighter parked outside reach never stalls waiting for an attack cycle.
 	Ctx.GapCloserRerollTimer -= DeltaTime;
@@ -363,10 +407,22 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	}
 	AI->EnsureDirectorRegistration();
 
+	// Track living squadmates (drives flanking commitment & tactical vs panicked LastSurvivor barks)
+	const FName SquadId = AI->GetSquadId();
+	if (Director && !SquadId.IsNone())
+	{
+		Ctx.LivingOtherAllies = Director->GetLivingSquadMemberCount(SquadId, Enemy);
+		Ctx.bSquadHadAllies = Director->GetSquadPeakMemberCount(SquadId) >= 2;
+	}
+	else
+	{
+		Ctx.LivingOtherAllies = 0;
+		Ctx.bSquadHadAllies = false;
+	}
+
 	// Target: best live player (any player; co-op), with Frontliner peel override toward a rushed backliner's attacker.
 	AAshenCharacter* Previous = Ctx.Target.Get();
 	AAshenCharacter* Target = AI->SelectBestTarget();
-	const FName SquadId = AI->GetSquadId();
 	Ctx.bSquadRushedBackliner = false;
 	Ctx.bSquadTargetOpened = false;
 	bool bPeelingNow = false;
@@ -630,6 +686,10 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 
 	const FVector MyLoc = MyPawn->GetActorLocation();
 	const FVector TargetLoc = Target->GetActorLocation();
+	const FVector ToSelf2D = (MyLoc - TargetLoc).GetSafeNormal2D();
+	const FVector TargetFwd2D = Target->GetActorForwardVector().GetSafeNormal2D();
+	const FVector TargetRight2D = FVector::CrossProduct(FVector::UpVector, TargetFwd2D).GetSafeNormal2D();
+
 	FVector Goal;
 	if (Ctx.SlotIndex != INDEX_NONE)
 	{
@@ -637,9 +697,45 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	}
 	else
 	{
-		Goal = TargetLoc + (MyLoc - TargetLoc).GetSafeNormal2D() * Arch->PreferredSpacingMinCm;
+		Goal = TargetLoc + ToSelf2D * Arch->PreferredSpacingMinCm;
 	}
 	Goal.Z = MyLoc.Z;
+
+	// True wide-arc flanking for Skirmishers in a live squad: sprint around the player's peripheral vision until
+	// genuinely beside/behind them (>= 68 deg off view) BEFORE cutting inward to strike, so the player cannot
+	// trivially keep both Frontliner and Skirmisher centered on screen at once.
+	const bool bSkirmisherFlankArc = (Arch->RoleTag == AshenGameplayTags::AI_Role_Skirmisher)
+		&& Ctx.LivingOtherAllies > 0
+		&& !IsTargetOpen(Ctx)
+		&& Ctx.AngleOffTargetViewDeg < 68.f;
+
+	if (bSkirmisherFlankArc && !ToSelf2D.IsNearlyZero())
+	{
+		const float CurSignedDeg = FMath::RadiansToDegrees(FMath::Atan2(
+			FVector::DotProduct(TargetRight2D, ToSelf2D),
+			FVector::DotProduct(TargetFwd2D, ToSelf2D)));
+		float OrbitSign = Ctx.ApproachArcSign;
+		if (Ctx.SlotIndex != INDEX_NONE)
+		{
+			const FVector SlotDir = (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D();
+			const float SlotRightDot = FVector::DotProduct(TargetRight2D, SlotDir);
+			if (FMath::Abs(SlotRightDot) > 0.15f)
+			{
+				OrbitSign = (SlotRightDot >= 0.f) ? 1.f : -1.f;
+			}
+		}
+		else if (FMath::Abs(CurSignedDeg) > 12.f)
+		{
+			OrbitSign = (CurSignedDeg >= 0.f) ? 1.f : -1.f;
+		}
+		const float NextAngleDeg = OrbitSign * FMath::Clamp(FMath::Abs(CurSignedDeg) + 58.f, 75.f, 138.f);
+		const FVector OrbitDir = TargetFwd2D.RotateAngleAxis(NextAngleDeg, FVector::UpVector);
+		const float OrbitRadiusCm = FMath::Clamp(Ctx.DistanceCm, 270.f, 360.f);
+		Goal = TargetLoc + OrbitDir * OrbitRadiusCm;
+		Goal.Z = MyLoc.Z;
+		AI->MoveTowardLocation(Goal, 30.f, Arch->ChaseSpeed);
+		return YieldStatus;
+	}
 
 	// Ready to strike from a Front/Flank slot: step in along the slot's bearing to just inside melee reach (the Director's
 	// token still gates the actual attack). Wait-ring agents hold their distance.
@@ -650,16 +746,24 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		Goal = TargetLoc + Bearing * FMath::Max(90.f, MeleeReachCm(Arch) - 25.f);
 		Goal.Z = MyLoc.Z;
 	}
-	// Readable footwork: once settled on the slot, side-step around it (direction flips every ~1-1.6 s).
+	// Readable footwork: once settled on the slot, side-step around it (direction flips every ~1.1-1.8 s).
 	else if (FVector::Dist2D(MyLoc, Goal) < 90.f)
 	{
 		const FVector Radial = (Goal - TargetLoc).GetSafeNormal2D();
 		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, Radial).GetSafeNormal2D();
-		Goal += Tangent * (Ctx.StrafeSign * 70.f);
+		Goal += Tangent * (Ctx.StrafeSign * 85.f);
+	}
+
+	// Variable curved approach (prevents robotic straight-line marching toward the player from mid/long range)
+	if (Ctx.DistanceCm > MeleeReachCm(Arch) + 45.f && !ToSelf2D.IsNearlyZero())
+	{
+		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
+		const float CurveCm = FMath::Clamp((Ctx.DistanceCm - MeleeReachCm(Arch)) * 0.42f, 45.f, 145.f);
+		Goal += Tangent * (Ctx.ApproachArcSign * CurveCm);
 	}
 
 	const float DistToGoal = FVector::Dist2D(MyLoc, Goal);
-	const float Speed = (DistToGoal > 250.f || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
+	const float Speed = (DistToGoal > 240.f || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
 	AI->MoveTowardLocation(Goal, 35.f, Speed);
 	return YieldStatus;
 }
@@ -732,6 +836,11 @@ EStateTreeRunStatus FAshenST_MeleeAttack::EnterState(FStateTreeExecutionContext&
 	if (Atk->bIsGapCloser)
 	{
 		Telemetry.GapCloserAttacksStarted++;
+		Ctx.GapCloserCooldownRemaining = FMath::Max(4.2f, Atk->CooldownSec);
+		if (UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+		{
+			Director->RecordSquadGapCloser(AI->GetSquadId());
+		}
 		if (Vector == EAshenAttackVector::DashAttack)
 		{
 			TryEmitSquadBark(AI, EAshenSquadEventKind::GapCloser);

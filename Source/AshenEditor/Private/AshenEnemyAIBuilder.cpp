@@ -158,7 +158,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->Courage = 0.9f;
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 1.2f);
-		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 155.f, 220.f, 1.00f, 1.25f, 1.18f, 2.0f);
+		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 185.f, 285.f, 1.00f, 1.25f, 1.18f, 2.0f);
 		A->bShowHelm = true;
 		A->bUseArmorTint = true;
 		A->ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
@@ -168,11 +168,8 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 195.f, 0.8f),
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 0.6f),
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.5f),
-			// Gap-closers (non-overlapping bands, never picked in combo follow-ups or feints):
-			// - Medium range [195..340 cm]: AM_Enemy3P_Thrust (130 cm Windup-only lunge, warped up to 220 cm).
-			// - Long range   [340..580 cm]: AM_Enemy3P_DashAttack (259 cm sprint Windup + 63 cm follow-through).
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 340.f, 1.0f, true),
-			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 340.f, 580.f, 1.0f, true)
+			// Frontliner gap-closer: upright armored AM_Enemy3P_Thrust lunge (195..330 cm, 4.5 s cooldown; distinct from Skirmisher DashAttack).
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 330.f, 1.0f, true, false, 45.f, 4.5f)
 		};
 	}
 
@@ -191,7 +188,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->Courage = 0.75f;
 		A->TellLeadSec = 0.40f;
 		SetPoise(A, true, 2, 2.0f, 1.0f);
-		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 240.f, 340.f, 1.10f, 1.10f, 1.00f, 1.9f);
+		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 250.f, 395.f, 1.10f, 1.10f, 1.00f, 1.9f);
 		A->MeshScale = 0.97f;
 		A->bShowHelm = true;
 		A->bUseArmorTint = true;
@@ -203,8 +200,8 @@ namespace AshenEnemyAIBuilderInternal
 			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.7f),
 			// TargetOpened follow-up: the heavy punish only fires into an opening (stagger / recovery / squad event).
 			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 1.5f, false, true),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 190.f, 360.f, 1.0f, true),
-			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 360.f, 580.f, 1.0f, true)
+			// Skirmisher signature flanking gap-closer: AM_Enemy3P_DashAttack (320..560 cm, 5.0 s cooldown; gated off-center in squads).
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 320.f, 560.f, 1.0f, true, false, 45.f, 5.0f)
 		};
 	}
 
@@ -467,16 +464,21 @@ bool UAshenEnemyAIBuilder::BuildSquadBarksDataTable()
 		Table->AddRow(FName(RowId), Row);
 	};
 
-	AddBark(TEXT("Rush_Mage_01"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("They're on me — cut them off!"));
+	AddBark(TEXT("Rush_Mage_01"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("They're on me — get them off!"));
 	AddBark(TEXT("Rush_Mage_02"),      EAshenSquadEventKind::RushedBackliner, AI_Role_Ranged,     TEXT("Keep that blade off me!"));
 	AddBark(TEXT("Peel_Front_01"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Hold the line — I've got them!"));
 	AddBark(TEXT("Peel_Front_02"),     EAshenSquadEventKind::RushedBackliner, AI_Role_Frontliner, TEXT("Leave the caster — face me!"));
-	AddBark(TEXT("Open_Front_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Frontliner, TEXT("Guard broken — press them now!"));
+	AddBark(TEXT("Open_Front_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Frontliner, TEXT("Guard's broken — hit them now!"));
 	AddBark(TEXT("Open_Skirm_01"),     EAshenSquadEventKind::TargetOpened,    AI_Role_Skirmisher, TEXT("There's the opening — strike!"));
-	AddBark(TEXT("Gap_Front_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Frontliner, TEXT("Closing in — hold your ground!"));
-	AddBark(TEXT("Gap_Skirm_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Skirmisher, TEXT("No running — cutting the gap!"));
-	AddBark(TEXT("AllyFell_Any_01"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("One down — tighten the formation!"), 2.8f, 4.0f);
-	AddBark(TEXT("AllyFell_Any_02"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("They dropped one of ours — stay sharp!"), 2.8f, 4.0f);
+	AddBark(TEXT("Gap_Skirm_01"),      EAshenSquadEventKind::GapCloser,       AI_Role_Skirmisher, TEXT("Cutting around their flank!"));
+	AddBark(TEXT("AllyFell_Any_01"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("Gods, he's down! Watch yourself!"), 2.8f, 3.5f);
+	AddBark(TEXT("AllyFell_Any_02"),   EAshenSquadEventKind::AllyFell,        FGameplayTag(),     TEXT("They just cut him down — don't drop your guard!"), 2.8f, 3.5f);
+	AddBark(TEXT("Panic_Front_01"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Frontliner, TEXT("Both of them... oh gods, help me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Front_02"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Frontliner, TEXT("They're all dead — stay back!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Skirm_01"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Skirmisher, TEXT("No — they're both dead! Get away from me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Skirm_02"),    EAshenSquadEventKind::LastSurvivor,    AI_Role_Skirmisher, TEXT("Gods help me, I'm the last one!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Mage_01"),     EAshenSquadEventKind::LastSurvivor,    AI_Role_Ranged,     TEXT("No, no — they're all dead! Somebody help me!"), 3.2f, 5.0f);
+	AddBark(TEXT("Panic_Mage_02"),     EAshenSquadEventKind::LastSurvivor,    AI_Role_Ranged,     TEXT("Stay back! Don't come any closer!"), 3.2f, 5.0f);
 
 	if (!SaveAssetPackage(Table))
 	{

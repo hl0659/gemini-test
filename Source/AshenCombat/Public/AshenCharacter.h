@@ -262,17 +262,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	FVector FirstPersonCameraBaseCm = FVector(10.f, 0.f, 82.f);
 
-	/** Look-down eye blend: below this downward pitch (deg) the local 1P camera starts moving toward the animated eye
-	 *  point, reaching it at LookDownFullPitchDeg. Stops the camera looking into the collar in the crouched combat stance. */
+	/** Look-down eye blend: below this downward pitch (deg) the local 1P camera glides forward past the chest/collar
+	 *  rim so looking down shows the gambeson, belt, scabbard, and boots rather than the hollow inside of the collar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float LookDownStartPitchDeg = 30.f;
+	float LookDownStartPitchDeg = 22.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float LookDownFullPitchDeg = 60.f;
+	float LookDownFullPitchDeg = 52.f;
 
 	/** Eye point = head bone + this offset in control-yaw space (forward, right, up), cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	FVector LookDownEyeOffsetCm = FVector(10.f, 0.f, 8.f);
+	FVector LookDownEyeOffsetCm = FVector(22.f, 0.f, 10.f);
 
 	// --- Movement Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")

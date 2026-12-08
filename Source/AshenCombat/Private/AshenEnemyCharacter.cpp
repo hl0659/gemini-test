@@ -1822,7 +1822,9 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 
 	OnEnemyDefeated.Broadcast(this);
 
-	// Server-side squad bark when a squadmate falls (pick one living ally in the same squad).
+	// Server-side squad reaction when a squadmate falls:
+	// - If only 1 ally remains alive -> immediate panicked LastSurvivor callout (bypasses cooldown).
+	// - If >= 2 allies remain alive  -> shocked AllyFell callout on the nearest living ally (bypasses cooldown).
 	if (HasAuthority() && !IsTrainingDummy())
 	{
 		if (UWorld* World = GetWorld())
@@ -1832,6 +1834,7 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 			UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
 			if (Director && !MySquadId.IsNone())
 			{
+				TArray<AAshenEnemyCharacter*, TInlineAllocator<8>> LivingAllies;
 				for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
 				{
 					AAshenEnemyCharacter* Ally = *It;
@@ -1840,15 +1843,35 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 						continue;
 					}
 					const AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController());
-					const UAshenEnemyArchetype* AllyArch = Ally->ResolveBrainArchetype();
-					if (AllyAI && AllyArch && AllyAI->GetSquadId() == MySquadId)
+					if (AllyAI && AllyAI->GetSquadId() == MySquadId)
 					{
-						FName BarkRow;
-						if (Director->TrySelectSquadBarkRow(MySquadId, EAshenSquadEventKind::AllyFell, AllyArch->RoleTag, BarkRow))
+						LivingAllies.Add(Ally);
+					}
+				}
+
+				if (LivingAllies.Num() > 0)
+				{
+					AAshenEnemyCharacter* Speaker = LivingAllies[0];
+					float BestDistSq = FVector::DistSquared(Speaker->GetActorLocation(), GetActorLocation());
+					for (int32 i = 1; i < LivingAllies.Num(); ++i)
+					{
+						const float DistSq = FVector::DistSquared(LivingAllies[i]->GetActorLocation(), GetActorLocation());
+						if (DistSq < BestDistSq)
 						{
-							Ally->MulticastPlaySquadBark(BarkRow);
+							BestDistSq = DistSq;
+							Speaker = LivingAllies[i];
 						}
-						break;
+					}
+					if (const UAshenEnemyArchetype* AllyArch = Speaker->ResolveBrainArchetype())
+					{
+						const EAshenSquadEventKind DeathEvent = (LivingAllies.Num() == 1)
+							? EAshenSquadEventKind::LastSurvivor
+							: EAshenSquadEventKind::AllyFell;
+						FName BarkRow;
+						if (Director->TrySelectSquadBarkRow(MySquadId, DeathEvent, AllyArch->RoleTag, BarkRow, /*bBypassCooldown=*/true))
+						{
+							Speaker->MulticastPlaySquadBark(BarkRow);
+						}
 					}
 				}
 			}
