@@ -2,8 +2,10 @@
 # tools/check_repo.py fails if this list and the tests defined in Source/ for the filter below differ.
 # Changing this file changes what judges the work: flag it for Reviewer + Hayden (AGENTS honesty rule 5).
 # filter: AshenCombat+AshenWorld
+AshenCombat.AI.ArchetypeTemperamentAndDataAssets
 AshenCombat.AI.CombosFeintsAndReactiveBlock
 AshenCombat.AI.HonestTimingAndPoise
+AshenCombat.AI.StateTreeDirector1v3Party
 AshenCombat.AnimInstance.BlendAndHitstop
 AshenCombat.Combat.BranchingComboGraphAndPushAttack
 AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard
@@ -14,10 +16,8 @@ AshenCombat.DestructiblePhysicsPropShatter
 AshenCombat.Director.ArchetypeValidation
 AshenCombat.Director.TwelveEnemySoak120s
 AshenCombat.Death.RagdollAndRespawn
-AshenCombat.DuelWaves.DefaultConfigValidation
 AshenCombat.EnemyAnim.MontageNotifiesWarpAndReplication
 AshenCombat.Foundations.AudioVFXDataAssetAndTrail
-AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory
 AshenCombat.JohnAshenSpireDualMeshAndPerspective
 AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses
 AshenCombat.KnockdownRagdoll.RolesAndStrengthThresholds

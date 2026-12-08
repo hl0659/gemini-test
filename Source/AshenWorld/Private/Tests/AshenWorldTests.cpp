@@ -4033,13 +4033,15 @@ namespace AshenPIETestInternal
 				PC->SetIgnoreLookInput(true);
 				PC->SetIgnoreMoveInput(true);
 
-				// Verify TestRoomGameMode + 2 Training Dummies + 0 rogue Gauntlet duelists
+				// Verify TestRoomGameMode + 2 Training Dummies + 0 rogue non-dummy enemies
 				AAshenTestRoomGameMode* GM = PIEWorld->GetAuthGameMode<AAshenTestRoomGameMode>();
 				Test->TestNotNull(TEXT("CombatTestRoom uses AAshenTestRoomGameMode"), GM);
-				if (GM)
+				int32 NonDummyEnemies = 0;
+				for (TActorIterator<AAshenEnemyCharacter> It(PIEWorld); It; ++It)
 				{
-					Test->TestNull(TEXT("CombatTestRoom spawns 0 Gauntlet duelists"), GM->GetActiveDuelist());
+					NonDummyEnemies += It->IsTrainingDummy() ? 0 : 1;
 				}
+				Test->TestEqual(TEXT("CombatTestRoom spawns 0 non-dummy enemies"), NonDummyEnemies, 0);
 
 				int32 DummyCount = 0;
 				for (TActorIterator<AAshenTrainingDummy> It(PIEWorld); It; ++It)

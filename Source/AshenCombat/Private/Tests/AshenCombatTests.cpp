@@ -19,13 +19,22 @@
 #include "Sound/SoundAttenuation.h"
 #include "AshenCombatComponent.h"
 #include "AshenCombatVFXSubsystem.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenDestructibleProp.h"
-#include "AshenDuelWaveDataAsset.h"
+#include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenEnemyStateTree.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
-#include "AshenGameMode.h"
 #include "AshenTestRoomGameMode.h"
+#include "BrainComponent.h"
+#include "Components/StateTreeAIComponent.h"
+#include "Components/StateTreeAIComponentSchema.h"
+#include "Kismet/GameplayStatics.h"
+#include "Perception/AIPerceptionComponent.h"
+#include "Perception/AISense_Damage.h"
+#include "Perception/AISense_Sight.h"
+#include "StateTree.h"
 #include "AshenTrainingDummy.h"
 #include "AshenGameplayAbility.h"
 #include "AshenGameplayTags.h"
@@ -53,51 +62,239 @@ namespace AshenCombatTestHelpers
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
 }
 
+namespace AshenAITestHelpers
+{
+	UAshenEnemyArchetype* LoadArchetypeChecked(FAutomationTestBase& Test, const TCHAR* Path)
+	{
+		UAshenEnemyArchetype* Arch = LoadObject<UAshenEnemyArchetype>(nullptr, Path);
+		Test.TestNotNull(FString::Printf(TEXT("On-disk archetype loads: %s"), Path), Arch);
+		return Arch;
+	}
+
+	/** Transient copy of an on-disk archetype so a test can tune temperament without touching the asset. */
+	UAshenEnemyArchetype* MakeTestArchetype(FAutomationTestBase& Test, const TCHAR* SourcePath, const TCHAR* Name)
+	{
+		UAshenEnemyArchetype* Source = LoadArchetypeChecked(Test, SourcePath);
+		return Source ? DuplicateObject<UAshenEnemyArchetype>(Source, GetTransientPackage(), FName(Name)) : nullptr;
+	}
+
+	FAshenArchetypeAttack MakeMeleeAttack(const FGameplayTag& Tag, float MinCm, float MaxCm)
+	{
+		FAshenArchetypeAttack Atk;
+		Atk.AttackTag = Tag;
+		Atk.TokenKind = EAshenTokenKind::Light;
+		Atk.RangeMinCm = MinCm;
+		Atk.RangeMaxCm = MaxCm;
+		Atk.ConeHalfAngleDeg = 60.f;
+		return Atk;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAshenDuelWavesConfigValidationTest,
-	"AshenCombat.DuelWaves.DefaultConfigValidation",
+	FAshenAIArchetypeTemperamentTest,
+	"AshenCombat.AI.ArchetypeTemperamentAndDataAssets",
 	AshenCombatTestHelpers::TestFlags)
 
-bool FAshenDuelWavesConfigValidationTest::RunTest(const FString& Parameters)
+bool FAshenAIArchetypeTemperamentTest::RunTest(const FString& Parameters)
 {
-	UAshenDuelWaveDataAsset* WaveData = NewObject<UAshenDuelWaveDataAsset>();
-	TestNotNull(TEXT("WaveData asset should construct cleanly"), WaveData);
-	if (!WaveData)
+	using namespace AshenAITestHelpers;
+
+	// 1. Pure EvaluateTemperament: deterministic, neutral stats == archetype metrics, monotone in Aggression / Defense.
+	UAshenEnemyArchetype* Arch = NewObject<UAshenEnemyArchetype>(GetTransientPackage(), TEXT("TemperamentProbe"));
+	Arch->RoleTag = AshenGameplayTags::AI_Role_Frontliner;
+	Arch->Attacks.Add(MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashRight, 0.f, 195.f));
+	Arch->ComboWeight = 0.6f;
+	Arch->FeintWeight = 0.4f;
+	Arch->GapCloserWeight = 0.7f;
+	Arch->BlockWeight = 0.8f;
+	Arch->DodgeWeight = 0.5f;
+	Arch->MaxComboLength = 3;
+	FString Err;
+	TestTrue(FString::Printf(TEXT("Probe archetype validates (%s)"), *Err), Arch->Validate(Err));
+
+	const FAshenArchetypeStatContext Neutral;
+	TestTrue(TEXT("Default FAshenArchetypeStatContext is neutral"), Neutral.IsNeutral());
 	{
-		return false;
+		const FAshenEffectiveTemperament A = Arch->EvaluateTemperament();
+		const FAshenEffectiveTemperament B = Arch->EvaluateTemperament(Neutral);
+		TestTrue(TEXT("EvaluateTemperament is deterministic and neutral-stat == archetype metrics"),
+			A.Aggression == B.Aggression && A.Defense == B.Defense && A.AttackCooldownMinSec == B.AttackCooldownMinSec
+			&& A.ComboContinueChance == B.ComboContinueChance && A.ReactiveBlockChance == B.ReactiveBlockChance
+			&& FMath::IsNearlyEqual(A.Aggression, Arch->Aggression) && FMath::IsNearlyEqual(A.Defense, Arch->Defense));
 	}
 
-	TestEqual(TEXT("Default gauntlet has 3 waves"), WaveData->GetNumWaves(), 3);
-	const FAshenDuelWaveConfig* W1 = WaveData->GetWaveConfig(0);
-	const FAshenDuelWaveConfig* W2 = WaveData->GetWaveConfig(1);
-	const FAshenDuelWaveConfig* W3 = WaveData->GetWaveConfig(2);
-	TestNotNull(TEXT("Wave 1 valid"), W1);
-	TestNotNull(TEXT("Wave 2 valid"), W2);
-	TestNotNull(TEXT("Wave 3 valid"), W3);
-	if (!W1 || !W2 || !W3)
+	constexpr float Eps = 1e-5f;
+	const float Sweep[] = { 0.f, 0.25f, 0.5f, 0.75f, 1.f };
+	FAshenEffectiveTemperament Prev;
+	bool bAggMonotone = true;
+	bool bOffenseIndependentOfDefense = true;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Sweep); ++i)
 	{
-		return false;
+		Arch->Defense = 0.5f;
+		Arch->Aggression = Sweep[i];
+		const FAshenEffectiveTemperament T = Arch->EvaluateTemperament();
+		if (i > 0)
+		{
+			bAggMonotone &= T.AttackCooldownMinSec <= Prev.AttackCooldownMinSec + Eps && T.AttackCooldownMaxSec <= Prev.AttackCooldownMaxSec + Eps
+				&& T.ComboContinueChance >= Prev.ComboContinueChance - Eps && T.FeintChance >= Prev.FeintChance - Eps
+				&& T.GapCloserEagerness >= Prev.GapCloserEagerness - Eps;
+		}
+		Arch->Defense = 1.f;
+		const FAshenEffectiveTemperament TD = Arch->EvaluateTemperament();
+		bOffenseIndependentOfDefense &= FMath::IsNearlyEqual(TD.AttackCooldownMinSec, T.AttackCooldownMinSec) && FMath::IsNearlyEqual(TD.ComboContinueChance, T.ComboContinueChance);
+		Prev = T;
+	}
+	TestTrue(TEXT("Higher Aggression never slows cadence nor lowers combo/feint/gap-closer"), bAggMonotone);
+	TestTrue(TEXT("Defense does not change offense outputs"), bOffenseIndependentOfDefense);
+	Arch->Defense = 0.5f;
+	Arch->Aggression = 0.f;
+	const FAshenEffectiveTemperament Calm = Arch->EvaluateTemperament();
+	Arch->Aggression = 1.f;
+	const FAshenEffectiveTemperament Relentless = Arch->EvaluateTemperament();
+	TestTrue(FString::Printf(TEXT("Aggression 0 -> 1 strictly shortens cadence (%.2f -> %.2f s) and raises combo/feint/gap"), Calm.AttackCooldownMinSec, Relentless.AttackCooldownMinSec),
+		Relentless.AttackCooldownMinSec < Calm.AttackCooldownMinSec && Relentless.ComboContinueChance > Calm.ComboContinueChance
+		&& Relentless.FeintChance > Calm.FeintChance && Relentless.GapCloserEagerness > Calm.GapCloserEagerness);
+
+	bool bDefMonotone = true;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Sweep); ++i)
+	{
+		Arch->Aggression = 0.5f;
+		Arch->Defense = Sweep[i];
+		const FAshenEffectiveTemperament T = Arch->EvaluateTemperament();
+		if (i > 0)
+		{
+			bDefMonotone &= T.ReactiveBlockChance >= Prev.ReactiveBlockChance - Eps && T.PostAttackBlockChance >= Prev.PostAttackBlockChance - Eps
+				&& T.DodgeChance >= Prev.DodgeChance - Eps && T.BlockHoldSec >= Prev.BlockHoldSec - Eps;
+		}
+		Prev = T;
+	}
+	TestTrue(TEXT("Higher Defense never lowers block / post-attack block / dodge / guard hold"), bDefMonotone);
+	Arch->Defense = 0.f;
+	const FAshenEffectiveTemperament Open = Arch->EvaluateTemperament();
+	Arch->Defense = 1.f;
+	const FAshenEffectiveTemperament Turtle = Arch->EvaluateTemperament();
+	TestTrue(TEXT("Defense 0 -> 1 strictly raises reactive block and dodge"), Turtle.ReactiveBlockChance > Open.ReactiveBlockChance && Turtle.DodgeChance > Open.DodgeChance);
+
+	// Stat hook: world-stat bonuses are equivalent to authored metrics, cadence multiplier scales cooldowns, flinch pressure adds block.
+	{
+		Arch->Aggression = 0.5f;
+		Arch->Defense = 0.4f;
+		FAshenArchetypeStatContext Boost;
+		Boost.AggressionBonus = 0.3f;
+		Boost.DefenseBonus = 0.2f;
+		const FAshenEffectiveTemperament Boosted = Arch->EvaluateTemperament(Boost);
+		Arch->Aggression = 0.8f;
+		Arch->Defense = 0.6f;
+		const FAshenEffectiveTemperament Authored = Arch->EvaluateTemperament();
+		TestTrue(TEXT("Stat bonuses (+0.3 A, +0.2 D) evaluate identically to authored A=0.8 D=0.6"),
+			FMath::IsNearlyEqual(Boosted.AttackCooldownMinSec, Authored.AttackCooldownMinSec) && FMath::IsNearlyEqual(Boosted.ReactiveBlockChance, Authored.ReactiveBlockChance)
+			&& FMath::IsNearlyEqual(Boosted.ComboContinueChance, Authored.ComboContinueChance));
+
+		FAshenArchetypeStatContext Haste;
+		Haste.AttackCadenceMultiplier = 2.f;
+		TestTrue(TEXT("AttackCadenceMultiplier 2x halves cooldowns"),
+			FMath::IsNearlyEqual(Arch->EvaluateTemperament(Haste).AttackCooldownMinSec, Authored.AttackCooldownMinSec * 0.5f, 1e-4f));
+
+		Arch->Defense = 0.2f;
+		FAshenArchetypeStatContext Pressure;
+		Pressure.RecentFlinches = 2;
+		const float Base = Arch->EvaluateTemperament().ReactiveBlockChance;
+		TestTrue(TEXT("Each recent flinch adds PressureBlockChancePerFlinch to the reactive block chance"),
+			FMath::IsNearlyEqual(Arch->EvaluateTemperament(Pressure).ReactiveBlockChance, FMath::Min(1.f, Base + 2.f * Arch->PressureBlockChancePerFlinch), 1e-4f));
+		Arch->BlockWeight = 0.f;
+		TestEqual(TEXT("BlockWeight 0 (trolls/hounds) never blocks, even under flinch pressure"), Arch->EvaluateTemperament(Pressure).ReactiveBlockChance, 0.f);
+		Arch->BlockWeight = 0.8f;
 	}
 
-	TestEqual(TEXT("Wave 1 number"), W1->WaveNumber, 1);
-	TestEqual(TEXT("Wave 2 number"), W2->WaveNumber, 2);
-	TestEqual(TEXT("Wave 3 number"), W3->WaveNumber, 3);
-	TestEqual(TEXT("Wave 1 title"), W1->WaveTitle, FString(TEXT("SQUIRE")));
-	TestEqual(TEXT("Wave 2 title"), W2->WaveTitle, FString(TEXT("IRON SWORDSMAN")));
-	TestEqual(TEXT("Wave 3 title"), W3->WaveTitle, FString(TEXT("GREAT-HELM CHAMPION")));
+	// 2. Validate() fails closed on out-of-bounds data (reaction floor 0.15 s strictly enforced).
+	{
+		auto ExpectInvalid = [&](const TCHAR* What, TFunctionRef<void(UAshenEnemyArchetype*)> Mutate)
+		{
+			UAshenEnemyArchetype* Bad = DuplicateObject<UAshenEnemyArchetype>(Arch, GetTransientPackage());
+			Mutate(Bad);
+			FString BadErr;
+			TestFalse(FString::Printf(TEXT("Validate() rejects %s"), What), Bad->Validate(BadErr));
+		};
+		ExpectInvalid(TEXT("ReactionDelayMinSec 0.14 s (< 0.15 s floor)"), [](UAshenEnemyArchetype* A) { A->ReactionDelayMinSec = 0.14f; A->ReactionDelayMaxSec = 0.3f; });
+		ExpectInvalid(TEXT("Aggression 1.2"), [](UAshenEnemyArchetype* A) { A->Aggression = 1.2f; });
+		ExpectInvalid(TEXT("Defense -0.1"), [](UAshenEnemyArchetype* A) { A->Defense = -0.1f; });
+		ExpectInvalid(TEXT("MaxComboLength 0"), [](UAshenEnemyArchetype* A) { A->MaxComboLength = 0; });
+		ExpectInvalid(TEXT("ChaseSpeed < WalkSpeed"), [](UAshenEnemyArchetype* A) { A->WalkSpeed = 300.f; A->ChaseSpeed = 200.f; });
+		ExpectInvalid(TEXT("MaxHealth 0"), [](UAshenEnemyArchetype* A) { A->MaxHealth = 0.f; });
+		ExpectInvalid(TEXT("ranged caster on a RivalSwordsman rig"), [](UAshenEnemyArchetype* A) { A->bIsRangedCaster = true; A->PreferredSlot = EAshenSlotKind::Ranged; });
+		ExpectInvalid(TEXT("light-flinching archetype with 0 flinch budget"), [](UAshenEnemyArchetype* A) { A->PoisePolicy.bFlinchesOnLight = true; A->PoisePolicy.MaxConsecutiveFlinches = 0; });
+	}
 
-	TestTrue(TEXT("MaxHealth escalates W1 < W2 < W3"), W1->MaxHealth < W2->MaxHealth && W2->MaxHealth < W3->MaxHealth);
-	TestTrue(TEXT("MaxPosture escalates W1 < W2 < W3"), W1->MaxPosture < W2->MaxPosture && W2->MaxPosture < W3->MaxPosture);
-	TestTrue(TEXT("DamageMultiplier escalates W1 < W2 < W3"), W1->DamageMultiplier < W2->DamageMultiplier && W2->DamageMultiplier < W3->DamageMultiplier);
-	TestTrue(TEXT("AttackSpeedScale escalates W1 < W2 < W3"), W1->AttackSpeedScale < W2->AttackSpeedScale && W2->AttackSpeedScale < W3->AttackSpeedScale);
-	TestTrue(TEXT("ReactiveBlockChance escalates W1 < W2 < W3"), W1->ReactiveBlockChance < W2->ReactiveBlockChance && W2->ReactiveBlockChance < W3->ReactiveBlockChance);
-	TestTrue(TEXT("MaxComboLength escalates 1, 2, 3"), W1->MaxComboLength == 1 && W2->MaxComboLength == 2 && W3->MaxComboLength == 3);
-	TestTrue(TEXT("Feints unlock in W2 and intensify in W3"), W1->FeintChance <= 0.f && W2->FeintChance > 0.f && W3->FeintChance > W2->FeintChance);
-	TestTrue(TEXT("Wave 1 Squire keeps helm visible until bare-head mesh exists"), W1->bShowHelm);
-	TestTrue(TEXT("Waves 2 & 3 show helm"), W2->bShowHelm && W3->bShowHelm);
-	TestTrue(TEXT("MeshScale escalates W1 < W2 < W3"), W1->MeshScale < W2->MeshScale && W2->MeshScale < W3->MeshScale);
+	// 3. On-disk /Game/Data/AI archetypes: present, valid, expected roles/slots/temperaments, sole source for every role.
+	struct FExpected { const TCHAR* Path; FGameplayTag Role; EAshenSlotKind Slot; EAshenEnemyRole Rig; float Aggression; float Defense; bool bRanged; };
+	const FExpected Expected[] = {
+		{ UAshenEnemyArchetype::FrontlinerPath,      AshenGameplayTags::AI_Role_Frontliner, EAshenSlotKind::Front,  EAshenEnemyRole::RivalSwordsman,  0.68f, 0.62f, false },
+		{ UAshenEnemyArchetype::SkirmisherPath,      AshenGameplayTags::AI_Role_Skirmisher, EAshenSlotKind::Flank,  EAshenEnemyRole::RivalSwordsman,  0.82f, 0.38f, false },
+		{ UAshenEnemyArchetype::FireballMagePath,    AshenGameplayTags::AI_Role_Ranged,     EAshenSlotKind::Ranged, EAshenEnemyRole::RivalPyromancer, 0.55f, 0.25f, true },
+		{ UAshenEnemyArchetype::PackSwarmerPath,     AshenGameplayTags::AI_Role_Skirmisher, EAshenSlotKind::Flank,  EAshenEnemyRole::PackSwarmer,     -1.f, -1.f, false },
+		{ UAshenEnemyArchetype::HeavyBrutePath,      AshenGameplayTags::AI_Role_Frontliner, EAshenSlotKind::Front,  EAshenEnemyRole::HeavyBrute,      -1.f, -1.f, false },
+		{ UAshenEnemyArchetype::DungeonMiniBossPath, AshenGameplayTags::AI_Role_Frontliner, EAshenSlotKind::Front,  EAshenEnemyRole::DungeonMiniBoss, -1.f, -1.f, false }
+	};
+	TMap<FString, UAshenEnemyArchetype*> Loaded;
+	for (const FExpected& E : Expected)
+	{
+		UAshenEnemyArchetype* DA = LoadArchetypeChecked(*this, E.Path);
+		if (!DA)
+		{
+			continue;
+		}
+		Loaded.Add(E.Path, DA);
+		FString DAErr;
+		TestTrue(FString::Printf(TEXT("%s passes Validate() (%s)"), *DA->GetName(), *DAErr), DA->Validate(DAErr));
+		TestTrue(FString::Printf(TEXT("%s RoleTag is %s"), *DA->GetName(), *E.Role.ToString()), DA->RoleTag == E.Role);
+		TestEqual(FString::Printf(TEXT("%s PreferredSlot"), *DA->GetName()), DA->PreferredSlot, E.Slot);
+		TestEqual(FString::Printf(TEXT("%s EnemyRole rig"), *DA->GetName()), DA->EnemyRole, E.Rig);
+		TestEqual(FString::Printf(TEXT("%s bIsRangedCaster"), *DA->GetName()), DA->bIsRangedCaster, E.bRanged);
+		TestTrue(FString::Printf(TEXT("%s reaction floor >= 0.15 s"), *DA->GetName()), DA->ReactionDelayMinSec >= 0.15f);
+		if (E.Aggression >= 0.f)
+		{
+			TestTrue(FString::Printf(TEXT("%s Aggression=%.2f Defense=%.2f"), *DA->GetName(), E.Aggression, E.Defense),
+				FMath::IsNearlyEqual(DA->Aggression, E.Aggression, 0.001f) && FMath::IsNearlyEqual(DA->Defense, E.Defense, 0.001f));
+		}
+		if (E.Path != UAshenEnemyArchetype::SkirmisherPath) // Skirmisher is applied explicitly; it shares the RivalSwordsman rig
+		{
+			TestTrue(FString::Printf(TEXT("%s is the default archetype for its rig role (ApplyEnemyRole sole source)"), *DA->GetName()),
+				FString(UAshenEnemyArchetype::GetDefaultPathForRole(E.Rig)) == FString(E.Path));
+		}
+	}
+	UAshenEnemyArchetype* const* FrontPtr = Loaded.Find(UAshenEnemyArchetype::FrontlinerPath);
+	UAshenEnemyArchetype* const* SkirmPtr = Loaded.Find(UAshenEnemyArchetype::SkirmisherPath);
+	UAshenEnemyArchetype* const* MagePtr = Loaded.Find(UAshenEnemyArchetype::FireballMagePath);
+	if (FrontPtr && SkirmPtr && MagePtr)
+	{
+		const FAshenEffectiveTemperament F = (*FrontPtr)->EvaluateTemperament();
+		const FAshenEffectiveTemperament S = (*SkirmPtr)->EvaluateTemperament();
+		const FAshenEffectiveTemperament M = (*MagePtr)->EvaluateTemperament();
+		TestTrue(FString::Printf(TEXT("Skirmisher presses faster than Frontliner (%.2f < %.2f s) with more feints"), S.AttackCooldownMinSec, F.AttackCooldownMinSec),
+			S.AttackCooldownMinSec < F.AttackCooldownMinSec && S.FeintChance > F.FeintChance);
+		TestTrue(FString::Printf(TEXT("Frontliner guards more than Skirmisher > Mage (%.2f > %.2f > %.2f)"), F.ReactiveBlockChance, S.ReactiveBlockChance, M.ReactiveBlockChance),
+			F.ReactiveBlockChance > S.ReactiveBlockChance && S.ReactiveBlockChance > M.ReactiveBlockChance);
+		bool bFrontGapThrust = false;
+		for (const FAshenArchetypeAttack& Atk : (*FrontPtr)->Attacks)
+		{
+			bFrontGapThrust |= Atk.bIsGapCloser && Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust;
+		}
+		TestTrue(TEXT("Frontliner owns a root-motion Thrust gap-closer"), bFrontGapThrust);
+		TestTrue(TEXT("Fireball Mage casts with a Special token"),
+			(*MagePtr)->Attacks.Num() > 0 && (*MagePtr)->Attacks[0].TokenKind == EAshenTokenKind::Special
+			&& (*MagePtr)->Attacks[0].AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball);
+	}
 
-	return true;
+	// 4. Compiled StateTree asset is ready to run on the AI component schema.
+	const UStateTree* ST = LoadObject<UStateTree>(nullptr, AAshenAIController::HumanoidCombatStateTreePath);
+	TestNotNull(TEXT("ST_Ashen_HumanoidCombat loads"), ST);
+	if (ST)
+	{
+		TestTrue(TEXT("ST_Ashen_HumanoidCombat IsReadyToRun()"), ST->IsReadyToRun());
+		TestTrue(TEXT("ST_Ashen_HumanoidCombat uses UStateTreeAIComponentSchema"), ST->GetSchema() && ST->GetSchema()->IsA<UStateTreeAIComponentSchema>());
+		TestEqual(TEXT("ST_Ashen_HumanoidCombat has Root + 5 states"), ST->GetStates().Num(), 6);
+	}
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -387,12 +584,13 @@ bool FAshenDeathRagdollAndRespawnTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAshenGauntletThreeWaveProgressionTest,
-	"AshenCombat.Gauntlet.ThreeWaveProgressionAndVictory",
+	FAshenAIStateTreeDirector1v3PartyTest,
+	"AshenCombat.AI.StateTreeDirector1v3Party",
 	AshenCombatTestHelpers::TestFlags)
 
-bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
+bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 {
+	using namespace AshenAITestHelpers;
 	FTestWorldWrapper WorldWrapper;
 	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
 	UWorld* World = WorldWrapper.GetTestWorld();
@@ -401,89 +599,237 @@ bool FAshenGauntletThreeWaveProgressionTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// Two co-op players and NO PlayerControllers: any "Player 0" lookup finds nobody, so targeting must scan all players.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, -300.f, 100.f), FRotator(0.f, 90.f, 0.f), Params);
-	AAshenGameMode* GM = World->SpawnActor<AAshenGameMode>(AAshenGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
-	TestNotNull(TEXT("Knight spawned"), Knight);
-	TestNotNull(TEXT("GameMode spawned"), GM);
+	AAshenCharacter* PlayerA = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenCharacter* PlayerB = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 1300.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Front = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(170.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenEnemyCharacter* Skirm = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 175.f, 100.f), FRotator(0.f, -90.f, 0.f), Params);
+	AAshenEnemyCharacter* Mage = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(820.f, -150.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
 	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
-	if (!Knight || !GM)
-	{
-		WorldWrapper.DestroyTestWorld(true);
-		return false;
-	}
-
-	if (UAshenDuelWaveDataAsset* WaveData = GM->GetDuelWaveData())
-	{
-		WaveData->WaveTransitionDelaySeconds = 0.25f;
-	}
-
-	AAshenEnemyCharacter* Duelist = GM->GetActiveDuelist();
-	TestNotNull(TEXT("GameMode spawned or found ActiveDuelist"), Duelist);
-	if (!Duelist)
+	UAshenEnemyArchetype* FrontDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::FrontlinerPath);
+	UAshenEnemyArchetype* SkirmDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::SkirmisherPath);
+	UAshenEnemyArchetype* MageDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::FireballMagePath);
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	TestNotNull(TEXT("UAshenCombatDirectorSubsystem exists in Game world"), Director);
+	if (!PlayerA || !PlayerB || !Front || !Skirm || !Mage || !FrontDA || !SkirmDA || !MageDA || !Director)
 	{
 		WorldWrapper.EndPlayInTestWorld();
 		WorldWrapper.DestroyTestWorld(true);
 		return false;
 	}
+	TestNull(TEXT("No PlayerController exists (a Player-0 lookup would find nobody)"), UGameplayStatics::GetPlayerPawn(World, 0));
 
-	// Wave 1 check
-	TestEqual(TEXT("Starts on Wave 1"), GM->GetCurrentWaveNumber(), 1);
-	TestEqual(TEXT("WaveActive state"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
-	TestTrue(TEXT("Wave 1 MaxHealth == 185"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 185.f, 0.1f));
-	TestTrue(TEXT("Wave 1 MeshScale == 0.95"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 0.95f, 0.01f));
+	Front->ApplyArchetype(FrontDA);
+	Skirm->ApplyArchetype(SkirmDA);
+	Mage->ApplyArchetype(MageDA);
 
-	auto DefeatDuelist = [&]()
+	AAshenCharacter* Players[] = { PlayerA, PlayerB };
+	for (AAshenCharacter* P : Players)
 	{
+		P->GetCharacterMovement()->GravityScale = 0.f;
+		P->GetAttributeSet()->SetMaxHealth(100000.f);
+		P->GetAttributeSet()->SetHealth(100000.f);
+	}
+	AAshenEnemyCharacter* Enemies[] = { Front, Skirm, Mage };
+	AAshenAIController* AIs[3] = { nullptr, nullptr, nullptr };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Enemies[i]->GetCharacterMovement()->GravityScale = 0.f;
+		Enemies[i]->GetAttributeSet()->SetMaxHealth(5000.f);
+		Enemies[i]->GetAttributeSet()->SetHealth(5000.f);
+		AIs[i] = Cast<AAshenAIController>(Enemies[i]->GetController());
+		TestNotNull(FString::Printf(TEXT("%s possessed by AAshenAIController"), *Enemies[i]->GetName()), AIs[i]);
+		if (AIs[i])
+		{
+			AIs[i]->SetAISeed(4101 + i);
+		}
+	}
+	if (!AIs[0] || !AIs[1] || !AIs[2])
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	AAshenAIController* FrontAI = AIs[0];
+	AAshenAIController* SkirmAI = AIs[1];
+	AAshenAIController* MageAI = AIs[2];
+	const FAshenDirectorTuning Tuning = Director->GetTuning();
+
+	// 1. Architecture: StateTree brain (no legacy tick switch), Detour Crowd path following, Sight + Damage perception.
+	for (AAshenAIController* AI : AIs)
+	{
+		TestTrue(TEXT("UStateTreeAIComponent is running"), AI->IsBrainRunning());
+		TestTrue(TEXT("Brain runs /Game/Data/AI/ST_Ashen_HumanoidCombat"), AI->GetLoadedStateTree() && AI->GetLoadedStateTree()->GetName() == TEXT("ST_Ashen_HumanoidCombat"));
+		TestTrue(TEXT("BrainComponent is the StateTree AI component"), AI->GetBrainComponent() == AI->GetStateTreeAIComponent());
+		TestTrue(TEXT("PathFollowingComponent is UCrowdFollowingComponent (Detour Crowd)"), AI->IsUsingCrowdFollowing());
+		UAIPerceptionComponent* Perception = AI->GetPerceptionComponent();
+		TestNotNull(TEXT("UAIPerceptionComponent present"), Perception);
+		if (Perception)
+		{
+			TestNotNull(TEXT("Sight sense configured"), Perception->GetSenseConfig(UAISense::GetSenseID<UAISense_Sight>()));
+			TestNotNull(TEXT("Damage sense configured"), Perception->GetSenseConfig(UAISense::GetSenseID<UAISense_Damage>()));
+		}
+	}
+
+	// Invariants sampled every tick: K/H/S caps per player, and no Director lease without a local holder (no leaked tokens).
+	bool bCapsOK = true;
+	bool bLeakFree = true;
+	TSet<EAshenSlotKind> SlotsSeen[3];
+	auto SampleInvariants = [&]()
+	{
+		for (AAshenCharacter* P : Players)
+		{
+			bCapsOK &= Director->GetActiveTokenCountForTarget(P) <= Tuning.MaxConcurrentAttackers_K
+				&& Director->GetActiveTokenCountForTargetByKind(P, EAshenTokenKind::Heavy) <= Tuning.MaxConcurrentHeavy_H
+				&& Director->GetActiveTokenCountForTargetByKind(P, EAshenTokenKind::Special) <= Tuning.MaxConcurrentSpecial_S;
+		}
+		int32 LocalHolders = 0;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const FAshenAICombatContext& Ctx = AIs[i]->GetCombatContext();
+			LocalHolders += (Ctx.HeldTokenHandle != 0) ? 1 : 0;
+			if (Ctx.SlotIndex != INDEX_NONE)
+			{
+				SlotsSeen[i].Add(Ctx.SlotKind);
+			}
+		}
+		bLeakFree &= Director->GetTotalActiveTokenCount() <= LocalHolders;
+	};
+
+	bool bSawOffScreenExtraWindup = false;
+	const FDelegateHandle SkirmPhaseHandle = Skirm->GetCombatComponent()->OnCombatPhaseChanged.AddLambda(
+		[&](EAshenCombatPhase Phase, EAshenAttackVector)
+		{
+			if (Phase == EAshenCombatPhase::Windup && Tuning.OffScreenExtraWindupSec > 0.f
+				&& FMath::IsNearlyEqual(Skirm->GetCombatComponent()->GetLastAppliedExtraWindupSeconds(), Tuning.OffScreenExtraWindupSec, 0.001f))
+			{
+				bSawOffScreenExtraWindup = true;
+			}
+		});
+
+	// 2. 8 s live fight; Player A swings every 1.5 s so enemies must perceive (and react to) real windups.
+	float SwingTimer = 0.6f;
+	for (int32 i = 0; i < 400; ++i)
+	{
+		SwingTimer -= 0.02f;
+		if (SwingTimer <= 0.f)
+		{
+			PlayerA->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
+			SwingTimer = 1.5f;
+		}
+		WorldWrapper.TickTestWorld(0.02f);
+		SampleInvariants();
+	}
+	Skirm->GetCombatComponent()->OnCombatPhaseChanged.Remove(SkirmPhaseHandle);
+
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const AAshenCharacter* Target = AIs[i]->GetCombatContext().Target.Get();
+		TestTrue(FString::Printf(TEXT("%s targets a live player"), *Enemies[i]->GetName()), Target == PlayerA || Target == PlayerB);
+		TestTrue(FString::Printf(TEXT("%s registered with the Director"), *Enemies[i]->GetName()), Director->IsAgentRegistered(Enemies[i]));
+		TestTrue(FString::Printf(TEXT("%s shares the encounter squad"), *Enemies[i]->GetName()), !AIs[i]->GetSquadId().IsNone() && AIs[i]->GetSquadId() == FrontAI->GetSquadId());
+		const FAshenAIBrainTelemetry& T = AIs[i]->GetBrainTelemetry();
+		if (T.MinObservedReactionDelaySec < TNumericLimits<float>::Max())
+		{
+			const float Floor = FMath::Max(0.15f, Enemies[i]->GetArchetype()->ReactionDelayMinSec) - 0.001f;
+			TestTrue(FString::Printf(TEXT("%s reaction delay %.3f s >= floor %.3f s"), *Enemies[i]->GetName(), T.MinObservedReactionDelaySec, Floor),
+				T.MinObservedReactionDelaySec >= Floor);
+		}
+	}
+	TestTrue(TEXT("Frontliner perceived at least one player windup (after its reaction delay)"),
+		FrontAI->GetBrainTelemetry().MinObservedReactionDelaySec < TNumericLimits<float>::Max());
+	TestTrue(TEXT("Frontliner held a Front slot"), SlotsSeen[0].Contains(EAshenSlotKind::Front));
+	TestTrue(TEXT("Skirmisher held a Flank slot"), SlotsSeen[1].Contains(EAshenSlotKind::Flank));
+	TestTrue(TEXT("Fireball Mage held a Ranged slot"), SlotsSeen[2].Contains(EAshenSlotKind::Ranged));
+	TestTrue(FString::Printf(TEXT("Frontliner started melee attacks (%d)"), FrontAI->GetBrainTelemetry().MeleeAttacksStarted), FrontAI->GetBrainTelemetry().MeleeAttacksStarted >= 1);
+	TestTrue(FString::Printf(TEXT("Skirmisher started melee attacks (%d)"), SkirmAI->GetBrainTelemetry().MeleeAttacksStarted), SkirmAI->GetBrainTelemetry().MeleeAttacksStarted >= 1);
+	TestTrue(FString::Printf(TEXT("Fireball Mage started Ember casts (%d)"), MageAI->GetBrainTelemetry().RangedCastsStarted), MageAI->GetBrainTelemetry().RangedCastsStarted >= 1);
+	TestTrue(FString::Printf(TEXT("Flanking Skirmisher started off-screen attacks with a tell (%d)"), SkirmAI->GetBrainTelemetry().OffScreenAttacksStarted),
+		SkirmAI->GetBrainTelemetry().OffScreenAttacksStarted >= 1);
+	TestTrue(FString::Printf(TEXT("Off-screen attack applied Director OffScreenExtraWindupSec (%.2f s)"), Tuning.OffScreenExtraWindupSec),
+		FMath::IsNearlyEqual(SkirmAI->GetBrainTelemetry().LastOffScreenExtraWindupSec, Tuning.OffScreenExtraWindupSec, 0.001f) && bSawOffScreenExtraWindup);
+
+	// 3. Stagger mid-windup releases the held token on the same tick (StaggeredWait owns the agent).
+	bool bCaughtHolding = false;
+	for (int32 i = 0; i < 300 && !bCaughtHolding; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		SampleInvariants();
+		bCaughtHolding = FrontAI->GetCombatContext().HeldTokenHandle != 0 && Front->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup;
+	}
+	TestTrue(TEXT("Caught the Frontliner holding a token mid-windup"), bCaughtHolding);
+	if (bCaughtHolding)
+	{
+		const int32 InterruptsBefore = FrontAI->GetBrainTelemetry().TokensReleasedOnInterrupt;
+		Front->GetCombatComponent()->TriggerStagger(0.8f, false, TEXT("TEST STAGGER"));
+		WorldWrapper.TickTestWorld(0.02f);
+		SampleInvariants();
+		TestTrue(TEXT("Staggered Frontliner released its token"), FrontAI->GetCombatContext().HeldTokenHandle == 0);
+		TestTrue(TEXT("Release was recorded as an interrupt"), FrontAI->GetBrainTelemetry().TokensReleasedOnInterrupt > InterruptsBefore);
+		TestTrue(TEXT("StaggeredWait owns the staggered Frontliner"), FrontAI->GetCombatContext().ActiveTask == EAshenAIBrainTask::StaggeredWait);
+	}
+
+	// 4. RushedBackliner: Player B rushes the mage -> mage retreats + publishes; Frontliner peels onto B (any-player targeting).
+	PlayerB->SetActorLocation(Mage->GetActorLocation() + FVector(-220.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	bool bSawRushEvent = false;
+	bool bSawPeelOnB = false;
+	bool bSawTwoTargets = false;
+	for (int32 i = 0; i < 125; ++i)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		SampleInvariants();
+		AActor* Subject = nullptr;
+		AActor* EventTarget = nullptr;
+		if (Director->GetActiveSquadEvent(FrontAI->GetSquadId(), EAshenSquadEventKind::RushedBackliner, Subject, EventTarget))
+		{
+			bSawRushEvent |= (Subject == Mage && EventTarget == PlayerB);
+		}
+		const FAshenAICombatContext& FrontCtx = FrontAI->GetCombatContext();
+		bSawPeelOnB |= FrontCtx.bPeeling && FrontCtx.Target.Get() == PlayerB;
+		bSawTwoTargets |= FrontCtx.Target.Get() == PlayerB && SkirmAI->GetCombatContext().Target.Get() == PlayerA;
+	}
+	TestTrue(TEXT("Mage published RushedBackliner"), MageAI->GetBrainTelemetry().RushedBacklinerEventsPublished >= 1 && bSawRushEvent);
+	TestTrue(TEXT("Frontliner peeled onto the rushing player (B)"), FrontAI->GetBrainTelemetry().PeelResponses >= 1 && bSawPeelOnB);
+	TestTrue(TEXT("Party split across both players (Frontliner on B, Skirmisher on A)"), bSawTwoTargets);
+	TestTrue(TEXT("Player B owns a Director ring with occupants"), Director->GetSlotOccupantCount(PlayerB) >= 1);
+
+	// 5. Death releases every token and slot.
+	for (AAshenEnemyCharacter* E : Enemies)
+	{
+		E->GetCombatComponent()->ResetCombatState();
+		E->GetAttributeSet()->SetHealth(1.f);
 		FAshenMeleeHitInfo KillHit;
-		KillHit.Attacker = Knight;
-		KillHit.AttackerCombat = Knight->GetCombatComponent();
+		KillHit.Attacker = PlayerA;
+		KillHit.AttackerCombat = PlayerA->GetCombatComponent();
 		KillHit.AttackVector = EAshenAttackVector::Overhead;
 		KillHit.BaseDamage = 999.f;
 		KillHit.bIsHeavy = true;
 		KillHit.SwingDirection = FVector::ForwardVector;
-		Duelist->GetCombatComponent()->ReceiveMeleeHit(KillHit);
-	};
-
-	// Defeat Wave 1 -> Transition -> Wave 2
-	DefeatDuelist();
-	WorldWrapper.TickTestWorld(0.05f);
-	TestEqual(TEXT("Enters WaveTransition after Wave 1 kill"), GM->GetGauntletState(), EAshenGauntletState::WaveTransition);
-	for (int32 i = 0; i < 8; ++i)
-	{
-		WorldWrapper.TickTestWorld(0.05f);
+		E->GetCombatComponent()->ReceiveMeleeHit(KillHit);
 	}
-	TestEqual(TEXT("Advances to Wave 2"), GM->GetCurrentWaveNumber(), 2);
-	TestEqual(TEXT("Wave 2 is WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
-	TestFalse(TEXT("Duelist respawned alive for Wave 2"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 2 MaxHealth == 260"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 260.f, 0.1f));
-	TestTrue(TEXT("Wave 2 MeshScale == 1.00"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 1.00f, 0.01f));
-
-	// Defeat Wave 2 -> Transition -> Wave 3
-	DefeatDuelist();
-	WorldWrapper.TickTestWorld(0.05f);
-	TestEqual(TEXT("Enters WaveTransition after Wave 2 kill"), GM->GetGauntletState(), EAshenGauntletState::WaveTransition);
-	for (int32 i = 0; i < 8; ++i)
+	for (int32 i = 0; i < 3; ++i)
 	{
-		WorldWrapper.TickTestWorld(0.05f);
+		WorldWrapper.TickTestWorld(0.02f);
+		SampleInvariants();
 	}
-	TestEqual(TEXT("Advances to Wave 3"), GM->GetCurrentWaveNumber(), 3);
-	TestEqual(TEXT("Wave 3 is WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
-	TestFalse(TEXT("Duelist respawned alive for Wave 3"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 3 MaxHealth == 350"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 350.f, 0.1f));
-	TestTrue(TEXT("Wave 3 MeshScale == 1.08"), FMath::IsNearlyEqual(Duelist->GetActorScale3D().X, 1.08f, 0.01f));
+	for (int32 i = 0; i < 3; ++i)
+	{
+		TestTrue(FString::Printf(TEXT("%s is defeated"), *Enemies[i]->GetName()), Enemies[i]->IsDefeated());
+		TestFalse(FString::Printf(TEXT("%s unregistered from the Director on death"), *Enemies[i]->GetName()), Director->IsAgentRegistered(Enemies[i]));
+		TestTrue(FString::Printf(TEXT("%s holds no token after death"), *Enemies[i]->GetName()), AIs[i]->GetCombatContext().HeldTokenHandle == 0);
+	}
+	TestEqual(TEXT("Zero Director tokens remain after the party dies"), Director->GetTotalActiveTokenCount(), 0);
 
-	// Defeat Wave 3 -> GauntletVictory -> RestartGauntlet resets to Wave 1
-	DefeatDuelist();
-	WorldWrapper.TickTestWorld(0.05f);
-	TestEqual(TEXT("Enters GauntletVictory after Wave 3 kill"), GM->GetGauntletState(), EAshenGauntletState::GauntletVictory);
-
-	GM->RestartGauntlet();
-	TestEqual(TEXT("RestartGauntlet resets to Wave 1"), GM->GetCurrentWaveNumber(), 1);
-	TestEqual(TEXT("RestartGauntlet sets WaveActive"), GM->GetGauntletState(), EAshenGauntletState::WaveActive);
-	TestFalse(TEXT("Duelist alive after RestartGauntlet"), Duelist->IsDefeated());
-	TestTrue(TEXT("Wave 1 MaxHealth restored after RestartGauntlet"), FMath::IsNearlyEqual(Duelist->GetAttributeSet()->GetMaxHealth(), 185.f, 0.1f));
+	const FAshenDirectorStats& Stats = Director->GetStats();
+	for (const TPair<TObjectKey<AActor>, int32>& Pair : Stats.PeakConcurrentByTarget)
+	{
+		TestTrue(FString::Printf(TEXT("Peak concurrent tokens %d <= K=%d"), Pair.Value, Tuning.MaxConcurrentAttackers_K), Pair.Value <= Tuning.MaxConcurrentAttackers_K);
+	}
+	TestTrue(TEXT("K/H/S caps never exceeded on any tick"), bCapsOK);
+	TestTrue(TEXT("No Director lease ever existed without a local holder (zero leaked tokens)"), bLeakFree);
+	TestTrue(TEXT("Director granted tokens during the fight"), Stats.TotalGrants > 0);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -531,16 +877,24 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 	Knight->GetCharacterMovement()->GravityScale = 0.f;
 	Enemy->GetCharacterMovement()->GravityScale = 0.f;
 
-	// 1. Deterministic Reactive Block against Player Windup
+	// 1. Deterministic Reactive Block against Player Windup (Defense 1 + BlockWeight 1 => ReactiveBlockChance 1;
+	//    attacks out of reach so the enemy only guards).
 	{
-		FAshenDuelWaveConfig BlockTestCfg;
-		BlockTestCfg.ReactiveBlockChance = 1.0f;
-		BlockTestCfg.IdealDuelRangeCm = 180.f;
-		BlockTestCfg.MaxAttackRangeCm = 220.f;
-		BlockTestCfg.AttackCooldownMin = 2.5f;
-		BlockTestCfg.AttackCooldownMax = 2.5f;
-		Enemy->ApplyWaveConfig(BlockTestCfg, 2);
+		UAshenEnemyArchetype* BlockArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_ReactiveBlock"));
+		if (!BlockArch)
+		{
+			WorldWrapper.EndPlayInTestWorld();
+			WorldWrapper.DestroyTestWorld(true);
+			return false;
+		}
+		BlockArch->Defense = 1.f;
+		BlockArch->BlockWeight = 1.f;
+		BlockArch->Aggression = 0.f;
+		BlockArch->GapCloserWeight = 0.f;
+		BlockArch->Attacks = { AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashRight, 400.f, 500.f) };
+		Enemy->ApplyArchetype(BlockArch);
 		Enemy->RespawnForNewDuel();
+		TestTrue(TEXT("Reactive-block archetype evaluates to ReactiveBlockChance 1"), BlockArch->EvaluateTemperament().ReactiveBlockChance >= 1.f);
 
 		// Tick briefly so AI moves from Idle -> CircleAndSpace
 		for (int32 i = 0; i < 20; ++i)
@@ -566,7 +920,10 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		TestTrue(TEXT("AI reacts to player windup with a Block"), BlockDelaySeconds > 0.f);
 		TestTrue(FString::Printf(TEXT("Reactive block delay %.2f s is human-like (0.18-0.40 s)"), BlockDelaySeconds),
 			BlockDelaySeconds >= 0.18f && BlockDelaySeconds <= 0.40f);
-		TestEqual(TEXT("AI state transitions to GuardBlock"), AI->GetDuelState(), EAshenDuelAIState::GuardBlock);
+		TestTrue(TEXT("StateTree ReactiveGuard task owns the block"), AI->GetCombatContext().ActiveTask == EAshenAIBrainTask::ReactiveGuard);
+		TestTrue(TEXT("Brain telemetry counted a reactive block"), AI->GetBrainTelemetry().ReactiveBlocks >= 1);
+		TestTrue(FString::Printf(TEXT("Perceived reaction delay %.3f s >= 0.15 s floor"), AI->GetBrainTelemetry().MinObservedReactionDelaySec),
+			AI->GetBrainTelemetry().MinObservedReactionDelaySec >= 0.15f);
 	}
 
 	// 2. Multi-hit Combo Chaining
@@ -575,19 +932,29 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 		Knight->GetAttributeSet()->SetMaxHealth(500.f);
 		Knight->GetAttributeSet()->SetHealth(500.f);
-		FAshenDuelWaveConfig ComboTestCfg;
-		ComboTestCfg.ReactiveBlockChance = 0.0f;
-		ComboTestCfg.PostAttackBlockChance = 0.0f;
-		ComboTestCfg.FeintChance = 0.0f;
-		ComboTestCfg.MaxComboLength = 3;
-		ComboTestCfg.ComboChainChance = 1.0f;
-		ComboTestCfg.AttackCooldownMin = 0.05f;
-		ComboTestCfg.AttackCooldownMax = 0.05f;
-		ComboTestCfg.AttackSpeedScale = 1.6f;
-		ComboTestCfg.IdealDuelRangeCm = 180.f;
-		ComboTestCfg.MaxAttackRangeCm = 240.f;
-		Enemy->ApplyWaveConfig(ComboTestCfg, 3);
+		// Aggression 1 + ComboWeight 1 => ComboContinueChance 1; no guard, no feint, no gap-closer.
+		UAshenEnemyArchetype* ComboArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_Combo"));
+		if (!ComboArch)
+		{
+			WorldWrapper.EndPlayInTestWorld();
+			WorldWrapper.DestroyTestWorld(true);
+			return false;
+		}
+		ComboArch->Aggression = 1.f;
+		ComboArch->ComboWeight = 1.f;
+		ComboArch->MaxComboLength = 3;
+		ComboArch->FeintWeight = 0.f;
+		ComboArch->BlockWeight = 0.f;
+		ComboArch->GapCloserWeight = 0.f;
+		ComboArch->AttackSpeedScale = 1.6f;
+		ComboArch->Attacks = {
+			AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashRight, 0.f, 240.f),
+			AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashLeft, 0.f, 240.f),
+			AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_Thrust, 0.f, 240.f)
+		};
+		Enemy->ApplyArchetype(ComboArch);
 		Enemy->RespawnForNewDuel();
+		TestTrue(TEXT("Combo archetype evaluates to ComboContinueChance 1"), ComboArch->EvaluateTemperament().ComboContinueChance >= 1.f);
 
 		int32 WindupCount = 0;
 		bool bSawQueuedCombo = false;
@@ -624,19 +991,29 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		Knight->GetCombatComponent()->ResetCombatState();
 		Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 		Knight->GetAttributeSet()->SetHealth(500.f);
-		FAshenDuelWaveConfig FeintTestCfg;
-		FeintTestCfg.ReactiveBlockChance = 0.0f;
-		FeintTestCfg.PostAttackBlockChance = 0.0f;
-		FeintTestCfg.FeintChance = 1.0f;
-		FeintTestCfg.FeintWindupFraction = 0.35f;
-		FeintTestCfg.MaxComboLength = 1;
-		FeintTestCfg.AttackCooldownMin = 0.05f;
-		FeintTestCfg.AttackCooldownMax = 0.05f;
-		FeintTestCfg.AttackSpeedScale = 1.2f;
-		FeintTestCfg.IdealDuelRangeCm = 180.f;
-		FeintTestCfg.MaxAttackRangeCm = 240.f;
-		Enemy->ApplyWaveConfig(FeintTestCfg, 3);
+		// Aggression 1 + FeintWeight 1 => FeintChance 1 on the first swing; no combos, no guard.
+		UAshenEnemyArchetype* FeintArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_Feint"));
+		if (!FeintArch)
+		{
+			WorldWrapper.EndPlayInTestWorld();
+			WorldWrapper.DestroyTestWorld(true);
+			return false;
+		}
+		FeintArch->Aggression = 1.f;
+		FeintArch->FeintWeight = 1.f;
+		FeintArch->FeintWindupFraction = 0.35f;
+		FeintArch->ComboWeight = 0.f;
+		FeintArch->MaxComboLength = 1;
+		FeintArch->BlockWeight = 0.f;
+		FeintArch->GapCloserWeight = 0.f;
+		FeintArch->AttackSpeedScale = 1.2f;
+		FeintArch->Attacks = {
+			AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashRight, 0.f, 240.f),
+			AshenAITestHelpers::MakeMeleeAttack(AshenGameplayTags::Combat_Attack_SlashLeft, 0.f, 240.f)
+		};
+		Enemy->ApplyArchetype(FeintArch);
 		Enemy->RespawnForNewDuel();
+		TestTrue(TEXT("Feint archetype evaluates to FeintChance 1"), FeintArch->EvaluateTemperament().FeintChance >= 1.f);
 
 		bool bSawFeintCancel = false;
 		bool bSawFollowupActiveAfterFeint = false;
@@ -1581,9 +1958,10 @@ bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameter
 	}
 
 	Enemy->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman, 0, false);
-	// Pause AI controller during step 1 so random AI feint/strafe RNG cannot flake the deterministic blade-sweep test
+	// Pause the StateTree brain during step 1 so AI feint/strafe RNG cannot flake the deterministic blade-sweep test
 	AAshenAIController* SweepAI = Cast<AAshenAIController>(Enemy->GetController());
-	if (SweepAI) { SweepAI->SetActorTickEnabled(false); }
+	TestTrue(TEXT("Swordsman brain (StateTree) is running before pause"), SweepAI && SweepAI->IsBrainRunning());
+	if (SweepAI && SweepAI->GetBrainComponent()) { SweepAI->GetBrainComponent()->PauseLogic(TEXT("Deterministic blade sweep")); }
 	const float StartHP = Knight->GetAttributeSet()->GetHealth();
 	Enemy->GetCombatComponent()->CombatTargetActor = Knight;
 	Enemy->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::SlashRight);
@@ -1601,18 +1979,24 @@ bool FAshenEnemyLiveSweepAndElevationGuardTest::RunTest(const FString& Parameter
 	TestTrue(*DiagMsg, EndHP < StartHP - 10.f);
 
 	// 2. 3D Elevation Guard: enemy 200 cm below player (e.g. Sunken Atrium cistern vs. Upper Gallery) must NOT swing at the ceiling!
-	if (SweepAI) { SweepAI->SetActorTickEnabled(true); }
+	if (SweepAI && SweepAI->GetBrainComponent()) { SweepAI->GetBrainComponent()->ResumeLogic(TEXT("Elevation guard")); }
+	Knight->GetCharacterMovement()->GravityScale = 0.f;
 	Knight->SetActorLocation(FVector(0.f, 0.f, 300.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Enemy->RespawnForNewDuel();
+	Enemy->GetCharacterMovement()->GravityScale = 0.f;
 	Enemy->SetActorLocation(FVector(40.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 	if (AAshenAIController* AI = Cast<AAshenAIController>(Enemy->GetController()))
 	{
 		AI->AlertAggro(false);
+		bool bSwungAtCeiling = false;
 		for (int32 i = 0; i < 35; ++i)
 		{
 			WorldWrapper.TickTestWorld(0.02f);
+			bSwungAtCeiling |= Enemy->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup
+				|| AI->GetCombatContext().ActiveTask == EAshenAIBrainTask::MeleeAttack;
 		}
-		TestNotEqual(TEXT("Enemy 200 cm below player does NOT swing blindly at the floor above"), AI->GetDuelState(), EAshenDuelAIState::Attacking);
+		TestTrue(TEXT("Brain resumed and selected the elevated player as target"), AI->IsBrainRunning() && AI->GetCombatContext().Target.Get() == Knight);
+		TestFalse(TEXT("Enemy 200 cm below player does NOT swing blindly at the floor above"), bSwungAtCeiling);
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
@@ -2517,7 +2901,7 @@ bool FAshenHonestTimingAndPoiseTest::RunTest(const FString& Parameters)
 
 	// 1. Telegraph lead: parry tell starts TellLeadSeconds before Active, regardless of attack speed / Dexterity.
 	{
-		const float ExpectedLead = Rival->GetWaveConfig().TellLeadSeconds;
+		const float ExpectedLead = Rival->GetArchetype() ? Rival->GetArchetype()->TellLeadSec : 0.f;
 		TestTrue(TEXT("Rival has a configured tell lead"), ExpectedLead > 0.f);
 		RivalCombat->ResetCombatState();
 		RivalCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
@@ -2556,7 +2940,7 @@ bool FAshenHonestTimingAndPoiseTest::RunTest(const FString& Parameters)
 
 	// 2. Flinch budget: a rival can't be flinch-locked by light spam.
 	{
-		const int32 Budget = Rival->GetWaveConfig().FlinchBudget;
+		const int32 Budget = Rival->GetArchetype() ? Rival->GetArchetype()->PoisePolicy.MaxConsecutiveFlinches : 0;
 		SpamLightHits(Rival, RivalCombat, 10);
 		const FAshenCombatTelemetry& T = RivalCombat->GetTelemetry();
 		TestTrue(FString::Printf(TEXT("Rival max consecutive flinches %d <= budget %d"), T.MaxConsecutiveFlinches, Budget),
@@ -2763,9 +3147,13 @@ bool FAshenFab1PAnimsSwayCutAndDummyTest::RunTest(const FString& Parameters)
 	SparDummy->SparSwingIntervalSeconds = 0.6f;
 
 	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
-	if (TestGM)
 	{
-		TestNull(TEXT("TestRoomGameMode spawns 0 Gauntlet duelists on BeginPlay"), TestGM->GetActiveDuelist());
+		int32 NonDummyEnemies = 0;
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			NonDummyEnemies += It->IsTrainingDummy() ? 0 : 1;
+		}
+		TestEqual(TEXT("TestRoomGameMode spawns 0 non-dummy enemies on BeginPlay"), NonDummyEnemies, 0);
 	}
 
 	TestTrue(TEXT("StrikeDummy reports IsTrainingDummy=true"), StrikeDummy->IsTrainingDummy());
@@ -3135,7 +3523,7 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		EAshenAttackVector::Overhead,
 		EAshenAttackVector::Thrust
 	};
-	const float WaveSpeedScale = Enemy->HasWaveConfig() ? FMath::Clamp(Enemy->GetWaveConfig().AttackSpeedScale, 0.5f, 2.0f) : 1.0f;
+	const float WaveSpeedScale = Enemy->GetArchetype() ? FMath::Clamp(Enemy->GetArchetype()->AttackSpeedScale, 0.5f, 2.0f) : 1.0f;
 	for (EAshenAttackVector Vec : Vectors)
 	{
 		UAnimMontage* M = Enemy->GetAttackMontageForVector(Vec);
