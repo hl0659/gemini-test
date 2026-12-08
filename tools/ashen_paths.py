@@ -43,3 +43,8 @@ def unreal_insights_exe() -> Path:
 def local_ai_repos() -> Path:
     """Folder holding cloned local-AI tool repos (kimodo, chord, gem-x, riganything, tangoflux...)."""
     return _env_path("ASHEN_LOCAL_AI_REPOS", "the folder holding the cloned local-AI tool repos")
+
+
+def fab_vault_root() -> Path:
+    """External UE 5.9 Fab staging project root (AshenFabVault, outside git)."""
+    return _env_path("ASHEN_FAB_VAULT", "your external AshenFabVault UE 5.9 project folder")

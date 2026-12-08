@@ -1,19 +1,23 @@
-"""Export camera-space FAshen1PSwingPath keys from any authored 1P AnimSequence.
+"""Export camera-space FAshen1PSwingPath keys from authored/retargeted 1P AnimSequences.
 
 Runs inside UnrealEditor-Cmd.exe via -Run=PythonScript so the T2 server-safe
 hit-sweep (CombatComponent::ComputeActiveSweepSegmentWorld) tracks the exact
 weapon_r_socket trajectory of the rendered Split-Rig FirstPersonArmsMesh.
 
-Usage (from repo root, via UnrealEditor-Cmd.exe):
-  UnrealEditor-Cmd.exe AshenSpire.uproject -Run=PythonScript -NullRHI -NoSound -Unattended -NoSplash ^
-    -Script="tools/ue5_export_1p_swing_path.py"
+Mirrors AshenCharacterInternal::ComputePhaseLockedComboAnimTime bit-for-bit,
+including Heavy Windup apex hold -> Active [HoldSec, ActiveEnd] remapping so
+both Light and Heavy nodes stay locked to the visible 1P blade with zero pop.
 
-Optional env vars (avoids Unreal CLI flag stripping):
-  ASHEN_SWING_ANIM       UE package path (default: /Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1)
-  ASHEN_SWING_MESH       UE skeletal mesh path (default: /Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body)
-  ASHEN_SWING_DURATIONS  Comma-separated Windup,Active,Recovery seconds (default: 0.21,0.16,0.24)
-  ASHEN_SWING_ARMS_OFF   Comma-separated X,Y,Z cm offset from camera (default: -17.0,0.0,-178.0)
-  ASHEN_SWING_OUT_JSON   Optional relative/absolute output JSON path
+Usage (from repo root, via UnrealEditor-Cmd.exe):
+  Single node (default L1):
+    UnrealEditor-Cmd.exe AshenSpire.uproject -Run=PythonScript -NullRHI -NoSound -Unattended -NoSplash ^
+      -Script="tools/ue5_export_1p_swing_path.py"
+
+  Batch export all 8 Arming Sword combo nodes into JSON + C++ lines:
+    set ASHEN_SWING_BATCH=1
+    set ASHEN_SWING_OUT_JSON=Saved/QA/Exouch1P/arming_sword_swing_paths.json
+    UnrealEditor-Cmd.exe AshenSpire.uproject -Run=PythonScript -NullRHI -NoSound -Unattended -NoSplash ^
+      -Script="tools/ue5_export_1p_swing_path.py"
 """
 
 from __future__ import annotations
@@ -25,10 +29,10 @@ from pathlib import Path
 import unreal
 
 
-DEFAULT_ANIM = "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1"
+DEFAULT_ANIM = "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L1_SlashRL"
 DEFAULT_MESH = "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body"
-DEFAULT_DURATIONS = (0.21, 0.16, 0.24)
-DEFAULT_ARMS_OFFSET = (-17.0, 0.0, -178.0)
+DEFAULT_DURATIONS = (0.21, 0.14, 0.31)
+DEFAULT_ARMS_OFFSET = (-9.0, 0.0, -163.0)
 SOCKET_NAME = "weapon_r_socket"
 ELBOW_BONE = "lowerarm_r"
 
@@ -42,6 +46,18 @@ SAMPLE_SCHEDULE = [
     ("Active", 1.00),
     ("Recovery", 0.50),
     ("Recovery", 1.00),
+]
+
+# Canonical Arming Sword combo node definitions matching WeaponDataAsset.cpp
+ARMING_SWORD_NODES = [
+    ("L1",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L1_SlashRL",       (0.21, 0.14, 0.31), False, 0.30),
+    ("L2",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L2_SlashLR",       (0.20, 0.16, 0.24), False, 0.30),
+    ("L3",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L3_SweepRL",       (0.23, 0.18, 0.28), False, 0.30),
+    ("H1",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H1_HeavySweepRL",  (0.30, 0.20, 0.32), True,  0.30),
+    ("H2",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H2_HeavyStab",     (0.28, 0.18, 0.30), True,  0.28),
+    ("H3",         "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_H3_HeavySweepLR",  (0.32, 0.20, 0.34), True,  0.30),
+    ("Push",       "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_Push",             (0.17, 0.14, 0.30), False, 0.30),
+    ("PushAttack", "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_PushAttack_Stab",  (0.25, 0.18, 0.32), False, 0.30),
 ]
 
 
@@ -61,36 +77,118 @@ def _load_asset_required(pkg_path: str, label: str):
     return asset
 
 
-def _phase_fraction(phase: str, alpha: float, w: float, a: float, r: float) -> float:
-    total = w + a + r
-    if total <= 1e-6:
-        raise RuntimeError(f"Non-positive total duration ({w}, {a}, {r})")
+def _phase_anim_time(
+    phase: str,
+    alpha: float,
+    w: float,
+    a: float,
+    r: float,
+    play_len: float,
+    is_heavy: bool = False,
+    hold_sec: float = 0.30,
+) -> float:
+    """Exact mirror of AshenCharacterInternal::ComputePhaseLockedComboAnimTime."""
+    safe_len = max(0.01, float(play_len))
+    total = max(0.05, float(w) + float(a) + float(r))
+    clamped_a = max(0.0, min(1.0, float(alpha)))
+    raw_windup_end = (w / total) * safe_len
+    windup_end = min(raw_windup_end, max(0.0, min(safe_len, hold_sec))) if is_heavy else raw_windup_end
+    active_end = max(windup_end, ((w + a) / total) * safe_len)
+
     if phase == "Windup":
-        return (alpha * w) / total
+        raw_t = clamped_a * raw_windup_end
+        return min(raw_t, windup_end) if is_heavy else raw_t
     if phase == "Active":
-        return (w + alpha * a) / total
+        return windup_end + (active_end - windup_end) * clamped_a
     if phase == "Recovery":
-        return (w + a + alpha * r) / total
+        return active_end + (safe_len - active_end) * clamped_a
     raise RuntimeError(f"Unknown phase: {phase}")
 
 
-def main() -> None:
-    anim_path = os.environ.get("ASHEN_SWING_ANIM", DEFAULT_ANIM)
-    mesh_path = os.environ.get("ASHEN_SWING_MESH", DEFAULT_MESH)
-    windup_s, active_s, recovery_s = _parse_floats(
-        os.environ.get("ASHEN_SWING_DURATIONS"), 3, DEFAULT_DURATIONS
-    )
-    off_x, off_y, off_z = _parse_floats(
-        os.environ.get("ASHEN_SWING_ARMS_OFF"), 3, DEFAULT_ARMS_OFFSET
-    )
-    out_json = os.environ.get("ASHEN_SWING_OUT_JSON", "")
-
-    skel_mesh = _load_asset_required(mesh_path, "SkeletalMesh")
+def _export_node(
+    skel_comp,
+    skel_mesh,
+    node_id: str,
+    anim_path: str,
+    durations: tuple[float, float, float],
+    is_heavy: bool,
+    hold_sec: float,
+) -> dict:
     anim_seq = _load_asset_required(anim_path, "AnimSequence")
     play_len = float(anim_seq.get_play_length())
     if play_len <= 1e-4:
         raise RuntimeError(f"AnimSequence has invalid play length {play_len}: {anim_path}")
 
+    mesh_skel = skel_mesh.skeleton
+    anim_skel = anim_seq.get_skeleton()
+    if mesh_skel is None or anim_skel is None or mesh_skel != anim_skel:
+        raise RuntimeError(f"Skeleton mismatch between mesh ({mesh_skel}) and anim ({anim_skel}) for {node_id}")
+
+    w, a, r = durations
+    builder = unreal.AshenPillar2AssetBuilder
+    keys = []
+    for phase, alpha in SAMPLE_SCHEDULE:
+        t = _phase_anim_time(phase, alpha, w, a, r, play_len, is_heavy=is_heavy, hold_sec=hold_sec)
+        t = max(0.0, min(play_len, t))
+        builder.pose_skeletal_mesh_at_time(skel_comp, anim_seq, t)
+
+        sock_tf = skel_comp.get_socket_transform(SOCKET_NAME, unreal.RelativeTransformSpace.RTS_WORLD)
+        hand = sock_tf.translation
+        rot_quat = sock_tf.rotation
+        blade_up = rot_quat.get_axis_z()
+        blade_edge = rot_quat.get_axis_x()
+
+        elbow_tf = skel_comp.get_socket_transform(ELBOW_BONE, unreal.RelativeTransformSpace.RTS_WORLD)
+        elbow = elbow_tf.translation
+
+        keys.append(
+            {
+                "phase": phase,
+                "alpha": round(alpha, 3),
+                "time_s": round(t, 4),
+                "hand_cam": [round(float(hand.x), 2), round(float(hand.y), 2), round(float(hand.z), 2)],
+                "elbow_pole_cam": [round(float(elbow.x), 2), round(float(elbow.y), 2), round(float(elbow.z), 2)],
+                "blade_up_cam": [round(float(blade_up.x), 4), round(float(blade_up.y), 4), round(float(blade_up.z), 4)],
+                "blade_edge_cam": [round(float(blade_edge.x), 4), round(float(blade_edge.y), 4), round(float(blade_edge.z), 4)],
+            }
+        )
+
+    cpp_lines = []
+    for k in keys:
+        hc = k["hand_cam"]
+        ep = k["elbow_pole_cam"]
+        bu = k["blade_up_cam"]
+        be = k["blade_edge_cam"]
+        phase_tok = f'{k["phase"]},'
+        cpp_lines.append(
+            f'AddSwingKey(N, EAshenSwingPhase::{phase_tok:<9s} {k["alpha"]:4.2f}f, '
+            f'FVector({hc[0]:6.2f}f, {hc[1]:6.2f}f, {hc[2]:6.2f}f), '
+            f'FVector({ep[0]:6.2f}f, {ep[1]:6.2f}f, {ep[2]:6.2f}f), '
+            f'FVector({bu[0]:7.4f}f, {bu[1]:7.4f}f, {bu[2]:7.4f}f), '
+            f'FVector({be[0]:7.4f}f, {be[1]:7.4f}f, {be[2]:7.4f}f)); // t={k["time_s"]:.4f}s'
+        )
+
+    return {
+        "node_id": node_id,
+        "anim": anim_path,
+        "play_length_s": round(play_len, 4),
+        "durations_s": [w, a, r],
+        "is_heavy": is_heavy,
+        "heavy_apex_hold_s": hold_sec,
+        "keys": keys,
+        "cpp_lines": cpp_lines,
+    }
+
+
+def main() -> None:
+    mesh_path = os.environ.get("ASHEN_SWING_MESH", DEFAULT_MESH)
+    off_x, off_y, off_z = _parse_floats(
+        os.environ.get("ASHEN_SWING_ARMS_OFF"), 3, DEFAULT_ARMS_OFFSET
+    )
+    batch_mode = os.environ.get("ASHEN_SWING_BATCH", "0") == "1"
+    out_json = os.environ.get("ASHEN_SWING_OUT_JSON", "")
+
+    skel_mesh = _load_asset_required(mesh_path, "SkeletalMesh")
     editor_sub = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if editor_sub is None or editor_sub.get_editor_world() is None:
@@ -117,72 +215,43 @@ def main() -> None:
             raise RuntimeError(f"Mesh {mesh_path} is missing required socket '{SOCKET_NAME}'")
         if skel_comp.get_bone_index(ELBOW_BONE) < 0:
             raise RuntimeError(f"Mesh {mesh_path} is missing required bone '{ELBOW_BONE}'")
-        mesh_skel = skel_mesh.skeleton
-        anim_skel = anim_seq.get_skeleton()
-        if mesh_skel is None or anim_skel is None or mesh_skel != anim_skel:
-            raise RuntimeError(
-                f"Skeleton mismatch between mesh ({mesh_skel}) and anim ({anim_skel})"
-            )
 
-        builder = unreal.AshenPillar2AssetBuilder
-        keys = []
-        for phase, alpha in SAMPLE_SCHEDULE:
-            u = _phase_fraction(phase, alpha, windup_s, active_s, recovery_s)
-            t = max(0.0, min(play_len, u * play_len))
-            builder.pose_skeletal_mesh_at_time(skel_comp, anim_seq, t)
-
-            sock_tf = skel_comp.get_socket_transform(SOCKET_NAME, unreal.RelativeTransformSpace.RTS_WORLD)
-            hand = sock_tf.translation
-            rot_quat = sock_tf.rotation
-            blade_up = rot_quat.get_axis_z()
-            blade_edge = rot_quat.get_axis_x()
-
-            elbow_tf = skel_comp.get_socket_transform(ELBOW_BONE, unreal.RelativeTransformSpace.RTS_WORLD)
-            elbow = elbow_tf.translation
-
-            keys.append(
-                {
-                    "phase": phase,
-                    "alpha": round(alpha, 3),
-                    "time_s": round(t, 4),
-                    "hand_cam": [round(float(hand.x), 2), round(float(hand.y), 2), round(float(hand.z), 2)],
-                    "elbow_pole_cam": [round(float(elbow.x), 2), round(float(elbow.y), 2), round(float(elbow.z), 2)],
-                    "blade_up_cam": [round(float(blade_up.x), 4), round(float(blade_up.y), 4), round(float(blade_up.z), 4)],
-                    "blade_edge_cam": [round(float(blade_edge.x), 4), round(float(blade_edge.y), 4), round(float(blade_edge.z), 4)],
-                }
-            )
+        if batch_mode:
+            nodes_out = []
+            for node_id, anim_path, durs, is_heavy, hold_sec in ARMING_SWORD_NODES:
+                nodes_out.append(_export_node(skel_comp, skel_mesh, node_id, anim_path, durs, is_heavy, hold_sec))
+            payload = {
+                "mesh": mesh_path,
+                "arms_offset_cm": [off_x, off_y, off_z],
+                "nodes": nodes_out,
+            }
+            print("ASHEN_SWING_BATCH_BEGIN", flush=True)
+            for nd in nodes_out:
+                print(f"// === {nd['node_id']} ({nd['anim']}, len={nd['play_length_s']}s) ===", flush=True)
+                for line in nd["cpp_lines"]:
+                    print(line, flush=True)
+            print("ASHEN_SWING_BATCH_END", flush=True)
+        else:
+            anim_path = os.environ.get("ASHEN_SWING_ANIM", DEFAULT_ANIM)
+            durs = _parse_floats(os.environ.get("ASHEN_SWING_DURATIONS"), 3, DEFAULT_DURATIONS)
+            is_heavy = os.environ.get("ASHEN_SWING_HEAVY", "0") == "1"
+            hold_sec = float(os.environ.get("ASHEN_SWING_HOLD_SEC", "0.30"))
+            nd = _export_node(skel_comp, skel_mesh, "Single", anim_path, durs, is_heavy, hold_sec)
+            payload = {
+                "anim": anim_path,
+                "mesh": mesh_path,
+                "play_length_s": nd["play_length_s"],
+                "durations_s": nd["durations_s"],
+                "arms_offset_cm": [off_x, off_y, off_z],
+                "keys": nd["keys"],
+                "cpp_lines": nd["cpp_lines"],
+            }
+            print("ASHEN_SWING_EXPORT_BEGIN", flush=True)
+            for line in nd["cpp_lines"]:
+                print(line, flush=True)
+            print("ASHEN_SWING_EXPORT_END", flush=True)
     finally:
         actor_sub.destroy_actor(actor)
-
-    cpp_lines = []
-    for k in keys:
-        hc = k["hand_cam"]
-        ep = k["elbow_pole_cam"]
-        bu = k["blade_up_cam"]
-        be = k["blade_edge_cam"]
-        phase_tok = f'{k["phase"]},'
-        cpp_lines.append(
-            f'AddL1Key(EAshenSwingPhase::{phase_tok:<9s} {k["alpha"]:4.2f}f, '
-            f'FVector({hc[0]:6.2f}f, {hc[1]:6.2f}f, {hc[2]:6.2f}f), '
-            f'FVector({ep[0]:6.2f}f, {ep[1]:6.2f}f, {ep[2]:6.2f}f), '
-            f'FVector({bu[0]:7.4f}f, {bu[1]:7.4f}f, {bu[2]:7.4f}f), '
-            f'FVector({be[0]:7.4f}f, {be[1]:7.4f}f, {be[2]:7.4f}f)); // t={k["time_s"]:.4f}s'
-        )
-
-    payload = {
-        "anim": anim_path,
-        "mesh": mesh_path,
-        "play_length_s": round(play_len, 4),
-        "durations_s": [windup_s, active_s, recovery_s],
-        "arms_offset_cm": [off_x, off_y, off_z],
-        "keys": keys,
-        "cpp_lines": cpp_lines,
-    }
-
-    print("ASHEN_SWING_EXPORT_BEGIN", flush=True)
-    for line in cpp_lines:
-        print(line, flush=True)
-    print("ASHEN_SWING_EXPORT_END", flush=True)
 
     if out_json:
         out_path = Path(out_json)
