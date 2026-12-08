@@ -283,17 +283,19 @@ class GemXRunner:
             "--res-y", "384",
             "--arms1p-offset", arms1p_offset,
         ]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                raise CancelledTakeError("Cancelled during Blender render")
-            time.sleep(0.15)
-        out_txt = proc.stdout.read() if proc.stdout else ""
+        log_path = take_dir / "blender_retarget.log"
+        with open(log_path, "w", encoding="utf-8", errors="replace") as log_f:
+            proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, text=True)
+            while proc.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise CancelledTakeError("Cancelled during Blender render")
+                time.sleep(0.15)
+        out_txt = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         if proc.returncode != 0:
             raise RuntimeError(f"Blender retarget failed ({proc.returncode}):\n{out_txt[-1200:]}")
         _check_cancel()
@@ -819,14 +821,20 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                     "--render-preview", "--res-x", "576", "--res-y", "384",
                     "--arms1p-offset", offset_str,
                 ]
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                while proc.poll() is None:
-                    if cancel_ev.is_set():
-                        proc.terminate()
-                        shutil.rmtree(out_dir, ignore_errors=True)
-                        raise CancelledTakeError("Cancelled cut export")
-                    time.sleep(0.15)
-                out_txt = proc.stdout.read() if proc.stdout else ""
+                log_path = out_dir / "blender_cut.log"
+                with open(log_path, "w", encoding="utf-8", errors="replace") as log_f:
+                    proc = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT, text=True)
+                    while proc.poll() is None:
+                        if cancel_ev.is_set():
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=3)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                            shutil.rmtree(out_dir, ignore_errors=True)
+                            raise CancelledTakeError("Cancelled cut export")
+                        time.sleep(0.15)
+                out_txt = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
                 if proc.returncode != 0:
                     raise RuntimeError(out_txt[-800:])
                 shutil.copy2(npz_path, out_dir / npz_path.name)
