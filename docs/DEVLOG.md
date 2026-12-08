@@ -4,32 +4,37 @@
 
 ---
 
-## 2026-12-08 — Claude — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..079b8cd)
+## 2026-12-08 — Claude + Gemini (Review) — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..1cf138f)
 
-Status: Unverified (not compiled — `run_checks.ps1` needed approval this session; assets not built)
+Status: Checked (Claude built, Gemini cold-reviewed + built assets + verified; awaiting Hayden live PIE & Rule-5 sign-off)
 
 Changed:
-- `AshenEnemyArchetype.{h,cpp}`: sole enemy config (Aggression/Defense + weights, poise/timing, vitals, visuals, ranged band); pure `EvaluateTemperament`; `Validate()` bounds (reaction floor 0.15 s kept).
-- `AshenAIController.{h,cpp}`, new `AshenEnemyStateTree.{h,cpp}`: thin controller (StateTree AI comp, Sight+Damage perception, Crowd following) + C++ evaluator/4 conditions/5 tasks; `EAshenDuelAIState` + tick switch deleted.
-- `AshenEnemyCharacter`, `AshenGameMode`, `AshenHUD`, `AshenCharacter`, Test-room/Dungeon GameModes: `ApplyArchetype`; Gauntlet wave flow removed. `AshenCombatComponent`: one-shot off-screen extra windup.
-- New `AshenEditor/AshenEnemyAIBuilder` + `tools/ue5_build_enemy_ai_assets.py`; `DefaultGame.ini` `/Game/Data/AI` AlwaysCook.
-- `[RULE-5 REVIEW]` `079b8cd`: 2 Gauntlet tests → `AI.ArchetypeTemperamentAndDataAssets` + `AI.StateTreeDirector1v3Party`; 4 tests ported off wave config.
+- `AshenEnemyArchetype.{h,cpp}`, `Content/Data/AI/DA_Archetype_*.uasset` (6 archetypes): sole enemy config (`Aggression`/`Defense` + weights, poise/timing, vitals, visuals, ranged band); pure `EvaluateTemperament`; `Validate()` keeps `0.15 s` reaction floor.
+- `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `Content/Data/AI/ST_Ashen_HumanoidCombat.uasset`: thin controller (`UStateTreeAIComponent`, Sight+Damage perception, `UCrowdFollowingComponent`, any-player co-op targeting) + C++ evaluator/4 conditions/5 tasks; legacy `EAshenDuelAIState` `Tick()` switch deleted.
+- `AshenEnemyCharacter.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenCharacter.cpp`, Test-room/Dungeon GameModes, `AshenCombatComponent.{h,cpp}`: `ApplyArchetype`; deleted obsolete `L_CombatGauntlet.umap` & `AshenDuelWaveDataAsset.{h,cpp}`; one-shot off-screen `+0.15 s` extra windup on melee & Fireball cast.
+- `AshenEditor/AshenEnemyAIBuilder.{h,cpp}` (`PropertyBindingUtils`), `tools/ue5_build_enemy_ai_assets.py`, `Config/DefaultGame.ini` `/Game/Data/AI` AlwaysCook.
+- Gemini cold-review fixes (`fc9764f`): `InInstigator` C4458 fix, `FAshenST_EmptyInstanceData` for UE 5.9 StateTree compile, feint follow-up token-kind cap + off-screen tell, mid-cast `RangedCast` peel publication, off-screen `+0.15 s` windup on `TriggerRivalEmberCast`.
+- `[RULE-5 REVIEW]` (`079b8cd`, `1cf138f`): 2 Gauntlet tests → `AI.ArchetypeTemperamentAndDataAssets` + `AI.StateTreeDirector1v3Party`; 4 tests ported off wave config; `SpawnTestArenaFloor` for real `MOVE_Walking` friction in AI tests; pause AI in manual player/clash combat tests & `500 cm` clash setup spacing clear of `MotionWarping`.
 
 Checked (command → result):
-- `python tools/check_repo.py` → `[CHECK_REPO] FAIL - 11 problem(s)`, all `[game-path] /Game/Data/AI/...` (assets not built yet); no test-list mismatch reported.
+- `tools/ue5_build_enemy_ai_assets.py` → `AI_BUILD_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 6/6`, `ENEMY_AI_STATETREE_OK ST_Ashen_HumanoidCombat schema=StateTreeAIComponentSchema states=6 ready=1`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (29/29 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=73.6, Moved=159.7cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 685 game-path refs, 33 catalog refs, 87 python files, 35 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
 
 Not checked:
-- C++ build, builder run, logic/render tests, PIE — none run by Claude. `DashAttack` and enemy dodge not wired (no `EAshenAttackVector` / anim). Real NavMesh Crowd movement (tests are NavMesh-less).
+- Live interactive PIE combat feel of StateTree + Detour Crowd on a real NavMesh (unit tests run NavMesh-less direct steer), multi-client `NM_Client` co-op replication, and `AM_Enemy3P_DashAttack` / enemy dodge (not wired yet).
 
 Known problems / still broken:
-- Delete pending (no `git rm` access): `Source/AshenCombat/{Public/AshenDuelWaveDataAsset.h,Private/AshenDuelWaveDataAsset.cpp}`, `Content/Maps/L_CombatGauntlet.umap` (unreferenced; compiles standalone).
-- Bare-spawned enemies (no `ApplyArchetype`) keep the BeginPlay baseline vitals; the brain uses the role-default archetype.
+- Bare-spawned enemies (no `ApplyArchetype`) keep BeginPlay baseline vitals while the brain uses the role-default archetype.
+- `AshenSpire.uproject` emits a non-fatal UBT warning because `AshenEditor` links `PropertyBindingUtils` (left `.uproject` untouched pending plugin-rule sign-off).
 
 Needs from Hayden:
-- Rule-5 sign-off on `079b8cd`; decide whether `DashAttack` gets its own attack vector (A2 Branch 3?).
+- Live PIE sign-off on `a2/statetree-brain` (e.g. `L_DungeonGym` live Rival Climbers + `L_CombatTestRoom` regression check).
+- Rule-5 sign-off on `079b8cd` & `1cf138f`.
+- Design call: should `AM_Enemy3P_DashAttack` (3.2 m sprint gap-closer) get its own `EAshenAttackVector` in Branch 3 (currently `Thrust` 130 cm horizontal lunge is the gap-closer)?
 
 Next step:
-- Gemini: run builder, `git rm` the 3 files, `.\tools\run_checks.ps1 -All`, cold review.
+- Merge `a2/statetree-brain` to `main` after Hayden approval, then start Branch 3 (`a2/squad-barks-testroom`: DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in `L_CombatTestRoom` + render presets).
 
 ---
 
