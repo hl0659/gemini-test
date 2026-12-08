@@ -88,6 +88,25 @@ namespace AshenAITestHelpers
 		Atk.ConeHalfAngleDeg = 60.f;
 		return Atk;
 	}
+
+	/** Spawns a wide flat collision floor at Z=0 so test characters walk with real MOVE_Walking friction instead of zero-G MOVE_Falling drift. */
+	void SpawnTestArenaFloor(UWorld* World)
+	{
+		if (!World) { return; }
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!Cube) { return; }
+		FActorSpawnParameters FloorParams;
+		FloorParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AActor* Floor = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(0.f, 0.f, -50.f), FRotator::ZeroRotator, FloorParams);
+		if (!Floor) { return; }
+		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Floor, TEXT("TestArenaFloorMesh"));
+		Mesh->SetStaticMesh(Cube);
+		Mesh->SetWorldLocation(FVector(0.f, 0.f, -50.f));
+		Mesh->SetWorldScale3D(FVector(120.f, 120.f, 1.f)); // 120m x 120m x 1m slab with top surface at Z=0
+		Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+		Floor->SetRootComponent(Mesh);
+		Mesh->RegisterComponent();
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -386,22 +405,37 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Strike against posture-broken enemy is RiposteHit"), RiposteOutcome, EAshenHitOutcome::RiposteHit);
 	TestTrue(TEXT("Riposte applies 2.25x damage"), FMath::IsNearlyEqual(PreRiposteHP - Enemy->GetAttributeSet()->GetHealth(), 30.f * 2.25f, 0.1f));
 
-	// 3. Simultaneous Active Steel Clash
+	// 3. Simultaneous Active Steel Clash (pause Enemy AI brain so manual windup timing is not disturbed by RestartLogic/MoveToSlot/ReactiveGuard)
 	Enemy->RespawnForNewDuel();
+	if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
+	{
+		if (UBrainComponent* Brain = EnemyAI->GetBrainComponent())
+		{
+			Brain->StopLogic(TEXT("ManualClashTest"));
+		}
+		EnemyAI->HaltMovement();
+	}
+	EnemyCombat->ResetCombatState();
 	KnightCombat->ResetCombatState();
-	// Place slightly out of premature sweep reach while winding up into simultaneous Active frames
-	Enemy->SetActorLocation(FVector(320.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	// Place clear of MotionWarping (220cm) + sweep reach (175cm) while winding up into simultaneous Active frames
+	Enemy->SetActorLocation(FVector(500.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 	EnemyCombat->RequestAttackVector(EAshenAttackVector::SlashLeft);
+	const float EnemyWindupDur = EnemyCombat->GetPhaseDuration();
 	for (int32 i = 0; i < 7; ++i)
 	{
-		WorldWrapper.TickTestWorld(0.02f); // 0.14s head start so Enemy (0.47s windup) & Knight (0.33s windup) overlap Active
+		WorldWrapper.TickTestWorld(0.02f); // 0.14s head start so Enemy (0.46s windup) & Knight (0.35s windup) overlap Active
 	}
 	KnightCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+	const float KnightWindupDur = KnightCombat->GetPhaseDuration();
 
 	// Advance past windup into Active on both combatants
+	float EnemyActStart = -1.f, EnemyActEnd = -1.f, KnightActStart = -1.f, KnightActEnd = -1.f;
 	for (int32 Step = 0; Step < 40; ++Step)
 	{
 		WorldWrapper.TickTestWorld(0.02f);
+		const float T = 0.14f + (Step + 1) * 0.02f;
+		if (EnemyCombat->GetPhase() == EAshenCombatPhase::Active) { if (EnemyActStart < 0.f) EnemyActStart = T; EnemyActEnd = T; }
+		if (KnightCombat->GetPhase() == EAshenCombatPhase::Active) { if (KnightActStart < 0.f) KnightActStart = T; KnightActEnd = T; }
 		if (KnightCombat->GetPhase() == EAshenCombatPhase::Active && EnemyCombat->GetPhase() == EAshenCombatPhase::Active)
 		{
 			break;
@@ -418,7 +452,8 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		AddError(TEXT("Combatants did not reach simultaneous Active phase for Clash test"));
+		AddError(FString::Printf(TEXT("Combatants did not reach simultaneous Active phase for Clash test (EnemyW=%.3f Act=[%.2f..%.2f], KnightW=%.3f Act=[%.2f..%.2f])"),
+			EnemyWindupDur, EnemyActStart, EnemyActEnd, KnightWindupDur, KnightActStart, KnightActEnd));
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
@@ -600,6 +635,7 @@ bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 	}
 
 	// Two co-op players and NO PlayerControllers: any "Player 0" lookup finds nobody, so targeting must scan all players.
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AAshenCharacter* PlayerA = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
@@ -628,7 +664,6 @@ bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 	AAshenCharacter* Players[] = { PlayerA, PlayerB };
 	for (AAshenCharacter* P : Players)
 	{
-		P->GetCharacterMovement()->GravityScale = 0.f;
 		P->GetAttributeSet()->SetMaxHealth(100000.f);
 		P->GetAttributeSet()->SetHealth(100000.f);
 	}
@@ -636,7 +671,6 @@ bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 	AAshenAIController* AIs[3] = { nullptr, nullptr, nullptr };
 	for (int32 i = 0; i < 3; ++i)
 	{
-		Enemies[i]->GetCharacterMovement()->GravityScale = 0.f;
 		Enemies[i]->GetAttributeSet()->SetMaxHealth(5000.f);
 		Enemies[i]->GetAttributeSet()->SetHealth(5000.f);
 		AIs[i] = Cast<AAshenAIController>(Enemies[i]->GetController());
@@ -759,7 +793,11 @@ bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 		SampleInvariants();
 		bCaughtHolding = FrontAI->GetCombatContext().HeldTokenHandle != 0 && Front->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup;
 	}
-	TestTrue(TEXT("Caught the Frontliner holding a token mid-windup"), bCaughtHolding);
+	TestTrue(FString::Printf(TEXT("Caught the Frontliner holding a token mid-windup (Front phase=%d task=%d dist=%.0f locZ=%.0f moveMode=%d melee=%d denials=%d target=%s)"),
+		static_cast<int32>(Front->GetCombatComponent()->GetPhase()), static_cast<int32>(FrontAI->GetCombatContext().ActiveTask),
+		FrontAI->GetCombatContext().DistanceCm, Front->GetActorLocation().Z, static_cast<int32>(Front->GetCharacterMovement()->MovementMode.GetValue()),
+		FrontAI->GetBrainTelemetry().MeleeAttacksStarted, FrontAI->GetBrainTelemetry().TokenDenials, *GetNameSafe(FrontAI->GetCombatContext().Target.Get())),
+		bCaughtHolding);
 	if (bCaughtHolding)
 	{
 		const int32 InterruptsBefore = FrontAI->GetBrainTelemetry().TokensReleasedOnInterrupt;
@@ -790,7 +828,12 @@ bool FAshenAIStateTreeDirector1v3PartyTest::RunTest(const FString& Parameters)
 		bSawPeelOnB |= FrontCtx.bPeeling && FrontCtx.Target.Get() == PlayerB;
 		bSawTwoTargets |= FrontCtx.Target.Get() == PlayerB && SkirmAI->GetCombatContext().Target.Get() == PlayerA;
 	}
-	TestTrue(TEXT("Mage published RushedBackliner"), MageAI->GetBrainTelemetry().RushedBacklinerEventsPublished >= 1 && bSawRushEvent);
+	TestTrue(FString::Printf(TEXT("Mage published RushedBackliner (pub=%d saw=%d mageTask=%d mageDist=%.0f mageTarget=%s mageCasting=%d mageIncap=%d)"),
+		MageAI->GetBrainTelemetry().RushedBacklinerEventsPublished, bSawRushEvent ? 1 : 0,
+		static_cast<int32>(MageAI->GetCombatContext().ActiveTask), MageAI->GetCombatContext().DistanceCm,
+		*GetNameSafe(MageAI->GetCombatContext().Target.Get()), Mage->IsCastingEmber() ? 1 : 0,
+		AshenAIBrain::IsIncapacitated(MageAI) ? 1 : 0),
+		MageAI->GetBrainTelemetry().RushedBacklinerEventsPublished >= 1 && bSawRushEvent);
 	TestTrue(TEXT("Frontliner peeled onto the rushing player (B)"), FrontAI->GetBrainTelemetry().PeelResponses >= 1 && bSawPeelOnB);
 	TestTrue(TEXT("Party split across both players (Frontliner on B, Skirmisher on A)"), bSawTwoTargets);
 	TestTrue(TEXT("Player B owns a Director ring with occupants"), Director->GetSlotOccupantCount(PlayerB) >= 1);
@@ -873,9 +916,10 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		return false;
 	}
 
-	// Keep duelists level on Z=100 inside the floorless unit-test world
-	Knight->GetCharacterMovement()->GravityScale = 0.f;
-	Enemy->GetCharacterMovement()->GravityScale = 0.f;
+	// Provide a flat collision floor so duelists stay in real MOVE_Walking instead of zero-G MOVE_Falling drift
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+	Knight->GetCharacterMovement()->StopMovementImmediately();
+	Enemy->GetCharacterMovement()->StopMovementImmediately();
 
 	// 1. Deterministic Reactive Block against Player Windup (Defense 1 + BlockWeight 1 => ReactiveBlockChance 1;
 	//    attacks out of reach so the enemy only guards).
@@ -990,6 +1034,7 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 	{
 		Knight->GetCombatComponent()->ResetCombatState();
 		Knight->SetActorLocation(FVector(0.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Knight->GetCharacterMovement()->StopMovementImmediately();
 		Knight->GetAttributeSet()->SetHealth(500.f);
 		// Aggression 1 + FeintWeight 1 => FeintChance 1 on the first swing; no combos, no guard.
 		UAshenEnemyArchetype* FeintArch = AshenAITestHelpers::MakeTestArchetype(*this, UAshenEnemyArchetype::FrontlinerPath, TEXT("Test_Feint"));
@@ -1040,7 +1085,13 @@ bool FAshenAICombosFeintsAndReactiveBlockTest::RunTest(const FString& Parameters
 		}
 
 		Enemy->GetCombatComponent()->OnCombatPhaseChanged.Remove(Handle);
-		TestTrue(TEXT("AI executes RequestFeint during windup"), bSawFeintCancel);
+		TestTrue(FString::Printf(TEXT("AI executes RequestFeint during windup (melee=%d feints=%d task=%d phase=%d dist=%.0f faceErr=%.1f tell=%.2f cd=%.2f lastEv='%s')"),
+			AI->GetBrainTelemetry().MeleeAttacksStarted, AI->GetBrainTelemetry().FeintsStarted,
+			static_cast<int32>(AI->GetCombatContext().ActiveTask), static_cast<int32>(Enemy->GetCombatComponent()->GetPhase()),
+			AI->GetCombatContext().DistanceCm, AI->GetCombatContext().SelfFacingErrorDeg,
+			Enemy->GetCombatComponent()->GetTellLeadSeconds(), AI->GetCombatContext().AttackCooldownRemaining,
+			*Enemy->GetCombatComponent()->GetLastCombatEventText()),
+			bSawFeintCancel);
 		TestTrue(TEXT("AI launches follow-up attack after feint cancel"), bSawFollowupActiveAfterFeint);
 	}
 
@@ -1075,6 +1126,15 @@ bool FAshenBranchingComboGraphAndPushAttackTest::RunTest(const FString& Paramete
 	{
 		WorldWrapper.DestroyTestWorld(true);
 		return false;
+	}
+	// Pause Enemy AI during the player's combo-graph unit test so the live StateTree does not interrupt Knight mid-chain.
+	if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
+	{
+		if (UBrainComponent* Brain = EnemyAI->GetBrainComponent())
+		{
+			Brain->StopLogic(TEXT("PlayerComboGraphTest"));
+		}
+		EnemyAI->HaltMovement();
 	}
 
 	UAshenCombatComponent* Combat = Knight->GetCombatComponent();
