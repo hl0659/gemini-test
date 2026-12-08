@@ -14,6 +14,7 @@ const TCHAR* UAshenEnemyArchetype::FireballMagePath    = TEXT("/Game/Data/AI/DA_
 const TCHAR* UAshenEnemyArchetype::PackSwarmerPath     = TEXT("/Game/Data/AI/DA_Archetype_PackSwarmer.DA_Archetype_PackSwarmer");
 const TCHAR* UAshenEnemyArchetype::HeavyBrutePath      = TEXT("/Game/Data/AI/DA_Archetype_HeavyBrute.DA_Archetype_HeavyBrute");
 const TCHAR* UAshenEnemyArchetype::DungeonMiniBossPath = TEXT("/Game/Data/AI/DA_Archetype_DungeonMiniBoss.DA_Archetype_DungeonMiniBoss");
+const TCHAR* UAshenEnemyArchetype::GoblinSwarmerPath   = TEXT("/Game/Data/AI/DA_Archetype_GoblinSwarmer.DA_Archetype_GoblinSwarmer");
 
 namespace
 {
@@ -248,18 +249,25 @@ const TCHAR* UAshenEnemyArchetype::GetDefaultPathForRole(EAshenEnemyRole Role)
 {
 	switch (Role)
 	{
+	case EAshenEnemyRole::RivalSwordsman:  return FrontlinerPath;
 	case EAshenEnemyRole::RivalPyromancer: return FireballMagePath;
 	case EAshenEnemyRole::PackSwarmer:     return PackSwarmerPath;
 	case EAshenEnemyRole::HeavyBrute:      return HeavyBrutePath;
 	case EAshenEnemyRole::DungeonMiniBoss: return DungeonMiniBossPath;
-	case EAshenEnemyRole::RivalSwordsman:
-	default:                               return FrontlinerPath;
+	case EAshenEnemyRole::Goblin:          return GoblinSwarmerPath;
+	default:
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenEnemyArchetype::GetDefaultPathForRole: unhandled EAshenEnemyRole %d (no silent fallback)."), static_cast<int32>(Role));
+		return TEXT("");
 	}
 }
 
 UAshenEnemyArchetype* UAshenEnemyArchetype::LoadDefaultForRole(EAshenEnemyRole Role)
 {
 	const TCHAR* Path = GetDefaultPathForRole(Role);
+	if (!Path || !Path[0])
+	{
+		return nullptr;
+	}
 	UAshenEnemyArchetype* Arch = LoadObject<UAshenEnemyArchetype>(nullptr, Path);
 	if (!Arch)
 	{

@@ -1,0 +1,114 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AshenCombatComponent.h"
+#include "Engine/DataAsset.h"
+#include "AshenEnemyVisualProfile.generated.h"
+
+class UAnimInstance;
+class UAnimMontage;
+class USkeletalMesh;
+class UStaticMesh;
+
+/**
+ * Data-driven visual, rig, weapon-attachment, and montage contract for non-MetaHuman modern-AnimBP
+ * enemy families (e.g. Floor 1 Nocturnal Goblin; reusable for Troll/Hound/Boss upgrades in A4).
+ * Owned by UAshenEnemyArchetype::VisualProfile so AAshenEnemyCharacter never hardcodes per-creature paths
+ * or falls through to Rival Knight assets (AGENTS.md Rules 6 & 7).
+ */
+UCLASS(BlueprintType)
+class ASHENCOMBAT_API UAshenEnemyVisualProfile : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// --- Skeleton & AnimBlueprint ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	TSoftClassPtr<UAnimInstance> AnimBlueprintClass;
+
+	// --- Capsule & Mesh Placement ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement", meta = (ClampMin = "15.0"))
+	float CapsuleRadiusCm = 32.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement", meta = (ClampMin = "30.0"))
+	float CapsuleHalfHeightCm = 72.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement")
+	float MeshZOffsetCm = -72.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement")
+	float MeshYawDeg = -90.f;
+
+	// --- Attached Physical Weapon (also used for Branch 2 physical in-hand drops) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	TSoftObjectPtr<UStaticMesh> PrimaryWeaponMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	FName WeaponSocketName = TEXT("weapon_r_socket");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "20.0"))
+	float WeaponBladeLengthCm = 44.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "60.0"))
+	float WeaponReachCm = 140.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "10.0"))
+	float WeaponSweepRadiusCm = 24.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "1.0"))
+	float BaseLightDamage = 16.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "1.0"))
+	float BaseHeavyDamage = 26.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "1.0"))
+	float BasePostureDamage = 18.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0.20"))
+	float MinReadableWindupSec = 0.42f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	bool bUsesRootMotionMontages = true;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	bool bHasMetalArmor = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	bool bHasMetalHelm = false;
+
+	// --- Attack Montages (per EAshenAttackVector) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TMap<EAshenAttackVector, TSoftObjectPtr<UAnimMontage>> AttackMontages;
+
+	// --- Reaction & Utility Montages ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageHitFront;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageHitBack;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageHitLeft;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageHitRight;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageParry;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageGroggyStart;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageShout;
+
+	bool Validate(FString& OutError) const;
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
+	static const TCHAR* GoblinFloor1Path;
+};

@@ -22,6 +22,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildEnemy3PAnimFoundation();
 
+	/** Builds Floor 1 Goblin BS_Goblin_CombatLocomotion, AM_Goblin_* montages (from Config/Animation/Goblin_MontageTimings.json), and ABP_Ashen_Goblin. */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BuildGoblinAnimFoundation();
+
+	/** Generates PA_Monster_Goblin_Floor1 with MinBoneSize=2cm, locks Skeleton translation retargeting, and fails closed if any of the 13 core/gore bones lacks a physics body or constraint. */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BuildGoblinPhysicsAssetAndVerifyGoreBones(class USkeletalMesh* SkelMesh);
+
 	/** Bakes a smooth Hermite-cubic +Y forward root-motion lunge strictly during [StartSec..EndSec] (holding flat after EndSec so Active/Recovery have 0 overrun). */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BakeWindupRootMotionLunge(class UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm);

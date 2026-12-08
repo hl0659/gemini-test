@@ -32,7 +32,8 @@ enum class EAshenDungeonInputAction : uint8
 	ShrineInteract,
 	ShrineSwapLoadout,
 	ShrineRerollSeed,
-	QuickReset
+	QuickReset,
+	GoblinPreview
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenDungeonInputEvent, EAshenDungeonInputAction /*Action*/);
@@ -170,6 +171,7 @@ protected:
 	void OnShrineInteractPressed();
 	void OnShrineSwapLoadoutPressed();
 	void OnShrineRerollSeedPressed();
+	void OnGoblinPreviewPressed();
 	void OnCycleChestABPressed();
 	void OnToggleFullArmorPressed();
 	void OnToggleSheatheWeaponPressed();
@@ -318,6 +320,8 @@ protected:
 	TObjectPtr<UInputAction> IA_ShrineSwapLoadout;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_ShrineRerollSeed;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_GoblinPreview;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_CycleChestAB;
 	UPROPERTY()
