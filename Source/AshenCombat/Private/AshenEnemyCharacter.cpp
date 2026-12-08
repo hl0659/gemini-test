@@ -310,13 +310,13 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: Montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(Montage));
 		}
 	};
-	// Map default SlashLeft -> HeavySlash (0.338s windup -> ~0.68x natural speed) and Thrust -> DashAttack (0.538s windup -> ~0.96x)
-	// so every primary attack avoids slow-motion stretching or 1.2s theatrical delays; AM_Enemy3P_SlashLeft & AM_Enemy3P_Thrust
-	// stay loaded for combo chains and archetype variety in Branch 2.
+	// Map SlashLeft -> HeavySlash (0.338s windup -> ~0.68x natural speed; avoids 0.18s combo-hit slow-mo) and Thrust -> AM_Enemy3P_Thrust
+	// (backed by upright Soer LungeForward, 0.640s windup -> ~1.0x natural speed, zero overrun). AM_Enemy3P_SlashLeft (combo follow-up)
+	// and AM_Enemy3P_DashAttack (3.2m crouched gap-closer) stay loaded for Branch 2 StateTree archetype variety.
 	CacheAttackTimings(EAshenAttackVector::SlashRight, MontageSlashRight);
 	CacheAttackTimings(EAshenAttackVector::SlashLeft,  MontageHeavySlash);
 	CacheAttackTimings(EAshenAttackVector::Overhead,   MontageOverhead);
-	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageDashAttack);
+	CacheAttackTimings(EAshenAttackVector::Thrust,     MontageThrust);
 
 	UClass* EnemyABPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Art/Animations/Enemy3P/ABP_Ashen_Enemy3P.ABP_Ashen_Enemy3P_C"));
 	if (!EnemyABPClass)
@@ -702,7 +702,7 @@ UAnimMontage* AAshenEnemyCharacter::GetAttackMontageForVector(EAshenAttackVector
 	case EAshenAttackVector::SlashRight: return MontageSlashRight;
 	case EAshenAttackVector::SlashLeft:  return MontageHeavySlash;
 	case EAshenAttackVector::Overhead:   return MontageOverhead;
-	case EAshenAttackVector::Thrust:     return MontageDashAttack;
+	case EAshenAttackVector::Thrust:     return MontageThrust;
 	default:                             return nullptr;
 	}
 }
@@ -1319,8 +1319,9 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
 				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur);
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
 				const float StartPos = Timings->WindupStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
-				EnemyAnim->PlayEnemyMontage(Montage, BasePhaseMontageRate, StartPos);
+				EnemyAnim->PlayEnemyMontage(Montage, EffectiveRate, StartPos);
 				ActiveAttackMontage = Montage;
 				ActiveMontageVector = AttackVector;
 			}
@@ -1340,10 +1341,11 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				const float TargetActiveDur = FMath::Max(0.04f, CombatComponent->GetPhaseDuration());
 				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur);
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
 				const float DesiredPos = Timings->ActiveStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
 				if (EnemyAnim->Montage_IsPlaying(Montage))
 				{
-					EnemyAnim->SetEnemyMontagePlayRate(Montage, BasePhaseMontageRate);
+					EnemyAnim->SetEnemyMontagePlayRate(Montage, EffectiveRate);
 					// Resync cursor only if Chill/hitstop/net lag introduced >20ms drift
 					if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
 					{
@@ -1352,7 +1354,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				}
 				else
 				{
-					EnemyAnim->PlayEnemyMontage(Montage, BasePhaseMontageRate, DesiredPos);
+					EnemyAnim->PlayEnemyMontage(Montage, EffectiveRate, DesiredPos);
 				}
 			}
 		}
@@ -1366,7 +1368,8 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				const float TargetRecoveryDur = FMath::Max(0.08f, CombatComponent->GetPhaseDuration());
 				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur);
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
-				EnemyAnim->SetEnemyMontagePlayRate(Montage, BasePhaseMontageRate);
+				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
+				EnemyAnim->SetEnemyMontagePlayRate(Montage, EffectiveRate);
 				const float DesiredPos = Timings->RecoveryStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
 				if (FMath::Abs(EnemyAnim->GetEnemyMontagePosition(Montage) - DesiredPos) > 0.020f)
 				{

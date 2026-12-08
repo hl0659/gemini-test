@@ -9,7 +9,7 @@
       "motion_warp_windup": true,
       "windup_end_s": 0.313,
       "active_end_s": 0.453,
-      "recovery_end_s": 0.96,
+      "recovery_end_s": 0.953,
       "blend_in_s": 0.12,
       "blend_out_s": 0.18
     },
@@ -31,18 +31,18 @@
       "motion_warp_windup": true,
       "windup_end_s": 0.464,
       "active_end_s": 0.604,
-      "recovery_end_s": 1.15,
+      "recovery_end_s": 1.104,
       "blend_in_s": 0.14,
       "blend_out_s": 0.2
     },
     {
       "name": "AM_Enemy3P_Thrust",
-      "clip": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Thrust",
+      "clip": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Soer_LungeForward",
       "is_attack": true,
       "motion_warp_windup": true,
-      "windup_end_s": 1.185,
-      "active_end_s": 1.325,
-      "recovery_end_s": 1.85,
+      "windup_end_s": 0.64,
+      "active_end_s": 0.78,
+      "recovery_end_s": 1.28,
       "blend_in_s": 0.14,
       "blend_out_s": 0.2
     },
@@ -53,7 +53,7 @@
       "motion_warp_windup": true,
       "windup_end_s": 0.338,
       "active_end_s": 0.478,
-      "recovery_end_s": 1.0,
+      "recovery_end_s": 0.978,
       "blend_in_s": 0.14,
       "blend_out_s": 0.2
     },
@@ -64,7 +64,7 @@
       "motion_warp_windup": true,
       "windup_end_s": 0.538,
       "active_end_s": 0.713,
-      "recovery_end_s": 1.22,
+      "recovery_end_s": 1.213,
       "blend_in_s": 0.14,
       "blend_out_s": 0.2
     },

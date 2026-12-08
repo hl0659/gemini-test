@@ -34,7 +34,6 @@ JOHN_IKRIG_PATH = "/Game/MetaHumans/Common/Rigs/IK_Ashen_MetaHuman.IK_Ashen_Meta
 
 KNIGHT_ROOT = "/Game/" + "KnightAnimation"
 KNIGHT_MESH = f"{KNIGHT_ROOT}/Demo/DemoCharacters/Rig_Knight_Base.Rig_Knight_Base"
-KNIGHT_IKRIG = f"{KNIGHT_ROOT}/Demo/DemoCharacters/IK_Knight.IK_Knight"
 
 SOER_ROOT = "/Game/" + "SwordCombatAnimations"
 SOER_MESH = f"{SOER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
@@ -68,7 +67,6 @@ KNIGHT_CLIPS = [
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_01",            "A_Enemy3P_SlashRight",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_02",            "A_Enemy3P_SlashLeft",    True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_03",            "A_Enemy3P_Overhead",     True),
-    (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_Stab",                "A_Enemy3P_Thrust",       True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_BasicAttack_05",            "A_Enemy3P_HeavySlash",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_DashAttack",          "A_Enemy3P_DashAttack",   True),
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_Smash",               "A_Enemy3P_HeavySmash",   False),
@@ -96,12 +94,19 @@ ATTACK_NAMES = {
     "A_Enemy3P_SlashRight",
     "A_Enemy3P_SlashLeft",
     "A_Enemy3P_Overhead",
-    "A_Enemy3P_Thrust",
     "A_Enemy3P_HeavySlash",
     "A_Enemy3P_DashAttack",
     "A_Enemy3P_HeavySmash",
     "A_Enemy3P_Soer_HeavyAttack",
     "A_Enemy3P_Soer_LungeForward",
+}
+
+# Clips that genuinely start kneeling or in a deep sprinter's crouch (verified grounded boots >= -15cm, pelvis >= 30cm, head >= 60cm).
+# Every other clip MUST pass the strict upright grounded gate (pelvis >= 55cm, head >= 120cm, feet >= -15cm).
+CROUCHED_START_CLIPS = {
+    "A_Enemy3P_Groggy_Loop",
+    "A_Enemy3P_Groggy_End",
+    "A_Enemy3P_DashAttack",
 }
 
 eal = unreal.EditorAssetLibrary
@@ -319,13 +324,17 @@ def _measure_root_and_strike(clips: dict, john_skm) -> dict:
             frz = round(float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_WORLD).translation.z), 1)
             entry["pose_z_cm"] = {"pelvis": pz, "head": hz, "foot_l": flz, "foot_r": frz}
 
-            is_groggy = name.startswith("A_Enemy3P_Groggy_")
-            if not is_groggy:
-                min_head_z = 75.0 if name in ("A_Enemy3P_DashAttack", "A_Enemy3P_Thrust") else 120.0
-                if pz < 55.0 or hz < min_head_z or min(flz, frz) < -15.0:
+            if name in CROUCHED_START_CLIPS:
+                if pz < 30.0 or hz < 60.0 or min(flz, frz) < -15.0:
                     raise RuntimeError(
-                        f"GROUNDED_POSE_FAIL on {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
-                        f"(expected pelvis>=55, head>={min_head_z}, feet>=-15)"
+                        f"GROUNDED_POSE_FAIL on crouched clip {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
+                        f"(expected pelvis>=30, head>=60, feet>=-15)"
+                    )
+            else:
+                if pz < 55.0 or hz < 120.0 or min(flz, frz) < -15.0:
+                    raise RuntimeError(
+                        f"GROUNDED_POSE_FAIL on upright clip {name}: pelvis_z={pz}cm head_z={hz}cm foot_l_z={flz}cm foot_r_z={frz}cm "
+                        f"(expected pelvis>=55, head>=120, feet>=-15)"
                     )
 
             report[name] = entry
@@ -339,7 +348,6 @@ def main() -> None:
     john_skel = unreal.load_asset(JOHN_SKEL_PATH)
     john_rig = unreal.load_asset(JOHN_IKRIG_PATH)
     knight_skm = unreal.load_asset(KNIGHT_MESH)
-    knight_rig = unreal.load_asset(KNIGHT_IKRIG)
     soer_skm = unreal.load_asset(SOER_MESH)
 
     if not john_skm or not john_skel or not john_rig:
@@ -377,12 +385,12 @@ def main() -> None:
     # Emit Config/Animation/Enemy3P_MontageTimings.json as sole timing source consumed by AshenEnemyAnimBuilder
     montages_cfg = []
     attack_order = [
-        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight", 0.12, 0.18),
-        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",  0.12, 0.18),
-        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",   0.14, 0.20),
-        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Thrust",     0.14, 0.20),
-        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash", 0.14, 0.20),
-        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack", 0.14, 0.20),
+        ("AM_Enemy3P_SlashRight", "A_Enemy3P_SlashRight",       0.12, 0.18),
+        ("AM_Enemy3P_SlashLeft",  "A_Enemy3P_SlashLeft",        0.12, 0.18),
+        ("AM_Enemy3P_Overhead",   "A_Enemy3P_Overhead",         0.14, 0.20),
+        ("AM_Enemy3P_Thrust",     "A_Enemy3P_Soer_LungeForward", 0.14, 0.20),
+        ("AM_Enemy3P_HeavySlash", "A_Enemy3P_HeavySlash",       0.14, 0.20),
+        ("AM_Enemy3P_DashAttack", "A_Enemy3P_DashAttack",       0.14, 0.20),
     ]
     for mname, cname, bin_s, bout_s in attack_order:
         r = report[cname]
