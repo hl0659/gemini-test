@@ -32,31 +32,33 @@ All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fb
 
 ---
 
-## Shortlisted Fab Packs (2026-12-07 — Pending Hayden Purchase / Import)
+## External Fab Vault (`D:\UE5\fabs\AshenFabVault`, Outside Git — 2026-12-07)
 
-Strategy (Hayden 2026-12-07): **$35 budget (flexible)** focused on **animations + combat SFX** (since we can author meshes/enemies via Meshy/Blender/free packs). Test importing 1 free pack into UE 5.9 first (or migrate from a throwaway UE 5.8 project if Fab version-gates 5.9).
+Strategy (Hayden 2026-12-07): stage raw Fab packs in the external UE 5.9 project `D:\UE5\fabs\AshenFabVault` (alongside `D:\UE5\fabs\GameAnimationSample` and `SlayAnimationSample`) so multi-GB bundles stay out of git; retarget/migrate only clean animations, VFX, and SFX into `e:\AshenSpire\Content/`. Tone stays **wide-spectrum grounded fantasy** (not grimdark-only — overly dark filler dropped).
 
-### Paid Anims + Combat SFX Shortlist (Personal License)
-| Pack | Price | Specs / Role | URL |
-|---|---|---|---|
-| **Exouch — First Person Sword Animations** | **$13.99** | 60+ modular 1P slashes (6-dir), 2 stabs, hit-impacts, 2 block stances + 6 block-hit reacts (`Allows AI: Yes`, UE 5.0–5.8). Core 1P Split-Rig `Arms1P` set. | https://www.fab.com/listings/333eccba-538e-43f2-94d4-80e2294e1f6f |
-| **AniBearlee — One-Handed Sword Action RPG Animation Pack** | **$18.99** | 106 3P anims (Guard Start/Loop/End, Parry, 4-way Hit Reacts, Groggy/Stagger, Stun, Fall, Revive, Death, 5-step combo, 10 skills, 10-dir walk/8-dir run, UE5 Manny IK Retargeter, `Allows AI: Yes`, UE 5.1–5.8). Core Rival Climbers + co-op 3P + humanoid enemies. | https://www.fab.com/listings/2bf3c1bd-1660-4980-aa8b-3a570cf07e6d |
-| **Infectedfury — Kicking Animation Pack** *(optional top-up)* | **$9.99** | 134 anims (14 kicks + variations + hit reacts + Control Rig, Epic Skeleton, `Allows AI: Yes`, UE 5.1–5.8). Upgrades 1P 3P-leg `[Q]` Kick + Rival kicks. | https://www.fab.com/listings/224a081a-6cb9-4d4d-9aa7-4fb59d4e61ed |
-| **cplomedia — Ultimate Medieval Weapons & Combat SFX** *(optional top-up)* | **$2.49** *(50% off)* | 1,000+ combat SFX (swings, steel clashes, armor hits, impacts, bows; UE 5.0–5.8). | https://www.fab.com/listings/c8dd1b53-5dca-4dff-b91e-6f1af8e1a9c6 |
-| *(Fallback 3P alt)* **Bacengdu — Cool Sword Combat Animations V2** | **$13.99** | 91 anims native UE4+UE5 Manny (34 attacks, 24 get-hit, 32 loco, `Allows AI: Yes`, UE 5.1–5.8); listing omits guard/parry loops. | https://www.fab.com/listings/a9e7cf29-7976-4e5a-a776-a527c96fdacf |
+### Purchased Packs ($37.96 total, Personal License — Installed in `AshenFabVault`)
+| Pack | Price | Vault Folder | Role / Scope | URL |
+|---|---|---|---|---|
+| **Exouch — First Person Sword Animations** | **$13.99** | `SwordAnimationPack` | Core 1P `Arms1P` set: 63 UE5-retargeted clips (+114 UE4) — 6-dir slashes (`Start`/`LoopBody`/`Full`/`Hit`/`End`), 2 stabs, 2 block stances + 7 block-hit reacts, idle. | https://www.fab.com/listings/333eccba-538e-43f2-94d4-80e2294e1f6f |
+| **AniBearlee — One-Handed Sword Action RPG Animation Pack** | **$18.99** | `KnightAnimation` | Core 3P Rival Climbers & co-op: 106 clips (`BasicAttack_01..05`, 10 skills, `Guard` in/loop/out, `Parrying`, 4-way hit reacts, `Groggy`/`Stun`/`Fall`/`Die`/`Revive`, 10-dir combat walk + 8-dir run, draw/sheathe, climb/sit/talk). | https://www.fab.com/listings/2bf3c1bd-1660-4980-aa8b-3a570cf07e6d |
+| **SoerGame — Sword Combat Animations** | **$2.49** *(sale)* | `SwordCombatAnimations` | 28 3P mocap sword clips (light/heavy/lunge/reversal, blocks, hit reacts, deaths, stealth kills). | https://www.fab.com/listings/fc9d9ff0-457f-4726-8d2a-f6f0f7e38e4b |
+| **SoerGame — Monsters Animations** | **$2.49** *(sale)* | `MonsterAnims` | 49 creature mocap clips on Epic Skeleton (26 base + 11 InPlace + 12 RootMotion — arm strikes, `HitTheGroundL/R` slams, bites, rips, screams, knockdowns). | https://www.fab.com/listings/0cacf99d-cff5-4c1c-9d99-e372da07435d |
+| **cplomedia — Ultimate Medieval Weapons & Combat SFX** | **$2.49** *(sale)* | `cplomedia_UltimateMedievalWeapons` | 1,213 WAVs + 1,213 SoundCues (`SwingingBlade`, `SwordBladesClash`, `HittingArmor`, `HittingAShield`, `DrawingTheSword`, bows/arrows/knives). | https://www.fab.com/listings/c8dd1b53-5dca-4dff-b91e-6f1af8e1a9c6 |
 
-### Free Dark-Fantasy Packs Shortlist ($0)
-| Pack | Category | URL |
+### Free Packs ($0 — Staged into `AshenFabVault` via UE 5.9 Fab MCP)
+| Pack | Category / Scope | URL |
 |---|---|---|
-| **Shadow Knight Armor** | Dark-fantasy armor / Rival gear | https://www.fab.com/listings/397751e3-1ec5-4a76-b7e3-7850e4e1bbc2 |
-| **Quadruped Fantasy Creatures (Barghest)** | Dark hound / beast enemy + anims | https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767 |
-| **Animal Variety Pack** | Wolves / dungeon fauna + anims | https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c |
-| **Human Skeleton** | Undead fodder base | https://www.fab.com/listings/b3b80a03-58b6-4125-b1ef-0b8508f12ed6 |
-| **Infected NPC Sampler** | Gritty dungeon enemy base | https://www.fab.com/listings/ecc045e6-b9fa-40ad-94f1-122008a25e9b |
-| **Free Animation Library** | General 3P animation supplement | https://www.fab.com/listings/481ef75b-892b-424f-a213-f1cc058c9c19 |
-| **Dead Bodies Poses** | Dungeon corpse / storytelling poses | https://www.fab.com/listings/63ed216a-416f-4337-a2a9-0a3ba69aa6f2 |
+| **Motifect Locomotion Motion Pack** | 45 3P FBX clips (idle/walk/run/sprint/jump/crouch/climb/roll/dodge) | https://www.fab.com/listings/021d0450-017e-4262-8769-03953338dacc |
+| **Motifect Combat Motion Pack** | 40 3P FBX clips (swings, stabs, kicks, blocks, hit reacts, knockdowns) | https://www.fab.com/listings/af87dd66-962e-4079-8e2e-6ec665818c90 |
+| **Motifect Fantasy & Magic Motion Pack** | 40 3P FBX clips (spellcasting, staff/wand, summoning, charges) | https://www.fab.com/listings/b775c780-309f-4cd9-a3f1-e50f7c912b37 |
+| **Motifect Daily Life Motion Pack** | 40 3P FBX clips (NPC sit, stand, talk, pickup, doors) | https://www.fab.com/listings/bea29cd8-b9ca-47d3-87d5-acc571c39735 |
+| **Motifect Injured & Exhausted Motion Pack** | 30 3P FBX clips (limp, wounded, collapse, exhausted idles) | https://www.fab.com/listings/76ca1f84-1b3e-4b66-8157-c25002890676 |
+| **Animaster Studio — Free Animation Pack** | 15 medieval RPG idles (sword, guard, blacksmith, bow, tavern, UE5) | https://www.fab.com/listings/542135c0-074c-4710-aab8-2accf3cacd03 |
+| **Mega Spear Animation Pack** *(Infectedfury)* | 219 3P polearm/spear anims | https://www.fab.com/listings/a6f8de4a-b0a3-4b9b-8afc-bd6f1bf20bfa |
+| **Dynamic Falling & Rolling Animation Pack** | 8 dodge/roll/recovery clips (MetaHuman/UE5) | https://www.fab.com/listings/68aca290-3b17-4acc-93f7-719d980f17f9 |
+| **Animal Variety Pack** | Wolves / highland & dungeon fauna + anims | https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c |
+| **Quadruped Fantasy Creatures (Barghest)** | Quadruped beast enemy + anims (Ash Hound anim reference) | https://www.fab.com/listings/52d686b6-1180-4f26-901f-ce3c69a14767 |
 | **Vefects Free Blood VFX** | Gore / hit blood Niagara VFX | https://www.fab.com/listings/e91427a9-d3dd-448e-96ce-357a7c233107 |
-| **4K Blood Decals** | Floor / wall battle splatter decals | https://www.fab.com/listings/a4ffffd4-faa8-4e50-9ccd-278f1e7ec45c |
+| **4K Blood Decals** | Floor / wall battle splatter, drip & pool decals | https://www.fab.com/listings/a4ffffd4-faa8-4e50-9ccd-278f1e7ec45c |
 | **CGHOW Sparks & Embers** | Parry sparks / torch embers VFX | https://www.fab.com/listings/48e20eb7-0812-4670-b206-44d3b5aa8a01 |
-| **Modern Monkey Sword SFX** | Free sword combat audio fallback | https://www.fab.com/listings/041c5773-f40e-4ae6-bb8b-8a3f36b20c27 |
-| **Dark Ruins Megascans** *(UE 5.9)* | Gritty dungeon stone / ruins kit | https://www.fab.com/listings/836ed2f8-e2d6-49be-98d3-59d104bd351e |
+| **Game Animation Sample** *(Epic Games, pre-existing)* | 500+ AAA 3P locomotion/traversal clips (`D:\UE5\fabs\GameAnimationSample`) | https://www.fab.com/listings/880e319a-a59e-4ed2-b268-b32dac7fa016 |

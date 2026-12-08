@@ -4,6 +4,32 @@
 
 ---
 
+## 2026-12-07 — Gemini — External Fab Vault (`AshenFabVault`, 18 packs staged)   (branch: assets/fab-imports, commits: 02ff9fe..HEAD)
+
+Status: Checked (18/18 Fab packs verified on disk in `D:\UE5\fabs\AshenFabVault\Content` + 195 Motifect `.fbx` archived in `ArtSource/Motion/Fab/Motifect/` + `check_repo.py` passed; no UE project `.uasset`s imported into `e:\AshenSpire\Content/` yet)
+
+Changed:
+- `docs/ASSET_SOURCES.md`, `docs/DECISIONS.md`, `docs/DEVLOG.md`: recorded Hayden's final 2026-12-07 Fab vault manifest (5 paid packs = $37.96 + 13 free packs staged outside git in `D:\UE5\fabs\AshenFabVault`, keeping tone wide-spectrum grounded fantasy rather than grimdark-only).
+- External (outside git): created UE 5.9 staging project `D:\UE5\fabs\AshenFabVault` with `Fab` + `ModelContextProtocol` + `AllToolsets`; installed all 5 paid packs (Exouch 1P Sword, AniBearlee 3P 1H Sword, SoerGame 3P Sword, SoerGame Monsters, cplomedia Combat SFX) and all 13 free packs via UE 5.9 native `FabToolset` MCP (Motifect ×5 saved to `/Game/Fab/` + 195 raw `.fbx` copied to `ArtSource/Motion/Fab/Motifect/`; Animaster Idles, Mega Spear, Dynamic Falling & Rolling, Animal Variety, Quadruped Barghest, Vefects Blood VFX, 4K Blood Decals, CGHOW Sparks & Embers).
+
+Checked (command → result):
+- `D:\UE5\fabs\AshenFabVault\Content` disk audit + `AshenFabVault.log` → `5/5` paid packs present + `13/13` `Fab workflow completed` + `5/5` Motifect `/Game/Fab/` dirs saved (`785` `.uasset`s) + `195` raw Motifect `.fbx` copied (`Locomotion: 45, Combat: 40, FantasyMagic: 40, DailyLife: 40, InjuredExhausted: 30`).
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 627 game-path refs, 33 catalog refs, 78 python files, 31 listed tests, 103 doc links, 0 problems`.
+
+Not checked:
+- Retargeting or migrating any pack from `AshenFabVault` into `e:\AshenSpire\Content/`; PIE preview of any Fab clip/VFX/SFX; UE build/automation tests (docs-only diff in git).
+
+Known problems / still broken:
+- None in repo; `AshenFabVault` packs are raw staging assets until retargeted/migrated selectively into `e:\AshenSpire\Content/`.
+
+Needs from Hayden:
+- Nothing for staging (next chat: confirm priority order — Exouch 1P Sword onto `Arms1P` + `cplomedia` SFX first).
+
+Next step:
+- In next chat: retarget **Exouch 1P Sword** (`SwordAnimationPack/Animations/UE5_MannequinRetartged`, 63 clips) onto `SK_Ashen_MetaHuman` (`Arms1P` on `a16/split-rig`), export `SwingPath`s, and migrate a starter slice of `cplomedia` swing/clash/armor SFX.
+
+---
+
 ## 2026-12-07 — Gemini — Split-Rig 1P camera arms, runtime IK removal & phase-locked clip sweep   (branch: a16/split-rig, commits: 87cbffa..HEAD)
 
 Status: Checked (build + 26/26 logic + 5/5 real DX12 PIE render + 5s PIE MP4 + SwingPath export + repo checks passed; Claude cold review B1/S1/S3-S6/N1-N5 addressed; visual sign-off needs Hayden-approved in live PIE)
@@ -64,32 +90,3 @@ Needs from Hayden:
 
 Next step:
 - Start `a16/split-rig` (camera-attached `Arms1P`, `FirstPersonPrimitiveType`, hide 3P `upperarm_l/r`+`head`, delete runtime arm IK).
-
----
-
-## 2026-12-07 — Gemini — A1.5 T1/T2 1P SwingPath (L1) + Active-aligned flat-sole Kick & 7.5° dip   (branch: a15/1p-motion-pass, commits: a8e0d94..HEAD)
-
-Status: Checked (Blender FK Kick + UE 5.9 import + build + 26/26 logic + 4/4 real DX12 PIE render + 5s PIE MP4 + repo checks passed; visual sign-off needs Hayden-approved in live PIE)
-
-Changed:
-- `WeaponDataAsset.{h,cpp}`, `AshenAnimInstance.{h,cpp}`, `AshenCharacter.{h,cpp}`: implemented T1 `FAshen1PSwingPath` (centripetal Catmull-Rom + shortest-arc Slerp on continuous `[0..3]` timeline) on `L1`, driving local-viewer right-arm IK directly (`bDirectWeights`, path-only `0.96` reach clamp, `LeftPosWeight=0` so underlying `A_John_1P_LightSlash_L1` keeps torso coil + off-hand brace/clear) with `0.10 s` smooth interrupt fade-out; added `AddTickPrerequisiteComponent(CombatComponent)` so visible 1P sword and Active sweep evaluate on the exact same tick (fixed `86.72° → 4.39°` live lag); moved hardcoded `0.30f` heavy hold to `FAshenComboNode::HeavyApexHoldSeconds`; added local-viewer-only `-7.5°` Kick camera pitch dip in `CalcCamera` (`SmoothedKickCameraPitchDipDeg`).
-- `AshenCombatComponent.{h,cpp}`: implemented T2 server-safe unified sweep (`ComputeActiveSweepSegmentWorld`) sampling `ActiveNode->SwingPath` from deterministic `FirstPersonCameraBaseWorldLocation` (per-weapon extended `ReachCm` kept, `165 cm` on arming sword `L1`, Hayden 2026-12-07).
-- `tools/blender/author_1p_winner.py`, `render_1p_anim_review.py`, `A_John_1P_Kick.uasset`: kept `GuardIdle` byte-identical; aligned FK Kick push to Active `f06→f09` (`foot_f09_z=1.317 m`, `push_bend=12.0°`, `hold_drift=0.0025 m`) and countered upward shin tilt (`foot_dorsi_deg=-16°`; flat-sole appearance is visual-only for Hayden in PIE).
-- Flagged Rule-5 commits (`742f871`, `be199a9`, `4110da3`, + Hayden-approved PIE gate commit): registered `AshenPIE.A15CombatMotionCapture` & `AshenCombat.Combat.SwingPathAndUnifiedSweep`; added `PlayerCameraManager` `-7.5°` 1P dip / `0°` external-target asserts + Hayden-approved live PIE `hand_r` tracking (`<= 5.0 cm`) and live rendered `weapon_r_socket` blade-tip vs T2 sweep ray alignment (`<= 6.0°`) checks.
-
-Checked (command → result):
-- `author_1p_winner.py` + `ue5_import_1p_anims.py` → exit 0 (`errors: []`, `worst_finger_3d_rot_err_deg: 0.0` on all 3 clips; Kick `foot_f09_z=1.317 m`, `ball_dipped_ndc_y=-0.463`).
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, Logic `26/26 PASS` (incl. `SwingPathAndUnifiedSweep`), Render `4/4 PASS` (`FPS=87.9, Moved=121.5cm, Mutable=True`; `A15_PIE_CAPTURE`: `l1_active=12 kick_active=29 l1_path_samples=6 l1_path_max_err_cm=3.30 l1_live_sweep_align_max_deg=4.39`); `a15_1p_combat_pie.mp4` (`1,231,086 bytes`) & `a15_review_contact_sheet.png` visually inspected.
-- `python tools/check_repo.py` & `test_check_repo.py` → `OK` (`30 listed tests`, `0 problems`, `9/9` planted violations caught).
-
-Not checked:
-- Live interactive PIE playtest & feel of T1/T2 L1 + flat-sole Kick (needs Hayden, incl. LMB-hold promotion / mid-Kick interrupt ease-out and ±30° pitch swings); `L2/L3/H1–H3/Push/Block` recipes (deferred until L1 + Kick lock); `NM_Client` co-op replication. Noticed, not touched: `CameraPunchPitch`/`CameraPunchRoll` unwired in `CalcCamera`; `tools/peer_claude.ps1` lacks `%APPDATA%\npm` PATH fallback; remote 3P observer blade won't match local 1P `SwingPath` arc (cosmetic).
-
-Known problems / still broken:
-- Kick still has no 3P clip for remote observers; `a15/review-followups` STR Kick tuning (`Base=200, PerSTR=36`, blocking `HeavyBrute` knockdown) still awaiting Hayden PIE call.
-
-Needs from Hayden:
-- Live PIE visual sign-off on `a15/1p-motion-pass` (T1/T2 `L1` slash feel & hitbox alignment + flat-sole `[Q]` Kick + `-7.5°` dip) + Rule-5 sign-off on flagged test commits.
-
-Next step:
-- Hayden live PIE pass on `a15/1p-motion-pass`, then scale `FAshen1PSwingPath` or proceed to Step #2 (`a0/lookdown-collar`, `a3/gore-hitbone`).
