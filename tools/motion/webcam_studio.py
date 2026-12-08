@@ -567,19 +567,39 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     root = tk.Tk()
     root.title("Ashen Spire — GEM-X Webcam Studio")
     root.configure(bg="#121418")
-    root.geometry("1180x720")
+    root.geometry("1220x780")
+    root.minsize(920, 560)
+
+    # IMPORTANT: pack bottom toolbars BEFORE the expanding video label so Tkinter NEVER pushes buttons off-screen!
+    bar = tk.Frame(root, bg="#181c22")
+    bar.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 8))
+
+    trim_bar = tk.Frame(root, bg="#151920")
+    trim_bar.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(2, 2))
 
     video_lbl = tk.Label(root, bg="#121418")
-    video_lbl.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 4))
+    video_lbl.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=8, pady=(8, 2))
 
-    bar = tk.Frame(root, bg="#181c22", height=44)
-    bar.pack(fill=tk.X, padx=8, pady=(0, 8))
+    trim_in = 0
+    trim_out = 0
+    preview_paused = False
+    _updating_slider = False
 
     def _toggle_rec():
         if state == "RECORDING":
             _stop_and_process()
         elif state in ("LIVE", "PREVIEW"):
             _start_countdown()
+
+    def _cancel_take():
+        nonlocal state, proc_error
+        if state in ("COUNTDOWN", "RECORDING"):
+            rec_frames.clear()
+            state = "LIVE"
+            proc_error = "Take cancelled."
+            play_beeps([(420, 120)])
+        elif state == "PREVIEW":
+            state = "LIVE"
 
     def _set_view(mode: str):
         nonlocal preview_mode, state
@@ -593,22 +613,139 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         nonlocal framed_1p
         framed_1p = not framed_1p
 
+    def _toggle_pause():
+        nonlocal preview_paused
+        if state == "PREVIEW":
+            preview_paused = not preview_paused
+
+    def _step_frame(delta: int):
+        nonlocal preview_idx, preview_paused
+        seq = preview_cache.get(preview_mode)
+        if state == "PREVIEW" and seq:
+            preview_paused = True
+            preview_idx = max(0, min(len(seq) - 1, preview_idx + delta))
+
+    def _set_in():
+        nonlocal trim_in, trim_out
+        seq = preview_cache.get(preview_mode)
+        if seq:
+            trim_in = max(0, min(len(seq) - 2, preview_idx))
+            if trim_out <= trim_in:
+                trim_out = len(seq) - 1
+
+    def _set_out():
+        nonlocal trim_in, trim_out
+        seq = preview_cache.get(preview_mode)
+        if seq:
+            trim_out = max(1, min(len(seq) - 1, preview_idx))
+            if trim_in >= trim_out:
+                trim_in = 0
+
+    def _reset_trim():
+        nonlocal trim_in, trim_out
+        seq = preview_cache.get(preview_mode)
+        trim_in = 0
+        trim_out = max(0, len(seq) - 1) if seq else 0
+
+    def _on_scrub(val: str):
+        nonlocal preview_idx
+        if _updating_slider:
+            return
+        seq = preview_cache.get(preview_mode)
+        if seq:
+            preview_idx = max(0, min(len(seq) - 1, int(float(val))))
+
+    def _export_trimmed_cut():
+        nonlocal state, proc_status, proc_error, kept_banner_until
+        if not proc_result or state != "PREVIEW":
+            return
+        npz_path = Path(proc_result["npz_path"])
+        if not npz_path.exists():
+            proc_error = "Missing SOMA npz for trim export."
+            return
+        t0_s = trim_in / 30.0
+        t1_s = trim_out / 30.0
+        if t1_s <= t0_s + 0.05:
+            proc_error = "Trim range too short."
+            return
+        cut_name = f"{proc_result['take_name']}_cut_{trim_in:03d}_{trim_out:03d}"
+        out_dir = KEPT_ROOT / cut_name
+        offset_str = args.arms1p_offset if framed_1p else "0.0,0.0,0.0"
+        state = "PROCESSING"
+        proc_status = f"Exporting trimmed cut [{trim_in}..{trim_out}] ({t1_s - t0_s:.2f}s)..."
+        play_beeps([(784, 80)])
+
+        def _cut_worker():
+            nonlocal state, proc_error, kept_banner_until
+            try:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                cmd = [
+                    str(blender_exe()),
+                    "--background", "--python-exit-code", "1",
+                    "--python", str(RETARGET_SCRIPT), "--",
+                    "--npz", str(npz_path),
+                    "--out-dir", str(out_dir),
+                    "--name", cut_name,
+                    "--start-s", f"{t0_s:.3f}",
+                    "--end-s", f"{t1_s:.3f}",
+                    "--render-preview", "--res-x", "576", "--res-y", "384",
+                    "--arms1p-offset", offset_str,
+                ]
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                if proc.returncode != 0:
+                    raise RuntimeError(proc.stdout[-800:])
+                kept_banner_until = time.time() + 3.5
+                state = "PREVIEW"
+                play_beeps([(988, 90), (1318, 160)])
+                print(f"[STUDIO] EXPORTED CUT -> {out_dir}", flush=True)
+            except Exception as exc:
+                proc_error = f"Cut export failed: {exc}"
+                state = "PREVIEW"
+                play_beeps([(280, 220)])
+
+        threading.Thread(target=_cut_worker, daemon=True).start()
+
     btn_cfg = dict(bg="#262c36", fg="#eef2f6", activebackground="#384252", activeforeground="#ffffff",
-                   relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold"))
-    tk.Button(bar, text="Action / Cut (Space)", command=_toggle_rec, bg="#1d6f42", fg="#ffffff",
-              activebackground="#258a53", relief=tk.FLAT, padx=12, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=4, pady=5)
-    tk.Button(bar, text="Split 1P|3P (2)", command=lambda: _set_view("SPLIT"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="1P (1)", command=lambda: _set_view("1P"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="3P (3)", command=lambda: _set_view("3P"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="Overlay (O)", command=lambda: _set_view("OVERLAY"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="Live (L)", command=lambda: _set_view("LIVE"), **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="Toggle 1P Offset (F)", command=_toggle_framed, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=5)
-    tk.Button(bar, text="Keep Take (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
-              activebackground="#366c9e", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=4, pady=5)
+                   relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold"))
+
+    # Bottom main action bar
+    btn_start = tk.Button(bar, text="Record (Space)", command=_start_countdown, bg="#1d6f42", fg="#ffffff",
+                          activebackground="#258a53", relief=tk.FLAT, padx=11, pady=5, font=("Segoe UI", 9, "bold"))
+    btn_start.pack(side=tk.LEFT, padx=3, pady=5)
+    btn_stop = tk.Button(bar, text="Stop & Solve (Cut)", command=_stop_and_process, bg="#b82929", fg="#ffffff",
+                         activebackground="#d93636", relief=tk.FLAT, padx=11, pady=5, font=("Segoe UI", 9, "bold"))
+    btn_stop.pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Cancel (X)", command=_cancel_take, bg="#8a5a18", fg="#ffffff",
+              activebackground="#a66e20", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=3, pady=5)
+    tk.Button(bar, text="Split (2)", command=lambda: _set_view("SPLIT"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="1P (1)", command=lambda: _set_view("1P"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="3P (3)", command=lambda: _set_view("3P"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="Overlay (O)", command=lambda: _set_view("OVERLAY"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="Live (L)", command=lambda: _set_view("LIVE"), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="1P Offset (F)", command=_toggle_framed, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=5)
+    tk.Button(bar, text="Keep Full (K)", command=_keep_current_take, bg="#28527a", fg="#ffffff",
+              activebackground="#366c9e", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT, padx=3, pady=5)
+
+    # Preview trim / cut bar
+    tk.Button(trim_bar, text="Play/Pause (P)", command=_toggle_pause, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=4)
+    tk.Button(trim_bar, text="-1f (,)", command=lambda: _step_frame(-1), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
+    tk.Button(trim_bar, text="+1f (.)", command=lambda: _step_frame(1), **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
+    tk.Button(trim_bar, text="Set In ([)", command=_set_in, **btn_cfg).pack(side=tk.LEFT, padx=3, pady=4)
+    tk.Button(trim_bar, text="Set Out (])", command=_set_out, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
+    tk.Button(trim_bar, text="Reset", command=_reset_trim, **btn_cfg).pack(side=tk.LEFT, padx=2, pady=4)
+    tk.Button(trim_bar, text="Cut & Export FBX (C)", command=_export_trimmed_cut, bg="#5a3880", fg="#ffffff",
+              activebackground="#7248a1", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=4)
+    trim_info = tk.Label(trim_bar, text="Trim: --", bg="#151920", fg="#9fb3c8", font=("Consolas", 9))
+    trim_info.pack(side=tk.RIGHT, padx=8)
+    scrubber = tk.Scale(trim_bar, from_=0, to=1, orient=tk.HORIZONTAL, showvalue=False,
+                        bg="#151920", fg="#eef2f6", troughcolor="#2b3340", highlightthickness=0,
+                        activebackground="#50e3a4", command=_on_scrub)
+    scrubber.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=8)
 
     running = {"ok": True}
     photo_ref = {"img": None}
     ticks = {"n": 0}
+    last_take_seen = {"name": None}
 
     def _quit(*_args):
         running["ok"] = False
@@ -617,14 +754,16 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
         except Exception:
             pass
 
-    tk.Button(bar, text="Quit (Q)", command=_quit, bg="#6e2626", fg="#ffffff",
-              activebackground="#8c3232", relief=tk.FLAT, padx=10, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=4, pady=5)
+    tk.Button(bar, text="Quit (Q)", command=_quit, bg="#5c2020", fg="#ffffff",
+              activebackground="#7c2c2c", relief=tk.FLAT, padx=9, pady=5, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=3, pady=5)
 
     root.protocol("WM_DELETE_WINDOW", _quit)
     root.bind("<space>", lambda e: _toggle_rec())
     root.bind("<Escape>", _quit)
     root.bind("q", _quit)
     root.bind("Q", _quit)
+    root.bind("x", lambda e: _cancel_take())
+    root.bind("X", lambda e: _cancel_take())
     root.bind("1", lambda e: _set_view("1P"))
     root.bind("2", lambda e: _set_view("SPLIT"))
     root.bind("3", lambda e: _set_view("3P"))
@@ -636,9 +775,18 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
     root.bind("F", lambda e: _toggle_framed())
     root.bind("k", lambda e: _keep_current_take())
     root.bind("K", lambda e: _keep_current_take())
+    root.bind("p", lambda e: _toggle_pause())
+    root.bind("P", lambda e: _toggle_pause())
+    root.bind(",", lambda e: _step_frame(-1))
+    root.bind(".", lambda e: _step_frame(1))
+    root.bind("[", lambda e: _set_in())
+    root.bind("]", lambda e: _set_out())
+    root.bind("c", lambda e: _export_trimmed_cut())
+    root.bind("C", lambda e: _export_trimmed_cut())
 
     def _tick():
-        nonlocal state, countdown_end, last_countdown_int, rec_frames, rec_start_t, preview_mode, preview_idx
+        nonlocal state, countdown_end, last_countdown_int, rec_frames, rec_start_t
+        nonlocal preview_mode, preview_idx, trim_in, trim_out, preview_paused, _updating_slider
         if not running["ok"]:
             return
 
@@ -650,6 +798,8 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                 _start_countdown()
             elif action == "STOP":
                 _stop_and_process()
+            elif action == "CANCEL":
+                _cancel_take()
             elif action == "KEEP":
                 _keep_current_take()
             elif action == "VIEW_1P" and preview_cache:
@@ -684,17 +834,36 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             if (now - rec_start_t) >= float(args.max_seconds):
                 _stop_and_process()
 
+        # Sync trim bounds when a new take finishes
+        if proc_result and proc_result["take_name"] != last_take_seen["name"]:
+            last_take_seen["name"] = proc_result["take_name"]
+            seq0 = preview_cache.get("SPLIT") or []
+            trim_in = 0
+            trim_out = max(0, len(seq0) - 1)
+            preview_idx = 0
+            preview_paused = False
+            scrubber.configure(to=max(1, trim_out))
+
         # Build display frame
         if state == "PREVIEW" and preview_cache.get(preview_mode):
             seq = preview_cache[preview_mode]
-            disp = seq[preview_idx % len(seq)].copy()
-            preview_idx = (preview_idx + 1) % len(seq)
+            lo = max(0, min(trim_in, len(seq) - 1))
+            hi = max(lo, min(trim_out, len(seq) - 1))
+            if preview_idx < lo or preview_idx > hi:
+                preview_idx = lo
+            disp = seq[preview_idx].copy()
+            _updating_slider = True
+            scrubber.set(preview_idx)
+            _updating_slider = False
+            trim_info.configure(text=f"f={preview_idx:03d} [{lo:03d}..{hi:03d}] ({(hi-lo)/30.0:.2f}s)")
+            if not preview_paused:
+                preview_idx = lo if preview_idx >= hi else preview_idx + 1
             t_tot = proc_result["timings_s"]["total"] if proc_result else 0.0
             t_name = proc_result["take_name"] if proc_result else ""
             top = f"PREVIEW [{preview_mode}]  {t_name}  (solved in {t_tot:.1f}s)"
             if now < kept_banner_until:
                 top = f"SAVED TO KEPT/  —  {t_name}"
-            bot = "Say 'ACTION' (Space) next take | 'FIRST/THIRD/SPLIT/OVERLAY' (1/3/2/O) | 'KEEP TAKE' (K) | L=Live | Q=Quit"
+            bot = "P=Pause | ,/.=Step | [=In ]=Out | C=Cut & Export FBX | Space=Next Take | 1/2/3/O=Views | K=Keep Full"
             draw_hud(disp, top, bot, accent=(80, 240, 160))
         else:
             disp = cv2.flip(raw_frame, 1)
@@ -713,7 +882,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
             elif state == "RECORDING":
                 el = now - rec_start_t
                 cv2.circle(disp, (w - 38, 24), 10, (0, 0, 255), -1)
-                top = f"RECORDING  {el:04.1f}s / {args.max_seconds:.0f}s  —  Say 'CUT' or press SPACE"
+                top = f"RECORDING  {el:04.1f}s / {args.max_seconds:.0f}s  —  Say 'CUT' / 'CANCEL' or click Stop"
                 accent = (60, 70, 255)
             elif state == "PROCESSING":
                 dim = disp.copy()
@@ -732,12 +901,12 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
                     cv2.putText(disp, f"ERR: {proc_error[:78]}", (16, h - 52),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (70, 90, 255), 2, cv2.LINE_AA)
 
-            bot = "Say 'ACTION' / SPACE = Record  |  'CUT' = Stop  |  F = Toggle 1P Offset  |  2 = Last Preview  |  Q = Quit"
+            bot = "Say 'ACTION' / SPACE = Record  |  'CUT' = Stop & Solve  |  'CANCEL' / X = Abort  |  F = 1P Offset"
             draw_hud(disp, top, bot, accent=accent)
 
-        # Fit frame neatly to label dimensions while preserving aspect ratio
-        lw = max(640, video_lbl.winfo_width())
-        lh = max(360, video_lbl.winfo_height())
+        # Fit frame neatly inside video_lbl (leave room for both bottom bars!)
+        lw = max(320, video_lbl.winfo_width() - 4)
+        lh = max(240, video_lbl.winfo_height() - 4)
         dh, dw = disp.shape[:2]
         scale = min(lw / dw, lh / dh)
         nw, nh = max(2, int(round(dw * scale))), max(2, int(round(dh * scale)))
@@ -751,7 +920,7 @@ def run_interactive_studio(args: argparse.Namespace) -> int:
 
         ticks["n"] += 1
         if args.smoke_gui and ticks["n"] >= 3:
-            print(f"[STUDIO_GUI_SMOKE] OK ({ticks['n']} frames displayed at {nw}x{nh})", flush=True)
+            print(f"[STUDIO_GUI_SMOKE] OK ({ticks['n']} frames displayed at {nw}x{nh}, bar_h={bar.winfo_height()}, trim_h={trim_bar.winfo_height()})", flush=True)
             _quit()
             return
         root.after(28 if state == "PREVIEW" else 16, _tick)
