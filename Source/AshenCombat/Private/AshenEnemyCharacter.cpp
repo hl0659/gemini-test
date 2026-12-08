@@ -167,6 +167,10 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	}
 
 	UWeaponDataAsset* SrcWeapon = Cast<UWeaponDataAsset>(CombatComponent->EquippedWeapon);
+	if (!SrcWeapon)
+	{
+		SrcWeapon = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath);
+	}
 	UWeaponDataAsset* EnemyWeapon = nullptr;
 	if (SrcWeapon && SrcWeapon->GetOuter() == this)
 	{
@@ -180,10 +184,13 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 	}
 	else
 	{
-		EnemyWeapon = NewObject<UWeaponDataAsset>(this, MakeUniqueObjectName(this, UWeaponDataAsset::StaticClass(), TEXT("EnemySwordsmanWeapon")));
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::SetupEnemyWeaponProfiles: Failed to load base weapon DataAsset '%s'."),
+			UWeaponDataAsset::DefaultArmingSwordAssetPath);
+		return;
 	}
 
 	EnemyWeapon->WeaponDisplayName = FText::FromString(TEXT("Swordsman Longsword"));
+	EnemyWeapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01.SM_Weapon_KnightLongsword_01")));
 	EnemyWeapon->BaseParryWindowSeconds = 0.0f; // Enemy uses a plain weapon Block (player gets Timed Parry!)
 
 	// Reset to canonical 60 FPS exact-length Pillar 3 baseline profiles (deliberate parry-readable windup holds!)
@@ -244,7 +251,7 @@ void AAshenEnemyCharacter::SetupEnemyWeaponProfiles()
 		EnemyWeapon->ThrustProfile.ReachCm = 170.f;
 	}
 
-	CombatComponent->EquippedWeapon = EnemyWeapon;
+	CombatComponent->SetEquippedWeapon(EnemyWeapon);
 }
 
 bool AAshenEnemyCharacter::SetupModularSlot(USkeletalMeshComponent* SlotComp, const TCHAR* PackagePath, const TCHAR* ObjectPath)

@@ -23,6 +23,7 @@ UAshenCombatComponent::UAshenCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	SetIsReplicatedByDefault(true);
+	DefaultWeaponAsset = TSoftObjectPtr<UWeaponDataAsset>(FSoftObjectPath(UWeaponDataAsset::DefaultArmingSwordAssetPath));
 }
 
 void UAshenCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -38,19 +39,22 @@ void UAshenCombatComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (!EquippedWeapon && !DefaultWeaponAsset.IsNull())
-	{
-		EquippedWeapon = DefaultWeaponAsset.LoadSynchronous();
-		if (!EquippedWeapon)
-		{
-			UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatComponent::BeginPlay: Failed to load DefaultWeaponAsset '%s'."), *DefaultWeaponAsset.ToString());
-		}
-	}
 	if (!EquippedWeapon)
 	{
-		EquippedWeapon = NewObject<UWeaponDataAsset>(this, TEXT("DefaultKnightLongsword"));
+		if (!DefaultWeaponAsset.IsNull())
+		{
+			EquippedWeapon = DefaultWeaponAsset.LoadSynchronous();
+		}
+		if (!EquippedWeapon)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatComponent::BeginPlay: Failed to load DefaultWeaponAsset '%s' (no silent C++ fallback)."),
+				*DefaultWeaponAsset.ToString());
+		}
 	}
-	SetEquippedWeapon(EquippedWeapon);
+	if (EquippedWeapon)
+	{
+		SetEquippedWeapon(EquippedWeapon);
+	}
 }
 
 void UAshenCombatComponent::SetEquippedWeapon(UWeaponDataAsset* NewWeapon)

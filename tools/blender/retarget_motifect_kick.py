@@ -60,13 +60,16 @@ def _sample_motifect_kick() -> list[dict]:
         entry["LeftFootTail"] = (src.matrix_world @ src.pose.bones["LeftFoot"].tail).copy()
         raw.append(entry)
 
-    # Rotate source so forward faces -Y (John's forward) using hip line (LeftLeg -> RightLeg)
-    fwd_acc = Vector((0.0, 0.0, 0.0))
-    for r in raw:
-        side = r["LeftLeg"] - r["RightLeg"]
+    # Align the ACTUAL peak kick extension vector (Chest -> RightFoot at peak Z) straight along -Y (John's aim),
+    # NOT the averaged bladed martial-arts hip line (which skewed the kick ~20 deg front-left!).
+    peak_i = max(range(len(raw)), key=lambda idx: raw[idx]["RightFoot"].z)
+    kick_dir = raw[peak_i]["RightFoot"] - raw[peak_i]["Chest"]
+    kick_dir.z = 0.0
+    if kick_dir.length < 1e-4:
+        side = raw[0]["LeftLeg"] - raw[0]["RightLeg"]
         side.z = 0.0
-        fwd_acc += side.cross(Vector((0.0, 0.0, 1.0)))
-    phi = math.atan2(fwd_acc.y, fwd_acc.x)
+        kick_dir = side.cross(Vector((0.0, 0.0, 1.0)))
+    phi = math.atan2(kick_dir.y, kick_dir.x)
     rot_z = Matrix.Rotation(-math.pi / 2.0 - phi, 3, "Z")
 
     hip0 = (raw[0]["LeftLeg"] + raw[0]["RightLeg"]) * 0.5
@@ -155,7 +158,15 @@ def main() -> None:
     rest_torso_dir = (chest0 - hip0).normalized()
 
     foot_z_trace = []
+    foot_x_trace = []
     thigh_deg_trace = []
+
+    # Measure John's left hip X offset (+X = left in Blender) so the left-leg kick adducts slightly toward
+    # centerline X=0 (dead center crosshair) instead of firing 10+ cm left of aim!
+    hip_l_x = float((arm.matrix_world @ arm.pose.bones["thigh_l"].head).x)
+    # Approximate horizontal kick reach (~0.75m) -> inward yaw angle bringing foot_l from +hip_l_x to X~0.00m
+    center_adduct_rad = math.atan2(hip_l_x, 0.78)
+    adduct_mat = Matrix.Rotation(-center_adduct_rad, 3, "Z")
 
     for i, fr in enumerate(frames):
         # Smooth envelope at start/end (3 frames in/out) so kick blends seamlessly from/to standing idle
@@ -188,13 +199,12 @@ def main() -> None:
         A.apply_world_rot_delta(arm, "spine_01", torso_part.to_matrix())
         A.apply_world_rot_delta(arm, "spine_02", torso_part.to_matrix())
 
-        # Kicking LEFT leg: aim thigh_l -> calf_l -> foot_l directly along Motifect's real mocap vectors!
-        # Scale upward Z slightly so kick lands in Hayden's 1.18-1.34 m belly/sternum band on 6'4" John.
-        v_thigh = fr["kick_knee"] - fr["kick_hip"]
+        # Kicking LEFT leg: aim thigh_l -> calf_l -> foot_l along centered Motifect kick vector (adducted to X~0 crosshair!)
+        v_thigh = adduct_mat @ (fr["kick_knee"] - fr["kick_hip"])
         v_thigh = Vector((v_thigh.x, v_thigh.y, v_thigh.z * scale_z))
-        v_calf = fr["kick_foot"] - fr["kick_knee"]
+        v_calf = adduct_mat @ (fr["kick_foot"] - fr["kick_knee"])
         v_calf = Vector((v_calf.x, v_calf.y, v_calf.z * scale_z))
-        v_foot = fr["kick_toe"] - fr["kick_foot"]
+        v_foot = adduct_mat @ (fr["kick_toe"] - fr["kick_foot"])
 
         _aim_bone_world_dir(arm, "thigh_l", "calf_l", v_thigh, blend=env)
         _aim_bone_world_dir(arm, "calf_l", "foot_l", v_calf, blend=env)
@@ -210,10 +220,13 @@ def main() -> None:
         A.apply_finger_poses(arm, r_quats, l_quats)
         bpy.context.view_layer.update()
 
-        fz = float((arm.matrix_world @ arm.pose.bones["foot_l"].head).z)
+        foot_w = arm.matrix_world @ arm.pose.bones["foot_l"].head
+        fz = float(foot_w.z)
+        fx = float(foot_w.x)
         dq_th = guard_quats["thigh_l"].inverted() @ arm.pose.bones["thigh_l"].rotation_quaternion
         th_deg = math.degrees(2.0 * math.acos(min(1.0, abs(dq_th.w))))
         foot_z_trace.append(round(fz, 3))
+        foot_x_trace.append(round(fx, 3))
         thigh_deg_trace.append(round(th_deg, 1))
 
         A.key_all_bones(arm, i)
@@ -224,6 +237,7 @@ def main() -> None:
 
     peak_z = max(foot_z_trace)
     peak_idx = foot_z_trace.index(peak_z)
+    peak_x = foot_x_trace[peak_idx]
     peak_u = round(peak_idx / max(1, n_frames - 1), 3)
     max_thigh = max(thigh_deg_trace)
     report = {
@@ -232,15 +246,17 @@ def main() -> None:
         "frames": n_frames,
         "duration_s": round((n_frames - 1) / float(A.FPS), 4),
         "peak_foot_z_m": peak_z,
+        "peak_foot_x_m": peak_x,
         "peak_frame": peak_idx,
         "peak_u": peak_u,
         "max_thigh_l_deg": max_thigh,
         "foot_z_trace": foot_z_trace,
+        "foot_x_trace": foot_x_trace,
     }
     REPORT_JSON.parent.mkdir(parents=True, exist_ok=True)
     REPORT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"MOTIFECT_KICK_RETARGET_OK peak_z={peak_z:.3f}m peak_frame={peak_idx} (u={peak_u}) max_thigh={max_thigh:.1f}deg")
-    if max_thigh < 35.0 or peak_z < 0.85:
+    print(f"MOTIFECT_KICK_RETARGET_OK peak_z={peak_z:.3f}m peak_x={peak_x:+.3f}m peak_frame={peak_idx} (u={peak_u}) max_thigh={max_thigh:.1f}deg")
+    if max_thigh < 35.0 or peak_z < 0.85 or abs(peak_x) > 0.08:
         raise RuntimeError(f"Motifect kick retarget failed sanity gate: {report}")
 
 

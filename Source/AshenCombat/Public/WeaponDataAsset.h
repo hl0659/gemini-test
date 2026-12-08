@@ -386,7 +386,12 @@ class ASHENCOMBAT_API UWeaponDataAsset : public UPrimaryDataAsset
 public:
 	UWeaponDataAsset();
 
+	static const TCHAR* DefaultArmingSwordAssetPath;
+
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
+	/** Fail-closed editor/test validator: verifies every configured mesh, 3P/1P anim, SFX, VFX, and ComboNode soft ref resolves. */
+	bool ValidateAssetReferences(TArray<FString>& OutErrors) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Identity")
 	FText WeaponDisplayName;

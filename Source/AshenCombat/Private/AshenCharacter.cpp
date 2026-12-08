@@ -424,22 +424,23 @@ void AAshenCharacter::CancelInspectOrFidget(float BlendOutTime)
 
 void AAshenCharacter::ConfigurePlayerWeapon()
 {
-	// Milestone A player loadout: arming sword, free off-hand (docs/DECISIONS.md).
-	// Enemies keep the UWeaponDataAsset defaults (longsword).
-	UWeaponDataAsset* Weapon = CombatComponent ? const_cast<UWeaponDataAsset*>(CombatComponent->GetEquippedWeapon()) : nullptr;
-	if (!Weapon)
+	// Single source of truth: player loadout comes directly from DA_Weapon_ArmingSword via CombatComponent->DefaultWeaponAsset.
+	if (!CombatComponent)
 	{
-		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::ConfigurePlayerWeapon: no equipped weapon on the combat component."));
 		return;
 	}
-	if (Weapon->GetOuter() != CombatComponent)
+	if (!CombatComponent->GetEquippedWeapon())
 	{
-		// A designer-assigned weapon asset: never mutate a shared asset at runtime.
-		UE_LOG(LogAshenCombat, Warning, TEXT("AAshenCharacter::ConfigurePlayerWeapon: keeping assigned weapon %s."), *GetNameSafe(Weapon));
-		return;
+		if (UWeaponDataAsset* DefaultSword = LoadObject<UWeaponDataAsset>(nullptr, UWeaponDataAsset::DefaultArmingSwordAssetPath))
+		{
+			CombatComponent->SetEquippedWeapon(DefaultSword);
+		}
+		else
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::ConfigurePlayerWeapon: Missing required weapon DataAsset '%s'."),
+				UWeaponDataAsset::DefaultArmingSwordAssetPath);
+		}
 	}
-	Weapon->WeaponDisplayName = FText::FromString(TEXT("Arming Sword"));
-	Weapon->WeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_ArmingSword_01.SM_Weapon_ArmingSword_01")));
 }
 
 void AAshenCharacter::RefreshWeaponVisuals()
