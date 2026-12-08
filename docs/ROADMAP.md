@@ -45,9 +45,7 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
       Nanite::DrawGeometry `0.78 ms` (`UWorld_Tick` GT `2.89 ms`). PIE smoke trace median is `8.36 ms` (~120 FPS); the
       `48–54 FPS` smoke avg (`p95=51.55 ms`) comes from averaging 5 `FScreenshotRequest` stalls + 2 Mutable swaps into
       its 115-tick sample window (`AshenWorldTests.cpp:678-820`).
-- [ ] Infra #3: Git LFS + LFS file locking for binary assets (`*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`,
-      `*.jpg`). Deferred past A2 (Hayden 2026-12-08); check GitHub LFS quota when ready (going-forward only unless
-      Hayden wants a history rewrite).
+- [x] Infra #3: Git LFS configured going-forward only (`.gitattributes` for `*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.glb`, `*.obj`, `*.psd`, `*.spp`, `*.png`, `*.jpg`/`*.jpeg`, `*.tga`, `*.tif`/`*.tiff`, `*.exr`, `*.hdr`, `*.dds`, `*.wav`, `*.ogg`, `*.mp3`, `*.mp4`, `*.mov`; `git lfs install --local`; `lockable` intentionally omitted so UE/builders never hit read-only saves, while `git lfs lock <path>` works on demand; CI keeps `lfs: false` so GitHub Actions uses 0 LFS bandwidth; Hayden-approved 2026-12-08).
 
 ## Milestone A — Ten Minutes of Real Combat (ACTIVE)
 Goal: Hayden plays ~10 minutes in one dungeon, first person, with a one-handed arming sword + kick + battle surge
@@ -127,7 +125,7 @@ slice (A3.5).
       `UAshenEnemyArchetype`, 12-enemy 120 s soak test, deterministic `FRandomStream` on legacy duel AI (`fix/ai-combo-flake`).
 - [ ] **A3 — Goblin pack vertical slice (ACTIVE NEXT)** (phase 4): new goblin enemy (Meshy, free preview before credit spend;
       animation via Meshy rig/animation, mocap retarget or agent-authored, VT2-rough 3P bar), director + attack
-      tokens, pack of ~8 vs arming sword + kick + surge, first real live dismemberment pass + in-hand physical drops / Skyrim-style body looting (`docs/DECISIONS.md`). *(Optional pre-A3: Infra #3 Git LFS when Hayden wants.)*
+      tokens, pack of ~8 vs arming sword + kick + surge, first real live dismemberment pass + in-hand physical drops / Skyrim-style body looting (`docs/DECISIONS.md`).
 - [ ] **A3.5 — First real playtest (goblin slice):** Hayden plays ~10 min in `L_DungeonGym` with a short "judge only /
       known broken" card → fun yes/no + notes.
 - [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
