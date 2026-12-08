@@ -254,6 +254,13 @@ public:
 	/** Configure honest timing + poise (enemies; player keeps defaults = legacy behaviour). */
 	void ConfigureTimingAndPoise(float InTellLeadSeconds, bool bInLightHitsFlinch, int32 InFlinchBudget, float InFlinchWindowSeconds, float InPoiseSeconds);
 
+	/**
+	 * One-shot extra windup added to the NEXT BeginAttack (e.g. Director OffScreenExtraWindupSec for off-screen flank attacks).
+	 * Consumed by the next attack start; cleared by ResetCombatState.
+	 */
+	void SetNextAttackExtraWindupSeconds(float ExtraSeconds) { PendingExtraWindupSeconds = FMath::Max(0.f, ExtraSeconds); }
+	float GetLastAppliedExtraWindupSeconds() const { return LastAppliedExtraWindupSeconds; }
+
 	int32 GetRecentFlinchCount() const;
 	bool HasPoise() const { return PoiseRemaining > 0.f; }
 	float GetTellLeadSeconds() const { return TellLeadSeconds; }
@@ -371,6 +378,8 @@ protected:
 
 	// --- Honest timing & poise (A1). Defaults = legacy behaviour (player). ---
 	float TellLeadSeconds = 0.f;
+	float PendingExtraWindupSeconds = 0.f;
+	float LastAppliedExtraWindupSeconds = 0.f;
 	bool bLightHitsFlinch = true;
 	int32 FlinchBudget = 0;
 	float FlinchWindowSeconds = 2.0f;

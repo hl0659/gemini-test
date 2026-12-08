@@ -18,9 +18,7 @@ AAshenTestRoomGameMode::AAshenTestRoomGameMode()
 
 void AAshenTestRoomGameMode::BeginPlay()
 {
-	// Skip AAshenGameMode::BeginPlay() so NO Gauntlet wave duelist is spawned in the Combat Test Room!
-	AGameModeBase::BeginPlay();
-	DuelWaveData = nullptr;
+	Super::BeginPlay();
 	if (UWorld* World = GetWorld())
 	{
 		for (TActorIterator<AAshenCharacter> It(World); It; ++It)

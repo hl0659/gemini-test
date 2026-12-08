@@ -4,6 +4,40 @@
 
 ---
 
+## 2026-12-08 — Claude + Gemini (Review) — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..1cf138f)
+
+Status: Checked (Claude built, Gemini cold-reviewed + built assets + verified; awaiting Hayden live PIE & Rule-5 sign-off)
+
+Changed:
+- `AshenEnemyArchetype.{h,cpp}`, `Content/Data/AI/DA_Archetype_*.uasset` (6 archetypes): sole enemy config (`Aggression`/`Defense` + weights, poise/timing, vitals, visuals, ranged band); pure `EvaluateTemperament`; `Validate()` keeps `0.15 s` reaction floor.
+- `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `Content/Data/AI/ST_Ashen_HumanoidCombat.uasset`: thin controller (`UStateTreeAIComponent`, Sight+Damage perception, `UCrowdFollowingComponent`, any-player co-op targeting) + C++ evaluator/4 conditions/5 tasks; legacy `EAshenDuelAIState` `Tick()` switch deleted.
+- `AshenEnemyCharacter.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenCharacter.cpp`, Test-room/Dungeon GameModes, `AshenCombatComponent.{h,cpp}`: `ApplyArchetype`; deleted obsolete `L_CombatGauntlet.umap` & `AshenDuelWaveDataAsset.{h,cpp}`; one-shot off-screen `+0.15 s` extra windup on melee & Fireball cast.
+- `AshenEditor/AshenEnemyAIBuilder.{h,cpp}` (`PropertyBindingUtils`), `tools/ue5_build_enemy_ai_assets.py`, `Config/DefaultGame.ini` `/Game/Data/AI` AlwaysCook.
+- Gemini cold-review fixes (`fc9764f`): `InInstigator` C4458 fix, `FAshenST_EmptyInstanceData` for UE 5.9 StateTree compile, feint follow-up token-kind cap + off-screen tell, mid-cast `RangedCast` peel publication, off-screen `+0.15 s` windup on `TriggerRivalEmberCast`.
+- `[RULE-5 REVIEW]` (`079b8cd`, `1cf138f`): 2 Gauntlet tests → `AI.ArchetypeTemperamentAndDataAssets` + `AI.StateTreeDirector1v3Party`; 4 tests ported off wave config; `SpawnTestArenaFloor` for real `MOVE_Walking` friction in AI tests; pause AI in manual player/clash combat tests & `500 cm` clash setup spacing clear of `MotionWarping`.
+
+Checked (command → result):
+- `tools/ue5_build_enemy_ai_assets.py` → `AI_BUILD_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 6/6`, `ENEMY_AI_STATETREE_OK ST_Ashen_HumanoidCombat schema=StateTreeAIComponentSchema states=6 ready=1`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (29/29 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=73.6, Moved=159.7cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 685 game-path refs, 33 catalog refs, 87 python files, 35 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
+
+Not checked:
+- Live interactive PIE combat feel of StateTree + Detour Crowd on a real NavMesh (unit tests run NavMesh-less direct steer), multi-client `NM_Client` co-op replication, and `AM_Enemy3P_DashAttack` / enemy dodge (not wired yet).
+
+Known problems / still broken:
+- Bare-spawned enemies (no `ApplyArchetype`) keep BeginPlay baseline vitals while the brain uses the role-default archetype.
+- `AshenSpire.uproject` emits a non-fatal UBT warning because `AshenEditor` links `PropertyBindingUtils` (left `.uproject` untouched pending plugin-rule sign-off).
+
+Needs from Hayden:
+- Live PIE sign-off on `a2/statetree-brain` (e.g. `L_DungeonGym` live Rival Climbers + `L_CombatTestRoom` regression check).
+- Rule-5 sign-off on `079b8cd` & `1cf138f`.
+- Design call: should `AM_Enemy3P_DashAttack` (3.2 m sprint gap-closer) get its own `EAshenAttackVector` in Branch 3 (currently `Thrust` 130 cm horizontal lunge is the gap-closer)?
+
+Next step:
+- Merge `a2/statetree-brain` to `main` after Hayden approval, then start Branch 3 (`a2/squad-barks-testroom`: DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in `L_CombatTestRoom` + render presets).
+
+---
+
 ## 2026-12-08 — Gemini — A2 Branch 1: Enemy 3P Anim Foundation (AniBearlee/SoerGame, AnimBP, Montages, MotionWarping)   (branch: a2/enemy-anim-foundation, commits: 72af896..HEAD)
 
 Status: Hayden-approved (live PIE sign-off 2026-12-08: dual-hand grip fixed, standing parry recoil vs kneeling posture break works, horizontal Thrust lunge & 1.00 s pacing approved, Rule-5 test commits 85498eb/5356178/3250618 approved; merged to `main`, starting Branch 2 `a2/statetree-brain`)
@@ -62,33 +96,3 @@ Needs from Hayden:
 
 Next step:
 - Start **A2** in a fresh chat: retarget AniBearlee/SoerGame 3P combat clips onto the enemy rig + minimal AnimBP montage slot/Motion Warping + StateTree AI + `UAshenCombatDirectorSubsystem` wiring.
-
----
-
-## 2026-12-08 — Gemini — Blade Trail Bisect/Fix, Reusable Per-Node CameraFeel, Meaty SFX & Floor Blood Clusters   (branch: a16/combat-polish-and-trail-bisect, commits: 98ae978..HEAD)
-
-Status: Checked (build + 28/28 logic + 6/6 real DX12 PIE render incl. frozen-frame blade trail pixel-delta gate + repo checks passed; visual & audio feel sign-off needs Hayden-approved in live PIE)
-
-Changed:
-- `Source/AshenCombat/Private/AshenBladeTrailComponent.cpp`, `tools/ue5_build_combat_foundations_assets.py`, `Content/Art/VFX/Materials/M_Ashen_BladeTrail.uasset`: ran Claude's 4-variant PIE bisect (`FirstPerson`/`None` × `M_Ashen_BladeTrail`/`BasicShapeMaterial`), proving `BasicShapeMaterial` rendered while pale ~10%-opacity `M_Ashen_BladeTrail` vanished against near-white walls and horizontal sweeps sat edge-on; rebuilt `M_Ashen_BladeTrail` as a high-contrast dual-band dark-charcoal wake + 3.0× gleaming silver edge and added a crossed perpendicular outer-edge strip inside the single fixed-capacity mesh section (`section_creates=1`).
-- `Source/AshenCombat/{Public,Private}/{WeaponDataAsset,AshenCharacter}.{h,cpp}`, `Content/Data/Weapons/DA_Weapon_ArmingSword.uasset`, `tools/blender/author_1p_kruber_and_push.py`, `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_{Kruber_L3_Overhead,Exouch_Push}.uasset`: added reusable data-driven `FAshenComboCameraFeel` on `FAshenComboNode` (windup pitch/roll/FOV anticipation, active pitch/roll/FOV/lunge, hit-confirm kick) authored across all 7 Kruber nodes (+35% intensity pass) and wired local-viewer-only in `CalcCamera`; re-authored `L3` Overhead to chamber cleanly above the viewport (`tip_z_span=193.6 cm`, `-95.2..+98.3 cm`) and Sasuke `Push` with natural knuckle-to-camera right wrist (`shove_delta=27.6 cm`, `min_signed_clear=4.53 cm`, `palm_dots=0.999`, zero snap or clipping).
-- `Source/AshenCombat/{Public,Private}/{AshenCombatAudioConfig,AshenAudioSubsystem,AshenCombatComponent,AshenEnemyCharacter,AshenDestructibleProp}.{h,cpp}`, `Content/Audio/{Combat/Fab/SC_Ashen_Fab_{HitFlesh,HitFleshHeavy,PostureBreak,PropShatter},Mix/SConc_CombatImpact}.uasset`, `Content/Data/Audio/DA_CombatAudioConfig.uasset`: replaced attack-stat `HitArmor` routing with target `bHasMetalArmor`/`bHasMetalHelm` checks so fleshy/gambeson targets play 100%-flesh dual-layered `HitFlesh` / `HitFleshHeavy` (`SoundNodeMixer` cut + deep meat thud, zero wooden shield WAVs) and metallic `PostureBreak`; added `90 ms` `PropShatter` cooldown + `SConc_CombatImpact` `MaxCount=2` + softened woody `PropShatter` (`0.48..0.58`) preventing Fireball multi-crate ear blowouts.
-- `Source/AshenCombat/{Public,Private}/AshenCombatVFXSubsystem.{h,cpp}`: restricted vertical-drip `MI_Blood_Trail` strictly to vertical walls oriented along `-WorldUp`; living floor hits spawn tighter damage-scaled (`0.80×..2.20×`) `MI_Blood_Splatter` multi-splat clusters (60 s lifetime, 48-decal ring buffer), reserving large `MI_Blood_PoolFootprints` pools strictly for lethal kills.
-- Flagged Rule-5 test commit (`c7de077`): updated `AshenCombatTests.cpp` (16 events incl. `HitFleshHeavy`, `PropShatter` cooldown, 60 s / 48-cap / damage-scaled cluster blood decal checks) and `AshenWorldTests.cpp` + `AshenWorld.Build.cs` (`ImageWrapper` frozen-frame shown-vs-hidden `BLADE_TRAIL_1P_PIXEL_DELTA` gate in `CombatTestRoomShowcase`).
-
-Checked (command → result):
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (28/28 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=83.2, Moved=132.8cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 705 game-path refs, 33 catalog refs, 84 python files, 34 listed tests, 101 doc links, 0 problems`.
-- Visually inspected `Saved/QA/CombatTestRoom/{03,04,06,08}*.png` (visible silver/charcoal blade trail on `04` L3 & `03` H1, open left palm cleanly on the camera side of the horizontal steel blade with zero clipping on `06` Sasuke Push, clean living floor splatters on `08`).
-
-Not checked:
-- Live interactive PIE feel of all 7 `CameraFeel` profiles, dual-layered `HitFlesh`/`HitFleshHeavy` audio mix, Fireball multi-crate explosion loudness, and Claude cold review on `a16/combat-polish-and-trail-bisect`.
-
-Known problems / still broken:
-- Enemy 3P animations (AniBearlee / SoerGame) not yet retargeted; cosmetic hit VFX/audio remain server-authority-only until co-op multicast pass; `AshenPIE.A0GripAndReadability` flaked once on missing screenshots before passing cleanly on re-run (pre-existing).
-
-Needs from Hayden:
-- Live PIE playtest & sign-off in `/Game/Maps/L_CombatTestRoom` + Rule-5 sign-off on the flagged test commit + confirm whether to run a Claude cold-review pass before merging.
-
-Next step:
-- Hayden live PIE playtest of `a16/combat-polish-and-trail-bisect` in `L_CombatTestRoom`.

@@ -1,0 +1,1059 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenEnemyStateTree.h"
+#include "AshenAIController.h"
+#include "AshenAttributeSet.h"
+#include "AshenCharacter.h"
+#include "AshenCombatComponent.h"
+#include "AshenCombatDirectorSubsystem.h"
+#include "AshenEnemyArchetype.h"
+#include "AshenEnemyCharacter.h"
+#include "AshenGameplayTags.h"
+#include "EngineUtils.h"
+#include "StateTreeExecutionContext.h"
+
+namespace
+{
+	/** UStateTreeAIComponent's execution-context owner is the AIController itself. */
+	AAshenAIController* GetAI(const FStateTreeExecutionContext& Context)
+	{
+		UObject* Owner = Context.GetOwner();
+		return Cast<AAshenAIController>(Owner);
+	}
+
+	float MeleeReachCm(const UAshenEnemyArchetype* Arch)
+	{
+		return Arch ? FMath::Max(150.f, Arch->GetMeleeReachCm()) : 190.f;
+	}
+
+	bool IsTargetOpen(const FAshenAICombatContext& Ctx)
+	{
+		const AAshenCharacter* Target = Ctx.Target.Get();
+		const UAshenCombatComponent* TC = Target ? Target->GetCombatComponent() : nullptr;
+		return Ctx.bSquadTargetOpened || (TC && (TC->IsStaggered() || TC->GetPhase() == EAshenCombatPhase::Recovery));
+	}
+
+	/** True if Atk can be used right now (distance, gap-closer wish, opening requirement, facing cone). No RNG. */
+	bool IsAttackUsable(const FAshenArchetypeAttack& Atk, const FAshenAICombatContext& Ctx)
+	{
+		if (AshenAIBrain::AttackTagToVector(Atk.AttackTag) == EAshenAttackVector::None || Atk.SelectionWeight <= 0.f)
+		{
+			return false;
+		}
+		if (Atk.bIsGapCloser && !Ctx.bWantsGapCloser)
+		{
+			return false;
+		}
+		if (Atk.bRequiresOpening && !IsTargetOpen(Ctx))
+		{
+			return false;
+		}
+		if (Ctx.DistanceCm < Atk.RangeMinCm || Ctx.DistanceCm > Atk.RangeMaxCm)
+		{
+			return false;
+		}
+		return Ctx.SelfFacingErrorDeg <= Atk.ConeHalfAngleDeg + 20.f;
+	}
+
+	const FAshenArchetypeAttack* PickAttack(AAshenAIController* AI, bool bFollowupOnly, EAshenAttackVector Exclude, bool bRequireHeldTokenKind = false)
+	{
+		const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+		if (!Arch)
+		{
+			return nullptr;
+		}
+		FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		TArray<const FAshenArchetypeAttack*, TInlineAllocator<8>> Usable;
+		float TotalWeight = 0.f;
+		for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+		{
+			if (bFollowupOnly)
+			{
+				const EAshenAttackVector Vec = AshenAIBrain::AttackTagToVector(Atk.AttackTag);
+				if (Atk.bIsGapCloser || Vec == EAshenAttackVector::None || Vec == Exclude || Atk.SelectionWeight <= 0.f)
+				{
+					continue;
+				}
+				if (bRequireHeldTokenKind && Atk.TokenKind != Ctx.HeldTokenKind)
+				{
+					continue;
+				}
+			}
+			else if (!IsAttackUsable(Atk, Ctx))
+			{
+				continue;
+			}
+			// Gap-closers win outright when wanted and we are beyond normal reach.
+			if (!bFollowupOnly && Atk.bIsGapCloser)
+			{
+				return &Atk;
+			}
+			// Mild anti-repeat: halve the weight of the last vector so fighters vary their swings.
+			const float W = Atk.SelectionWeight * ((static_cast<uint8>(AshenAIBrain::AttackTagToVector(Atk.AttackTag)) == Ctx.LastAttackVector) ? 0.5f : 1.f);
+			Usable.Add(&Atk);
+			TotalWeight += W;
+		}
+		if (Usable.Num() == 0 || TotalWeight <= 0.f)
+		{
+			return nullptr;
+		}
+		float Roll = AI->GetAIRng().FRandRange(0.f, TotalWeight);
+		for (const FAshenArchetypeAttack* Atk : Usable)
+		{
+			const float W = Atk->SelectionWeight * ((static_cast<uint8>(AshenAIBrain::AttackTagToVector(Atk->AttackTag)) == Ctx.LastAttackVector) ? 0.5f : 1.f);
+			if (Roll <= W)
+			{
+				return Atk;
+			}
+			Roll -= W;
+		}
+		return Usable.Last();
+	}
+
+	bool RollChance(AAshenAIController* AI, float Chance)
+	{
+		return Chance > 0.f && (Chance >= 1.f || AI->GetAIRng().FRand() < Chance);
+	}
+
+	void ApplyOffScreenTellIfNeeded(AAshenAIController* AI)
+	{
+		FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+		UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+		const UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+		if (!Ctx.bOffScreen || !Enemy || !Combat || !Director)
+		{
+			return;
+		}
+		const float Extra = Director->GetTuning().OffScreenExtraWindupSec;
+		Combat->SetNextAttackExtraWindupSeconds(Extra);
+		Enemy->MulticastPlayOffScreenTell();
+		AI->GetBrainTelemetry().OffScreenAttacksStarted++;
+		AI->GetBrainTelemetry().LastOffScreenExtraWindupSec = Extra;
+	}
+
+	AAshenEnemyCharacter* FindNearestFrontliner(AAshenAIController* AI)
+	{
+		AAshenEnemyCharacter* Self = AI->GetEnemyPawn();
+		UWorld* World = AI->GetWorld();
+		if (!Self || !World)
+		{
+			return nullptr;
+		}
+		AAshenEnemyCharacter* Best = nullptr;
+		float BestDistSq = FMath::Square(2000.f);
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			AAshenEnemyCharacter* Ally = *It;
+			if (!Ally || Ally == Self || Ally->IsDefeated() || Ally->IsTrainingDummy())
+			{
+				continue;
+			}
+			const UAshenEnemyArchetype* AllyArch = Ally->ResolveBrainArchetype();
+			if (!AllyArch || AllyArch->RoleTag != AshenGameplayTags::AI_Role_Frontliner)
+			{
+				continue;
+			}
+			const float DistSq = FVector::DistSquared2D(Ally->GetActorLocation(), Self->GetActorLocation());
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				Best = Ally;
+			}
+		}
+		return Best;
+	}
+
+	void FinishAttackCycle(AAshenAIController* AI)
+	{
+		FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		const FAshenEffectiveTemperament& T = Ctx.Temperament;
+		Ctx.AttackCooldownRemaining = AI->GetAIRng().FRandRange(T.AttackCooldownMinSec, FMath::Max(T.AttackCooldownMinSec, T.AttackCooldownMaxSec));
+		Ctx.bWantsGapCloser = RollChance(AI, T.GapCloserEagerness);
+		Ctx.bPendingPostAttackGuard = RollChance(AI, T.PostAttackBlockChance);
+		Ctx.StrafeSign = -Ctx.StrafeSign;
+	}
+}
+
+// --- Shared predicates --------------------------------------------------------------------------------------------
+
+EAshenAttackVector AshenAIBrain::AttackTagToVector(const FGameplayTag& Tag)
+{
+	if (Tag == AshenGameplayTags::Combat_Attack_SlashRight) { return EAshenAttackVector::SlashRight; }
+	if (Tag == AshenGameplayTags::Combat_Attack_SlashLeft)  { return EAshenAttackVector::SlashLeft; }
+	if (Tag == AshenGameplayTags::Combat_Attack_Thrust)     { return EAshenAttackVector::Thrust; }
+	if (Tag == AshenGameplayTags::Combat_Attack_Overhead)   { return EAshenAttackVector::Overhead; }
+	return EAshenAttackVector::None;
+}
+
+bool AshenAIBrain::IsIncapacitated(const AAshenAIController* AI)
+{
+	const AAshenEnemyCharacter* Enemy = AI ? AI->GetEnemyPawn() : nullptr;
+	const UAshenCombatComponent* Combat = Enemy ? Enemy->GetCombatComponent() : nullptr;
+	if (!Enemy || !Combat)
+	{
+		return true;
+	}
+	return Enemy->IsDefeated() || Enemy->IsKnockedDown() || Combat->IsDead() || Combat->IsStaggered();
+}
+
+bool AshenAIBrain::ShouldGuard(const AAshenAIController* AI)
+{
+	if (!AI || IsIncapacitated(AI))
+	{
+		return false;
+	}
+	const FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	if (!Ctx.Target.IsValid() || Combat->GetPhase() != EAshenCombatPhase::Idle || Enemy->IsCastingEmber())
+	{
+		return false;
+	}
+	const bool bReactive = Ctx.bPerceivedTargetWindup && Ctx.bReactiveGuardRolled;
+	const bool bPostAttack = Ctx.bPendingPostAttackGuard && Ctx.DistanceCm <= MeleeReachCm(AI->GetArchetype()) + 80.f;
+	return bReactive || bPostAttack;
+}
+
+bool AshenAIBrain::IsRangedCasterWithTarget(const AAshenAIController* AI)
+{
+	if (!AI || IsIncapacitated(AI))
+	{
+		return false;
+	}
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	return Arch && Arch->bIsRangedCaster && Enemy && Enemy->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer
+		&& AI->GetCombatContext().Target.IsValid();
+}
+
+bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
+{
+	if (!AI || IsIncapacitated(AI))
+	{
+		return false;
+	}
+	const FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	if (!Arch || Arch->bIsRangedCaster || !Ctx.Target.IsValid() || !Ctx.bSameElevation
+		|| Combat->GetPhase() != EAshenCombatPhase::Idle || Enemy->IsCastingEmber())
+	{
+		return false;
+	}
+
+	const float Reach = MeleeReachCm(Arch);
+	const bool bCooldownReady = Ctx.AttackCooldownRemaining <= 0.f;
+	const bool bComboBreaker = Ctx.bPendingComboBreaker && Combat->HasPoise() && Ctx.DistanceCm <= Reach + 40.f;
+	const bool bBlockCounter = Ctx.bPendingBlockCounter && Ctx.DistanceCm <= Reach + 30.f;
+	const bool bOpeningFollowup = Ctx.bSquadTargetOpened && Arch->RoleTag == AshenGameplayTags::AI_Role_Skirmisher;
+	if (!bCooldownReady && !bComboBreaker && !bBlockCounter && !bOpeningFollowup)
+	{
+		return false;
+	}
+
+	for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+	{
+		if (IsAttackUsable(Atk, Ctx))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// --- Evaluator ----------------------------------------------------------------------------------------------------
+
+void FAshenST_CombatContextEvaluator::TreeStart(FStateTreeExecutionContext& Context) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		AI->EnsureDirectorRegistration();
+		FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		if (const UAshenEnemyArchetype* Arch = AI->GetArchetype())
+		{
+			Ctx.Temperament = Arch->EvaluateTemperament();
+			Ctx.bWantsGapCloser = RollChance(AI, Ctx.Temperament.GapCloserEagerness);
+		}
+	}
+}
+
+void FAshenST_CombatContextEvaluator::TreeStop(FStateTreeExecutionContext& Context) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		AI->ReleaseHeldToken(true);
+		AI->GetCombatContext().ActiveTask = EAshenAIBrainTask::None;
+	}
+}
+
+void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	AAshenEnemyCharacter* Enemy = AI ? AI->GetEnemyPawn() : nullptr;
+	UAshenCombatComponent* Combat = AI ? AI->GetEnemyCombat() : nullptr;
+	const UAshenEnemyArchetype* Arch = AI ? AI->GetArchetype() : nullptr;
+	if (!AI || !Enemy || !Combat || !Arch)
+	{
+		return;
+	}
+	UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	FAshenAIBrainTelemetry& Telemetry = AI->GetBrainTelemetry();
+
+	// Timers
+	Ctx.AttackCooldownRemaining = FMath::Max(0.f, Ctx.AttackCooldownRemaining - DeltaTime);
+	Ctx.RangedCastCooldownRemaining = FMath::Max(0.f, Ctx.RangedCastCooldownRemaining - DeltaTime);
+	Ctx.RushEventCooldownRemaining = FMath::Max(0.f, Ctx.RushEventCooldownRemaining - DeltaTime);
+	Ctx.StrafeFlipTimer -= DeltaTime;
+	if (Ctx.StrafeFlipTimer <= 0.f)
+	{
+		Ctx.StrafeSign = -Ctx.StrafeSign;
+		Ctx.StrafeFlipTimer = AI->GetAIRng().FRandRange(1.0f, 1.6f);
+	}
+	// Re-roll the gap-closer wish periodically so a fighter parked outside reach never stalls waiting for an attack cycle.
+	Ctx.GapCloserRerollTimer -= DeltaTime;
+	if (Ctx.GapCloserRerollTimer <= 0.f)
+	{
+		Ctx.GapCloserRerollTimer = 1.5f;
+		if (!Ctx.bWantsGapCloser)
+		{
+			Ctx.bWantsGapCloser = RollChance(AI, Ctx.Temperament.GapCloserEagerness);
+		}
+	}
+
+	// Dead: release everything the Director knows about us (no leaked tokens or slots).
+	if (Enemy->IsDefeated() || Combat->IsDead())
+	{
+		AI->ReleaseHeldToken(true);
+		if (Director && Director->IsAgentRegistered(Enemy))
+		{
+			Director->UnregisterAgent(Enemy);
+		}
+		Ctx.bRegisteredWithDirector = false;
+		Ctx.SlotIndex = INDEX_NONE;
+		Ctx.bPerceivedTargetWindup = false;
+		Ctx.bWindupReactionPending = false;
+		return;
+	}
+	AI->EnsureDirectorRegistration();
+
+	// Target: best live player (any player; co-op), with Frontliner peel override toward a rushed backliner's attacker.
+	AAshenCharacter* Previous = Ctx.Target.Get();
+	AAshenCharacter* Target = AI->SelectBestTarget();
+	const FName SquadId = AI->GetSquadId();
+	Ctx.bSquadRushedBackliner = false;
+	Ctx.bSquadTargetOpened = false;
+	bool bPeelingNow = false;
+	if (Director && !SquadId.IsNone())
+	{
+		AActor* Subject = nullptr;
+		AActor* EventTarget = nullptr;
+		if (Director->GetActiveSquadEvent(SquadId, EAshenSquadEventKind::RushedBackliner, Subject, EventTarget) && Subject != Enemy)
+		{
+			Ctx.bSquadRushedBackliner = true;
+			Ctx.RushedBackliner = Subject;
+			Ctx.Rusher = EventTarget;
+			AAshenCharacter* Rusher = Cast<AAshenCharacter>(EventTarget);
+			if (Arch->RoleTag == AshenGameplayTags::AI_Role_Frontliner && Rusher && Rusher->GetCombatComponent() && !Rusher->GetCombatComponent()->IsDead())
+			{
+				Target = Rusher;
+				bPeelingNow = true;
+			}
+		}
+		if (Director->GetActiveSquadEvent(SquadId, EAshenSquadEventKind::TargetOpened, Subject, EventTarget))
+		{
+			Ctx.bSquadTargetOpened = (EventTarget != nullptr && EventTarget == Target);
+		}
+	}
+	if (bPeelingNow && !Ctx.bPeeling)
+	{
+		Telemetry.PeelResponses++;
+	}
+	Ctx.bPeeling = bPeelingNow;
+
+	if (Target != Previous)
+	{
+		if (Previous)
+		{
+			Telemetry.TargetSwitches++;
+			AI->ReleaseHeldToken(true);
+			if (Director)
+			{
+				Director->ReleaseSlot(Enemy, Previous);
+			}
+		}
+		Ctx.bPerceivedTargetWindup = false;
+		Ctx.bWindupReactionPending = false;
+		Ctx.bReactiveGuardRolled = false;
+		Ctx.bTargetSwinging = false;
+		Ctx.LosRecheckTimer = 0.f;
+	}
+	Ctx.Target = Target;
+	Combat->CombatTargetActor = Target;
+	if (!Target)
+	{
+		Ctx.SlotIndex = INDEX_NONE;
+		Ctx.bOffScreen = false;
+		return;
+	}
+
+	// Geometry
+	const FVector MyLoc = Enemy->GetActorLocation();
+	const FVector TargetLoc = Target->GetActorLocation();
+	const FVector Delta = TargetLoc - MyLoc;
+	Ctx.DistanceCm = Delta.Size2D();
+	Ctx.HeightDeltaCm = Delta.Z;
+	Ctx.bSameElevation = FMath::Abs(Delta.Z) <= 115.f;
+	Ctx.LosRecheckTimer -= DeltaTime;
+	if (Ctx.LosRecheckTimer <= 0.f)
+	{
+		Ctx.bHasLineOfSight = AI->HasLineOfSightTo(Target);
+		Ctx.LosRecheckTimer = 0.5f; // LOS lane checks every 0.5 s, never per tick (RPG_PARTY_AI_DESIGN.md)
+	}
+	const FVector ToSelf2D = (-Delta).GetSafeNormal2D();
+	const FVector TargetFwd2D = Target->GetActorForwardVector().GetSafeNormal2D();
+	const FVector SelfFwd2D = Enemy->GetActorForwardVector().GetSafeNormal2D();
+	const FVector ToTarget2D = Delta.GetSafeNormal2D();
+	Ctx.AngleOffTargetViewDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(TargetFwd2D, ToSelf2D), -1.f, 1.f)));
+	Ctx.SelfFacingErrorDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(SelfFwd2D, ToTarget2D), -1.f, 1.f)));
+	const float ViewHalfAngle = Director ? Director->GetTuning().ViewHalfAngleDeg : 45.f;
+	Ctx.bOffScreen = !ToSelf2D.IsNearlyZero() && Ctx.AngleOffTargetViewDeg > ViewHalfAngle;
+
+	// Temperament (pure). Runtime stats fed in today: recent flinches (pressure-block) and the Vault Guardian's
+	// <= 55% HP enrage; world stats / skill loadouts plug into the same FAshenArchetypeStatContext later.
+	FAshenArchetypeStatContext StatCtx;
+	StatCtx.RecentFlinches = Combat->GetRecentFlinchCount();
+	if (Enemy->GetEnemyRole() == EAshenEnemyRole::DungeonMiniBoss)
+	{
+		if (const UAshenAttributeSet* Attrs = Enemy->GetAttributeSet())
+		{
+			if (Attrs->GetMaxHealth() > 0.f && Attrs->GetHealth() / Attrs->GetMaxHealth() <= 0.55f)
+			{
+				StatCtx.AggressionBonus = 0.15f;
+				StatCtx.AttackCadenceMultiplier = 1.14f;
+			}
+		}
+	}
+	Ctx.Temperament = Arch->EvaluateTemperament(StatCtx);
+
+	// Human-like windup perception: a target windup in front starts a reaction timer of
+	// [ReactionDelayMinSec..Max] (>= 0.15 s). Nothing is "seen" before that timer elapses (never frame-1 input reading).
+	const UAshenCombatComponent* TargetCombat = Target->GetCombatComponent();
+	const EAshenCombatPhase TargetPhase = TargetCombat ? TargetCombat->GetPhase() : EAshenCombatPhase::Idle;
+	const bool bTargetWindup = TargetPhase == EAshenCombatPhase::Windup;
+	const bool bTargetSwinging = bTargetWindup || TargetPhase == EAshenCombatPhase::Active;
+	const bool bThreatInFront = Ctx.DistanceCm <= MeleeReachCm(Arch) + 50.f && Ctx.SelfFacingErrorDeg <= 70.f;
+	if (Ctx.bWindupReactionPending)
+	{
+		Ctx.WindupReactionElapsedSec += DeltaTime;
+		if (!bTargetSwinging)
+		{
+			Ctx.bWindupReactionPending = false; // swing ended before we could react
+		}
+		else if (Ctx.WindupReactionElapsedSec >= Ctx.WindupReactionDelaySec)
+		{
+			Ctx.bWindupReactionPending = false;
+			Ctx.bPerceivedTargetWindup = true;
+			Telemetry.MinObservedReactionDelaySec = FMath::Min(Telemetry.MinObservedReactionDelaySec, Ctx.WindupReactionElapsedSec);
+			Ctx.bReactiveGuardRolled = RollChance(AI, Ctx.Temperament.ReactiveBlockChance);
+		}
+	}
+	else if (bTargetWindup && !Ctx.bTargetSwinging && bThreatInFront)
+	{
+		const float MinDelay = FMath::Max(0.15f, Arch->ReactionDelayMinSec);
+		const float MaxDelay = FMath::Max(MinDelay, Arch->ReactionDelayMaxSec);
+		Ctx.WindupReactionDelaySec = AI->GetAIRng().FRandRange(MinDelay, MaxDelay);
+		Ctx.WindupReactionElapsedSec = 0.f;
+		Ctx.bWindupReactionPending = true;
+	}
+	const bool bTargetChaining = TargetPhase == EAshenCombatPhase::Recovery && StatCtx.RecentFlinches > 0;
+	if (!bTargetSwinging && !bTargetChaining)
+	{
+		Ctx.bPerceivedTargetWindup = false;
+		Ctx.bReactiveGuardRolled = false;
+	}
+	Ctx.bTargetSwinging = bTargetSwinging;
+
+	// Director ring slot (renews the slot lease every tick)
+	if (Director && Ctx.bRegisteredWithDirector)
+	{
+		Ctx.SlotIndex = Director->RequestSlot(Enemy, Target);
+		if (Ctx.SlotIndex == INDEX_NONE || !Director->GetSlotWorldLocation(Target, Ctx.SlotIndex, Ctx.SlotLocation, &Ctx.SlotKind))
+		{
+			Ctx.SlotIndex = INDEX_NONE;
+		}
+	}
+
+	// Opening Window: a Frontliner seeing its target staggered tells the squad (Skirmisher follow-up priority, still under K).
+	const bool bTargetStaggered = TargetCombat && TargetCombat->IsStaggered();
+	if (bTargetStaggered && !Ctx.bTargetWasStaggered && Director && !SquadId.IsNone()
+		&& Arch->RoleTag == AshenGameplayTags::AI_Role_Frontliner)
+	{
+		if (Director->PublishSquadEvent(SquadId, EAshenSquadEventKind::TargetOpened, Enemy, Target, 1.2f))
+		{
+			Telemetry.TargetOpenedEventsPublished++;
+		}
+	}
+	Ctx.bTargetWasStaggered = bTargetStaggered;
+}
+
+// --- Conditions ---------------------------------------------------------------------------------------------------
+
+bool FAshenSTC_IsIncapacitated::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::IsIncapacitated(GetAI(Context));
+}
+
+bool FAshenSTC_ShouldGuard::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::ShouldGuard(GetAI(Context));
+}
+
+bool FAshenSTC_IsRangedCaster::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::IsRangedCasterWithTarget(GetAI(Context));
+}
+
+bool FAshenSTC_CanMeleeAttack::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::CanMeleeAttack(GetAI(Context));
+}
+
+// --- StaggeredWait ------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_StaggeredWait::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	AI->ReleaseHeldToken(true);
+	AI->HaltMovement();
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	Ctx.ActiveTask = EAshenAIBrainTask::StaggeredWait;
+	Ctx.bPendingPostAttackGuard = false;
+	Ctx.bReactiveGuardRolled = false;
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_StaggeredWait::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	AI->ReleaseHeldToken(true); // no-op unless something re-acquired one
+	return AshenAIBrain::IsIncapacitated(AI) ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
+}
+
+void FAshenST_StaggeredWait::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		FAshenAICombatContext& Ctx = AI->GetCombatContext();
+		Ctx.AttackCooldownRemaining = FMath::Max(Ctx.AttackCooldownRemaining, 0.2f);
+	}
+}
+
+// --- MoveToSlot ---------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_MoveToSlot::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Context.GetInstanceData(*this).YieldTimer = 0.15f;
+	AI->GetCombatContext().ActiveTask = EAshenAIBrainTask::MoveToSlot;
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || AshenAIBrain::IsIncapacitated(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	// Yield immediately when a higher-priority state is selectable (guard / attack / cast), so reactions are not delayed.
+	if (AshenAIBrain::ShouldGuard(AI) || AshenAIBrain::CanMeleeAttack(AI) || AshenAIBrain::IsRangedCasterWithTarget(AI))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	Inst.YieldTimer -= DeltaTime;
+	const EStateTreeRunStatus YieldStatus = (Inst.YieldTimer <= 0.f) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	AAshenCharacter* Target = Ctx.Target.Get();
+	APawn* MyPawn = AI->GetPawn();
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	if (!Target || !MyPawn || !Arch)
+	{
+		AI->HaltMovement();
+		return YieldStatus;
+	}
+
+	AI->FaceActorSmoothly(Target, DeltaTime);
+
+	const FVector MyLoc = MyPawn->GetActorLocation();
+	const FVector TargetLoc = Target->GetActorLocation();
+	FVector Goal;
+	if (Ctx.SlotIndex != INDEX_NONE)
+	{
+		Goal = Ctx.SlotLocation;
+	}
+	else
+	{
+		Goal = TargetLoc + (MyLoc - TargetLoc).GetSafeNormal2D() * Arch->PreferredSpacingMinCm;
+	}
+	Goal.Z = MyLoc.Z;
+
+	// Ready to strike from a Front/Flank slot: step in along the slot's bearing to just inside melee reach (the Director's
+	// token still gates the actual attack). Wait-ring agents hold their distance.
+	const bool bStrikeSlot = Ctx.SlotIndex != INDEX_NONE && (Ctx.SlotKind == EAshenSlotKind::Front || Ctx.SlotKind == EAshenSlotKind::Flank);
+	if (bStrikeSlot && Ctx.AttackCooldownRemaining <= 0.f && Ctx.bSameElevation)
+	{
+		const FVector Bearing = (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D();
+		Goal = TargetLoc + Bearing * FMath::Max(90.f, MeleeReachCm(Arch) - 25.f);
+		Goal.Z = MyLoc.Z;
+	}
+	// Readable footwork: once settled on the slot, side-step around it (direction flips every ~1-1.6 s).
+	else if (FVector::Dist2D(MyLoc, Goal) < 90.f)
+	{
+		const FVector Radial = (Goal - TargetLoc).GetSafeNormal2D();
+		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, Radial).GetSafeNormal2D();
+		Goal += Tangent * (Ctx.StrafeSign * 70.f);
+	}
+
+	const float DistToGoal = FVector::Dist2D(MyLoc, Goal);
+	const float Speed = (DistToGoal > 250.f || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
+	AI->MoveTowardLocation(Goal, 35.f, Speed);
+	return YieldStatus;
+}
+
+// --- MeleeAttack --------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_MeleeAttack::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || !AshenAIBrain::CanMeleeAttack(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	Inst = FInstanceDataType();
+
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	FAshenAIBrainTelemetry& Telemetry = AI->GetBrainTelemetry();
+	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	AAshenCharacter* Target = Ctx.Target.Get();
+
+	const FAshenArchetypeAttack* Atk = PickAttack(AI, false, EAshenAttackVector::None);
+	const EAshenAttackVector Vector = Atk ? AshenAIBrain::AttackTagToVector(Atk->AttackTag) : EAshenAttackVector::None;
+	if (!Atk || Vector == EAshenAttackVector::None || !Combat || !Target)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	// Director token (Windup -> Active). Denied: short retry delay; footwork continues meanwhile. Never bypasses K.
+	EAshenTokenDenial Denial = EAshenTokenDenial::None;
+	if (!AI->RequestAttackToken(Atk->TokenKind, Denial))
+	{
+		Ctx.AttackCooldownRemaining = FMath::Max(Ctx.AttackCooldownRemaining, AI->GetAIRng().FRandRange(0.15f, 0.30f));
+		return EStateTreeRunStatus::Failed;
+	}
+
+	Ctx.ActiveTask = EAshenAIBrainTask::MeleeAttack;
+	AI->HaltMovement();
+	Combat->CombatTargetActor = Target;
+	ApplyOffScreenTellIfNeeded(AI);
+
+	const FAshenEffectiveTemperament& T = Ctx.Temperament;
+	for (int32 Link = 1; Link < T.MaxComboLength && RollChance(AI, T.ComboContinueChance); ++Link)
+	{
+		Inst.RemainingComboHits++;
+	}
+	Inst.bFeintPlanned = !Ctx.bFeintedLastAttack && !Atk->bIsGapCloser && RollChance(AI, T.FeintChance);
+	Ctx.bFeintedLastAttack = false;
+	if (Ctx.bPendingBlockCounter)
+	{
+		Telemetry.BlockCounters++;
+	}
+	Ctx.bPendingBlockCounter = false;
+	Ctx.bPendingComboBreaker = false;
+	Ctx.bPendingPostAttackGuard = false;
+
+	Combat->RequestAttackVector(Vector);
+	if (Combat->GetPhase() != EAshenCombatPhase::Windup)
+	{
+		AI->ReleaseHeldToken(true);
+		Ctx.AttackCooldownRemaining = FMath::Max(Ctx.AttackCooldownRemaining, 0.3f);
+		return EStateTreeRunStatus::Failed;
+	}
+
+	Inst.CurrentVector = Vector;
+	Inst.LastPhase = static_cast<uint8>(EAshenCombatPhase::Windup);
+	Ctx.LastAttackVector = static_cast<uint8>(Vector);
+	Ctx.bWantsGapCloser = false;
+	Telemetry.MeleeAttacksStarted++;
+	if (Atk->bIsGapCloser)
+	{
+		Telemetry.GapCloserAttacksStarted++;
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || AshenAIBrain::IsIncapacitated(AI))
+	{
+		return EStateTreeRunStatus::Failed; // ExitState releases the token (interrupt)
+	}
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	AAshenCharacter* Target = Ctx.Target.Get();
+	if (!Combat || !Arch || !Target)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Inst.Elapsed += DeltaTime;
+	const EAshenCombatPhase Phase = Combat->GetPhase();
+	const EAshenCombatPhase LastPhase = static_cast<EAshenCombatPhase>(Inst.LastPhase);
+	Inst.LastPhase = static_cast<uint8>(Phase);
+
+	// Track the target except during Active follow-through, so sidesteps stay honest.
+	if (Phase != EAshenCombatPhase::Active)
+	{
+		AI->FaceActorSmoothly(Target, DeltaTime);
+	}
+
+	// Feint follow-up strike after the readable cancel (token still held: the cancelled swing never reached Recovery).
+	if (Inst.FeintFollowupTimer > 0.f)
+	{
+		Inst.FeintFollowupTimer -= DeltaTime;
+		if (Inst.FeintFollowupTimer <= 0.f)
+		{
+			// Keep the follow-up within the already-granted token pool (never upgrade a Light token to Heavy without a Heavy token).
+			const FAshenArchetypeAttack* Next = PickAttack(AI, true, Inst.CurrentVector, /*bRequireHeldTokenKind=*/true);
+			const EAshenAttackVector NextVec = Next ? AshenAIBrain::AttackTagToVector(Next->AttackTag)
+				: (Inst.CurrentVector == EAshenAttackVector::SlashRight ? EAshenAttackVector::SlashLeft : EAshenAttackVector::SlashRight);
+			ApplyOffScreenTellIfNeeded(AI);
+			Combat->RequestAttackVector(NextVec);
+			Inst.CurrentVector = NextVec;
+			Ctx.LastAttackVector = static_cast<uint8>(NextVec);
+			Inst.LastPhase = static_cast<uint8>(Combat->GetPhase());
+		}
+		return EStateTreeRunStatus::Running;
+	}
+
+	// Readable feint: always BEFORE the parry tell, so the tell keeps meaning "committed".
+	if (Inst.bFeintPlanned && Phase == EAshenCombatPhase::Windup)
+	{
+		const float TellLead = Combat->GetTellLeadSeconds();
+		const bool bAtFeintPoint = (TellLead > 0.f)
+			? (Combat->GetWindupRemaining() <= TellLead + 0.06f && !Combat->IsInParryableTell())
+			: (Combat->GetPhaseAlpha() >= Arch->FeintWindupFraction);
+		if (bAtFeintPoint)
+		{
+			Inst.bFeintPlanned = false;
+			if (Combat->RequestFeint())
+			{
+				Ctx.bFeintedLastAttack = true;
+				AI->GetBrainTelemetry().FeintsStarted++;
+				Inst.FeintFollowupTimer = 0.14f;
+				return EStateTreeRunStatus::Running;
+			}
+		}
+	}
+
+	// Tokens are held Windup -> Active only: release on entering Recovery so K is not wasted on finished swings.
+	if (Phase == EAshenCombatPhase::Recovery && LastPhase != EAshenCombatPhase::Recovery)
+	{
+		AI->ReleaseHeldToken(false);
+	}
+
+	// Combo continuation needs a fresh token (never bypasses K/H/S); otherwise the chain ends.
+	if (Inst.RemainingComboHits > 0 && Phase == EAshenCombatPhase::Recovery && Ctx.HeldTokenHandle == 0
+		&& Combat->GetQueuedAttack() == EAshenAttackVector::None && Ctx.DistanceCm <= MeleeReachCm(Arch) + 45.f)
+	{
+		const FAshenArchetypeAttack* Next = PickAttack(AI, true, Inst.CurrentVector);
+		EAshenTokenDenial Denial = EAshenTokenDenial::None;
+		if (Next && AI->RequestAttackToken(Next->TokenKind, Denial))
+		{
+			const EAshenAttackVector NextVec = AshenAIBrain::AttackTagToVector(Next->AttackTag);
+			Inst.RemainingComboHits--;
+			ApplyOffScreenTellIfNeeded(AI);
+			Combat->RequestAttackVector(NextVec);
+			Inst.CurrentVector = NextVec;
+			Ctx.LastAttackVector = static_cast<uint8>(NextVec);
+			AI->GetBrainTelemetry().ComboFollowupsQueued++;
+		}
+		else
+		{
+			Inst.RemainingComboHits = 0;
+		}
+	}
+
+	if (Phase == EAshenCombatPhase::Idle && Combat->GetQueuedAttack() == EAshenAttackVector::None && Inst.Elapsed > 0.05f)
+	{
+		AI->ReleaseHeldToken(false);
+		FinishAttackCycle(AI);
+		return EStateTreeRunStatus::Succeeded;
+	}
+	if (Inst.Elapsed > 6.0f)
+	{
+		return EStateTreeRunStatus::Failed; // safety net; ExitState releases
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+void FAshenST_MeleeAttack::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI)
+	{
+		return;
+	}
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	if (AI->ReleaseHeldToken(true))
+	{
+		// Interrupted mid-swing (stagger / death / cancel): do not immediately re-swing.
+		Ctx.AttackCooldownRemaining = FMath::Max(Ctx.AttackCooldownRemaining, Ctx.Temperament.AttackCooldownMinSec);
+	}
+}
+
+// --- ReactiveGuard ------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_ReactiveGuard::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || !AshenAIBrain::ShouldGuard(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	const bool bReactive = Ctx.bPerceivedTargetWindup && Ctx.bReactiveGuardRolled;
+	Ctx.bReactiveGuardRolled = false;
+	Ctx.bPendingPostAttackGuard = false;
+	Ctx.bPendingBlockCounter = false;
+	Ctx.ActiveTask = EAshenAIBrainTask::ReactiveGuard;
+
+	AI->HaltMovement();
+	Combat->StartBlock();
+	if (!Combat->IsBlocking())
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	if (bReactive)
+	{
+		AI->GetBrainTelemetry().ReactiveBlocks++;
+	}
+	Context.GetInstanceData(*this).HoldRemaining = Ctx.Temperament.BlockHoldSec * AI->GetAIRng().FRandRange(0.85f, 1.15f);
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_ReactiveGuard::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || AshenAIBrain::IsIncapacitated(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	if (!Combat->IsBlocking())
+	{
+		return EStateTreeRunStatus::Succeeded; // guard broken / parried out of block
+	}
+	AI->FaceActorSmoothly(Ctx.Target.Get(), DeltaTime);
+
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	if (Ctx.bPendingBlockCounter)
+	{
+		Inst.HoldRemaining = FMath::Min(Inst.HoldRemaining, 0.14f); // capable duelists counter right off a blocked hit
+	}
+	Inst.HoldRemaining -= DeltaTime;
+	if (Inst.HoldRemaining > 0.f)
+	{
+		return EStateTreeRunStatus::Running;
+	}
+
+	Combat->StopBlock();
+	if (Ctx.bPendingBlockCounter && Ctx.DistanceCm <= MeleeReachCm(AI->GetArchetype()) + 30.f)
+	{
+		Ctx.AttackCooldownRemaining = 0.f; // CanMeleeAttack also accepts bPendingBlockCounter; token still required
+	}
+	else
+	{
+		Ctx.bPendingBlockCounter = false;
+	}
+	return EStateTreeRunStatus::Succeeded;
+}
+
+void FAshenST_ReactiveGuard::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		if (UAshenCombatComponent* Combat = AI->GetEnemyCombat())
+		{
+			if (Combat->IsBlocking())
+			{
+				Combat->StopBlock();
+			}
+		}
+	}
+}
+
+// --- RangedCast ---------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_RangedCast::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || !AshenAIBrain::IsRangedCasterWithTarget(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	Inst = FInstanceDataType();
+	Inst.YieldTimer = 0.3f;
+	AI->GetCombatContext().ActiveTask = EAshenAIBrainTask::RangedCast;
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || AshenAIBrain::IsIncapacitated(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	FAshenAIBrainTelemetry& Telemetry = AI->GetBrainTelemetry();
+	AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	AAshenCharacter* Target = Ctx.Target.Get();
+	UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+	if (!Enemy || !Combat || !Arch || !Target)
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+
+	// Rushed check runs even while mid-cast so frontliners peel immediately when a player dives a casting mage.
+	const bool bIsRushed = Ctx.DistanceCm < Arch->RushDistanceCm;
+	if (bIsRushed && Ctx.RushEventCooldownRemaining <= 0.f && Director && !AI->GetSquadId().IsNone())
+	{
+		if (Director->PublishSquadEvent(AI->GetSquadId(), EAshenSquadEventKind::RushedBackliner, Enemy, Target, 1.6f))
+		{
+			Telemetry.RushedBacklinerEventsPublished++;
+		}
+		Ctx.RushEventCooldownRemaining = 1.0f;
+	}
+
+	if (Inst.bCasting)
+	{
+		AI->HaltMovement();
+		AI->FaceActorSmoothly(Target, DeltaTime, 10.f);
+		Inst.CastElapsed += DeltaTime;
+		if (!Enemy->IsCastingEmber() || Inst.CastElapsed > 2.5f)
+		{
+			AI->ReleaseHeldToken(false);
+			Inst.bCasting = false;
+			Ctx.RangedCastCooldownRemaining = AI->GetAIRng().FRandRange(Arch->RangedCastCooldownMinSec, Arch->RangedCastCooldownMaxSec);
+			return EStateTreeRunStatus::Succeeded;
+		}
+		return EStateTreeRunStatus::Running;
+	}
+
+	if (AshenAIBrain::ShouldGuard(AI))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	Inst.YieldTimer -= DeltaTime;
+	const EStateTreeRunStatus YieldStatus = (Inst.YieldTimer <= 0.f) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+
+	const FVector MyLoc = Enemy->GetActorLocation();
+	const FVector TargetLoc = Target->GetActorLocation();
+	AI->FaceActorSmoothly(Target, DeltaTime);
+
+	// Rushed: kite toward the nearest Frontliner (RushedBackliner already published above).
+	if (bIsRushed)
+	{
+		FVector RetreatDir = (MyLoc - TargetLoc).GetSafeNormal2D();
+		if (const AAshenEnemyCharacter* Frontliner = FindNearestFrontliner(AI))
+		{
+			RetreatDir = (RetreatDir + (Frontliner->GetActorLocation() - MyLoc).GetSafeNormal2D() * 0.8f).GetSafeNormal2D();
+		}
+		AI->MoveTowardLocation(MyLoc + RetreatDir * 300.f, 20.f, Arch->ChaseSpeed);
+		return YieldStatus;
+	}
+
+	// Cast at Ranged distance with a clear lane (Special token, held for the cast).
+	const bool bInBand = Ctx.DistanceCm >= Arch->RangedCastMinCm && Ctx.DistanceCm <= Arch->RangedCastMaxCm;
+	if (Ctx.RangedCastCooldownRemaining <= 0.f && bInBand && Ctx.bHasLineOfSight
+		&& FMath::Abs(Ctx.HeightDeltaCm) <= 220.f && Combat->GetPhase() == EAshenCombatPhase::Idle)
+	{
+		EAshenTokenKind Kind = EAshenTokenKind::Special;
+		for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+		{
+			if (Atk.AttackTag == AshenGameplayTags::Skill_Elementalist_Fireball)
+			{
+				Kind = Atk.TokenKind;
+				break;
+			}
+		}
+		EAshenTokenDenial Denial = EAshenTokenDenial::None;
+		if (AI->RequestAttackToken(Kind, Denial))
+		{
+			AI->HaltMovement();
+			const float ExtraWindup = (Ctx.bOffScreen && Director) ? Director->GetTuning().OffScreenExtraWindupSec : 0.f;
+			if (Ctx.bOffScreen)
+			{
+				Enemy->MulticastPlayOffScreenTell();
+			}
+			if (Enemy->TriggerRivalEmberCast(Target, ExtraWindup))
+			{
+				if (Ctx.bOffScreen)
+				{
+					Telemetry.OffScreenAttacksStarted++;
+					Telemetry.LastOffScreenExtraWindupSec = ExtraWindup;
+				}
+				Inst.bCasting = true;
+				Inst.CastElapsed = 0.f;
+				Telemetry.RangedCastsStarted++;
+				return EStateTreeRunStatus::Running;
+			}
+			AI->ReleaseHeldToken(true);
+		}
+		Ctx.RangedCastCooldownRemaining = 0.25f; // retry soon (token denied or cast refused)
+	}
+
+	// Hold the Ranged ring slot behind the frontliners.
+	FVector Goal = (Ctx.SlotIndex != INDEX_NONE)
+		? Ctx.SlotLocation
+		: TargetLoc + (MyLoc - TargetLoc).GetSafeNormal2D() * (0.5f * (Arch->RangedCastMinCm + Arch->RangedCastMaxCm));
+	Goal.Z = MyLoc.Z;
+	const float Speed = FVector::Dist2D(MyLoc, Goal) > 300.f ? Arch->ChaseSpeed : Arch->WalkSpeed;
+	AI->MoveTowardLocation(Goal, 50.f, Speed);
+	return YieldStatus;
+}
+
+void FAshenST_RangedCast::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		AI->ReleaseHeldToken(true);
+	}
+}

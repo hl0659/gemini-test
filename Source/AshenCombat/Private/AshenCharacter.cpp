@@ -13,7 +13,6 @@
 #include "AshenCombatModule.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenEquipmentComponent.h"
-#include "AshenGameMode.h"
 #include "AshenSkillComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -1326,7 +1325,7 @@ void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshe
 		}
 		else if (CombatComponent)
 		{
-			// Standalone Gauntlet quick-retry fallback
+			// Standalone quick-retry fallback (no dungeon lifecycle bound)
 			CombatComponent->ResetCombatState();
 		}
 	}
@@ -1348,32 +1347,6 @@ void AAshenCharacter::OnRespawnDuelPressed()
 	{
 		OnDungeonInputAction.Broadcast(EAshenDungeonInputAction::QuickReset);
 		return;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		AAshenGameMode* GM = World->GetAuthGameMode<AAshenGameMode>();
-		if (!GM)
-		{
-			for (TActorIterator<AAshenGameMode> It(World); It; ++It)
-			{
-				GM = *It;
-				break;
-			}
-		}
-
-		if (GM)
-		{
-			if (GM->GetGauntletState() == EAshenGauntletState::GauntletVictory)
-			{
-				GM->RestartGauntlet();
-			}
-			else
-			{
-				GM->RestartCurrentWave();
-			}
-			return;
-		}
 	}
 
 	if (CombatComponent)

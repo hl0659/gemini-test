@@ -4,33 +4,124 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
-#include "AshenDuelWaveDataAsset.h"
-#include "WeaponDataAsset.h"
+#include "AshenCombatDirectorSubsystem.h"
+#include "AshenEnemyArchetype.h"
 #include "AshenAIController.generated.h"
 
 class AAshenCharacter;
 class AAshenEnemyCharacter;
 class UAshenCombatComponent;
+class UAIPerceptionComponent;
+class UStateTree;
 class UStateTreeAIComponent;
 
+/** Which StateTree task currently owns the agent (telemetry/debug only; the StateTree decides). */
 UENUM(BlueprintType)
-enum class EAshenDuelAIState : uint8
+enum class EAshenAIBrainTask : uint8
 {
-	Idle,
-	Approach,
-	CircleAndSpace,
-	Attacking,
-	GuardBlock,
-	RangedCast,
-	RetreatRecover
+	None,
+	StaggeredWait,
+	MoveToSlot,
+	MeleeAttack,
+	ReactiveGuard,
+	RangedCast
 };
 
 /**
- * Tactical Medieval Swordsman AI Controller for L_CombatGauntlet.
- * Attaches UE 5.8 UStateTreeAIComponent (ready for StateTree asset overrides) and
- * executes a wave-escalating duelist combat brain: spacing, footwork circling,
- * deterministic reactive Block against player windups, multi-hit combos,
- * readable feints, fair parryable tells, and riposte punish windows.
+ * Per-agent runtime combat context written by FAshenST_CombatContextEvaluator and read/written by the
+ * ST_Ashen_HumanoidCombat tasks/conditions (AshenEnemyStateTree.h). Server-only.
+ */
+struct ASHENCOMBAT_API FAshenAICombatContext
+{
+	// Target (any live AAshenCharacter; never assumes Player 0)
+	TWeakObjectPtr<AAshenCharacter> Target;
+	float DistanceCm = 0.f;
+	float HeightDeltaCm = 0.f;
+	bool bSameElevation = true;
+	bool bHasLineOfSight = true;
+	float LosRecheckTimer = 0.f;
+	/** Angle (deg) of this agent off the target's facing; > Director ViewHalfAngleDeg means off-screen. */
+	float AngleOffTargetViewDeg = 0.f;
+	bool bOffScreen = false;
+	/** Angle (deg) between this agent's facing and the direction to the target. */
+	float SelfFacingErrorDeg = 0.f;
+
+	// Human-like windup perception (reaction delay >= ReactionDelayMinSec >= 0.15 s; never frame-1 input reading)
+	bool bTargetSwinging = false;
+	bool bWindupReactionPending = false;
+	float WindupReactionDelaySec = 0.f;
+	float WindupReactionElapsedSec = 0.f;
+	bool bPerceivedTargetWindup = false;
+	bool bReactiveGuardRolled = false;
+
+	// Temperament
+	FAshenEffectiveTemperament Temperament;
+
+	// Director
+	bool bRegisteredWithDirector = false;
+	int32 SlotIndex = INDEX_NONE;
+	EAshenSlotKind SlotKind = EAshenSlotKind::Wait;
+	FVector SlotLocation = FVector::ZeroVector;
+	uint32 HeldTokenHandle = 0;
+	EAshenTokenKind HeldTokenKind = EAshenTokenKind::Light;
+
+	// Squad events
+	bool bSquadRushedBackliner = false;
+	TWeakObjectPtr<AActor> RushedBackliner;
+	TWeakObjectPtr<AActor> Rusher;
+	bool bSquadTargetOpened = false;
+	bool bTargetWasStaggered = false;
+	/** Frontliner currently peeling toward a rushed backliner's attacker. */
+	bool bPeeling = false;
+
+	// Timers & pending decisions
+	float AttackCooldownRemaining = 0.5f;
+	float RangedCastCooldownRemaining = 1.0f;
+	float RushEventCooldownRemaining = 0.f;
+	bool bWantsGapCloser = false;
+	float GapCloserRerollTimer = 1.5f;
+	bool bPendingPostAttackGuard = false;
+	bool bPendingBlockCounter = false;
+	bool bPendingComboBreaker = false;
+	bool bFeintedLastAttack = false;
+	uint8 LastAttackVector = 0; // EAshenAttackVector
+	float StrafeSign = 1.f;
+	float StrafeFlipTimer = 1.2f;
+
+	EAshenAIBrainTask ActiveTask = EAshenAIBrainTask::None;
+};
+
+/** Counters that let headless tests prove behaviour instead of trusting summaries. */
+struct ASHENCOMBAT_API FAshenAIBrainTelemetry
+{
+	int32 TokensGranted = 0;
+	int32 TokenDenials = 0;
+	int32 TokensReleased = 0;
+	int32 TokensReleasedOnInterrupt = 0;
+	int32 MeleeAttacksStarted = 0;
+	int32 GapCloserAttacksStarted = 0;
+	int32 ComboFollowupsQueued = 0;
+	int32 FeintsStarted = 0;
+	int32 ReactiveBlocks = 0;
+	int32 BlockCounters = 0;
+	int32 OffScreenAttacksStarted = 0;
+	float LastOffScreenExtraWindupSec = 0.f;
+	float MinObservedReactionDelaySec = TNumericLimits<float>::Max();
+	int32 RangedCastsStarted = 0;
+	int32 RushedBacklinerEventsPublished = 0;
+	int32 TargetOpenedEventsPublished = 0;
+	int32 PeelResponses = 0;
+	int32 DirectMoveFallbackTicks = 0;
+	int32 CrowdMoveRequests = 0;
+	int32 TargetSwitches = 0;
+};
+
+/**
+ * Thin server-only enemy controller (A2 Branch 2). Hosts:
+ * - UStateTreeAIComponent running /Game/Data/AI/ST_Ashen_HumanoidCombat (fail-loud if missing, Rule 6),
+ * - UAIPerceptionComponent (Sight + Damage) for any-player targeting (co-op: never assumes Player 0),
+ * - UCrowdFollowingComponent (Detour Crowd) as the PathFollowingComponent.
+ * All decisions live in the StateTree nodes (AshenEnemyStateTree.h); this class only owns state & helpers.
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenAIController : public AAIController
@@ -38,89 +129,99 @@ class ASHENCOMBAT_API AAshenAIController : public AAIController
 	GENERATED_BODY()
 
 public:
-	AAshenAIController();
+	AAshenAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	static const TCHAR* HumanoidCombatStateTreePath;
+	static const FName DefaultSquadId;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnPossess(APawn* InPawn) override;
-	virtual void Tick(float DeltaTime) override;
+	virtual void OnUnPossess() override;
 
-	void ApplyWaveConfig(const FAshenDuelWaveConfig& Config);
-	void OnDuelRespawned();
+	// --- Setup / external hooks ---
 	void SetAISeed(int32 InSeed);
 	int32 GetAISeed() const { return AISeed; }
 	void SetRequireLineOfSightToAggro(bool bRequireLOS) { bRequireLineOfSightToAggro = bRequireLOS; }
-	void AlertAggro(bool bAlertAllies = true);
-	void NotifyBlockedPlayerHit();
-	bool HasAggroedPlayer() const { return bHasAggroedPlayer; }
+	/** Assigns this agent to a Director squad (registers the squad config if it is not registered yet). */
+	void SetSquad(FName InSquadId, const FAshenSquadConfig& Config);
+	FName GetSquadId() const { return SquadId; }
+	/** Aggro this agent (and nearby allies) immediately, e.g. after being hit. */
+	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr);
+	bool HasAggroed() const { return bHasAggroed; }
+	/** Called by AAshenEnemyCharacter when one of our blocks absorbed a hit (counter-attack opportunity). */
+	void NotifyBlockedHit();
+	/** Re-applies archetype, resets runtime context & RNG (after RespawnForNewDuel / ApplyArchetype). */
+	void ResetBrain();
 
-	EAshenDuelAIState GetDuelState() const { return DuelState; }
-	const FAshenDuelWaveConfig& GetActiveWaveConfig() const { return ActiveWaveConfig; }
-	int32 GetRemainingComboHits() const { return RemainingComboHits; }
-	bool IsFeinting() const { return bFeintPlannedThisSwing || PendingFeintFollowupTimer > 0.f; }
-	bool IsUsingNavMeshPathing() const { return bUsingNavMeshPathing; }
-	bool IsBossEnragedPhase() const { return bBossEnragedPhase; }
+	// --- StateTree-facing accessors ---
+	FAshenAICombatContext& GetCombatContext() { return CombatContext; }
+	const FAshenAICombatContext& GetCombatContext() const { return CombatContext; }
+	FAshenAIBrainTelemetry& GetBrainTelemetry() { return Telemetry; }
+	const FAshenAIBrainTelemetry& GetBrainTelemetry() const { return Telemetry; }
+	FRandomStream& GetAIRng() { return AIRng; }
+	AAshenEnemyCharacter* GetEnemyPawn() const;
+	UAshenCombatComponent* GetEnemyCombat() const;
+	const UAshenEnemyArchetype* GetArchetype() const;
+	UAshenCombatDirectorSubsystem* GetDirector() const;
+	UStateTreeAIComponent* GetStateTreeAIComponent() const;
+	const UStateTree* GetLoadedStateTree() const;
+	bool IsBrainRunning() const;
+	bool IsUsingCrowdFollowing() const;
+
+	// --- Helpers used by the StateTree nodes ---
+	/** Picks the best live AAshenCharacter (perception first, world-iterator fallback for headless tests). */
+	AAshenCharacter* SelectBestTarget();
+	/** Ensures the pawn is registered with the Director (squad + archetype). */
+	bool EnsureDirectorRegistration();
+	/** Requests an attack token for the current target; stores the handle in the context on grant. */
+	bool RequestAttackToken(EAshenTokenKind Kind, EAshenTokenDenial& OutDenial);
+	/** Releases a held token (no-op when none). bInterrupt marks stagger/death/cancel releases for telemetry. */
+	bool ReleaseHeldToken(bool bInterrupt);
+	/** Crowd/NavMesh move with a logged-once direct-steer fallback when no NavMesh exists (headless tests). */
+	void MoveTowardLocation(const FVector& Goal, float AcceptanceRadiusCm, float SpeedCmPerSec);
+	void HaltMovement();
+	void FaceActorSmoothly(const AActor* Target, float DeltaTime, float InterpSpeed = 14.f);
+	void SetDesiredMoveSpeed(float SpeedCmPerSec) const;
+	bool HasLineOfSightTo(const AActor* Other) const;
 
 protected:
-	void EnterState(EAshenDuelAIState NewState, float Duration);
-	void FaceTargetSmoothly(AActor* Target, float DeltaTime);
-	AAshenCharacter* FindTargetKnight() const;
-	EAshenAttackVector ChooseNextAttackVector(const AAshenEnemyCharacter* SelfEnemy, EAshenAttackVector ExcludeVector) const;
-	bool HasLowObstacleBetween(const AAshenEnemyCharacter* SelfEnemy, const AActor* Target) const;
-	FVector ComputeAllyFlankSeparation(const AAshenEnemyCharacter* SelfEnemy, const AAshenCharacter* TargetKnight) const;
-	FVector ApplyObstacleAvoidance(const AAshenEnemyCharacter* SelfEnemy, const FVector& DesiredDir) const;
-	void BeginPlannedAttack(AAshenEnemyCharacter* SelfEnemy, UAshenCombatComponent* EnemyCombat);
+	bool StartBrain();
+	void BindPawnDelegates(APawn* InPawn);
+	void UnbindPawnDelegates();
 	void HandlePoiseTriggered(AActor* LastAttacker);
 	void ReinitializeAIRng();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI|StateTree")
 	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UStateTree> LoadedStateTree;
+
 	/** Server-owned deterministic seed passed from an encounter/dungeon seed (AI controllers are server-only). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Determinism")
 	int32 AISeed = 1337;
 
-	FRandomStream AIRng;
-	int32 RespawnCount = -1;
-	float CircleCloseBiasCm = -8.f;
-
-	FAshenDuelWaveConfig ActiveWaveConfig;
-	bool bHasWaveConfig = false;
-
-	EAshenDuelAIState DuelState = EAshenDuelAIState::Idle;
-	float StateTimer = 0.f;
-	float AttackCooldown = 0.8f;
-	float StrafeSign = 1.f;
-	int32 AttackPatternIndex = 0;
-
-	int32 RemainingComboHits = 0;
-	bool bFeintPlannedThisSwing = false;
-	bool bFeintedLastSwing = false;
-	float PendingFeintFollowupTimer = 0.f;
-	EAshenAttackVector LastAttackVector = EAshenAttackVector::None;
-	bool bEvaluatedPlayerWindup = false;
-
-	UPROPERTY(EditAnywhere, Category = "AI|Combat")
+	UPROPERTY(EditAnywhere, Category = "AI|Perception")
 	float AggroRadiusCm = 1450.f;
 
-	UPROPERTY(EditAnywhere, Category = "AI|Combat")
-	float IdealDuelRangeCm = 175.f;
+	UPROPERTY(EditAnywhere, Category = "AI|Perception")
+	float LoseAggroRadiusCm = 2600.f;
 
-	UPROPERTY(EditAnywhere, Category = "AI|Combat")
-	float MaxAttackRangeCm = 205.f;
-
+	FName SquadId = NAME_None;
+	FRandomStream AIRng;
+	int32 RespawnCount = 0;
 	bool bRequireLineOfSightToAggro = false;
-	bool bHasAggroedPlayer = false;
-	bool bPendingBlockCounter = false;
-	bool bNavMeshUnavailable = false;
-	bool bUsingNavMeshPathing = false;
-	bool bBossEnragedPhase = false;
-	float NavRepathCooldown = 0.f;
-	float RangedCastCooldown = 1.1f;
+	bool bHasAggroed = false;
+	bool bLoggedDirectMoveFallback = false;
+	bool bDirectMoveActive = false;
+	FVector LastCrowdGoal = FVector(TNumericLimits<float>::Max());
+	double LastCrowdRequestTime = -1000.0;
+	TWeakObjectPtr<AActor> LastInstigator;
 
-	// A1: reactive defence fires after a human-like delay instead of on the same tick as the player's windup.
-	float PendingReactiveBlockTimer = 0.f;
-	// A1: set when the combat component's flinch budget is spent; answered with a combo-breaker when free to act.
-	bool bPendingComboBreaker = false;
+	FAshenAICombatContext CombatContext;
+	FAshenAIBrainTelemetry Telemetry;
+
 	TWeakObjectPtr<UAshenCombatComponent> PoiseBoundCombat;
 	FDelegateHandle PoiseTriggeredHandle;
 };

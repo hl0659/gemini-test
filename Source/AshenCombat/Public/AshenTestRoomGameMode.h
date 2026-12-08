@@ -11,7 +11,7 @@ enum class EAshenDungeonInputAction : uint8;
 
 /**
  * Clean Combat Test Room GameMode (/Game/Maps/L_CombatTestRoom).
- * Does NOT spawn Gauntlet duelist waves or chase AI on BeginPlay.
+ * Spawns no enemies on BeginPlay (stations are placed by tools/ue5_build_combat_test_room.py).
  * Pressing [G] resets player vitals and resets all AAshenTrainingDummy stations in the room.
  */
 UCLASS()
@@ -25,7 +25,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
-	/** Resets all players' vitals and all training dummies in the test room without spawning a Gauntlet duelist. */
+	/** Resets all players' vitals and all training dummies in the test room. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	void ResetTestRoom();
 

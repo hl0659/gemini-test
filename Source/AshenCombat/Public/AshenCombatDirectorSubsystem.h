@@ -157,7 +157,8 @@ struct ASHENCOMBAT_API FAshenDirectorStats
 };
 
 /**
- * Server-only, co-op-ready Combat Director subsystem (Phase 3 foundation; NOT wired into legacy AAshenAIController yet).
+ * Server-only, co-op-ready Combat Director subsystem, driven by the ST_Ashen_HumanoidCombat StateTree nodes
+ * (AshenEnemyStateTree.h) running on AAshenAIController.
  * Coordinates per-target spatial rings (Front/Flank/Ranged/Wait), Light/Heavy/Special token pools capped under K,
  * minimum attack-start spacing, off-screen readability tax, oldest-waiter fairness, and automatic lease expiry.
  */
@@ -177,6 +178,11 @@ public:
 
 	/** Registers or updates a squad policy (Goblin Pack vs Rival Squad). */
 	bool RegisterSquad(FName SquadId, const FAshenSquadConfig& Config);
+	bool IsSquadRegistered(FName SquadId) const { return Squads.Contains(SquadId); }
+	bool IsAgentRegistered(const AActor* Agent) const;
+
+	/** Newest unexpired squad event of Kind (any target). Returns false when none is active. */
+	bool GetActiveSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor*& OutSubject, AActor*& OutTarget) const;
 
 	/** Registers an AI agent with its archetype and optional squad id. */
 	bool RegisterAgent(AActor* Agent, const UAshenEnemyArchetype* Archetype, FName SquadId = NAME_None);

@@ -10,7 +10,7 @@ class UAshenSkillComponent;
 struct FAshenSkillSlotHUDState;
 
 /**
- * Clean, diegetic dark-fantasy Combat Gauntlet HUD displaying:
+ * Clean, diegetic dark-fantasy combat HUD displaying:
  * - Minimalist Vermintide flow reticle + Timed Parry / Heavy Charge / Skill Charge feedback
  * - Health, Stamina, Mana, and Posture pools
  * - 4-Slot GAS Active Skill Bar (Q / E Main, R Subclass, F Combo) with live cooldowns

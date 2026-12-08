@@ -1,0 +1,433 @@
+// Copyright Ashen Spire. All Rights Reserved.
+
+#include "AshenEnemyAIBuilder.h"
+
+#include "AshenEnemyArchetype.h"
+#include "AshenEnemyStateTree.h"
+#include "AshenGameplayTags.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/StateTreeAIComponentSchema.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "StateTree.h"
+#include "StateTreeCompilerLog.h"
+#include "StateTreeEditingSubsystem.h"
+#include "StateTreeEditorData.h"
+#include "StateTreeState.h"
+#include "UObject/SavePackage.h"
+#include "UObject/UnrealType.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAIBuilder, Log, All);
+
+namespace AshenEnemyAIBuilderInternal
+{
+	static constexpr const TCHAR* DataDir = TEXT("/Game/Data/AI");
+	static constexpr const TCHAR* StateTreeName = TEXT("ST_Ashen_HumanoidCombat");
+
+	bool SaveAssetPackage(UObject* Asset)
+	{
+		UPackage* Pkg = Asset ? Asset->GetOutermost() : nullptr;
+		if (!Pkg)
+		{
+			return false;
+		}
+		Pkg->MarkPackageDirty();
+		const FString Filename = FPackageName::LongPackageNameToFilename(Pkg->GetName(), FPackageName::GetAssetPackageExtension());
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true);
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		const bool bSaved = UPackage::SavePackage(Pkg, Asset, *Filename, Args);
+		if (!bSaved)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("Failed to save package %s"), *Pkg->GetName());
+		}
+		return bSaved;
+	}
+
+	template <typename T>
+	T* LoadOrCreateAsset(const TCHAR* AssetName)
+	{
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), DataDir, AssetName);
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, AssetName);
+		T* Asset = FPackageName::DoesPackageExist(PkgPath) ? LoadObject<T>(nullptr, *ObjPath) : nullptr;
+		if (!Asset)
+		{
+			UPackage* Pkg = CreatePackage(*PkgPath);
+			if (!Pkg)
+			{
+				UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("CreatePackage failed for %s"), *PkgPath);
+				return nullptr;
+			}
+			Asset = NewObject<T>(Pkg, AssetName, RF_Public | RF_Standalone | RF_Transactional);
+			if (Asset)
+			{
+				FAssetRegistryModule::AssetCreated(Asset);
+			}
+		}
+		return Asset;
+	}
+
+	/** Resets every UAshenEnemyArchetype-declared property to the class default so re-runs are idempotent. */
+	void ResetArchetypeToClassDefaults(UAshenEnemyArchetype* Arch)
+	{
+		const UAshenEnemyArchetype* CDO = GetDefault<UAshenEnemyArchetype>();
+		for (TFieldIterator<FProperty> It(UAshenEnemyArchetype::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			It->CopyCompleteValue_InContainer(Arch, CDO);
+		}
+	}
+
+	FAshenArchetypeAttack MakeAttack(const FGameplayTag& Tag, EAshenTokenKind Kind, float MinCm, float MaxCm, float Weight = 1.f,
+		bool bGapCloser = false, bool bRequiresOpening = false, float ConeDeg = 45.f, float CooldownSec = 1.0f)
+	{
+		FAshenArchetypeAttack Atk;
+		Atk.AttackTag = Tag;
+		Atk.TokenKind = Kind;
+		Atk.RangeMinCm = MinCm;
+		Atk.RangeMaxCm = MaxCm;
+		Atk.SelectionWeight = Weight;
+		Atk.bIsGapCloser = bGapCloser;
+		Atk.bRequiresOpening = bRequiresOpening;
+		Atk.ConeHalfAngleDeg = ConeDeg;
+		Atk.CooldownSec = CooldownSec;
+		return Atk;
+	}
+
+	void SetPoise(UAshenEnemyArchetype* A, bool bLightFlinch, int32 Budget, float WindowSec, float PoiseSec)
+	{
+		A->PoisePolicy.bFlinchesOnLight = bLightFlinch;
+		A->PoisePolicy.MaxConsecutiveFlinches = Budget;
+		A->PoisePolicy.FlinchWindowSec = WindowSec;
+		A->PoisePolicy.PoiseSec = PoiseSec;
+	}
+
+	void SetVitals(UAshenEnemyArchetype* A, float HP, float Posture, float Regen, float Stamina, float Str, float Dex,
+		float Walk, float Chase, float AtkSpeed, float Dmg, float PostureDmg, float BreakSec)
+	{
+		A->MaxHealth = HP;
+		A->MaxPosture = Posture;
+		A->PostureRegen = Regen;
+		A->MaxStamina = Stamina;
+		A->Strength = Str;
+		A->Dexterity = Dex;
+		A->WalkSpeed = Walk;
+		A->ChaseSpeed = Chase;
+		A->AttackSpeedScale = AtkSpeed;
+		A->DamageMultiplier = Dmg;
+		A->PostureDamageMultiplier = PostureDmg;
+		A->PostureBreakDuration = BreakSec;
+	}
+
+	void SetTemperament(UAshenEnemyArchetype* A, float Aggression, float Defense, float Combo, int32 MaxCombo, float Feint,
+		float GapCloser, float Block, float Dodge, float PressurePerFlinch)
+	{
+		A->Aggression = Aggression;
+		A->Defense = Defense;
+		A->ComboWeight = Combo;
+		A->MaxComboLength = MaxCombo;
+		A->FeintWeight = Feint;
+		A->GapCloserWeight = GapCloser;
+		A->BlockWeight = Block;
+		A->DodgeWeight = Dodge;
+		A->PressureBlockChancePerFlinch = PressurePerFlinch;
+	}
+
+	void ConfigureFrontliner(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("RIVAL KNIGHT");
+		A->EnemyRole = EAshenEnemyRole::RivalSwordsman;
+		A->RoleTag = AI_Role_Frontliner;
+		A->PreferredSlot = EAshenSlotKind::Front;
+		A->PreferredSpacingMinCm = 140.f;
+		A->PreferredSpacingMaxCm = 220.f;
+		SetTemperament(A, 0.68f, 0.62f, 0.55f, 3, 0.25f, 0.60f, 0.80f, 0.f, 0.30f);
+		A->ReactionDelayMinSec = 0.20f;
+		A->ReactionDelayMaxSec = 0.34f;
+		A->Courage = 0.9f;
+		A->TellLeadSec = 0.42f;
+		SetPoise(A, true, 2, 2.0f, 1.2f);
+		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 155.f, 220.f, 1.00f, 1.25f, 1.18f, 2.0f);
+		A->bShowHelm = true;
+		A->bUseArmorTint = true;
+		A->ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
+		A->TrimTint = FLinearColor(0.76f, 0.60f, 0.30f, 1.f);
+		A->Attacks = {
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 195.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 195.f, 0.8f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 0.6f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.5f),
+			// Gap-closer: AM_Enemy3P_Thrust 130 cm Windup-only root-motion lunge, warped up to 220 cm (Hayden-approved).
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 195.f, 340.f, 1.0f, true)
+		};
+	}
+
+	void ConfigureSkirmisher(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("RIVAL DUELIST");
+		A->EnemyRole = EAshenEnemyRole::RivalSwordsman;
+		A->RoleTag = AI_Role_Skirmisher;
+		A->PreferredSlot = EAshenSlotKind::Flank;
+		A->PreferredSpacingMinCm = 160.f;
+		A->PreferredSpacingMaxCm = 260.f;
+		SetTemperament(A, 0.82f, 0.38f, 0.70f, 3, 0.45f, 0.75f, 0.55f, 0.30f, 0.25f);
+		A->ReactionDelayMinSec = 0.18f;
+		A->ReactionDelayMaxSec = 0.30f;
+		A->Courage = 0.75f;
+		A->TellLeadSec = 0.40f;
+		SetPoise(A, true, 2, 2.0f, 1.0f);
+		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 240.f, 340.f, 1.10f, 1.10f, 1.00f, 1.9f);
+		A->MeshScale = 0.97f;
+		A->bShowHelm = true;
+		A->bUseArmorTint = true;
+		A->ArmorTint = FLinearColor(0.38f, 0.33f, 0.28f, 1.f);
+		A->TrimTint = FLinearColor(0.72f, 0.52f, 0.26f, 1.f);
+		A->Attacks = {
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 190.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 190.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 195.f, 0.7f),
+			// TargetOpened follow-up: the heavy punish only fires into an opening (stagger / recovery / squad event).
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 185.f, 1.5f, false, true),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 190.f, 360.f, 1.0f, true)
+		};
+	}
+
+	void ConfigureFireballMage(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("RIVAL PYROMANCER");
+		A->EnemyRole = EAshenEnemyRole::RivalPyromancer;
+		A->RoleTag = AI_Role_Ranged;
+		A->PreferredSlot = EAshenSlotKind::Ranged;
+		A->PreferredSpacingMinCm = 600.f;
+		A->PreferredSpacingMaxCm = 1100.f;
+		SetTemperament(A, 0.55f, 0.25f, 0.f, 1, 0.f, 0.f, 0.35f, 0.20f, 0.20f);
+		A->ReactionDelayMinSec = 0.22f;
+		A->ReactionDelayMaxSec = 0.38f;
+		A->Courage = 0.6f;
+		A->TellLeadSec = 0.42f;
+		SetPoise(A, true, 2, 2.0f, 1.2f);
+		SetVitals(A, 92.f, 68.f, 8.f, 100.f, 10.f, 14.f, 285.f, 355.f, 1.05f, 1.15f, 1.05f, 2.1f);
+		A->bIsRangedCaster = true;
+		A->RangedCastMinCm = 400.f;
+		A->RangedCastMaxCm = 1200.f;
+		A->RushDistanceCm = 400.f;
+		A->RangedCastCooldownMinSec = 3.2f;
+		A->RangedCastCooldownMaxSec = 4.6f;
+		A->bShowHelm = true;
+		A->bUseArmorTint = false; // dedicated MI_Ashen_RivalPyroArmor on all slots
+		A->ArmorTint = FLinearColor(0.28f, 0.11f, 0.10f, 1.f);
+		A->TrimTint = FLinearColor(0.86f, 0.42f, 0.14f, 1.f);
+		A->Attacks = {
+			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f, false, false, 30.f, 3.2f)
+		};
+	}
+
+	void ConfigurePackSwarmer(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("ASH HOUND");
+		A->EnemyRole = EAshenEnemyRole::PackSwarmer;
+		A->RoleTag = AI_Role_Skirmisher;
+		A->PreferredSlot = EAshenSlotKind::Flank;
+		A->PreferredSpacingMinCm = 110.f;
+		A->PreferredSpacingMaxCm = 180.f;
+		SetTemperament(A, 0.95f, 0.10f, 0.60f, 2, 0.f, 0.40f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.18f;
+		A->ReactionDelayMaxSec = 0.30f;
+		A->Courage = 0.55f;
+		A->TellLeadSec = 0.38f;
+		SetPoise(A, true, 3, 2.0f, 1.2f);
+		SetVitals(A, 52.f, 38.f, 6.f, 100.f, 9.f, 15.f, 350.f, 475.f, 1.08f, 0.90f, 0.85f, 2.1f);
+		A->bShowHelm = false;
+		A->bUseArmorTint = false;
+		A->Attacks = {
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 178.f, 0.5f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 178.f, 300.f, 1.0f, true)
+		};
+	}
+
+	void ConfigureHeavyBrute(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("HIGHLAND TROLL");
+		A->EnemyRole = EAshenEnemyRole::HeavyBrute;
+		A->RoleTag = AI_Role_Frontliner;
+		A->PreferredSlot = EAshenSlotKind::Front;
+		A->PreferredSpacingMinCm = 170.f;
+		A->PreferredSpacingMaxCm = 245.f;
+		SetTemperament(A, 0.70f, 0.f, 0.55f, 2, 0.f, 0.f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.25f;
+		A->ReactionDelayMaxSec = 0.40f;
+		A->Courage = 1.0f;
+		A->TellLeadSec = 0.55f;
+		SetPoise(A, false, 0, 2.0f, 1.2f); // only heavies, guard-breaks and posture breaks stagger a troll
+		SetVitals(A, 185.f, 145.f, 9.f, 140.f, 17.f, 9.f, 165.f, 265.f, 0.88f, 1.65f, 1.75f, 2.4f);
+		A->bShowHelm = false;
+		A->bUseArmorTint = false;
+		A->Attacks = {
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 250.f, 1.2f),
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 245.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 245.f, 1.0f)
+		};
+	}
+
+	void ConfigureDungeonMiniBoss(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("CAIRN VAULT GUARDIAN");
+		A->EnemyRole = EAshenEnemyRole::DungeonMiniBoss;
+		A->RoleTag = AI_Role_Frontliner;
+		A->PreferredSlot = EAshenSlotKind::Front;
+		A->PreferredSpacingMinCm = 190.f;
+		A->PreferredSpacingMaxCm = 270.f;
+		SetTemperament(A, 0.85f, 0.f, 0.85f, 3, 0.25f, 0.30f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.22f;
+		A->ReactionDelayMaxSec = 0.36f;
+		A->Courage = 1.0f;
+		A->TellLeadSec = 0.50f;
+		SetPoise(A, false, 0, 2.0f, 1.2f);
+		SetVitals(A, 275.f, 180.f, 11.f, 160.f, 19.f, 13.f, 205.f, 285.f, 0.96f, 1.72f, 1.68f, 2.3f);
+		A->bShowHelm = false;
+		A->bUseArmorTint = false;
+		A->Attacks = {
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 260.f, 1.0f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 270.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 280.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 260.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 280.f, 400.f, 1.0f, true)
+		};
+	}
+
+	bool BuildOneArchetype(const TCHAR* AssetName, void (*Configure)(UAshenEnemyArchetype*))
+	{
+		UAshenEnemyArchetype* Arch = LoadOrCreateAsset<UAshenEnemyArchetype>(AssetName);
+		if (!Arch)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_ARCHETYPE_FAIL %s: could not load or create asset"), AssetName);
+			return false;
+		}
+		Arch->Modify();
+		ResetArchetypeToClassDefaults(Arch);
+		Configure(Arch);
+
+		FString Err;
+		if (!Arch->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_ARCHETYPE_FAIL %s: Validate() failed: %s"), AssetName, *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(Arch))
+		{
+			return false;
+		}
+		const FAshenEffectiveTemperament T = Arch->EvaluateTemperament();
+		UE_LOG(LogAshenEnemyAIBuilder, Display,
+			TEXT("ENEMY_AI_ARCHETYPE_OK %s role=%s slot=%d A=%.2f D=%.2f cooldown=[%.2f..%.2f]s combo=%.2fx%d feint=%.2f gap=%.2f block=%.2f attacks=%d"),
+			AssetName, *Arch->RoleTag.ToString(), static_cast<int32>(Arch->PreferredSlot), T.Aggression, T.Defense,
+			T.AttackCooldownMinSec, T.AttackCooldownMaxSec, T.ComboContinueChance, T.MaxComboLength, T.FeintChance,
+			T.GapCloserEagerness, T.ReactiveBlockChance, Arch->Attacks.Num());
+		return true;
+	}
+}
+
+bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
+{
+	using namespace AshenEnemyAIBuilderInternal;
+	struct FEntry { const TCHAR* Name; void (*Configure)(UAshenEnemyArchetype*); };
+	const FEntry Entries[] = {
+		{ TEXT("DA_Archetype_Frontliner"),      &ConfigureFrontliner },
+		{ TEXT("DA_Archetype_Skirmisher"),      &ConfigureSkirmisher },
+		{ TEXT("DA_Archetype_FireballMage"),    &ConfigureFireballMage },
+		{ TEXT("DA_Archetype_PackSwarmer"),     &ConfigurePackSwarmer },
+		{ TEXT("DA_Archetype_HeavyBrute"),      &ConfigureHeavyBrute },
+		{ TEXT("DA_Archetype_DungeonMiniBoss"), &ConfigureDungeonMiniBoss }
+	};
+	int32 NumOk = 0;
+	for (const FEntry& E : Entries)
+	{
+		NumOk += BuildOneArchetype(E.Name, E.Configure) ? 1 : 0;
+	}
+	const bool bAllOk = NumOk == UE_ARRAY_COUNT(Entries);
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_ARCHETYPES %s %d/%d"), bAllOk ? TEXT("OK") : TEXT("FAIL"), NumOk, static_cast<int32>(UE_ARRAY_COUNT(Entries)));
+	return bAllOk;
+}
+
+bool UAshenEnemyAIBuilder::BuildHumanoidCombatStateTree()
+{
+	using namespace AshenEnemyAIBuilderInternal;
+	UStateTree* StateTree = LoadOrCreateAsset<UStateTree>(StateTreeName);
+	if (!StateTree)
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_STATETREE_FAIL could not load or create %s"), StateTreeName);
+		return false;
+	}
+	StateTree->Modify();
+
+	// Rebuild the editor data from scratch every run (deterministic layout; no stale states from older runs).
+	UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(StateTree, FName(), RF_Transactional);
+	EditorData->Schema = NewObject<UStateTreeAIComponentSchema>(EditorData);
+	StateTree->EditorData = EditorData;
+
+	EditorData->AddEvaluator<FAshenST_CombatContextEvaluator>();
+	UStateTreeState& Root = EditorData->AddSubTree(FName(TEXT("Root")));
+	Root.SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
+
+	auto AddLeaf = [&Root](const TCHAR* Name) -> UStateTreeState&
+	{
+		UStateTreeState& Leaf = Root.AddChildState(FName(Name));
+		Leaf.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Root);
+		return Leaf;
+	};
+
+	UStateTreeState& Incapacitated = AddLeaf(TEXT("Incapacitated"));
+	Incapacitated.AddEnterCondition<FAshenSTC_IsIncapacitated>();
+	Incapacitated.AddTask<FAshenST_StaggeredWait>();
+
+	UStateTreeState& Guard = AddLeaf(TEXT("ReactiveGuard"));
+	Guard.AddEnterCondition<FAshenSTC_ShouldGuard>();
+	Guard.AddTask<FAshenST_ReactiveGuard>();
+
+	UStateTreeState& Ranged = AddLeaf(TEXT("RangedCast"));
+	Ranged.AddEnterCondition<FAshenSTC_IsRangedCaster>();
+	Ranged.AddTask<FAshenST_RangedCast>();
+
+	UStateTreeState& Melee = AddLeaf(TEXT("MeleeAttack"));
+	Melee.AddEnterCondition<FAshenSTC_CanMeleeAttack>();
+	Melee.AddTask<FAshenST_MeleeAttack>();
+
+	UStateTreeState& Move = AddLeaf(TEXT("MoveToSlot"));
+	Move.AddTask<FAshenST_MoveToSlot>();
+
+	FStateTreeCompilerLog Log;
+	const bool bCompiled = UStateTreeEditingSubsystem::CompileStateTree(StateTree, Log);
+	Log.DumpToLog(LogAshenEnemyAIBuilder);
+	if (!bCompiled || !StateTree->IsReadyToRun())
+	{
+		UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_STATETREE_FAIL %s compiled=%d ready=%d (fail-closed)"),
+			StateTreeName, bCompiled ? 1 : 0, StateTree->IsReadyToRun() ? 1 : 0);
+		return false;
+	}
+	if (!SaveAssetPackage(StateTree))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_STATETREE_OK %s schema=%s states=%d ready=1"),
+		StateTreeName, *GetNameSafe(EditorData->Schema->GetClass()), 1 + Root.Children.Num());
+	return true;
+}
+
+bool UAshenEnemyAIBuilder::BuildEnemyAIAssets()
+{
+	const bool bArchetypes = BuildEnemyArchetypes();
+	const bool bStateTree = BuildHumanoidCombatStateTree();
+	const bool bAllOk = bArchetypes && bStateTree;
+	UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_BUILD %s (archetypes=%d statetree=%d)"),
+		bAllOk ? TEXT("ALL_OK") : TEXT("FAIL"), bArchetypes ? 1 : 0, bStateTree ? 1 : 0);
+	return bAllOk;
+}

@@ -45,7 +45,13 @@ public class AshenEditor : ModuleRules
 			"ClothingSystemEditor",
 			"ChaosCloth",
 			"Json",
-			"JsonUtilities"
+			"JsonUtilities",
+			"GameplayTags",
+			"AIModule",
+			"StateTreeModule",
+			"StateTreeEditorModule",
+			"GameplayStateTreeModule",
+			"PropertyBindingUtils"
 		});
 	}
 }
