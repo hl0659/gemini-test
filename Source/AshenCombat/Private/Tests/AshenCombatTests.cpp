@@ -26,6 +26,7 @@
 #include "AshenEnemyStateTree.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenHUD.h"
 #include "AshenTestRoomGameMode.h"
 #include "BrainComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -3581,7 +3582,8 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		EAshenAttackVector::SlashRight,
 		EAshenAttackVector::SlashLeft,
 		EAshenAttackVector::Overhead,
-		EAshenAttackVector::Thrust
+		EAshenAttackVector::Thrust,
+		EAshenAttackVector::DashAttack
 	};
 	const float WaveSpeedScale = Enemy->GetArchetype() ? FMath::Clamp(Enemy->GetArchetype()->AttackSpeedScale, 0.5f, 2.0f) : 1.0f;
 	for (EAshenAttackVector Vec : Vectors)
@@ -3740,6 +3742,189 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 	// 7. Verify cosmetic MulticastPlayHitReaction plays directional hit montage cleanly
 	Enemy->MulticastPlayHitReaction(EAshenHitOutcome::CleanHit, FVector::ForwardVector);
 	TestTrue(TEXT("MulticastPlayHitReaction plays a DefaultSlot hit reaction montage"), EnemyAnim && EnemyAnim->IsAnyMontagePlaying());
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenAISquadBarksOffScreenDashAndTestRoomTest,
+	"AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Parameters)
+{
+	// 1. Pure directional VT2 off-screen threat classifier
+	{
+		float Deg = 0.f;
+		const FVector Loc(0.f, 0.f, 0.f);
+		const FVector Fwd(1.f, 0.f, 0.f);
+		const FVector Right(0.f, 1.f, 0.f);
+		TestEqual(TEXT("Front threat classified Front"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(200.f,    0.f, 0.f), Deg), EAshenThreatEdge::Front);
+		TestEqual(TEXT("Right threat classified Right"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f,  200.f, 0.f), Deg), EAshenThreatEdge::Right);
+		TestEqual(TEXT("Left threat classified Left"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f, -200.f, 0.f), Deg), EAshenThreatEdge::Left);
+		TestEqual(TEXT("Rear threat classified Rear"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(-200.f,   0.f, 0.f), Deg), EAshenThreatEdge::Rear);
+	}
+
+	// 2. Squad barks DataTable integrity (/Game/Data/AI/DT_AshenSquadBarks)
+	const UDataTable* BarkTable = UAshenCombatDirectorSubsystem::LoadSquadBarksTable();
+	TestNotNull(TEXT("DT_AshenSquadBarks DataTable exists on disk"), BarkTable);
+	if (BarkTable)
+	{
+		TestTrue(TEXT("DT_AshenSquadBarks uses FAshenSquadBarkRow"), BarkTable->GetRowStruct() == FAshenSquadBarkRow::StaticStruct());
+		bool bHasRush = false, bHasOpen = false, bHasGap = false, bHasAllyFell = false;
+		for (const FName& RowName : BarkTable->GetRowNames())
+		{
+			if (const FAshenSquadBarkRow* Row = BarkTable->FindRow<FAshenSquadBarkRow>(RowName, TEXT("Test"), false))
+			{
+				TestFalse(FString::Printf(TEXT("Bark row '%s' has non-empty text"), *RowName.ToString()), Row->SubtitleText.IsEmpty());
+				bHasRush |= (Row->EventKind == EAshenSquadEventKind::RushedBackliner);
+				bHasOpen |= (Row->EventKind == EAshenSquadEventKind::TargetOpened);
+				bHasGap  |= (Row->EventKind == EAshenSquadEventKind::GapCloser);
+				bHasAllyFell |= (Row->EventKind == EAshenSquadEventKind::AllyFell);
+			}
+		}
+		TestTrue(TEXT("DT_AshenSquadBarks covers RushedBackliner"), bHasRush);
+		TestTrue(TEXT("DT_AshenSquadBarks covers TargetOpened"), bHasOpen);
+		TestTrue(TEXT("DT_AshenSquadBarks covers GapCloser"), bHasGap);
+		TestTrue(TEXT("DT_AshenSquadBarks covers AllyFell"), bHasAllyFell);
+	}
+
+	// 3. DashAttack gap-closer-only archetype configuration
+	const UAshenEnemyArchetype* FrontArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FrontlinerPath);
+	const UAshenEnemyArchetype* SkirmArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::SkirmisherPath);
+	TestNotNull(TEXT("Frontliner archetype loaded"), FrontArch);
+	TestNotNull(TEXT("Skirmisher archetype loaded"), SkirmArch);
+	auto VerifyDashGapCloserOnly = [&](const UAshenEnemyArchetype* Arch, const TCHAR* Name)
+	{
+		if (!Arch) { return; }
+		bool bHasDashGap = false;
+		bool bHasDashNonGap = false;
+		for (const FAshenArchetypeAttack& Atk : Arch->Attacks)
+		{
+			if (Atk.AttackTag == AshenGameplayTags::Combat_Attack_DashAttack)
+			{
+				if (Atk.bIsGapCloser && Atk.RangeMinCm >= 340.f) { bHasDashGap = true; }
+				else { bHasDashNonGap = true; }
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s has long-range DashAttack gap-closer (>=340cm)"), Name), bHasDashGap);
+		TestFalse(FString::Printf(TEXT("%s never lists DashAttack as a non-gap-closer combo hit"), Name), bHasDashNonGap);
+	};
+	VerifyDashGapCloserOnly(FrontArch, TEXT("Frontliner"));
+	VerifyDashGapCloserOnly(SkirmArch, TEXT("Skirmisher"));
+
+	// 4. World checks: Director bark throttling, HUD subtitle cap, ClientNotifyOffScreenThreat, TestRoom 1v1/1v3 arenas,
+	//    and DashAttack never chosen at close melee range (150cm).
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenHUD* TestHUD = World->SpawnActor<AAshenHUD>(AAshenHUD::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>(AAshenTestRoomGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !TestHUD || !TestGM)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 4a. Off-screen threat client queue + pruning
+	Knight->ClientNotifyOffScreenThreat(FVector(-300.f, 0.f, 100.f), 0.50f);
+	TestEqual(TEXT("ClientNotifyOffScreenThreat queues 1 threat"), Knight->GetActiveOffScreenThreats().Num(), 1);
+	Knight->PruneExpiredOffScreenThreats(World->GetTimeSeconds() + 1.0);
+	TestEqual(TEXT("Expired off-screen threat prunes cleanly"), Knight->GetActiveOffScreenThreats().Num(), 0);
+
+	// 4b. HUD subtitle stack caps cleanly at 3 visible lines
+	for (int32 i = 0; i < 4; ++i)
+	{
+		TestHUD->PushSquadBarkSubtitle(TEXT("RIVAL KNIGHT"), FText::FromString(FString::Printf(TEXT("Callout %d"), i)), 2.5f);
+	}
+	TestEqual(TEXT("HUD subtitle stack caps at 3 lines"), TestHUD->GetActiveSubtitleCount(), 3);
+
+	// 4c. Director server-side squad bark throttling
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	TestNotNull(TEXT("Director subsystem active"), Director);
+	if (Director)
+	{
+		FAshenSquadConfig Cfg;
+		Director->RegisterSquad(FName(TEXT("BarkTestSquad")), Cfg);
+		FName Row1, Row2;
+		TestTrue(TEXT("First squad bark allowed"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row1));
+		TestFalse(TEXT("Immediate duplicate squad bark throttled by cooldown"), Director->TrySelectSquadBarkRow(FName(TEXT("BarkTestSquad")), EAshenSquadEventKind::RushedBackliner, AshenGameplayTags::AI_Role_Ranged, Row2));
+	}
+
+	// 4d. TestRoom 1v1 Duel & 1v3 RPG Party live arena spawn/reset lifecycle
+	TestEqual(TEXT("TestRoom starts with 0 spawned arena enemies"), TestGM->GetSpawnedArenaEnemyCount(), 0);
+	TestTrue(TEXT("StartLive1v1Duel spawns Frontliner"), TestGM->StartLive1v1Duel());
+	TestEqual(TEXT("1v1 Duel has 1 spawned enemy"), TestGM->GetSpawnedArenaEnemyCount(), 1);
+	TestEqual(TEXT("Arena mode is Duel1v1"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Duel1v1);
+
+	TestTrue(TEXT("StartLive1v3Party spawns 3-enemy RPG party"), TestGM->StartLive1v3Party());
+	TestEqual(TEXT("1v3 Party has 3 spawned enemies"), TestGM->GetSpawnedArenaEnemyCount(), 3);
+	TestEqual(TEXT("Arena mode is Party1v3"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Party1v3);
+
+	// Verify live party contains Frontliner + Skirmisher + FireballMage (RivalPyromancer)
+	bool bSawFront = false, bSawSkirm = false, bSawMage = false;
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		if (It->IsTrainingDummy()) { continue; }
+		if (const UAshenEnemyArchetype* A = It->GetArchetype())
+		{
+			bSawFront |= (A->RoleTag == AshenGameplayTags::AI_Role_Frontliner);
+			bSawSkirm |= (A->RoleTag == AshenGameplayTags::AI_Role_Skirmisher);
+			bSawMage  |= (A->RoleTag == AshenGameplayTags::AI_Role_Ranged && It->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer);
+		}
+	}
+	TestTrue(TEXT("1v3 Party includes Frontliner"), bSawFront);
+	TestTrue(TEXT("1v3 Party includes Skirmisher"), bSawSkirm);
+	TestTrue(TEXT("1v3 Party includes Fireball Mage"), bSawMage);
+
+	// ResetTestRoom clears all live arena enemies
+	TestGM->ResetTestRoom();
+	TestEqual(TEXT("ResetTestRoom clears all live arena enemies"), TestGM->GetSpawnedArenaEnemyCount(), 0);
+	TestEqual(TEXT("Arena mode resets to None"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::None);
+
+	// 4e. Close-range combat (150cm): Frontliner never selects DashAttack during melee combos
+	AAshenEnemyCharacter* Duelist = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(150.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	if (Duelist && FrontArch)
+	{
+		Knight->GetAttributeSet()->SetMaxHealth(10000.f);
+		Knight->GetAttributeSet()->SetHealth(10000.f);
+		Duelist->ApplyArchetype(FrontArch, 0);
+		if (AAshenAIController* AI = Cast<AAshenAIController>(Duelist->GetController()))
+		{
+			AI->SetAISeed(42);
+			AI->SetRequireLineOfSightToAggro(false);
+			AI->AlertAggro(false, Knight);
+		}
+		bool bSawAnyMelee = false;
+		bool bSawDashInCloseRange = false;
+		for (int32 i = 0; i < 200; ++i)
+		{
+			WorldWrapper.TickTestWorld(0.02f);
+			if (Duelist->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Windup)
+			{
+				bSawAnyMelee = true;
+				if (Duelist->GetCombatComponent()->GetCurrentAttack() == EAshenAttackVector::DashAttack)
+				{
+					bSawDashInCloseRange = true;
+				}
+			}
+		}
+		TestTrue(TEXT("Close-range Frontliner executes melee attacks"), bSawAnyMelee);
+		TestFalse(TEXT("Frontliner never uses DashAttack at close melee range (150cm)"), bSawDashInCloseRange);
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
