@@ -5152,4 +5152,219 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoblinShamanRecklessCasterAndRallyTest,
+	"AshenCombat.AI.GoblinShamanRecklessCasterAndRally",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parameters)
+{
+	// 1. On-disk Goblin Shaman VisualProfile + Archetype load & pass Validate()
+	UAshenEnemyVisualProfile* ShamanVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinShamanPath);
+	UAshenEnemyArchetype* ShamanArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinShamanPath);
+	UAshenEnemyArchetype* SwarmerArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinSwarmerPath);
+	TestNotNull(TEXT("On-disk VP_Ashen_Goblin_Shaman loads"), ShamanVP);
+	TestNotNull(TEXT("On-disk DA_Archetype_GoblinShaman loads"), ShamanArch);
+	TestNotNull(TEXT("On-disk DA_Archetype_GoblinSwarmer loads"), SwarmerArch);
+	if (!ShamanVP || !ShamanArch || !SwarmerArch)
+	{
+		return false;
+	}
+
+	FString VpErr, ArchErr;
+	TestTrue(FString::Printf(TEXT("VP_Ashen_Goblin_Shaman Validate(): %s"), *VpErr), ShamanVP->Validate(VpErr));
+	TestTrue(FString::Printf(TEXT("DA_Archetype_GoblinShaman Validate(): %s"), *ArchErr), ShamanArch->Validate(ArchErr));
+	TestEqual(TEXT("Goblin Shaman keeps EAshenEnemyRole::Goblin"), ShamanArch->EnemyRole, EAshenEnemyRole::Goblin);
+	TestTrue(TEXT("Goblin Shaman is a ranged caster"), ShamanArch->bIsRangedCaster);
+	TestFalse(TEXT("Goblin Shaman is reckless (bRespectsFriendlyFire=false)"), ShamanArch->bRespectsFriendlyFire);
+	TestTrue(TEXT("Goblin Shaman has Pack Frenzy rally buff"), ShamanArch->bHasPackRallyBuff);
+	TestTrue(TEXT("Goblin Shaman VP binds MI_Ashen_Goblin_Shaman"), !ShamanVP->MaterialOverride.IsNull());
+	TestTrue(TEXT("Goblin Shaman VP binds Totem Staff ember light"), ShamanVP->bHasStaffTipEmberLight);
+	TestTrue(TEXT("Goblin Shaman VP binds MontageCastSpell"), !ShamanVP->MontageCastSpell.IsNull());
+	TestTrue(TEXT("Goblin Shaman VP binds MontageRally"), !ShamanVP->MontageRally.IsNull());
+	TestTrue(TEXT("Goblin Shaman VP binds GoreProfile"), !ShamanVP->GoreProfile.IsNull());
+
+	// Regression guard: RivalSwordsman with bIsRangedCaster=true MUST still fail Validate()
+	UAshenEnemyArchetype* BadCaster = DuplicateObject<UAshenEnemyArchetype>(ShamanArch, GetTransientPackage());
+	BadCaster->EnemyRole = EAshenEnemyRole::RivalSwordsman;
+	FString BadErr;
+	TestFalse(TEXT("RivalSwordsman with bIsRangedCaster=true still fails Validate()"), BadCaster->Validate(BadErr));
+
+	// 2. Pure reckless PickClearRangedSpell check: ally hugging target does NOT block Goblin Shaman!
+	{
+		const FVector CasterLoc(0.f, 0.f, 75.f);
+		const FVector TargetLoc(650.f, 0.f, 75.f);
+		TArray<FVector> Allies = { FVector(610.f, 20.f, 75.f), FVector(320.f, 0.f, 75.f) };
+		bool bBlockedByAlly = false;
+		const FAshenArchetypeAttack* Picked = AshenAIBrain::PickClearRangedSpell(
+			ShamanArch, 650.f, true, CasterLoc, TargetLoc, Allies, bBlockedByAlly);
+		TestNotNull(TEXT("Reckless Goblin Shaman picks Cinderball even with allies on the target & lane"), Picked);
+		TestFalse(TEXT("Reckless Goblin Shaman never reports OutBlockedByAlly"), bBlockedByAlly);
+	}
+
+	// 3. Live test world: verify material override, staff attachment, Pack Frenzy rally, friendly-fire splash, and arm-sever flee!
+	FTestWorldWrapper WorldWrapper;
+	WorldWrapper.CreateTestWorld(EWorldType::Game);
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Shaman test world created"), World);
+	if (!World)
+	{
+		return false;
+	}
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Shaman = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), FTransform(FRotator(0.f, 180.f, 0.f), FVector(700.f, 0.f, 75.f)),
+		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	AAshenEnemyCharacter* Ally1 = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), FTransform(FRotator(0.f, 180.f, 0.f), FVector(120.f, -40.f, 75.f)),
+		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	AAshenEnemyCharacter* Ally2 = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), FTransform(FRotator(0.f, 180.f, 0.f), FVector(120.f, 40.f, 75.f)),
+		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	TestTrue(TEXT("Spawned Player + Shaman + 2 Swarmers"), Player && Shaman && Ally1 && Ally2);
+	if (!Player || !Shaman || !Ally1 || !Ally2)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Shaman->ApplyArchetype(ShamanArch, 0);
+	Shaman->FinishSpawning(FTransform(FRotator(0.f, 180.f, 0.f), FVector(700.f, 0.f, 75.f)));
+	Ally1->ApplyArchetype(SwarmerArch, 0);
+	Ally1->FinishSpawning(FTransform(FRotator(0.f, 180.f, 0.f), FVector(120.f, -40.f, 75.f)));
+	Ally2->ApplyArchetype(SwarmerArch, 0);
+	Ally2->FinishSpawning(FTransform(FRotator(0.f, 180.f, 0.f), FVector(120.f, 40.f, 75.f)));
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+
+	TestEqual(TEXT("Shaman uses SKM_Monster_Goblin_Floor1"),
+		Shaman->GetMesh()->GetSkeletalMeshAsset()->GetName(), FString(TEXT("SKM_Monster_Goblin_Floor1")));
+	TestNotNull(TEXT("Shaman applies MI_Ashen_Goblin_Shaman override"), Shaman->GetMesh()->GetMaterial(0));
+	if (Shaman->GetMesh()->GetMaterial(0))
+	{
+		TestEqual(TEXT("Shaman slot 0 material is MI_Ashen_Goblin_Shaman"),
+			Shaman->GetMesh()->GetMaterial(0)->GetName(), FString(TEXT("MI_Ashen_Goblin_Shaman")));
+	}
+	TestTrue(TEXT("Shaman wields SM_Weapon_GoblinShamanStaff_01"),
+		Shaman->GetWeaponMeshComp() && Shaman->GetWeaponMeshComp()->GetStaticMesh()
+		&& Shaman->GetWeaponMeshComp()->GetStaticMesh()->GetName() == TEXT("SM_Weapon_GoblinShamanStaff_01"));
+
+	// 3a. Live StateTree AI autonomously casts Pack Frenzy Rally (buffing both Swarmers) AND then lobs a reckless Cinderball
+	//     straight through melee with allies hugging the player (RangedCastsHeldForFriendlyFire == 0)!
+	AAshenAIController* ShamanAI = Cast<AAshenAIController>(Shaman->GetController());
+	TestNotNull(TEXT("Shaman has AAshenAIController"), ShamanAI);
+	if (ShamanAI)
+	{
+		ShamanAI->SetAISeed(1337);
+		ShamanAI->AlertAggro(false, Player);
+	}
+	TestFalse(TEXT("Ally1 starts non-frenzied"), Ally1->IsFrenzied());
+	TestFalse(TEXT("Ally2 starts non-frenzied"), Ally2->IsFrenzied());
+
+	// Tick up to 2.5s for live StateTree FAshenST_RangedCast to fire Skill_Goblin_ShamanRally
+	for (int32 t = 0; t < 50 && !(Ally1->IsFrenzied() && Ally2->IsFrenzied()); ++t)
+	{
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(TEXT("Live Shaman StateTree autonomously cast Pack Frenzy Rally"), ShamanAI && ShamanAI->GetBrainTelemetry().PackRalliesCast >= 1);
+	TestTrue(TEXT("Ally1 received Pack Frenzy buff"), Ally1->IsFrenzied());
+	TestTrue(TEXT("Ally2 received Pack Frenzy buff"), Ally2->IsFrenzied());
+	TestTrue(TEXT("Frenzied Ally1 move speed multiplier > 1.15"), Ally1->GetFrenzyMoveSpeedMultiplier() > 1.15f);
+	TestTrue(TEXT("Frenzied Ally1 attack speed multiplier > 1.10"), Ally1->GetFrenzyAttackSpeedMultiplier() > 1.10f);
+
+	// 3b. Reckless Cinderball spawns from Shaman staff even with allies right beside Player and damages BOTH Player & allied Swarmer!
+	// Wait for rally cast to finish, then verify live StateTree launches a reckless Cinderball with zero friendly-fire holds
+	AAshenFireballProjectile* SpawnedBolt = nullptr;
+	for (int32 t = 0; t < 110 && !SpawnedBolt; ++t)
+	{
+		// Keep Player healthy while Swarmer allies swing in melee during the cast cooldown window
+		Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+		WorldWrapper.TickTestWorld(0.05f);
+		for (TActorIterator<AAshenFireballProjectile> It(World); It; ++It)
+		{
+			if (*It && !It->HasDetonated())
+			{
+				SpawnedBolt = *It;
+				break;
+			}
+		}
+	}
+	TestNotNull(TEXT("Live reckless Shaman StateTree spawned Cinderball projectile with allies in melee"), SpawnedBolt);
+	if (ShamanAI)
+	{
+		TestEqual(TEXT("Reckless Shaman held zero casts for friendly fire"), ShamanAI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire, 0);
+	}
+	if (SpawnedBolt)
+	{
+		// Place Ally1 right in melee beside Player and sample HP immediately before Detonate() so damage is strictly from the Cinderball!
+		Ally1->SetActorLocation(Player->GetActorLocation() + FVector(90.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+		Ally1->GetAttributeSet()->SetHealth(Ally1->GetAttributeSet()->GetMaxHealth());
+		const float PlayerHpBefore = Player->GetAttributeSet()->GetHealth();
+		const float Ally1HpBefore = Ally1->GetAttributeSet()->GetHealth();
+		const FVector BlastCenter = 0.5f * (Player->GetActorLocation() + Ally1->GetActorLocation());
+		SpawnedBolt->Detonate(BlastCenter, nullptr);
+		TestTrue(TEXT("Reckless Cinderball damaged Player"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
+		TestTrue(TEXT("Reckless Cinderball scorched allied Goblin Swarmer (friendly fire!)"), Ally1->GetAttributeSet()->GetHealth() < Ally1HpBefore);
+		TestTrue(TEXT("Reckless Cinderball detonation hit >= 2 combatants (Player + allied Swarmer)"), SpawnedBolt->GetLastDetonationHitCount() >= 2);
+	}
+
+	// Verify Pack Frenzy expires cleanly once Shaman rally cooldown prevents re-rallying
+	if (ShamanAI) { ShamanAI->GetCombatContext().RallyCooldownRemaining = 60.f; }
+	for (int32 t = 0; t < 130 && Ally2->IsFrenzied(); ++t)
+	{
+		Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestFalse(TEXT("Ally2 Pack Frenzy expired cleanly after RallyDurationSec"), Ally2->IsFrenzied());
+	TestEqual(TEXT("Ally2 move speed multiplier returned to 1.0"), Ally2->GetFrenzyMoveSpeedMultiplier(), 1.0f);
+
+	// 3c. Severing Shaman right arm physically drops SM_Weapon_GoblinShamanStaff_01, disables casting, and triggers flee once shock stagger ends!
+	for (int32 t = 0; t < 30 && Shaman->IsCastingEmber(); ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	if (ShamanAI)
+	{
+		TestTrue(TEXT("Intact Shaman satisfies IsRangedCasterWithTarget"), AshenAIBrain::IsRangedCasterWithTarget(ShamanAI));
+		TestFalse(TEXT("Intact Shaman does not flee"), AshenAIBrain::ShouldFleeOrRegroup(ShamanAI));
+	}
+	const UAshenGoreProfile* ShamanGore = Shaman->GetGoreProfile();
+	TestNotNull(TEXT("Shaman loaded ActiveGoreProfile"), ShamanGore);
+	if (ShamanGore)
+	{
+		bool bFb = false;
+		const int32 ArmIdx = ShamanGore->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+		TestTrue(TEXT("Shaman UpperArmR sever succeeds"),
+			Shaman->TrySeverZone(ArmIdx, Shaman->GetActorLocation(), FVector(1.f, 0.f, 0.f), 808));
+		TestTrue(TEXT("Shaman dropped physical weapon on right-arm sever"), Shaman->HasDroppedWeapon());
+		AAshenDroppedWeaponPickup* DroppedStaff = Shaman->GetLastDroppedWeaponPickup();
+		TestNotNull(TEXT("Shaman spawned physical dropped staff pickup"), DroppedStaff);
+		if (DroppedStaff)
+		{
+			TestEqual(TEXT("Dropped pickup ID is GoblinShamanStaff"), DroppedStaff->GetWeaponId(), FName(TEXT("GoblinShamanStaff")));
+			TestTrue(TEXT("Dropped pickup mesh is SM_Weapon_GoblinShamanStaff_01"),
+				DroppedStaff->GetPickupMeshComp() && DroppedStaff->GetPickupMeshComp()->GetStaticMesh()
+				&& DroppedStaff->GetPickupMeshComp()->GetStaticMesh()->GetName() == TEXT("SM_Weapon_GoblinShamanStaff_01"));
+		}
+		TestFalse(TEXT("Disarmed Shaman refuses TriggerRivalEmberCast"),
+			Shaman->TriggerRivalEmberCast(Player, 0.f, AshenGameplayTags::Skill_Elementalist_Fireball));
+		// Keep Shaman alive while brief sever shock stagger clears so we verify post-stagger ShouldFleeOrRegroup == true!
+		for (int32 t = 0; t < 50 && Shaman->GetCombatComponent()->IsStaggered(); ++t)
+		{
+			Shaman->GetAttributeSet()->SetHealth(40.f);
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+		if (ShamanAI)
+		{
+			TestFalse(TEXT("Disarmed Shaman exits IsRangedCasterWithTarget"), AshenAIBrain::IsRangedCasterWithTarget(ShamanAI));
+			TestTrue(TEXT("Disarmed Shaman enters ShouldFleeOrRegroup after brief shock stagger (no freeze!)"), AshenAIBrain::ShouldFleeOrRegroup(ShamanAI));
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

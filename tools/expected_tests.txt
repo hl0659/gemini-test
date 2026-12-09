@@ -5,6 +5,7 @@
 AshenCombat.AI.ArchetypeTemperamentAndDataAssets
 AshenCombat.AI.CombosFeintsAndReactiveBlock
 AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot
+AshenCombat.AI.GoblinShamanRecklessCasterAndRally
 AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom
 AshenCombat.AI.HonestTimingAndPoise
 AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom
