@@ -165,16 +165,15 @@ def _ensure_auto_ikrig(name: str, pkg_dir: str, skm) -> unreal.IKRigDefinition:
     ctrl = unreal.IKRigController.get_controller(rig)
     ctrl.set_skeletal_mesh(skm)
     ok = ctrl.apply_auto_generated_retarget_definition()
-    # Explicitly guarantee pelvis (never root) is retarget root when present on this skeleton
+    # Guarantee a non-root pelvis/hips retarget root (preserve auto-detected Hips on Motifect; fix root->pelvis on UE5 rigs)
     cur_root = str(ctrl.get_retarget_root()).lower()
     if cur_root in ("", "none", "root"):
         for cand in ("pelvis", "hips", "mixamorig:hips"):
             if ctrl.set_retarget_root(cand):
                 break
-    elif cur_root != "pelvis":
-        # Preserve auto-detected non-root pelvis/hips bone (e.g. Motifect Hips) while fixing root->pelvis on UE5 rigs
-        if cur_root == "root":
-            ctrl.set_retarget_root("pelvis")
+    final_root = str(ctrl.get_retarget_root()).lower()
+    if final_root in ("", "none", "root"):
+        raise RuntimeError(f"[GOBLIN_IKRIG] {name}: failed to assign pelvis/hips retarget root (got '{final_root}')")
     chains = [str(c.chain_name) for c in ctrl.get_retarget_chains()]
     unreal.log(f"[GOBLIN_IKRIG] {name}: auto={ok} root={ctrl.get_retarget_root()} chains={chains}")
     return rig

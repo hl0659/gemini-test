@@ -1380,6 +1380,13 @@ bool UAshenEnemyAnimBuilder::TrimAnimSequenceWindow(UAnimSequence* Sequence, flo
 	{
 		return false;
 	}
+	const double OrigDurSec = Rate.AsSeconds(FFrameTime(OrigKeys - 1));
+	if (StartSec < 0.f || static_cast<double>(EndSec) > OrigDurSec + 0.05)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("TrimAnimSequenceWindow: window [%.2f..%.2fs] exceeds clip '%s' duration %.2fs (fail-closed)."),
+			StartSec, EndSec, *GetNameSafe(Sequence), OrigDurSec);
+		return false;
+	}
 
 	const int32 StartIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(StartSec) * Rate.AsDecimal()), 0, OrigKeys - 2);
 	const int32 EndIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(EndSec) * Rate.AsDecimal()), StartIdx + 2, OrigKeys - 1);
@@ -1414,8 +1421,10 @@ bool UAshenEnemyAnimBuilder::TrimAnimSequenceWindow(UAnimSequence* Sequence, flo
 	}
 
 	Sequence->Modify();
+	Sequence->Notifies.Reset();
 	IAnimationDataController& Ctrl = Sequence->GetController();
 	Ctrl.OpenBracket(FText::FromString(TEXT("Trim AnimSequence Window")), false);
+	Ctrl.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, false);
 	Ctrl.SetNumberOfFrames(FFrameNumber(NewNumKeys - 1), false);
 	for (const FSlicedTrack& ST : Sliced)
 	{

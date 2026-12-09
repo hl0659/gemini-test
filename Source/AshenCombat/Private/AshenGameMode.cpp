@@ -44,7 +44,7 @@ namespace
 	}
 }
 
-const FName AAshenGameMode::GymGoblinSquadId(TEXT("DungeonGym_GoblinPack8"));
+const FName AAshenGameMode::GymGoblinSquadId(TEXT("DungeonGym_GoblinPack"));
 
 AAshenGameMode::AAshenGameMode()
 {
