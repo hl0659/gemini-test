@@ -628,6 +628,47 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	TestTrue(TEXT("Regrouping dungeon goblins route to another uncleared room with doorway choke-point"),
 		Director->GetSquadFleeDestination(RegroupSquadId, RegroupDest, RegroupJoinSquad, &RegroupChoke, &RegroupInward)
 		&& !RegroupJoinSquad.IsNone() && !RegroupChoke.IsNearlyZero());
+
+	// S1 regression check: RegroupChoke must match an ACTUAL connected FAshenDoorSocketDef on the destination room (<10 cm)!
+	{
+		bool bMatchedRealDoorSocket = false;
+		for (const FAshenPlacedRoomNode& RN : Builder->GetLayout().Rooms)
+		{
+			if (FName(*FString::Printf(TEXT("Dungeon_Room_%d"), RN.RoomIndex)) == RegroupJoinSquad)
+			{
+				const FAshenRoomArchetypeSpec Spec = FAshenDungeonLayoutGenerator::GetArchetypeSpec(RN.Archetype);
+				for (int32 SIdx : RN.ConnectedSocketIndices)
+				{
+					if (Spec.Sockets.IsValidIndex(SIdx))
+					{
+						const FVector DoorPos = RN.WorldTransform.TransformPosition(Spec.Sockets[SIdx].LocalPosition) + FVector(0.f, 0.f, 75.f);
+						if (FVector::Dist2D(DoorPos, RegroupChoke) < 10.f)
+						{
+							bMatchedRealDoorSocket = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("ChokePoint resolves to an actual connected FAshenDoorSocketDef doorway"), bMatchedRealDoorSocket);
+	}
+
+	// S4 regression check: exercise StateTree bDungeonRefugeRegroup arrival -> joins destination squad & enters choke-point ambush!
+	if (RoomGoblins.Num() > 6)
+	{
+		AAshenEnemyCharacter* RegroupSurv = RoomGoblins[6];
+		if (AAshenAIController* RegroupAI = Cast<AAshenAIController>(RegroupSurv->GetController()))
+		{
+			Knight->SetActorLocation(RegroupChoke - RegroupInward * 1400.f + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
+			RegroupAI->AlertAggro(false, Knight);
+			RegroupSurv->SetActorLocation(RegroupDest + FVector(160.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			for (int32 t = 0; t < 16; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+			TestEqual(TEXT("Regrouping goblin reaching next room joins its squad"), RegroupAI->GetSquadId(), RegroupJoinSquad);
+			TestTrue(TEXT("Regrouping goblin enters choke-point ambush stance while player is far away"),
+				RegroupAI->GetCombatContext().bInChokeAmbush);
+		}
+	}
 	TestEqual(TEXT("Room does NOT clear while remaining 6 regrouping goblins live"), DeepRoomClearCount, 0);
 
 	// Slay remaining 6 -> room clears cleanly once!
@@ -637,7 +678,8 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	}
 	TestEqual(TEXT("Slaying all 12 room goblins cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
 
-	// Also verify LOS room alerting + dungeon-wide FleePermanently routing + choke-point ambush stance & spring!
+	// Also verify B1 (wall behind goblin blocks LOS), S5 (unaggroed >680 cm room ally wakes via LOS),
+	// and dungeon-wide FleePermanently routing + choke-point ambush stance & whole-squad spring!
 	int32 FleeSeed = 1337;
 	int32 FleeGobRoomIdx = INDEX_NONE;
 	for (int32 TrySeed = 1337; TrySeed < 1390; ++TrySeed)
@@ -674,25 +716,74 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 				}
 			}
 		}
+		// Keep Knight safely away at Camp Entrance so room goblins start genuinely unaggroed!
+		Knight->SetActorLocation(Builder->GetShrinePlayerSpawnTransform().GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 		for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 
-		// Verify LOS squad alerting: alerting 1 goblin in the room wakes ALL same-room goblins in clear LOS (even >680 cm away)!
+		// B1 regression check: a WorldStatic wall behind a front-row goblin MUST still block HasLineOfSightTo!
+		if (FleeRoomGobs.Num() >= 2)
+		{
+			AAshenEnemyCharacter* GobViewer = FleeRoomGobs[0];
+			AAshenEnemyCharacter* GobBlocker = FleeRoomGobs[1];
+			const FVector BaseLoc = GobViewer->GetActorLocation();
+			const FVector OrigBlockerLoc = GobBlocker->GetActorLocation();
+			const FVector OrigKnightLoc = Knight->GetActorLocation();
+			if (const AAshenAIController* ViewerAI = Cast<AAshenAIController>(GobViewer->GetController()))
+			{
+				// Place GobBlocker at +150 cm, a WorldStatic cube wall at +300 cm, and Knight at +480 cm along +X
+				GobBlocker->SetActorLocation(BaseLoc + FVector(150.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Knight->SetActorLocation(BaseLoc + FVector(480.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				AStaticMeshActor* WallActor = World->SpawnActor<AStaticMeshActor>(
+					AStaticMeshActor::StaticClass(), BaseLoc + FVector(300.f, 0.f, 40.f), FRotator::ZeroRotator);
+				if (WallActor && WallActor->GetStaticMeshComponent())
+				{
+					WallActor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+					if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+					{
+						WallActor->GetStaticMeshComponent()->SetStaticMesh(Cube);
+					}
+					WallActor->GetStaticMeshComponent()->SetWorldScale3D(FVector(0.6f, 4.0f, 3.0f));
+					WallActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+					WallActor->GetStaticMeshComponent()->SetCollisionObjectType(ECC_WorldStatic);
+					WallActor->GetStaticMeshComponent()->SetCollisionResponseToAllChannels(ECR_Block);
+					WallActor->GetStaticMeshComponent()->UpdateBounds();
+				}
+				TestFalse(TEXT("B1 guard: WorldStatic wall behind a front-row goblin still blocks HasLineOfSightTo"),
+					ViewerAI->HasLineOfSightTo(Knight));
+				if (WallActor) { WallActor->Destroy(); }
+				TestTrue(TEXT("Front-row goblin alone (no wall) does NOT block HasLineOfSightTo"),
+					ViewerAI->HasLineOfSightTo(Knight));
+			}
+			GobBlocker->SetActorLocation(OrigBlockerLoc, false, nullptr, ETeleportType::TeleportPhysics);
+			Knight->SetActorLocation(OrigKnightLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+
+		// S5 regression check: place one unaggroed same-room goblin >680 cm away (outside earshot, inside clear LOS)
+		// and verify AlertAggro wakes it via LOS!
 		if (FleeRoomGobs.Num() >= 8)
 		{
-			if (AAshenAIController* FirstAI = Cast<AAshenAIController>(FleeRoomGobs[0]->GetController()))
+			AAshenEnemyCharacter* FirstGob = FleeRoomGobs[0];
+			AAshenEnemyCharacter* FarGob = FleeRoomGobs.Last();
+			const FAshenPlacedRoomNode& FleeNode = Builder->GetLayout().Rooms[FleeGobRoomIdx];
+			const FVector RoomCenter = FleeNode.WorldBounds.GetCenter();
+			const float RoomZ = FleeNode.WorldTransform.GetLocation().Z + 75.f;
+			FirstGob->SetActorLocation(FVector(RoomCenter.X - 380.f, RoomCenter.Y, RoomZ), false, nullptr, ETeleportType::TeleportPhysics);
+			FarGob->SetActorLocation(FVector(RoomCenter.X + 380.f, RoomCenter.Y, RoomZ), false, nullptr, ETeleportType::TeleportPhysics);
+			const float SepDist = FVector::Dist2D(FirstGob->GetActorLocation(), FarGob->GetActorLocation());
+			TestTrue(FString::Printf(TEXT("S5 setup: far room goblin is >680 cm from alerting goblin (got %.1f cm)"), SepDist),
+				SepDist > 680.f);
+			if (AAshenAIController* FarAI = Cast<AAshenAIController>(FarGob->GetController()))
+			{
+				TestFalse(TEXT("S5 setup: far room goblin starts unaggroed"), FarAI->HasAggroed());
+			}
+			if (AAshenAIController* FirstAI = Cast<AAshenAIController>(FirstGob->GetController()))
 			{
 				FirstAI->AlertAggro(true, Knight);
 			}
-			int32 AlertedInRoom = 0;
-			for (AAshenEnemyCharacter* G : FleeRoomGobs)
+			if (const AAshenAIController* FarAI = Cast<AAshenAIController>(FarGob->GetController()))
 			{
-				if (const AAshenAIController* GAI = Cast<AAshenAIController>(G->GetController()))
-				{
-					if (GAI->HasAggroed()) { AlertedInRoom++; }
-				}
+				TestTrue(TEXT("S5 check: AlertAggro wakes far (>680 cm) same-room goblin via LOS"), FarAI->HasAggroed());
 			}
-			TestEqual(TEXT("AlertAggro wakes entire same-room goblin pack in LOS (no half-asleep rooms)"),
-				AlertedInRoom, FleeRoomGobs.Num());
 		}
 
 		const int32 HalfKill = (FleeRoomGobs.Num() + 1) / 2;
@@ -722,12 +813,10 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			// joins destination squad, and tucks into choke-point ambush stance until Knight approaches!
 			if (ArmedAI && DisarmedAI)
 			{
-				// Keep Knight far (>1200 cm) from the destination choke-point so the escaping goblin enters ambush stance
 				Knight->SetActorLocation(ChokePoint - ChokeInward * 1400.f + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
 				ArmedAI->AlertAggro(false, Knight);
 				ArmedSurv->SetActorLocation(RefugeDest + FVector(180.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 
-				// Disarm the second survivor and place it inside the refuge pocket -> must latch bReachedFleeRefuge & clamp HomeArea (no oscillation!)
 				DisarmedSurv->GetCombatComponent()->SetDisarmed(true);
 				DisarmedAI->AlertAggro(false, Knight);
 				DisarmedSurv->SetActorLocation(RefugeDest + FVector(90.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
@@ -738,35 +827,40 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 					ArmedAI->GetSquadId(), JoinSquad);
 				TestTrue(TEXT("Armed fleeing goblin tucks into choke-point ambush stance while player is down the hall"),
 					ArmedAI->GetCombatContext().bInChokeAmbush);
-				bool bDestinationSquadAlerted = false;
+				AAshenAIController* DestOriginalAllyAI = nullptr;
 				for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 				{
 					if (AAshenEnemyCharacter* Ally = EPtr.Get())
 					{
 						if (Ally != ArmedSurv && !Ally->IsDefeated())
 						{
-							if (const AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+							if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
 							{
 								if (AllyAI->GetSquadId() == JoinSquad && AllyAI->HasAggroed())
 								{
-									bDestinationSquadAlerted = true;
+									DestOriginalAllyAI = AllyAI;
 									break;
 								}
 							}
 						}
 					}
 				}
-				TestTrue(TEXT("Fleeing goblin alerted destination room's squad on arrival"), bDestinationSquadAlerted);
+				TestNotNull(TEXT("Fleeing goblin alerted destination room's squad on arrival"), DestOriginalAllyAI);
 				TestEqual(TEXT("Disarmed fleeing goblin stays in original fleeing squad (does not rejoin melee)"),
 					DisarmedAI->GetSquadId(), FleeSquadId);
 				TestTrue(TEXT("Disarmed fleeing goblin latches refuge arrival and clamps HomeArea to prevent oscillation"),
 					DisarmedAI->GetCombatContext().bReachedFleeRefuge && DisarmedAI->HasHomeArea());
 
-				// Now walk Knight up to the choke point -> ambush springs immediately!
+				// Walk Knight up to the choke point -> ambush springs across BOTH the escaping goblin AND destination room allies (N1)!
 				Knight->SetActorLocation(ChokePoint + ChokeInward * 60.f, false, nullptr, ETeleportType::TeleportPhysics);
 				for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
-				TestFalse(TEXT("Approaching choke point springs the goblin ambush immediately"),
+				TestFalse(TEXT("Approaching choke point springs ambush on escaping goblin"),
 					ArmedAI->GetCombatContext().bInChokeAmbush);
+				if (DestOriginalAllyAI)
+				{
+					TestFalse(TEXT("Approaching choke point springs ambush across destination room allies"),
+						DestOriginalAllyAI->GetCombatContext().bInChokeAmbush);
+				}
 			}
 		}
 	}

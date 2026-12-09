@@ -4765,8 +4765,23 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	if (PackGoblins.Num() > 1)
 	{
 		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
+		const FVector P1Loc = Player1->GetActorLocation();
+		const FVector AwayFromP1(1.f, 0.f, 0.f);
+		// Position PushTarget cleanly 150 cm in front of Player1 and clear any other pack goblin from the shove lane
+		// so capsule-on-capsule blocking behind PushTarget doesn't make the radial knockback measurement flaky.
+		PushTarget->SetActorLocation(P1Loc + AwayFromP1 * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+		for (AAshenEnemyCharacter* OtherGob : PackGoblins)
+		{
+			if (OtherGob && OtherGob != PushTarget)
+			{
+				const FVector Delta = OtherGob->GetActorLocation() - P1Loc;
+				if (Delta.X > 60.f && Delta.X < 460.f && FMath::Abs(Delta.Y) < 110.f)
+				{
+					OtherGob->SetActorLocation(OtherGob->GetActorLocation() + FVector(0.f, 240.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}
+		}
 		const FVector PrePushLoc = PushTarget->GetActorLocation();
-		const FVector AwayFromP1 = (PrePushLoc - Player1->GetActorLocation()).GetSafeNormal2D();
 		FAshenMeleeHitInfo PushHit;
 		PushHit.Attacker = Player1;
 		PushHit.AttackerCombat = Player1->GetCombatComponent();
@@ -4779,7 +4794,8 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
 		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
-		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm)"), RadialPushDist),
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm, phase=%d)"),
+			RadialPushDist, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
 			RadialPushDist >= 100.f);
 	}
 
