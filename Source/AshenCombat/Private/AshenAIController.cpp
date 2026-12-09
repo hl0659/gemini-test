@@ -221,6 +221,8 @@ void AAshenAIController::SetSquad(FName InSquadId, const FAshenSquadConfig& Conf
 void AAshenAIController::JoinExistingSquad(FName InSquadId)
 {
 	SquadId = InSquadId.IsNone() ? DefaultSquadId : InSquadId;
+	CombatContext.bAlertedRefugeSquad = false;
+	CombatContext.bReachedFleeRefuge = false;
 	if (UAshenCombatDirectorSubsystem* Director = GetDirector())
 	{
 		if (!Director->IsSquadRegistered(SquadId))

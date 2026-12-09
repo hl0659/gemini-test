@@ -1319,14 +1319,14 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 					float MassScale = 1.0f;
 					if (const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar))
 					{
-						if (EnemyOwner->HasHyperArmorAttacks())
+						if (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks())
 						{
-							MassScale = 0.52f;
+							MassScale = HeavyTargetShoveScale;
 						}
 					}
-					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? 860.f : 780.f;
+					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
 					const float ShoveSpeed = FMath::Max(BaseShoveSpeed, HitInfo.StaggerImpulse * 2.2f) * MassScale;
-					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? 145.f : 135.f;
+					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveLiftZCmPerSec : PushShoveLiftZCmPerSec;
 					OwnerChar->LaunchCharacter(PushDir * ShoveSpeed + FVector(0.f, 0.f, LiftZ), true, true);
 				}
 				else
@@ -1688,9 +1688,9 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	if (CurrentAttack == EAshenAttackVector::Push)
 	{
 		// Open-palm Push clears an entire front wave of swarming goblins (Vermintide 2 pack shove)
-		ReachCm = FMath::Max(ReachCm, 195.f);
-		SweepRadiusCm = FMath::Max(SweepRadiusCm, 42.f);
-		MaxCleave = FMath::Max(MaxCleave, 8);
+		ReachCm = FMath::Max(ReachCm, MinPushReachCm);
+		SweepRadiusCm = FMath::Max(SweepRadiusCm, MinPushSweepRadiusCm);
+		MaxCleave = FMath::Max(MaxCleave, MinPushCleaveTargets);
 	}
 	const float BaseDamage = ActiveNode ? ActiveNode->BaseDamage : LegacyProfile.BaseDamage;
 	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;

@@ -621,7 +621,8 @@ namespace AshenEnemyAnimBuilderInternal
 	UAnimBlueprint* BuildEnemyAnimBlueprintFromSpec(
 		const TCHAR* OutBaseDir, const TCHAR* OutABPName,
 		USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq,
-		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg)
+		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg,
+		bool bArmOnlyUpperReadyBlend = false)
 	{
 		UAnimSequence* GuardLoop = LoadClip(GuardLoopPkg);
 		UAnimSequence* GroggyLoop = LoadClip(GroggyLoopPkg);
@@ -724,8 +725,10 @@ namespace AshenEnemyAnimBuilderInternal
 		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
 		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
 
-		// 1b. Optional upper-body weapon-ready layer (blends weapon-ready idle onto spine_02 during shieldless
-		// locomotion; active on both Rival Climbers and Floor 1 Goblins when SwordReadyIdle is provided).
+		// 1b. Optional upper-body weapon-ready layer:
+		//     - Rival Climbers (bArmOnlyUpperReadyBlend=false): blend onto spine_02 for upright sword-ready stance.
+		//     - Floor 1 Goblins (bArmOnlyUpperReadyBlend=true): blend onto clavicle_r/clavicle_l ONLY so locomotion's
+		//       hunched torso and straight-ahead neck/head stare stay laser-locked on the player while chasing!
 		UEdGraphNode* LocoOutNode = BSNode;
 		if (SwordReadyIdle)
 		{
@@ -744,9 +747,8 @@ namespace AshenEnemyAnimBuilderInternal
 			UpperReadyNode->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
 			UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
 			UpperReadyNode->Node.LayerSetup.SetNum(1);
+			if (bArmOnlyUpperReadyBlend)
 			{
-				// Blend weapon-ready idle onto clavicles/arms ONLY so locomotion's hunched torso and laser-locked
-				// neck/head stare stay straight ahead on the target (never inheriting idle look-around head turns!).
 				FBranchFilter RightArmFilter;
 				RightArmFilter.BoneName = FName(TEXT("clavicle_r"));
 				RightArmFilter.BlendDepth = 0;
@@ -756,6 +758,13 @@ namespace AshenEnemyAnimBuilderInternal
 				LeftArmFilter.BoneName = FName(TEXT("clavicle_l"));
 				LeftArmFilter.BlendDepth = 0;
 				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(LeftArmFilter);
+			}
+			else
+			{
+				FBranchFilter SpineFilter;
+				SpineFilter.BoneName = FName(TEXT("spine_02"));
+				SpineFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
 			}
 			UpperReadyNode->Node.BlendWeights.SetNum(1);
 			UpperReadyNode->Node.BlendWeights[0] = 0.78f;
@@ -1061,7 +1070,8 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		Skel, PreviewMesh, LocoBS, HandPoseSeq,
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop"),
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop"),
-		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"));
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),
+		/*bArmOnlyUpperReadyBlend=*/true);
 	if (!AnimBP)
 	{
 		return false;

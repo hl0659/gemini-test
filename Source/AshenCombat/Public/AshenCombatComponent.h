@@ -316,6 +316,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
 
+	/** Designer-tunable radial Block-Push / Kick shove physics (Vermintide 2 crowd-shove feel: ~150-200 cm shove). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float PushShoveSpeedCmPerSec = 940.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float KickShoveSpeedCmPerSec = 1020.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float PushShoveLiftZCmPerSec = 175.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float KickShoveLiftZCmPerSec = 190.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float HeavyTargetShoveScale = 0.52f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float HeavyTargetKnockdownThreshold = 700.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float MinPushReachCm = 195.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float MinPushSweepRadiusCm = 42.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	int32 MinPushCleaveTargets = 8;
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> CombatTargetActor;
 

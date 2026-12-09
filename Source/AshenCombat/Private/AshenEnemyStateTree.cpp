@@ -1059,7 +1059,7 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 
 	FAshenAICombatContext& Ctx = AI->GetCombatContext();
 	const FVector MyLoc = Enemy->GetActorLocation();
-	const AAshenCharacter* Target = Ctx.Target.Get();
+	AAshenCharacter* Target = Ctx.Target.Get();
 	const bool bDisarmedOrFleeing = Combat->IsDisarmed() || Enemy->IsWeaponArmSevered()
 		|| Ctx.SquadMoraleState == EAshenSquadMoraleState::FleePermanently;
 
@@ -1085,21 +1085,25 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 			const float DistToRefuge = FVector::Dist2D(MyLoc, RefugeDest);
 			if (!JoinSquadId.IsNone() && DistToRefuge <= 420.f)
 			{
-				// Alert living beasts/allies in the destination room so they surge into the fight!
-				if (UWorld* World = AI->GetWorld())
+				// Alert living beasts/allies in the destination room ONCE per fleeing goblin so they surge into the fight!
+				if (!Ctx.bAlertedRefugeSquad)
 				{
-					for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+					Ctx.bAlertedRefugeSquad = true;
+					if (UWorld* World = AI->GetWorld())
 					{
-						AAshenEnemyCharacter* Ally = *It;
-						if (!Ally || Ally == Enemy || Ally->IsDefeated() || Ally->IsTrainingDummy())
+						for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
 						{
-							continue;
-						}
-						if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
-						{
-							if (AllyAI->GetSquadId() == JoinSquadId)
+							AAshenEnemyCharacter* Ally = *It;
+							if (!Ally || Ally == Enemy || Ally->IsDefeated() || Ally->IsTrainingDummy())
 							{
-								AllyAI->AlertAggro(true, const_cast<AAshenCharacter*>(Target));
+								continue;
+							}
+							if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+							{
+								if (AllyAI->GetSquadId() == JoinSquadId)
+								{
+									AllyAI->AlertAggro(true, Target);
+								}
 							}
 						}
 					}
@@ -1113,11 +1117,21 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 				}
 			}
 
-			if (DistToRefuge > 110.f)
+			if (!Ctx.bReachedFleeRefuge)
 			{
-				AI->FaceDirectionSmoothly(RefugeDest - MyLoc, DeltaTime, 12.f);
-				AI->MoveTowardLocation(RefugeDest, 85.f, FleeSprintSpeed);
-				return YieldStatus;
+				if (DistToRefuge <= 160.f)
+				{
+					// Arrived at refuge (disarmed behind allies, or Room 0 entrance): clamp to a 260 cm refuge pocket
+					// so the goblin cowers/backs away inside the refuge instead of oscillating back and forth!
+					Ctx.bReachedFleeRefuge = true;
+					AI->SetHomeArea(RefugeDest, 260.f);
+				}
+				else
+				{
+					AI->FaceDirectionSmoothly(RefugeDest - MyLoc, DeltaTime, 12.f);
+					AI->MoveTowardLocation(RefugeDest, 85.f, FleeSprintSpeed);
+					return YieldStatus;
+				}
 			}
 		}
 

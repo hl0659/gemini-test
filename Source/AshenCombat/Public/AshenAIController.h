@@ -85,6 +85,8 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	bool bPendingFeralRoar = false;
 	bool bPlayedPanicScreech = false;
 	bool bPlayedRegroupRallyScreech = false;
+	bool bAlertedRefugeSquad = false;
+	bool bReachedFleeRefuge = false;
 	EAshenSquadMoraleState SquadMoraleState = EAshenSquadMoraleState::Steady;
 
 	// Timers & pending decisions
