@@ -4925,9 +4925,10 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
 		const FVector P1Loc = Player1->GetActorLocation();
 		const FVector AwayFromP1(1.f, 0.f, 0.f);
-		// Position PushTarget cleanly 150 cm in front of Player1 and clear any other pack goblin from the shove lane
-		// so capsule-on-capsule blocking behind PushTarget doesn't make the radial knockback measurement flaky.
-		PushTarget->SetActorLocation(P1Loc + AwayFromP1 * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+		// Position PushTarget cleanly 150 cm in front of Player1 at its own grounded Z (not player's taller capsule Z!)
+		// and clear any other pack goblin from the shove lane so capsule blocking doesn't skew radial measurement.
+		const FVector GroundedPushStart(P1Loc.X + AwayFromP1.X * 150.f, P1Loc.Y + AwayFromP1.Y * 150.f, PushTarget->GetActorLocation().Z);
+		PushTarget->SetActorLocation(GroundedPushStart, false, nullptr, ETeleportType::TeleportPhysics);
 		for (AAshenEnemyCharacter* OtherGob : PackGoblins)
 		{
 			if (OtherGob && OtherGob != PushTarget)
@@ -4950,11 +4951,26 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		PushHit.bBreaksGuard = true;
 		PushHit.SwingDirection = FVector::CrossProduct(FVector::UpVector, AwayFromP1); // deliberately sideways to verify radial override!
 		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
-		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		float MaxPushDeltaZ = 0.f;
+		int32 PushAirborneTicks = 0;
+		for (int32 t = 0; t < 8; ++t)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+			MaxPushDeltaZ = FMath::Max(MaxPushDeltaZ, FMath::Abs(PushTarget->GetActorLocation().Z - PrePushLoc.Z));
+			if (const UCharacterMovementComponent* PushCMC = PushTarget->GetCharacterMovement())
+			{
+				if (PushCMC->MovementMode == MOVE_Falling)
+				{
+					++PushAirborneTicks;
+				}
+			}
+		}
 		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
-		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm, phase=%d)"),
-			RadialPushDist, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
-			RadialPushDist >= 100.f);
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward in grounded VT2 band [100, 145] cm (got %.1f cm, maxDZ=%.2f cm, air=%d, phase=%d)"),
+			RadialPushDist, MaxPushDeltaZ, PushAirborneTicks, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
+			RadialPushDist >= 100.f && RadialPushDist <= 145.f);
+		TestTrue(FString::Printf(TEXT("Block-Push stays grounded (maxDZ=%.2f cm <= 5.0 cm, airborne=%d == 0)"), MaxPushDeltaZ, PushAirborneTicks),
+			MaxPushDeltaZ <= 5.0f && PushAirborneTicks == 0);
 	}
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
