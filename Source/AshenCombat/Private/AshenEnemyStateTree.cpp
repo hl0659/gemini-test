@@ -1143,8 +1143,10 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 					{
 						const FVector Lateral = FVector::CrossProduct(FVector::UpVector, ChokeInwardDir).GetSafeNormal2D();
 						const float SideSign = (Ctx.StrafeSign >= 0.f) ? 1.f : -1.f;
-						const float InwardDepth = AI->GetAIRng().FRandRange(115.f, 205.f);
-						const float LateralDist = AI->GetAIRng().FRandRange(130.f, 195.f);
+						// DoorWidth is 280 cm (half-width 140 cm): tuck ambushers 220..285 cm laterally behind the solid stone
+						// archway cheeks and 85..150 cm inside the room so they genuinely hide out of hallway view!
+						const float InwardDepth = AI->GetAIRng().FRandRange(85.f, 150.f);
+						const float LateralDist = AI->GetAIRng().FRandRange(220.f, 285.f);
 						Ctx.bInChokeAmbush = true;
 						Ctx.AmbushSpot = ChokePoint + ChokeInwardDir * InwardDepth + Lateral * (SideSign * LateralDist);
 						Ctx.AmbushSpot.Z = MyLoc.Z;
@@ -1294,6 +1296,10 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		}
 		if (FVector::Dist2D(MyLoc, Ctx.AmbushSpot) > 55.f)
 		{
+			if (AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn())
+			{
+				Enemy->ClearPreAggroAmbientPose(0.14f);
+			}
 			AI->FaceDirectionSmoothly(Ctx.AmbushSpot - MyLoc, DeltaTime, 12.f);
 			AI->MoveTowardLocation(Ctx.AmbushSpot, 45.f, Arch->ChaseSpeed);
 		}
@@ -1301,6 +1307,10 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		{
 			AI->HaltMovement();
 			AI->FaceDirectionSmoothly(Ctx.AmbushFacingPoint - MyLoc, DeltaTime, 10.f);
+			if (AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn())
+			{
+				Enemy->EnterAmbushCrouchPose();
+			}
 		}
 		return YieldStatus;
 	}

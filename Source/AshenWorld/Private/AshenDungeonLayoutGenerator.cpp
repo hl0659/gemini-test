@@ -379,6 +379,98 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		Room.RoomClearShardBonus = 150;
 		break;
 	}
+
+	// Organic huddle-cluster scatter: break up rigid grid formations into natural 2-3 goblin huddles + varied facing angles
+	// while staying strictly inside the room's safe floor bounds and preserving each spawn's floor elevation Z.
+	if (Room.EncounterSpawns.Num() >= 3)
+	{
+		float MinX = FLT_MAX, MaxX = -FLT_MAX, MinY = FLT_MAX, MaxY = -FLT_MAX;
+		for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns)
+		{
+			MinX = FMath::Min(MinX, S.LocalOffset.X);
+			MaxX = FMath::Max(MaxX, S.LocalOffset.X);
+			MinY = FMath::Min(MinY, S.LocalOffset.Y);
+			MaxY = FMath::Max(MaxY, S.LocalOffset.Y);
+		}
+		// Keep a generous organic footprint without exceeding the room's safe interior margins
+		const float PadX = FMath::Max(70.f, (MaxX - MinX) * 0.12f);
+		const float PadY = FMath::Max(55.f, (MaxY - MinY) * 0.10f);
+		MinX -= PadX * 0.5f;
+		MaxX += PadX * 0.5f;
+		MinY -= PadY * 0.5f;
+		MaxY += PadY * 0.5f;
+
+		const int32 NumClusters = (Room.EncounterSpawns.Num() >= 8) ? 3 : 2;
+		TArray<FVector2D> ClusterCenters;
+		ClusterCenters.Reserve(NumClusters);
+		for (int32 c = 0; c < NumClusters; ++c)
+		{
+			const float T = (NumClusters > 1) ? (static_cast<float>(c) / static_cast<float>(NumClusters - 1)) : 0.5f;
+			const float CX = FMath::Clamp(FMath::Lerp(MinX + 40.f, MaxX - 40.f, Rng.FRandRange(0.15f, 0.85f)), MinX, MaxX);
+			const float CY = FMath::Clamp(FMath::Lerp(MinY + 50.f, MaxY - 50.f, FMath::Clamp(T + Rng.FRandRange(-0.18f, 0.18f), 0.08f, 0.92f)), MinY, MaxY);
+			ClusterCenters.Add(FVector2D(CX, CY));
+		}
+
+		TArray<FVector2D> Placed;
+		Placed.Reserve(Room.EncounterSpawns.Num());
+		for (int32 i = 0; i < Room.EncounterSpawns.Num(); ++i)
+		{
+			FAshenEncounterSpawnSpec& Spec = Room.EncounterSpawns[i];
+			const bool bIsScout = (i == 0 && Room.EncounterSpawns.Num() >= 5);
+			const FVector2D Hub = ClusterCenters[i % NumClusters];
+			FVector2D BestPos(Spec.LocalOffset.X, Spec.LocalOffset.Y);
+			bool bFound = false;
+
+			for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+			{
+				FVector2D Cand;
+				if (bIsScout)
+				{
+					Cand = FVector2D(Rng.FRandRange(MinX, FMath::Lerp(MinX, MaxX, 0.45f)), Rng.FRandRange(MinY, MaxY));
+				}
+				else
+				{
+					const float Ang = Rng.FRandRange(0.f, UE_TWO_PI);
+					const float Rad = Rng.FRandRange(65.f, 185.f);
+					Cand = FVector2D(
+						FMath::Clamp(Hub.X + FMath::Cos(Ang) * Rad, MinX, MaxX),
+						FMath::Clamp(Hub.Y + FMath::Sin(Ang) * Rad, MinY, MaxY));
+				}
+				bool bClear = true;
+				for (const FVector2D& Other : Placed)
+				{
+					if (FVector2D::DistSquared(Cand, Other) < FMath::Square(96.f))
+					{
+						bClear = false;
+						break;
+					}
+				}
+				if (bClear)
+				{
+					BestPos = Cand;
+					bFound = true;
+					break;
+				}
+			}
+			Placed.Add(bFound ? BestPos : FVector2D(Spec.LocalOffset.X, Spec.LocalOffset.Y));
+			Spec.LocalOffset.X = Placed.Last().X;
+			Spec.LocalOffset.Y = Placed.Last().Y;
+
+			// Natural facing: huddled goblins mostly face inward toward their huddle mates (+/-35 deg); scouts look toward the room/doorway.
+			if (bIsScout)
+			{
+				Spec.LocalYaw = FRotator::ClampAxis(180.f + Rng.FRandRange(-45.f, 45.f));
+			}
+			else
+			{
+				const FVector2D ToHub = Hub - Placed.Last();
+				const float HubYaw = (ToHub.SizeSquared() > 100.f)
+					? FMath::RadiansToDegrees(FMath::Atan2(ToHub.Y, ToHub.X))
+					: Rng.FRandRange(0.f, 360.f);
+				Spec.LocalYaw = FRotator::ClampAxis(HubYaw + Rng.FRandRange(-38.f, 38.f));
+			}
+		}
+	}
 }
 
 FAshenDungeonLayout FAshenDungeonLayoutGenerator::GenerateLayout(int32 Seed)

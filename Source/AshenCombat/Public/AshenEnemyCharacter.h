@@ -126,6 +126,13 @@ public:
 	void SetWeaponVariantIndex(int32 InVariantIndex);
 	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
 	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
+	/** Plays a varied pre-aggro ambient loop on dungeon goblins (kneeling/crouched/hunched/desynced idle). */
+	void ApplyPreAggroAmbientPose(int32 PoseSeed);
+	/** Drops into a low crouch while tucked beside a doorway in choke-point ambush stance. */
+	void EnterAmbushCrouchPose();
+	/** Blends out any active pre-aggro or ambush ambient pose loop when waking into combat. */
+	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f);
+	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage.IsValid(); }
 	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
@@ -284,6 +291,7 @@ protected:
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
+	TWeakObjectPtr<UAnimMontage> ActiveAmbientLoopMontage;
 	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
 	FVector WindupStartLocation = FVector::ZeroVector;
 	float BasePhaseMontageRate = 1.f;

@@ -320,6 +320,10 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator, boo
 {
 	bHasAggroed = true;
 	CombatContext.bInChokeAmbush = false;
+	if (AAshenEnemyCharacter* MyEnemy = GetEnemyPawn())
+	{
+		MyEnemy->ClearPreAggroAmbientPose(0.20f);
+	}
 	if (bFromDamage && Cast<AAshenCharacter>(InInstigator))
 	{
 		LastInstigator = InInstigator;

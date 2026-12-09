@@ -1152,6 +1152,81 @@ void AAshenEnemyCharacter::StopFeralRoarMontage(float BlendOutSec)
 	}
 }
 
+void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
+{
+	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin)
+	{
+		return;
+	}
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (!EnemyAnim)
+	{
+		return;
+	}
+	FRandomStream Rng(PoseSeed);
+	const int32 Roll = Rng.RandRange(0, 9);
+	const TCHAR* ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle.A_Goblin_Idle");
+	float PlayRate = Rng.FRandRange(0.86f, 1.14f);
+	if (Roll <= 3)
+	{
+		// ~40%: kneeling/crouched down on haunches scavenging or resting
+		ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop.A_Goblin_Groggy_Loop");
+		PlayRate = Rng.FRandRange(0.72f, 0.96f);
+	}
+	else if (Roll <= 5)
+	{
+		// ~20%: low hunched lurking crouch
+		ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Flee.A_Goblin_Flee");
+		PlayRate = Rng.FRandRange(0.55f, 0.78f);
+	}
+	if (UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, ClipPath))
+	{
+		const float Dur = Seq->GetPlayLength();
+		const float StartPos = (Dur > 0.1f) ? Rng.FRandRange(0.f, Dur * 0.92f) : 0.f;
+		if (UAnimMontage* Dyn = EnemyAnim->PlaySlotAnimationAsDynamicMontage(
+			Seq, FName(TEXT("DefaultSlot")), 0.15f, 0.20f, PlayRate, /*LoopCount=*/9999, -1.f, StartPos))
+		{
+			ActiveAmbientLoopMontage = Dyn;
+		}
+	}
+}
+
+void AAshenEnemyCharacter::EnterAmbushCrouchPose()
+{
+	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin || ActiveAmbientLoopMontage.IsValid())
+	{
+		return;
+	}
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (!EnemyAnim || EnemyAnim->IsAnyMontagePlaying())
+	{
+		return;
+	}
+	if (UAnimSequence* CrouchSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop.A_Goblin_Groggy_Loop")))
+	{
+		if (UAnimMontage* Dyn = EnemyAnim->PlaySlotAnimationAsDynamicMontage(
+			CrouchSeq, FName(TEXT("DefaultSlot")), 0.18f, 0.18f, 0.85f, /*LoopCount=*/9999))
+		{
+			ActiveAmbientLoopMontage = Dyn;
+		}
+	}
+}
+
+void AAshenEnemyCharacter::ClearPreAggroAmbientPose(float BlendOutSec)
+{
+	if (UAnimMontage* Dyn = ActiveAmbientLoopMontage.Get())
+	{
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (EnemyAnim->Montage_IsPlaying(Dyn))
+			{
+				EnemyAnim->Montage_Stop(FMath::Max(0.f, BlendOutSec), Dyn);
+			}
+		}
+	}
+	ActiveAmbientLoopMontage.Reset();
+}
+
 int32 AAshenEnemyCharacter::GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const
 {
 	if (const TArray<TObjectPtr<UAnimMontage>>* List = ProfileAttackMontageVariants.Find(Vector))
@@ -1748,6 +1823,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 	// A2 Native AnimBP + DefaultSlot Montage + MotionWarping path (humanoid Rival Climbers & Training Dummies)
 	if (bUseEnemyAnimBP)
 	{
+		ClearPreAggroAmbientPose(0.14f);
 		UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
 		if (!EnemyAnim)
 		{
@@ -2175,6 +2251,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 	{
 		return;
 	}
+	ClearPreAggroAmbientPose(0.10f);
 	StopFeralRoarMontage(0.08f);
 
 	// Taking any hit alerts this enemy (AI Damage sense + direct aggro) and nearby dungeon pack allies immediately

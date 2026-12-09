@@ -193,10 +193,26 @@ void AAshenHUD::DrawHUD()
 		{
 			continue;
 		}
-		// Keep distant dungeon rooms cleanly unclutterd until the player nears them
+		// Keep distant dungeon rooms cleanly uncluttered until the player nears them,
+		// and don't spoil enemies hidden behind solid walls/doorway cheeks with floating healthbars!
 		if (FVector::DistSquared(Knight->GetActorLocation(), Enemy->GetActorLocation()) > FMath::Square(2100.f))
 		{
 			continue;
+		}
+		{
+			FVector EyeLoc;
+			FRotator EyeRot;
+			Knight->GetActorEyesViewPoint(EyeLoc, EyeRot);
+			FHitResult VisHit;
+			FCollisionObjectQueryParams ObjParams;
+			ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+			ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+			FCollisionQueryParams VisParams(SCENE_QUERY_STAT(AshenHUDEnemyLOS), false, Knight);
+			VisParams.AddIgnoredActor(Enemy);
+			if (GetWorld()->LineTraceSingleByObjectType(VisHit, EyeLoc, Enemy->GetActorLocation() + FVector(0.f, 0.f, 55.f), ObjParams, VisParams))
+			{
+				continue;
+			}
 		}
 
 		const FVector HeadWorld = Enemy->GetActorLocation() + FVector(0.f, 0.f, 124.f * Enemy->GetActorScale3D().Z);
