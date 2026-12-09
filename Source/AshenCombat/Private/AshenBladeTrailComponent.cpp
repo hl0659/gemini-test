@@ -230,13 +230,13 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	ColorsBuffer.Reset(FixedVertCount);
 
 	// Dual-band VT2 steel-and-air-wake palette:
-	// Rich dark-charcoal inner air-wake (cuts cleanly across bright studio walls/sky) + crisp silver-steel tip edge (pops in dark dungeons)!
+	// Translucent charcoal-slate inner wake + crisp muted silver edge — reads cleanly in both bright studio AND dark torchlit dungeon without white lightsaber glow!
 	const FLinearColor TipColor = bHeavyStyle
-		? FLinearColor(0.98f, 0.96f, 0.90f, 0.98f)
-		: FLinearColor(0.92f, 0.96f, 1.00f, 0.88f);
+		? FLinearColor(0.72f, 0.75f, 0.80f, 0.54f)
+		: FLinearColor(0.68f, 0.72f, 0.78f, 0.40f);
 	const FLinearColor InnerColor = bHeavyStyle
-		? FLinearColor(0.05f, 0.07f, 0.11f, 0.92f)
-		: FLinearColor(0.07f, 0.10f, 0.15f, 0.78f);
+		? FLinearColor(0.04f, 0.05f, 0.07f, 0.46f)
+		: FLinearColor(0.05f, 0.07f, 0.09f, 0.34f);
 
 	struct FEvalRow
 	{
@@ -280,7 +280,7 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	}
 
 	// Compute perpendicular air-wake cross-strip lofted around the outer 78% of the blade (ensures full screen visibility even dead edge-on!)
-	const float CrossHalfThicknessCm = (bHeavyStyle ? 8.5f : 5.5f) * FMath::Clamp(WidthScale, 0.5f, 1.5f);
+	const float CrossHalfThicknessCm = (bHeavyStyle ? 6.2f : 4.4f) * FMath::Clamp(WidthScale, 0.5f, 1.5f);
 	for (int32 R = 0; R < EvalRows.Num(); ++R)
 	{
 		const FVector BladeDir = (EvalRows[R].TipL - EvalRows[R].HiltL).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);

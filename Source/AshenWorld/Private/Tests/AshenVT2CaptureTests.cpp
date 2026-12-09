@@ -573,6 +573,29 @@ namespace AshenVT2CaptureInternal
 				{
 					Combat->RequestHeavyAttack();
 				}
+				else if (F == 14)
+				{
+					// Stage targets cleanly inside H1 sweep arc so both bright & dark captures show direct center-frame arterial cleave VFX!
+					const FVector Fwd = Char->GetActorForwardVector();
+					const FVector Right = Char->GetActorRightVector();
+					const FVector Origin = Char->GetActorLocation();
+					const FRotator FacePlayer = (Char->GetActorRotation() + FRotator(0.f, 180.f, 0.f)).GetNormalized();
+					const TArray<FVector> StageOffsets = {
+						Fwd * 132.f,
+						Fwd * 142.f - Right * 46.f,
+						Fwd * 142.f + Right * 46.f
+					};
+					for (int32 i = 0; i < TrackedEnemies.Num() && i < StageOffsets.Num(); ++i)
+					{
+						if (AAshenEnemyCharacter* G = TrackedEnemies[i].Get())
+						{
+							const float KeepZ = G->GetActorLocation().Z;
+							FVector NewLoc = Origin + StageOffsets[i];
+							NewLoc.Z = KeepZ;
+							G->SetActorLocationAndRotation(NewLoc, FacePlayer, false, nullptr, ETeleportType::TeleportPhysics);
+						}
+					}
+				}
 				else if (F == 48)
 				{
 					// Heal goblins so they survive for block/push sequence

@@ -40,6 +40,7 @@ public:
 	static const TCHAR* BloodDecalSplatterPath;
 	static const TCHAR* BloodDecalPoolPath;
 	static const TCHAR* BloodDecalTrailPath;
+	static const TCHAR* PushAirWavePath;
 	static constexpr int32 MaxActiveBloodDecals = 48;
 	static constexpr float BloodDecalLifetimeSeconds = 60.0f;
 	static constexpr float BloodDecalFadeStartSeconds = 54.0f;
@@ -57,13 +58,17 @@ public:
 	/** Preloads a weapon's VFX_* soft references into the strong cache. */
 	void PreloadWeaponVFX(const UWeaponDataAsset* Weapon);
 
-	/** Spawns a Niagara combat effect oriented along OutwardDirection (with optional auto-deactivate burst cap). */
+	/** Spawns a Niagara combat effect oriented along OutwardDirection (with optional auto-deactivate burst cap & scale). */
 	bool SpawnNiagaraBurst(
 		const TSoftObjectPtr<UNiagaraSystem>& SystemPtr,
 		const FVector& WorldLocation,
 		const FVector& OutwardDirection,
 		float AutoDeactivateSeconds = 0.f,
-		float LocalYawOffsetDeg = 0.f);
+		float LocalYawOffsetDeg = 0.f,
+		float Scale = 1.0f);
+
+	/** Spawns a brief 2-frame (~35 ms) zero-shadow amber impact flash light for Parry/Block/Armor sparks. */
+	void SpawnImpactFlashLight(const FVector& WorldLocation, float Intensity, float RadiusCm, float DurationSeconds = 0.042f);
 
 	/** Spawns full cosmetic impact VFX + persistent blood decal for a replicable FAshenImpactCue. */
 	void PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor = nullptr);
@@ -117,6 +122,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BloodDecalTrailMat = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> PushAirWaveSystem = nullptr;
 
 	TArray<TWeakObjectPtr<UDecalComponent>> ActiveBloodDecals;
 	TArray<FAshenVFXTelemetryEvent> TelemetryEvents;

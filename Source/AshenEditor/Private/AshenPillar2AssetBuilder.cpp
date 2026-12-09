@@ -967,8 +967,9 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 
 	UMaterial* MatSpark = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_SparkAdditive"), BLEND_Additive, 2.6f, 1.0f);
 	UMaterial* MatFire  = CreateOrRebuildFlameTongueMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_FireAdditive"));
-	UMaterial* MatBlood = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_BloodTranslucent"), BLEND_Translucent, 1.4f, 0.35f);
-	if (!MatSpark || !MatFire || !MatBlood)
+	UMaterial* MatBlood = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_BloodTranslucent"), BLEND_Translucent, 1.85f, 0.46f);
+	UMaterial* MatDust  = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_DustTranslucent"), BLEND_Translucent, 1.45f, 0.42f);
+	if (!MatSpark || !MatFire || !MatBlood || !MatDust)
 	{
 		UE_LOG(LogAshenPillar2Builder, Error, TEXT("[VFX] Failed creating particle materials"));
 		return false;
@@ -1010,20 +1011,49 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		S.GravityZ = -520.f; S.Drag = 1.5f; S.VelocityStretchY = 4.2f;
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
-	// 3. Grounded Dark-Crimson Arterial Flesh Hit — clear matte droplets & mist
+	// 3. VT2 2-Emitter Directional Arterial Flesh Hit: Translucent Crimson Mist Cloud + Velocity-Stretched Droplet Spray
+	//    Calibrated for immediate 1-frame readability in BOTH bright daylight (L_CombatTestRoom) and dark torchlit dungeons (L_DungeonGym)!
 	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_Blood_Hit");
-		S.TemplateEmitterPath = TplDirBurst;
-		S.SpriteMaterial = MatBlood;
-		S.bVelocityAligned = false;
-		S.Color = FLinearColor(0.48f, 0.014f, 0.018f, 0.92f);
-		S.SpawnCountOrRate = 26.f;
-		S.LifetimeMin = 0.44f; S.LifetimeMax = 0.85f;
-		S.SpriteSizeMin = 4.5f; S.SpriteSizeMax = 10.5f;
-		S.SpeedMin = 80.f; S.SpeedMax = 175.f; S.ConeAngle = 42.f;
-		S.GravityZ = -700.f; S.Drag = 2.0f; S.VelocityStretchY = 1.0f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
+		FNiagaraVfxSpec Mist;
+		Mist.AssetName = TEXT("NS_Ashen_Blood_Hit");
+		Mist.TemplateEmitterPath = TplDirBurst;
+		Mist.SpriteMaterial = MatBlood;
+		Mist.bVelocityAligned = false;
+		Mist.Color = FLinearColor(0.58f, 0.016f, 0.020f, 0.52f);
+		Mist.SpawnCountOrRate = 18.f;
+		Mist.LifetimeMin = 0.20f; Mist.LifetimeMax = 0.36f;
+		Mist.SpriteSizeMin = 13.0f; Mist.SpriteSizeMax = 26.0f;
+		Mist.SpeedMin = 135.f; Mist.SpeedMax = 275.f; Mist.ConeAngle = 42.f;
+		Mist.GravityZ = -240.f; Mist.Drag = 3.4f; Mist.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Droplets;
+		Droplets.AssetName = TEXT("Droplets");
+		Droplets.TemplateEmitterPath = TplDirBurst;
+		Droplets.SpriteMaterial = MatBlood;
+		Droplets.bVelocityAligned = true;
+		Droplets.Color = FLinearColor(0.76f, 0.020f, 0.024f, 0.92f);
+		Droplets.SpawnCountOrRate = 44.f;
+		Droplets.LifetimeMin = 0.22f; Droplets.LifetimeMax = 0.42f;
+		Droplets.SpriteSizeMin = 2.6f; Droplets.SpriteSizeMax = 5.8f;
+		Droplets.SpeedMin = 195.f; Droplets.SpeedMax = 420.f; Droplets.ConeAngle = 28.f;
+		Droplets.GravityZ = -880.f; Droplets.Drag = 1.6f; Droplets.VelocityStretchY = 3.4f;
+
+		if (BuildSingleNiagaraSystem(Mist, &Droplets)) { ++Built; }
+	}
+	// 3b. Subtle VT2 Push Air-Ripple / Dust Cone (tactile shove impact read without sparks or blood)
+	{
+		FNiagaraVfxSpec PushWave;
+		PushWave.AssetName = TEXT("NS_Ashen_Push_AirWave");
+		PushWave.TemplateEmitterPath = TplDirBurst;
+		PushWave.SpriteMaterial = MatDust;
+		PushWave.bVelocityAligned = false;
+		PushWave.Color = FLinearColor(0.76f, 0.78f, 0.82f, 0.46f);
+		PushWave.SpawnCountOrRate = 18.f;
+		PushWave.LifetimeMin = 0.14f; PushWave.LifetimeMax = 0.24f;
+		PushWave.SpriteSizeMin = 16.0f; PushWave.SpriteSizeMax = 30.0f;
+		PushWave.SpeedMin = 135.f; PushWave.SpeedMax = 260.f; PushWave.ConeAngle = 52.f;
+		PushWave.GravityZ = 0.f; PushWave.Drag = 4.6f; PushWave.VelocityStretchY = 1.0f;
+		if (BuildSingleNiagaraSystem(PushWave)) { ++Built; }
 	}
 	// 4. Posture-Break / Guard-Shatter Burst — vivid amber shock sparks
 	{
@@ -1127,8 +1157,8 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
 
-	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/8"), Built);
-	return Built == 8;
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/9"), Built);
+	return Built == 9;
 }
 
 bool UAshenPillar2AssetBuilder::BuildAllMetaSounds()
