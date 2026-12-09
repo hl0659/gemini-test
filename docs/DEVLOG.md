@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-12-09 — Gemini + Claude (Consult/Cold-Review) — Overnight VT2 Combat Feel Polish (P0–P5)   (branch: polish/vt2-feel, commits: a7f2550..HEAD)
+
+Status: Checked (Claude cold-reviewed both P0–P2 & P3–P5 with all Blockers/Should-fixes resolved; awaiting Hayden live PIE visual/audio sign-off & `[RULE-5 REVIEW]` approval on `36b85cb`/`be26cb4`)
+
+Changed:
+- **P0 Harness (`a7f2550`, `[RULE-5 REVIEW]` `be26cb4`):** added 60 fps fixed-timestep PIE capture (`AshenVT2CaptureTests.cpp` + `tools/vt2_harness.py`), optional audio/VFX telemetry (`AshenAudioSubsystem`, `AshenCombatVFXSubsystem`), `peer_claude.ps1` npm PATH fallback, and fail-closed luma/pelvis/foot-Z/quat-geodesic checks.
+- **P1 Grounded Push (`a79c758`, `[RULE-5 REVIEW]` `36b85cb`, `824e594`, `docs/DECISIONS.md`):** replaced airborne `LaunchCharacter(940+175 Z)` + `StopAllMontages(0.0)` with grounded CMC `FRootMotionSource_ConstantForce` using `/Game/Data/Combat/Curve_PushStaggerDecay` (`Duration=0.38s`, `PeakSpeed=585 cm/s`, `HeavyTargetShoveScale=0.42`, `0.68s` stagger lock) + immediate `0.06s` directional hit-react crossfade (`max_delta_z=0.0/1.2 cm`, `airborne=0`, `disp=122.7 cm`).
+- **P2 Goblin Fluidity (`511ec11`):** added `UAnimGraphNode_Inertialization` + inertialized montages/blends on `ABP_Ashen_Goblin` & `ABP_Ashen_Enemy3P`, smoothed `GroundSpeed`/wrap-safe `DirectionDeg`/`UpperReadyWeight`, and fixed `BakeWindupRootMotionLunge` frame-0 root-offset teleport + floor grounding on `A_Goblin_BeastPounce` & `A_Goblin_ShivStab` (`quat pop 79.26° -> 34.79°/f`, `dir jump 178.08° -> 32.63°`, `0` Meshy spend).
+- **P3 Combat SFX (`80f7758`, `70e2e12`, `docs/ASSET_SOURCES.md`):** built 41 layered 48 kHz VT2/CC0 WAVs (`tools/build_vt2_sfx_pack.py`, `tools/ue5_export_vt2_sfx_sources.py`, `80 CC0 Creature SFX` feral goblin shrieks/shaman rally), bumped `SConc_CombatImpact` `MaxCount=6` (`STOP_OLDEST`), enabled no-repeat randomization on all 17 SoundCues, routed combat/character direct sounds through `PlaySpatialSoundDirect` (`bUseImpactConcurrency=false` default so footsteps/vocals never steal cleave slots), and generated `Saved/QA/VT2/sfx_reel.wav` (Variant A default + Variant B audition).
+- **P4 Combat VFX (`8947506`, `70e2e12`):** upgraded `NS_Ashen_Blood_Hit` to 2-emitter arterial mist + velocity-stretched droplets, added `NS_Ashen_Push_AirWave`, tightened Parry/Block sparks + dedicated-server-safe bounded (`max=3`) 2-frame amber `SpawnImpactFlashLight`, and refined `AshenBladeTrailComponent` to a translucent dual-band steel-air wake (`spawn_to_visible=0/0 f`, blowout `0.25%/1.165%`).
+- **P5 1P Combat Feel (`beac788`, `70e2e12`):** tuned `DA_Weapon_ArmingSword` to VT2 Kruber 1H Sword cadence (`L1 190/135/290`, `H1/H2 330/150/280`, `Push 100/90/180` with `54 ms` Push→PushAttack), snappy micro-hitstop (`30–54 ms`), non-nauseating `FAshenComboCameraFeel`, data-driven local-only `Arms1PFramingOffsetCm` (`tools/ue5_tune_vt2_1p_feel.py` with saved DA read-back + auto `ue5_export_1p_swing_path.py`).
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (35/35 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=59.5, Moved=215.7cm, Mutable=True)` & `PASS (6/6 render tests)`.
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 855 game-path refs, 34 catalog refs, 100 python files, 41 listed tests, 101 doc links, 0 problems`.
+- `python tools/vt2_harness.py --scenarios VFXBright,VFXDark,Player1P --vfx-diff --out-dir Saved/QA/VT2/final_vfx_1p` → `spawn_to_visible=0/0`, `audio=34/34 (0 throttled)`, `vfx_event_counts={Niagara:5/4, ImpactFlash:2/1, PushAirWave:2}`; `python tools/build_vt2_sfx_pack.py` → `VT2_SFX_PACK_OK wavs=41 reel_peak=-1.62dBFS`.
+
+Not checked:
+- Hayden live PIE sign-off of combat feel, VFX, SFX (Variant A vs B in `Saved/QA/VT2/sfx_reel.wav`), and 1P framing; 2-client `NM_Client` co-op simulated-proxy smoothness; `[RULE-5 REVIEW]` approval of `36b85cb` & `be26cb4`.
+
+Known problems / still broken:
+- `L2` (`A_John_1P_Exouch_L2_SlashLR`) retains a 2-frame (`33 ms`) bottom-right `Arms1P` cuff glimpse (stopped at 2-attempt cap); `AshenDungeonGameMode.cpp:396,403` ambient sounds still call `PlaySoundAtLocation` (noticed, not touched); impact cues are not yet NetMulticast-replicated to remote co-op clients (pre-existing).
+
+Needs from Hayden:
+- Live PIE review via `Saved/QA/VT2/morning_report.md` (Test Card + `morning_before_after_sheet.png` + `sfx_reel.wav` Variant A vs B choice) and merge sign-off for `polish/vt2-feel` (incl. `[RULE-5 REVIEW]` `36b85cb`, `be26cb4`).
+
+Next step:
+- Merge `polish/vt2-feel` once Hayden signs off, then proceed to **A4 Branch 2 (`a4/ash-hound`)**.
+
+---
+
 ## 2026-12-09 — Gemini + Claude (Consult/Review) — A4 Branch 1: Reckless Goblin Shaman & Test Room Monster Color Wall   (branch: a4/goblin-shaman, commits: 577091e..HEAD)
 
 Status: Hayden-approved (2026-12-09; `[RULE-5 REVIEW]` commits `20890f2` & `7eeeb07` approved; Claude cold-reviewed 0 Blockers / 6 Should-fixes resolved; staff drop collision fixed; merged to `main`)
@@ -59,32 +90,3 @@ Needs from Hayden:
 
 Next step:
 - **A4 — Floor 1 roster v1:** Goblin variant + Wolves (Ash Hound) + Troll (Highland Troll) + Rival Climber squad.
-
----
-
-## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 3: Nocturnal Goblin Pack AI, Choke-Point Ambushes, LOS Room Alerts, Active Prowling & Radial Push   (branch: a3/goblin-pack-ai-and-slice, commits: b94b90f..HEAD)
-
-Status: Hayden-approved (live PIE sign-off 2026-12-08; `[RULE-5 REVIEW]` commits `03fc5ad`/`c8b0fc8`/`b274ac9`/`2594d54`/`d2fcbfb`/`8cc6dd3`/`d21ff47`/`a08293b`/`939df6f`/`cddb40d`/`8875fad`/`4471a27`/`b8fade9` approved; merged to `main`)
-
-Changed:
-- `Source/AshenCombat/{Public,Private}/AshenCombatDirectorSubsystem.{h,cpp}`, `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenCombatComponent.{h,cpp}`, `AshenAudioSubsystem.{h,cpp}`, `AshenEnemyArchetype.h`, `AshenEnemyVisualProfile.h`, `AshenLootTypes.{h,cpp}`, `AshenCharacter.{h,cpp}`, `SAshenLootMenuWidget.cpp`, `AshenHUD.cpp`, `AshenTestRoomGameMode.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenWorld/AshenDungeon{Builder,LayoutGenerator}.{h,cpp}`, `Config/DefaultGame.ini`, `docs/DECISIONS.md`: fixed all 4 mid-fight Goblin stall causes; tuned `DA_Archetype_GoblinSwarmer` (`455/690 cm/s`, `Aggression=0.92`, `0` block); added per-squad co-op Director cap (`2` solo / `3` duo), `0.80 s` `FAshenST_FeralRoar`, sole-source `UAshenLootTableDataAsset`s with auto-collected Monster Cores on kill, partial Goblin physical drop odds (~55% lootable / ~45% empty), and replicated corpse ash-dissolve (Hayden confirmed working in live PIE), designer-tunable radial Block-Push/Kick shove (`940 cm/s` + `175` lift + `MaxCleave=8`), `[Z]` quick-loot currencies (`[C]` pure Quick-Push), Test Room HUD `Y=226` + gib/drop sweep, pure Floor 1 Goblin `L_MiniDungeon` (`3/5/4/6/7/8/12/12`), ZERO mid-room pop-in spawns, HUD world-geometry LOS occlusion, organic 2–3 huddle room spawns (`135 cm` wall clearance), 9-way coprime-dealt grounded pre-aggro ambient pose pool + role-split doorway-flanker (`A_Goblin_Ambient_Crouch`/`Thief`) vs room-alert (`Guard_Loop`/`Dagger`/`Thief`/`LookAround`/`Crouch`) ambush stances (zero `A_Goblin_Groggy_Loop` on-all-fours idle/ambush) with NavMesh doorway-cheek validation, world-geometry-only `HasLineOfSightTo` + full-room LOS `AlertAggro`, and smooth `WalkSpeed` continuous prowling + mid-brawl wait-ring feral taunts.
-- `tools/ue5_retarget_goblin_anims.py`, `tools/ue5_build_dungeon_gym.py`, `tools/ue5_build_enemy_ai_assets.py`, `Source/AshenEditor/AshenEnemy{AI,Anim}Builder.{h,cpp}`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/Animations/Goblin/*`, `Content/Data/AI/*`, `Content/Maps/L_DungeonGym.umap`: retargeted 7 combat/loco clips + 8 grounded ambient clips (`A_Goblin_Ambient_{Crouch,Dagger,Hunched,LookAround,Looter,Rest,StandBreak,Thief}` from owned `JohnAshenSpire`, `MonsterAnims`, and `Free_Idle_Animation_Pack_anim`, `$0` spend); stabilized `A_Goblin_Idle` head gaze (`58.8°/91.4°` -> `1.9°/3.3°`); scoped `clavicle_r`/`clavicle_l` arm-only blend strictly to `ABP_Ashen_Goblin`; cleared `L_DungeonGym.umap` `default_game_mode` override to `None`; rebuilt `DA_LootTable_Goblin_Floor1.uasset` with partial physical drop odds.
-- Claude cold-review fixes across 4 review passes (`cf5613a`, `9120818`, `c8b0fc8`, `b274ac9`, `832af86`, `d2fcbfb`, `a7f56fd`, `d21ff47`, `1d08f76`, `939df6f`): fixed Blocker `B1` (`LineTraceSingleByObjectType(WorldStatic|WorldDynamic)` + wall-behind-goblin test) and `S1`–`S6`.
-- `[RULE-5 REVIEW]` (`03fc5ad`, `c8b0fc8`, `b274ac9` approved; `2594d54`, `d2fcbfb`, `8cc6dd3`, `d21ff47`, `a08293b`, `939df6f`, `cddb40d`, `8875fad`, `4471a27` new + `SEATED_FLOOR_CLIPS` audit bucket in `tools/ue5_retarget_goblin_anims.py`): `ST_Ashen_HumanoidCombat` `6 -> 8`; `GoblinPackMoraleRoarStallAndLoot`, `LiveDismembermentWeaponDropAndLoot`, and `GoblinPackRoomsAndReinforcements` (`tools/expected_tests.txt`=34).
-
-Checked (command → result):
-- `tools/ue5_retarget_goblin_anims.py` (`ASHEN_GOBLIN_AMBIENT_AUDIT_ONLY=1`) → `GOBLIN_AMBIENT_AUDIT_OK clips=8` (`Rest` pelvis=9.8/head=53.2/foot=0.5 cm, `Crouch` pelvis=33.9/head=76.4/foot=3.4 cm, 6 upright clips pelvis=70.9..73.4 cm).
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (34/34 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=84.0, Moved=132.8cm, Mutable=True)` & `PASS (6/6 render tests)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 836 game-path refs, 34 catalog refs, 94 python files, 40 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
-
-Not checked:
-- Claude cold-review on solo-session fast-track polish commits `1cd2409`..`b8fade9` (Hayden approved direct merge per AGENTS.md Cross-review rule 8); 5–8 s PIE MP4; 2-client co-op.
-
-Known problems / still broken:
-- `FeralRoarSFX` uses Ash Hound snarl as a `$0` placeholder; `A_Goblin_LegCrawl` is saved on disk as a preview clip only (`pose_min_z=55.2 cm`); a goblin that flees into and joins another room's squad still counts toward its original room's clear tally; wall-burrow/hole reinforcement spawners are deferred to future Goblin Hive dungeons.
-
-Needs from Hayden:
-- Nothing — A3 (Branches 1–3) signed off and merged to `main`.
-
-Next step:
-- **A3.5 — First real playtest (goblin slice)** in `L_MiniDungeon` / `L_DungeonGym` → fun yes/no + notes, then **A4 — Floor 1 roster v1**.
