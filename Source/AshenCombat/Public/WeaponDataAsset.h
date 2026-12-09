@@ -237,6 +237,14 @@ struct ASHENCOMBAT_API FAshenComboCameraFeel
 	/** Clean melee hit-confirm max roll rattle amplitude (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
 	float HitConfirmRollDeg = 1.2f;
+
+	/** Optional local-viewer-only 1P Arms1PRigPivot camera-space framing clearance (cm: +X fwd, +Y right, +Z up) during Windup/Active. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	FVector Arms1PFramingOffsetCm = FVector::ZeroVector;
+
+	/** When true, holds Arms1PFramingOffsetCm across Active and eases out in Recovery (e.g. wide horizontal sweeps); otherwise eases out across Active. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraFeel")
+	bool bHoldArms1PFramingThroughActive = false;
 };
 
 /**

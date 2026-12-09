@@ -143,49 +143,27 @@ def _build_sound_cue(name: str, pitch_min: float, pitch_max: float, vol_min: flo
     return cue
 
 
-def _build_layered_flesh_cue(name: str, cut_pitch: tuple[float, float], cut_vol: tuple[float, float], thump_pitch: tuple[float, float], thump_vol: tuple[float, float], cut_wavs: list[str], thump_wavs: list[str], sound_class, atten):
-    """Build a meaty two-layer SoundCue (wet slash/cut + deep low-end body thump via SoundNodeMixer)."""
-    cue = _get_or_create_asset(FAB_CUE_PKG, name, unreal.SoundCue, unreal.SoundCueFactoryNew())
-    cue.set_editor_property("sound_class_object", sound_class)
-    cue.set_editor_property("attenuation_settings", atten)
-
-    def make_branch(pmin, pmax, vmin, vmax, paths):
-        mod = unreal.new_object(unreal.SoundNodeModulator, cue)
-        mod.set_editor_property("pitch_min", pmin)
-        mod.set_editor_property("pitch_max", pmax)
-        mod.set_editor_property("volume_min", vmin)
-        mod.set_editor_property("volume_max", vmax)
-        rnd = unreal.new_object(unreal.SoundNodeRandom, cue)
-        wns = []
-        for wp in paths:
-            w = unreal.load_asset(wp)
-            if not isinstance(w, unreal.SoundWave):
-                raise RuntimeError(f"Missing SoundWave for {name}: {wp}")
-            wn = unreal.new_object(unreal.SoundNodeWavePlayer, cue)
-            wn.set_editor_property("sound_wave_asset_ptr", w)
-            wn.set_editor_property("looping", False)
-            wns.append(wn)
-        rnd.set_editor_property("child_nodes", wns)
-        rnd.set_editor_property("weights", [1.0] * len(wns))
-        mod.set_editor_property("child_nodes", [rnd])
-        return mod
-
-    mixer = unreal.new_object(unreal.SoundNodeMixer, cue)
-    b_cut = make_branch(cut_pitch[0], cut_pitch[1], cut_vol[0], cut_vol[1], cut_wavs)
-    b_thump = make_branch(thump_pitch[0], thump_pitch[1], thump_vol[0], thump_vol[1], thump_wavs)
-    mixer.set_editor_property("child_nodes", [b_cut, b_thump])
-    mixer.set_editor_property("input_volume", [1.0, 1.0])
-    cue.set_editor_property("first_node", mixer)
-    eal.save_loaded_asset(cue, only_if_is_dirty=False)
-    return cue
-
-
 def _import_vt2_sfx_wavs() -> int:
-    """Import layered VT2 combat & CC0 goblin vocal WAVs from ArtSource/Audio/VT2 into /Game/Audio/Combat/VT2."""
+    """Import layered VT2 combat & CC0 goblin vocal WAVs from ArtSource/Audio/VT2 into /Game/Audio/Combat/VT2.
+
+    Clean-clone safe (AGENTS.md Rule 9): if git-ignored ArtSource/Audio/VT2/ is absent locally, verifies
+    that every tracked /Game/Audio/Combat/VT2/SFX_VT2_* SoundWave referenced by CUE_SPECS is present in
+    Content/ and reuses it. Fails closed if neither local WAVs nor tracked SoundWaves exist.
+    """
     src_dir = repo_path("ArtSource", "Audio", "VT2")
-    wav_files = sorted(src_dir.glob("SFX_VT2_*.wav"))
+    wav_files = sorted(src_dir.glob("SFX_VT2_*.wav")) if src_dir.is_dir() else []
     if not wav_files:
-        raise RuntimeError(f"Missing VT2 SFX WAVs in {src_dir} (run python tools/build_vt2_sfx_pack.py first)")
+        # Clean-clone path: verify all required tracked /Game/Audio/Combat/VT2/ SoundWaves exist in Content/
+        needed = sorted({wp for (_, _, _, _, wavs) in CUE_SPECS.values() for wp in wavs if wp.startswith(VT2_WAV_PKG + "/")})
+        missing = [wp for wp in needed if not isinstance(unreal.load_asset(wp), unreal.SoundWave)]
+        if missing:
+            raise RuntimeError(
+                f"Missing {len(missing)} VT2 SoundWave(s) and local {src_dir} not found "
+                f"(run tools/ue5_export_vt2_sfx_sources.py + tools/build_vt2_sfx_pack.py; first missing: {missing[0]})"
+            )
+        unreal.log(f"[VT2_SFX] Clean-clone mode: verified {len(needed)} tracked SoundWaves in {VT2_WAV_PKG}")
+        return len(needed)
+
     eal.make_directory(VT2_WAV_PKG)
     tasks = []
     for wf in wav_files:

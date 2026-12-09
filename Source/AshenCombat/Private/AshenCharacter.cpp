@@ -1276,37 +1276,36 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 	// Drive camera-attached Split-Rig Arms1PRigPivot with critically-damped sway, stride bob, landing dip & guard height override
 	if (Arms1PRigPivot)
 	{
-		// Local-only phase-enveloped framing clearance for cross-body backhands (L2/PushAttack/H2 keep open Arms1P shoulder cuff below/behind lens)
-		// and H1 heavy sweep (raises horizontal cleave into the VT2 lower-middle combat band). Strictly zero at Idle/Block/L1/L3/Push!
+		// Local-viewer-only data-driven 1P Arms1PRigPivot framing clearance (authored per weapon combo node on FAshenComboCameraFeel).
+		// Strictly zero at Idle/Block/remote proxies/server.
 		FVector TargetSwingFrameCm = FVector::ZeroVector;
-		if (CombatComponent)
+		if (IsLocalFirstPersonViewer() && CombatComponent)
 		{
-			const EAshenCombatPhase CPhase = CombatComponent->GetPhase();
-			const float CAlpha = CombatComponent->GetPhaseAlpha();
-			const FName NodeId = CombatComponent->GetCurrentComboNodeId();
-			const bool bBackhandLight = (NodeId == FName(TEXT("L2")) || NodeId == FName(TEXT("PushAttack")));
-			const bool bBackhandHeavy = (NodeId == FName(TEXT("H2")));
-			const bool bSweepHeavyRL  = (NodeId == FName(TEXT("H1")));
-			if (bBackhandLight || bBackhandHeavy || bSweepHeavyRL)
+			if (const FAshenComboNode* FramingNode = CombatComponent->GetActiveComboNode())
 			{
-				float Env = 0.f;
-				if (CPhase == EAshenCombatPhase::Windup)
+				const FVector& NodeOffset = FramingNode->CameraFeel.Arms1PFramingOffsetCm;
+				if (!NodeOffset.IsNearlyZero())
 				{
-					Env = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(CAlpha * 1.25f, 0.f, 1.f), 1.8f);
+					const EAshenCombatPhase CPhase = CombatComponent->GetPhase();
+					const float CAlpha = CombatComponent->GetPhaseAlpha();
+					const bool bHoldActive = FramingNode->CameraFeel.bHoldArms1PFramingThroughActive;
+					float Env = 0.f;
+					if (CPhase == EAshenCombatPhase::Windup)
+					{
+						Env = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(CAlpha * 1.25f, 0.f, 1.f), 1.8f);
+					}
+					else if (CPhase == EAshenCombatPhase::Active)
+					{
+						Env = bHoldActive
+							? 1.0f
+							: FMath::Clamp(1.0f - CAlpha * 1.35f, 0.f, 1.f);
+					}
+					else if (CPhase == EAshenCombatPhase::Recovery && bHoldActive)
+					{
+						Env = FMath::Clamp(1.0f - CAlpha * 2.2f, 0.f, 1.f);
+					}
+					TargetSwingFrameCm = NodeOffset * Env;
 				}
-				else if (CPhase == EAshenCombatPhase::Active)
-				{
-					Env = bSweepHeavyRL
-						? 1.0f
-						: FMath::Clamp(1.0f - CAlpha * 1.35f, 0.f, 1.f);
-				}
-				else if (CPhase == EAshenCombatPhase::Recovery && bSweepHeavyRL)
-				{
-					Env = FMath::Clamp(1.0f - CAlpha * 2.2f, 0.f, 1.f);
-				}
-				if (bBackhandLight)      { TargetSwingFrameCm = FVector(-12.0f, 6.5f, -18.0f) * Env; }
-				else if (bBackhandHeavy) { TargetSwingFrameCm = FVector(-7.5f, 1.0f, -6.5f) * Env; }
-				else if (bSweepHeavyRL)  { TargetSwingFrameCm = FVector(-4.5f, -4.5f, 2.5f) * Env; }
 			}
 		}
 		SmoothedSwingFramingOffsetCm = FMath::VInterpTo(SmoothedSwingFramingOffsetCm, TargetSwingFrameCm, ClampedDt, 24.f);
@@ -1347,9 +1346,12 @@ void AAshenCharacter::PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr
 	}
 	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
 	{
-		if (UAshenAudioSubsystem* AudioSub = GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+		if (UWorld* World = GetWorld())
 		{
-			AudioSub->PlaySpatialSoundDirect(Sound, GetActorLocation(), Volume, PitchMin, PitchMax);
+			if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
+			{
+				AudioSub->PlaySpatialSoundDirect(Sound, GetActorLocation(), Volume, PitchMin, PitchMax);
+			}
 		}
 	}
 }

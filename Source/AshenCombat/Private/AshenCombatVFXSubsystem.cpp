@@ -35,6 +35,14 @@ void UAshenCombatVFXSubsystem::Deinitialize()
 		}
 	}
 	ActiveBloodDecals.Empty();
+	for (TWeakObjectPtr<UPointLightComponent>& WeakFlash : ActiveImpactFlashes)
+	{
+		if (UPointLightComponent* Flash = WeakFlash.Get())
+		{
+			Flash->DestroyComponent();
+		}
+	}
+	ActiveImpactFlashes.Empty();
 	TelemetryEvents.Empty();
 	CachedNiagaraSystems.Empty();
 	BloodDecalSplatterMat = nullptr;
@@ -482,7 +490,7 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 void UAshenCombatVFXSubsystem::SpawnImpactFlashLight(const FVector& WorldLocation, float Intensity, float RadiusCm, float DurationSeconds)
 {
 	UWorld* World = GetWorld();
-	if (!World || IsRunningCommandlet() || Intensity <= 0.f)
+	if (!World || IsRunningCommandlet() || World->GetNetMode() == NM_DedicatedServer || Intensity <= 0.f)
 	{
 		return;
 	}
@@ -491,6 +499,15 @@ void UAshenCombatVFXSubsystem::SpawnImpactFlashLight(const FVector& WorldLocatio
 	{
 		RecordExternalVFXEvent(TEXT("ImpactFlash"), TEXT("TransientPointLight"), SafeLoc, FVector::UpVector, true);
 		return;
+	}
+	ActiveImpactFlashes.RemoveAll([](const TWeakObjectPtr<UPointLightComponent>& W) { return !W.IsValid(); });
+	while (ActiveImpactFlashes.Num() >= MaxActiveImpactFlashes)
+	{
+		if (UPointLightComponent* Oldest = ActiveImpactFlashes[0].Get())
+		{
+			Oldest->DestroyComponent();
+		}
+		ActiveImpactFlashes.RemoveAt(0);
 	}
 	AActor* HostActor = World->GetWorldSettings();
 	if (!HostActor) { return; }
@@ -503,6 +520,7 @@ void UAshenCombatVFXSubsystem::SpawnImpactFlashLight(const FVector& WorldLocatio
 	Flash->SetCastShadows(false);
 	Flash->bUseInverseSquaredFalloff = false;
 	Flash->RegisterComponentWithWorld(World);
+	ActiveImpactFlashes.Add(Flash);
 	RecordExternalVFXEvent(TEXT("ImpactFlash"), TEXT("TransientPointLight"), SafeLoc, FVector::UpVector, false);
 
 	TWeakObjectPtr<UPointLightComponent> WeakFlash(Flash);

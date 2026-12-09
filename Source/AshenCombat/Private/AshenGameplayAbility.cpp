@@ -302,9 +302,12 @@ void UAshenGameplayAbility::PlaySkillSFX(const TSoftObjectPtr<USoundBase>& Sound
 
 	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
 	{
-		if (UAshenAudioSubsystem* AudioSub = Avatar->GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+		if (UWorld* World = Avatar->GetWorld())
 		{
-			AudioSub->PlaySpatialSoundDirect(Sound, Avatar->GetActorLocation(), Volume, PitchMin, PitchMax);
+			if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
+			{
+				AudioSub->PlaySpatialSoundDirect(Sound, Avatar->GetActorLocation(), Volume, PitchMin, PitchMax);
+			}
 		}
 	}
 }

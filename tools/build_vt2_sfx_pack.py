@@ -186,39 +186,11 @@ def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float,
     return fade_out(body + air, 25.0)
 
 
-def make_goblin_vocal(rng: np.random.Generator, dur_ms: float, f0_start: float, f0_end: float, raspy: float = 0.55, cackle: bool = False) -> np.ndarray:
-    """Formant-sculpted feral goblin shriek/snarl (distinct high nasal screech, NOT deep hound growl)."""
-    n = int(SR * dur_ms / 1000.0)
-    t = np.arange(n) / float(SR)
-    u = t / max(1e-6, dur_ms / 1000.0)
-
-    # Pitch contour with feral vibrato / glottal pitch spikes
-    vib = 1.0 + 0.045 * np.sin(2.0 * math.pi * (34.0 + 12.0 * rng.random()) * t)
-    if cackle:
-        # 3 rapid rhythmic goblin shaman cackle syllables!
-        syl = np.maximum(0.0, np.sin(2.0 * math.pi * 5.2 * t)) ** 1.2
-        pitch = (f0_start + (f0_end - f0_start) * u + 75.0 * np.sin(2.0 * math.pi * 5.2 * t)) * vib
-        env = syl * np.sin(math.pi * u) ** 0.45
-    else:
-        pitch = (f0_start + (f0_end - f0_start) * (u ** 0.7) + 40.0 * np.exp(-((u - 0.25) / 0.14) ** 2)) * vib
-        env = (1.0 - np.exp(-t * 45.0)) * np.exp(-np.maximum(0.0, u - 0.35) * 3.2)
-
-    phase = 2.0 * math.pi * np.cumsum(pitch) / SR
-    # Asymmetric glottal pulse + sub-harmonic growl + raspy throat friction
-    glottal = np.tanh(2.4 * (np.sin(phase) + 0.55 * np.sin(2.0 * phase) + 0.35 * np.sin(3.0 * phase) + 0.20 * np.sin(0.5 * phase)))
-    rasp = fft_bandpass(rng.standard_normal(n), 1100.0, 4800.0) * (0.4 + 0.6 * np.abs(glottal))
-    raw = glottal * (1.0 - raspy * 0.45) + rasp * raspy
-
-    # Nasal goblin vocal tract formants (F1 ~750Hz, F2 ~1950Hz, F3 ~3300Hz)
-    f1 = fft_bandpass(raw, 550.0, 980.0) * 0.75
-    f2 = fft_bandpass(raw, 1550.0, 2450.0) * 1.15
-    f3 = fft_bandpass(raw, 2800.0, 4100.0) * 0.65
-    voiced = (f1 + f2 + f3) * env
-    return fade_out(voiced, 45.0)
-
-
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    # Wipe stale outputs first so no orphaned SFX_VT2_*.wav can ever be imported (Honesty Rule 4).
+    for stale in OUT_DIR.glob("SFX_VT2_*.wav"):
+        stale.unlink()
     rng = np.random.default_rng(20261209)
     metrics: Dict[str, dict] = {}
     built_arrays: Dict[str, np.ndarray] = {}
@@ -384,13 +356,21 @@ def main() -> int:
     reel_m = save_wav_mono(REEL_PATH, reel)
     metrics["_sfx_reel"] = reel_m
 
-    # Verify fail-closed audio health on every generated WAV!
+    # Verify fail-closed audio health on EVERY generated WAV (re-read from disk; zero skipped cues!)
     bad = []
     for k, m in metrics.items():
-        if m["peak_dbfs"] > -1.0:
-            bad.append(f"{k}: peak {m['peak_dbfs']} > -1.0 dBFS")
-        if k != "_sfx_reel" and not k.startswith("SFX_VT2_Goblin") and not "Whoosh" in k and not "Swing" in k and m["onset_ms"] > 17.0:
-            bad.append(f"{k}: onset {m['onset_ms']}ms > 17ms")
+        if m["peak_dbfs"] > -1.4:
+            bad.append(f"{k}: peak {m['peak_dbfs']} > -1.4 dBFS")
+        if m["peak_dbfs"] < -24.0:
+            bad.append(f"{k}: silent/too quiet peak {m['peak_dbfs']} < -24.0 dBFS")
+        if m["dur_ms"] < 80.0:
+            bad.append(f"{k}: duration {m['dur_ms']}ms < 80ms")
+        if k == "_sfx_reel":
+            continue
+        is_impact = any(tag in k for tag in ("HitFlesh", "GuardPush", "ParryRing", "BlockThud"))
+        max_onset = 5.0 if is_impact else 60.0
+        if m["onset_ms"] > max_onset:
+            bad.append(f"{k}: onset {m['onset_ms']}ms > {max_onset}ms")
     if bad:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))
 

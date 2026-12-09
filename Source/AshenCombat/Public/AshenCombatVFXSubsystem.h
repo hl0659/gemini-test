@@ -42,6 +42,7 @@ public:
 	static const TCHAR* BloodDecalTrailPath;
 	static const TCHAR* PushAirWavePath;
 	static constexpr int32 MaxActiveBloodDecals = 48;
+	static constexpr int32 MaxActiveImpactFlashes = 3;
 	static constexpr float BloodDecalLifetimeSeconds = 60.0f;
 	static constexpr float BloodDecalFadeStartSeconds = 54.0f;
 	static constexpr float BloodDecalFadeDurationSeconds = 6.0f;
@@ -127,6 +128,7 @@ private:
 	TObjectPtr<UNiagaraSystem> PushAirWaveSystem = nullptr;
 
 	TArray<TWeakObjectPtr<UDecalComponent>> ActiveBloodDecals;
+	TArray<TWeakObjectPtr<class UPointLightComponent>> ActiveImpactFlashes;
 	TArray<FAshenVFXTelemetryEvent> TelemetryEvents;
 	bool bDefaultsLoaded = false;
 	bool bSuppressVFXForTest = false;

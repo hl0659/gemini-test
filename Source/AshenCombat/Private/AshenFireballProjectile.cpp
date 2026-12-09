@@ -196,9 +196,12 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 		{
 			if (USoundBase* Sound = ImpactSFX.LoadSynchronous())
 			{
-				if (UAshenAudioSubsystem* AudioSub = GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+				if (UWorld* World = GetWorld())
 				{
-					AudioSub->PlaySpatialSoundDirect(Sound, ImpactLocation, 1.0f, 0.64f, 0.74f);
+					if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
+					{
+						AudioSub->PlaySpatialSoundDirect(Sound, ImpactLocation, 1.0f, 0.64f, 0.74f);
+					}
 				}
 			}
 		}

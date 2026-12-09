@@ -37,6 +37,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 1.85,
             "hit_confirm_pitch_deg": -1.85,
             "hit_confirm_roll_deg": 1.25,
+            "arms1p_framing_offset_cm": (0.0, 0.0, 0.0),
+            "hold_arms1p_framing_through_active": False,
         },
     },
     "L2": {
@@ -56,6 +58,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 1.85,
             "hit_confirm_pitch_deg": -1.85,
             "hit_confirm_roll_deg": 1.25,
+            "arms1p_framing_offset_cm": (-12.0, 6.5, -18.0),
+            "hold_arms1p_framing_through_active": False,
         },
     },
     "L3": {
@@ -75,6 +79,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 3.00,
             "hit_confirm_pitch_deg": -2.85,
             "hit_confirm_roll_deg": 1.50,
+            "arms1p_framing_offset_cm": (0.0, 0.0, 0.0),
+            "hold_arms1p_framing_through_active": False,
         },
     },
     "H1": {
@@ -95,6 +101,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 3.20,
             "hit_confirm_pitch_deg": -2.80,
             "hit_confirm_roll_deg": 1.80,
+            "arms1p_framing_offset_cm": (-4.5, -4.5, 2.5),
+            "hold_arms1p_framing_through_active": True,
         },
     },
     "H2": {
@@ -115,6 +123,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 3.20,
             "hit_confirm_pitch_deg": -2.80,
             "hit_confirm_roll_deg": 1.80,
+            "arms1p_framing_offset_cm": (-7.5, 1.0, -6.5),
+            "hold_arms1p_framing_through_active": False,
         },
     },
     "Push": {
@@ -134,6 +144,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 4.80,
             "hit_confirm_pitch_deg": -1.60,
             "hit_confirm_roll_deg": 1.00,
+            "arms1p_framing_offset_cm": (0.0, 0.0, 0.0),
+            "hold_arms1p_framing_through_active": False,
         },
     },
     "PushAttack": {
@@ -153,6 +165,8 @@ VT2_NODE_SPECS: dict[str, dict] = {
             "active_lunge_cm": 3.20,
             "hit_confirm_pitch_deg": -2.20,
             "hit_confirm_roll_deg": 1.40,
+            "arms1p_framing_offset_cm": (-12.0, 6.5, -18.0),
+            "hold_arms1p_framing_through_active": False,
         },
     },
 }
@@ -185,16 +199,13 @@ def main() -> None:
                     node.set_editor_property(field, float(spec[field]))
             cf = node.get_editor_property("camera_feel")
             for k, v in spec["camera_feel"].items():
-                cf.set_editor_property(k, float(v))
+                if k == "arms1p_framing_offset_cm":
+                    cf.set_editor_property(k, unreal.Vector(float(v[0]), float(v[1]), float(v[2])))
+                elif k == "hold_arms1p_framing_through_active":
+                    cf.set_editor_property(k, bool(v))
+                else:
+                    cf.set_editor_property(k, float(v))
             node.set_editor_property("camera_feel", cf)
-            node_summary.append({
-                "node_id": nid,
-                "W_ms": round(spec["windup_time"] * 1000.0, 1),
-                "A_ms": round(spec["active_time"] * 1000.0, 1),
-                "R_ms": round(spec["recovery_time"] * 1000.0, 1),
-                "chain_ms": round(spec["recovery_time"] * spec["chain_cancel_fraction"] * 1000.0, 1),
-                "hitstop_ms": round(spec["hitstop_seconds"] * 1000.0, 1),
-            })
         updated_nodes.append(node)
 
     missing = set(VT2_NODE_SPECS.keys()) - seen
@@ -205,8 +216,50 @@ def main() -> None:
     if not eal.save_loaded_asset(da, only_if_is_dirty=False):
         raise RuntimeError(f"Failed saving {WEAPON_DA_PATH}")
 
+    # Re-sync FAshen1PSwingPath automatically so live sweep alignment is never a forgotten manual step.
+    import ue5_export_1p_swing_path
+    ue5_export_1p_swing_path.main()
+
+    # Fail-closed read-back verification directly from the saved on-disk UWeaponDataAsset (Honesty Rule 4).
+    reloaded = eal.load_asset(WEAPON_DA_PATH)
+    if reloaded is None:
+        raise RuntimeError(f"Failed reloading {WEAPON_DA_PATH} after save")
+    verified_nodes = []
+    for node in reloaded.get_editor_property("combo_nodes"):
+        nid = str(node.get_editor_property("node_id"))
+        if nid not in VT2_NODE_SPECS:
+            continue
+        spec = VT2_NODE_SPECS[nid]
+        w = float(node.get_editor_property("windup_time"))
+        a = float(node.get_editor_property("active_time"))
+        r = float(node.get_editor_property("recovery_time"))
+        c = float(node.get_editor_property("chain_cancel_fraction"))
+        h = float(node.get_editor_property("hitstop_seconds"))
+        cf = node.get_editor_property("camera_feel")
+        off = cf.get_editor_property("arms1p_framing_offset_cm")
+        exp_off = spec["camera_feel"]["arms1p_framing_offset_cm"]
+        if (
+            abs(w - spec["windup_time"]) > 1e-3
+            or abs(a - spec["active_time"]) > 1e-3
+            or abs(r - spec["recovery_time"]) > 1e-3
+            or abs(h - spec["hitstop_seconds"]) > 1e-3
+            or abs(float(off.x) - exp_off[0]) > 1e-2
+            or abs(float(off.y) - exp_off[1]) > 1e-2
+            or abs(float(off.z) - exp_off[2]) > 1e-2
+        ):
+            raise RuntimeError(f"Saved DA read-back mismatch on node {nid}")
+        verified_nodes.append({
+            "node_id": nid,
+            "W_ms": round(w * 1000.0, 1),
+            "A_ms": round(a * 1000.0, 1),
+            "R_ms": round(r * 1000.0, 1),
+            "chain_ms": round(r * c * 1000.0, 1),
+            "hitstop_ms": round(h * 1000.0, 1),
+            "arms1p_framing_cm": [round(float(off.x), 2), round(float(off.y), 2), round(float(off.z), 2)],
+        })
+
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    REPORT_PATH.write_text(json.dumps({"nodes": node_summary}, indent=2) + "\n", encoding="utf-8")
+    REPORT_PATH.write_text(json.dumps({"nodes": verified_nodes}, indent=2) + "\n", encoding="utf-8")
     unreal.log("P5_1P_TUNE_OK")
 
 

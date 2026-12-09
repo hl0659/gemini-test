@@ -392,7 +392,8 @@ bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
 	float Volume,
 	float PitchMin,
 	float PitchMax,
-	int32 RandomSeed)
+	int32 RandomSeed,
+	bool bUseImpactConcurrency)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Sound || IsRunningCommandlet())
@@ -408,8 +409,8 @@ bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
 		Pitch,
 		0.f,
 		CachedAttenuation3D.Get(),
-		CachedImpactConcurrency.Get());
-	RecordTelemetryEvent(EAshenCombatSoundEvent::HitFlesh, Sound, WorldLocation, Volume, Pitch, false, true, TEXT("DirectSpatial"));
+		bUseImpactConcurrency ? CachedImpactConcurrency.Get() : nullptr);
+	RecordTelemetryEvent(EAshenCombatSoundEvent::IdleFidget, Sound, WorldLocation, Volume, Pitch, false, true, TEXT("DirectSpatial"));
 	return true;
 }
 
