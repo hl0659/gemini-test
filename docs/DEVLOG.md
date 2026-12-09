@@ -4,6 +4,35 @@
 
 ---
 
+## 2026-12-09 — Gemini + Claude (Consult/Review) — A4 Branch 1: Reckless Goblin Shaman & Test Room Monster Color Wall   (branch: a4/goblin-shaman, commits: 577091e..HEAD)
+
+Status: Checked (pending Hayden live PIE visual sign-off & `[RULE-5 REVIEW]` approval of `20890f2`)
+
+Changed:
+- `tools/blender/build_goblin_weapons.py`, `tools/ue5_import_goblin_assets.py`, `tools/ue5_retarget_goblin_anims.py`, `tools/ue5_build_combat_test_room.py`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/{Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01,Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman,Animations/Goblin/A_Goblin_{CastFireball,ShamanRally},Animations/Goblin/Montages/AM_Goblin_{CastFireball,ShamanRally}}.uasset`, `Content/Maps/L_CombatTestRoom.umap`: forged `139.2 cm` Totem Staff (`UCX_`), created darker burnt-ochre ritual war-paint `MI_Ashen_Goblin_Shaman`, retargeted & root-rotation-grounded Motifect `cast_fireball`/`cast_dark_summon` clips into `AM_Goblin_CastFireball` & `AM_Goblin_ShamanRally`, and added the 4-monster Floor 1 Color-Validation Wall (`ColorWall_*`, `NoCollision`, `can_ever_affect_navigation=false`, `6500K` front fill) along the West wall of `L_CombatTestRoom`.
+- `Source/AshenCombat/{Public,Private}/AshenGameplayTags.{h,cpp}`, `AshenEnemyVisualProfile.{h,cpp}`, `AshenEnemyArchetype.{h,cpp}`, `AshenAIController.h`, `AshenEnemyCharacter.{h,cpp}`, `AshenEnemyStateTree.cpp`, `AshenTestRoomGameMode.cpp`, `AshenGameMode.cpp`, `Source/AshenEditor/Private/AshenEnemyAIBuilder.cpp`, `Source/AshenWorld/{Public/AshenDungeonTypes.h,Private/AshenDungeon{LayoutGenerator,Builder}.cpp}`, `Content/Data/AI/{VP_Ashen_Goblin_Shaman,DA_Archetype_GoblinShaman,ST_Ashen_HumanoidCombat}.uasset`: implemented Reckless Goblin Shaman (`EAshenEnemyRole::Goblin`, `bIsRangedCaster=true`, `bRespectsFriendlyFire=false`, seeded `3.8°` spread, staff-tip muzzle & ember light, cooldown-gated `Skill.Goblin.ShamanRally` Pack Frenzy buff `+22%` move / `+18%` attack speed for `6 s` in `1250 cm` radius, right-arm sever physically drops `GoblinShamanStaff`, disables casting & enters `ShouldFleeOrRegroup`) and wired Shamans into TestRoom `[B]` (`1v3`/`1v8`/`1v12`), `L_DungeonGym`, and deeper `L_MiniDungeon` rooms (preserving room enemy counts).
+- `[RULE-5 REVIEW]` (`20890f2`): added `AshenCombat.AI.GoblinShamanRecklessCasterAndRally` (`tools/expected_tests.txt` = 35; verifies assets, validation guard against `RivalSwordsman`, reckless `PickClearRangedSpell`, live StateTree Pack Frenzy rally + expiry, friendly-fire Cinderball detonation on Player + Swarmer, right-arm staff drop + post-stagger flee) and live DX12 PIE captures `14_TestRoom_MonsterColorWall.png` & `15_TestRoom_GoblinShamanPack.png` in `AshenPIE.CombatTestRoomShowcase`.
+- `docs/DECISIONS.md`, `docs/ASSET_SOURCES.md`: recorded Hayden's A4 calls (Shaman, Color Wall, Hound/Troll gore, Meshy web-free workflow) and `SM_Weapon_GoblinShamanStaff_01.fbx`.
+
+Checked (command → result):
+- `tools/blender/build_goblin_weapons.py`, `ue5_import_goblin_assets.py --shaman-only`, `ue5_retarget_goblin_anims.py` (`ASHEN_GOBLIN_SHAMAN_CLIPS_ONLY=1`), `ue5_build_combat_test_room.py`, `ue5_build_enemy_ai_assets.py` → `GOBLIN_WEAPONS_OK`, `GOBLIN_SHAMAN_CLIPS_OK clips=2`, `TESTROOM_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 8/8`, `ENEMY_AI_STATETREE_OK states=8 ready=1`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (35/35 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=64.0, Moved=183.5cm, Mutable=True)` & `PASS (6/6 render tests)` (visually inspected `14_TestRoom_MonsterColorWall.png` and `15_TestRoom_GoblinShamanPack.png`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 869 game-path refs, 34 catalog refs, 94 python files, 41 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
+
+Not checked:
+- Hayden live PIE sign-off of Monster Color Wall colors (Goblin Swarmer, Goblin Shaman `MI_Ashen_Goblin_Shaman` + Staff, Ash Hound, Highland Troll), live Goblin Shaman cast/rally feel, and friendly-fire balance in `L_CombatTestRoom` / `L_MiniDungeon`; multi-client `NM_Client` co-op; 5–8 s PIE MP4.
+
+Known problems / still broken:
+- Shaman rally chant reuses pitched-up `FeralRoarSFX` (`1.48..1.72x`) as a `$0` placeholder; `ColorWall_GoblinShaman_StaffDisplay` stands next to the A-pose Shaman on the Color Wall rather than gripped in its A-pose hand (held in-hand on live Shamans).
+
+Needs from Hayden:
+- Live PIE visual sign-off on `a4/goblin-shaman` (especially validating Ash Hound, Highland Troll, and Goblin Shaman colors on the Test Room wall before A4 Branches 2–3) + `[RULE-5 REVIEW]` approval of `20890f2`.
+
+Next step:
+- Merge `a4/goblin-shaman` after Hayden's live PIE sign-off, then start **A4 Branch 2: Ash Hound upgrade + plane-cut gore** (with any color adjustments Hayden calls from the Color Wall).
+
+---
+
 ## 2026-12-08 — Gemini + Claude (Consult/Review) — A0 Look-Down Fix: 3-Component Mutable Body1P & Removal of HideBoneByName Hack   (branch: a0/mutable-body1p-lookdown, commits: c6c19fc..HEAD)
 
 Status: Hayden-approved (2026-12-08; `[RULE-5 REVIEW]` commits `fab380f`, `692e5e5` approved; merged to `main`; A0 and A3.5 closed)
@@ -58,32 +87,3 @@ Needs from Hayden:
 
 Next step:
 - **A3.5 — First real playtest (goblin slice)** in `L_MiniDungeon` / `L_DungeonGym` → fun yes/no + notes, then **A4 — Floor 1 roster v1**.
-
----
-
-## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 2: Live Dismemberment, Physical In-Hand Weapon Drops & Skyrim Corpse Looting   (branch: a3/live-dismemberment-and-drops, commits: c122345..HEAD)
-
-Status: Hayden-approved (live PIE sign-off & `[RULE-5 REVIEW]` commits `5729598`/`cca1b8d` approved 2026-12-08; merged to `main` via `a3/goblin-pack-ai-and-slice`)
-
-Changed:
-- `Config/Gore/Goblin.json`, `tools/blender/build_goblin_gore_parts.py`, `tools/ue5_import_goblin_gore.py`, `Content/Art/Characters/Monsters/Goblin_Floor1/Gore/*`, `Content/Art/Materials/M_Ashen_Gore{Flesh,Bone}.uasset`, `Content/Data/AI/DA_Gore_Goblin_Floor1.uasset`, `docs/{DECISIONS,ASSET_SOURCES}.md`: single-source 9-zone Goblin gore config (`Head`, `UpperArm/LowerArm L/R`, `Thigh/Calf L/R`), Blender plane-cut watertight stump caps + rigid/articulated gibs, dark wet arterial flesh & bone materials, dedicated limb-only `PhysicsAsset`s (`BuildGoblinGibPhysicsAsset`, 0 phantom torso bodies), flush `HideBone` joint-pivot stump seating, and simple box collision on droppable enemy weapons.
-- `Source/AshenCombat/{Public,Private}/AshenGoreTypes.{h,cpp}`, `AshenLootTypes.{h,cpp}`, `SAshenLootMenuWidget.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenCombatComponent.{h,cpp}`, `AshenCharacter.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenEnemyVisualProfile.h`, `AshenEditor/AshenEnemy{AI,Anim}Builder.{h,cpp}`: live survivable dismemberment (`Head`=instant kill, `ArmR`=physical weapon drop + `SetDisarmed(true)` + bleed-out, `ArmL`=stagger + bleed, `Leg`=downed bleed-out ragdoll blocking recovery), `SplitMix32` sever hashing, `UpdateKinematicBonesToAnim` pose-matched gibs, replicated `bIsDefeated`/`SeveredZoneMask`/`bWeaponDropped`/`LastSeverEvent` (`OnRep` respawn & silent late-join), `AAshenDroppedWeaponPickup` (FIFO cap `16`), `UAshenLootComponent` (stable `EntryId` atomic co-op looting, never duplicates Ash Shards), `UAshenInventoryComponent` (`COND_OwnerOnly`), Skyrim-style Slate modal menu (`[X]` open/pick up, click take, `[R]` Take All, `[C]` Coin/Cores, `[X]/[Esc]/[Tab]` close), and `[C]` crosshair quick-loot currencies.
-- Claude cold-review fixes: Fixed all 3 Blockers (`SplitMix32` uniform RNG, limb-only gib PhysicsAssets with 0 phantom torso bodies, `EntryId` atomic co-op looting) + Should-Fixes 4, 5, 7, 8, 10, 11, 14 + Nits 17–21; deferred data-driven enemy loot tables (SF-9) and multi-client NetDriver harness (SF-6) to Branch 3/Milestone B.
-- `[RULE-5 REVIEW]` (`5729598` + review-hardening test commit): new `AshenCombat.Gore.LiveDismembermentWeaponDropAndLoot` (`tools/expected_tests.txt`=32; covers 9-zone validation, explicit bone > Overhead, SplitMix32 distribution, Push exclusion, pose-matched arm gib `< 1.5 cm`, zero phantom pelvis/head bodies + Visibility trace check, disarm/bleed/leg-downed/decapitation, `[X]` weapon pickup, `[C]` quick-loot, stale `EntryId` co-op guard, respawn cleanup) and fail-closed live DX12 PIE shot `10_TestRoom_GoblinDismemberAndLoot.png` in `AshenPIE.CombatTestRoomShowcase`.
-
-Checked (command → result):
-- `tools/blender/build_goblin_gore_parts.py` & `tools/ue5_import_goblin_gore.py` → `GOBLIN_GORE_PARTS_OK zones=9`, `GOBLIN_GIB_PHYS_OK` (4/4 limb-only), `GOBLIN_GORE_IMPORT_ALL_OK zones=9`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (32/32 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=82.4, Moved=136.3cm, Mutable=True)` & `PASS (6/6 render tests)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 796 game-path refs, 34 catalog refs, 94 python files, 38 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
-
-Not checked:
-- Hayden live PIE sign-off of dismemberment feel, dropped cleaver physics, `[X]` Skyrim loot menu, and `[C]` currency quick-loot; real 2-client `NM_Client` co-op session; 5–8 s live PIE MP4 capture; pre-existing Test Room top-left arena banner overlapping legend line 1 (noticed, not touched).
-
-Known problems / still broken:
-- Role-based corpse loot items and dropped-weapon labels are still C++ defaults (DataAsset loot table deferred to Branch 3 / Milestone B); `[C]` quick-loot fires before Quick Push when aiming directly at a currency-bearing corpse while not blocking (confirm with Hayden).
-
-Needs from Hayden:
-- Nothing — signed off and merged to `main` via `a3/goblin-pack-ai-and-slice`.
-
-Next step:
-- In a new chat, branch `a3/goblin-pack-ai-and-slice` (A3 Branch 3) off `a3/live-dismemberment-and-drops` so Branch 2 + Branch 3 can be live-PIE tested together when Hayden is back at his PC.
