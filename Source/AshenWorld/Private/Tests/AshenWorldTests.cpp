@@ -603,9 +603,9 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
 	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
 
-	// Tick briefly so StateTree registers all room goblins with Director, then slay all 12 original goblins:
-	// At the 6th kill (50%), RegroupWithReinforcements MUST synchronously add 2-3 reinforcements to RemainingEnemiesPerRoom
-	// so killing the original 12 does NOT prematurely clear the room!
+	// Tick briefly so StateTree registers all room goblins with Director, then slay 6 of 12 goblins:
+	// At 50% casualties, RegroupWithReinforcements in L_MiniDungeon MUST NOT pop new goblins out of thin air —
+	// instead it routes survivors to join the real living goblins in the next uncleared room with a doorway choke-point!
 	for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 	FAshenMeleeHitInfo Finisher;
 	Finisher.Attacker = Knight;
@@ -614,30 +614,30 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	Finisher.bUnblockable = true;
 	Finisher.bIsMagical = true;
 	const int32 TotalBefore = Builder->GetSpawnedEnemies().Num();
-	for (AAshenEnemyCharacter* G : RoomGoblins)
+	for (int32 i = 0; i < 6 && i < RoomGoblins.Num(); ++i)
 	{
-		G->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+		RoomGoblins[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
 	}
-	TestTrue(TEXT("Dungeon Goblin room synchronously spawned 2-3 reinforcements"),
-		Builder->GetSpawnedEnemies().Num() >= TotalBefore + 2);
-	TestEqual(TEXT("Killing original 12 goblins did NOT prematurely clear room while reinforcements live"),
-		DeepRoomClearCount, 0);
+	TestEqual(TEXT("Dungeon RegroupWithReinforcements spawns ZERO pop-in goblins mid-room"),
+		Builder->GetSpawnedEnemies().Num(), TotalBefore);
+	const FName RegroupSquadId(*FString::Printf(TEXT("Dungeon_Room_%d"), DeepGoblinRoomIdx));
+	FVector RegroupDest = FVector::ZeroVector;
+	FName RegroupJoinSquad = NAME_None;
+	FVector RegroupChoke = FVector::ZeroVector;
+	FVector RegroupInward = FVector::ZeroVector;
+	TestTrue(TEXT("Regrouping dungeon goblins route to another uncleared room with doorway choke-point"),
+		Director->GetSquadFleeDestination(RegroupSquadId, RegroupDest, RegroupJoinSquad, &RegroupChoke, &RegroupInward)
+		&& !RegroupJoinSquad.IsNone() && !RegroupChoke.IsNearlyZero());
+	TestEqual(TEXT("Room does NOT clear while remaining 6 regrouping goblins live"), DeepRoomClearCount, 0);
 
-	// Now slay the reinforcements -> room clears cleanly once!
-	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	// Slay remaining 6 -> room clears cleanly once!
+	for (int32 i = 6; i < RoomGoblins.Num(); ++i)
 	{
-		if (AAshenEnemyCharacter* E = EPtr.Get())
-		{
-			if (E->GetAssignedRoomIndex() == DeepGoblinRoomIdx && !E->IsDefeated())
-			{
-				E->GetCombatComponent()->ReceiveMeleeHit(Finisher);
-			}
-		}
+		RoomGoblins[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
 	}
-	TestEqual(TEXT("Slaying reinforcements cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
+	TestEqual(TEXT("Slaying all 12 room goblins cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
 
-	// Also verify dungeon-wide FleePermanently routing: find a seed where a goblin room rolls Flee, slay 50%,
-	// and verify AAshenDungeonBuilder assigns a refuge destination in another uncleared room & releases HomeArea!
+	// Also verify LOS room alerting + dungeon-wide FleePermanently routing + choke-point ambush stance & spring!
 	int32 FleeSeed = 1337;
 	int32 FleeGobRoomIdx = INDEX_NONE;
 	for (int32 TrySeed = 1337; TrySeed < 1390; ++TrySeed)
@@ -675,6 +675,26 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			}
 		}
 		for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+
+		// Verify LOS squad alerting: alerting 1 goblin in the room wakes ALL same-room goblins in clear LOS (even >680 cm away)!
+		if (FleeRoomGobs.Num() >= 8)
+		{
+			if (AAshenAIController* FirstAI = Cast<AAshenAIController>(FleeRoomGobs[0]->GetController()))
+			{
+				FirstAI->AlertAggro(true, Knight);
+			}
+			int32 AlertedInRoom = 0;
+			for (AAshenEnemyCharacter* G : FleeRoomGobs)
+			{
+				if (const AAshenAIController* GAI = Cast<AAshenAIController>(G->GetController()))
+				{
+					if (GAI->HasAggroed()) { AlertedInRoom++; }
+				}
+			}
+			TestEqual(TEXT("AlertAggro wakes entire same-room goblin pack in LOS (no half-asleep rooms)"),
+				AlertedInRoom, FleeRoomGobs.Num());
+		}
+
 		const int32 HalfKill = (FleeRoomGobs.Num() + 1) / 2;
 		for (int32 i = 0; i < HalfKill; ++i)
 		{
@@ -683,8 +703,11 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		const FName FleeSquadId(*FString::Printf(TEXT("Dungeon_Room_%d"), FleeGobRoomIdx));
 		FVector RefugeDest = FVector::ZeroVector;
 		FName JoinSquad = NAME_None;
-		TestTrue(TEXT("Dungeon builder assigns refuge FleeDestination on FleePermanently"),
-			Director->GetSquadFleeDestination(FleeSquadId, RefugeDest, JoinSquad));
+		FVector ChokePoint = FVector::ZeroVector;
+		FVector ChokeInward = FVector::ZeroVector;
+		TestTrue(TEXT("Dungeon builder assigns refuge FleeDestination + ChokePoint on FleePermanently"),
+			Director->GetSquadFleeDestination(FleeSquadId, RefugeDest, JoinSquad, &ChokePoint, &ChokeInward)
+			&& !ChokePoint.IsNearlyZero());
 		TestFalse(TEXT("Fleeing dungeon goblins route to another uncleared room's squad"), JoinSquad.IsNone());
 		if (FleeRoomGobs.Num() > HalfKill + 1)
 		{
@@ -695,9 +718,12 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			TestTrue(TEXT("Fleeing dungeon goblin releases old room HomeArea clamp so it can run down hallways"),
 				ArmedAI && !ArmedAI->HasHomeArea());
 
-			// Exercise StateTree flee arrival: place armed survivor near RefugeDest, tick, verify destination room alerted & squad joined!
+			// Exercise StateTree flee arrival while Knight is still far down the hall -> armed survivor alerts room,
+			// joins destination squad, and tucks into choke-point ambush stance until Knight approaches!
 			if (ArmedAI && DisarmedAI)
 			{
+				// Keep Knight far (>1200 cm) from the destination choke-point so the escaping goblin enters ambush stance
+				Knight->SetActorLocation(ChokePoint - ChokeInward * 1400.f + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
 				ArmedAI->AlertAggro(false, Knight);
 				ArmedSurv->SetActorLocation(RefugeDest + FVector(180.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 
@@ -710,6 +736,8 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 
 				TestEqual(TEXT("Armed fleeing goblin reaching refuge joins destination room squad"),
 					ArmedAI->GetSquadId(), JoinSquad);
+				TestTrue(TEXT("Armed fleeing goblin tucks into choke-point ambush stance while player is down the hall"),
+					ArmedAI->GetCombatContext().bInChokeAmbush);
 				bool bDestinationSquadAlerted = false;
 				for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 				{
@@ -733,6 +761,12 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 					DisarmedAI->GetSquadId(), FleeSquadId);
 				TestTrue(TEXT("Disarmed fleeing goblin latches refuge arrival and clamps HomeArea to prevent oscillation"),
 					DisarmedAI->GetCombatContext().bReachedFleeRefuge && DisarmedAI->HasHomeArea());
+
+				// Now walk Knight up to the choke point -> ambush springs immediately!
+				Knight->SetActorLocation(ChokePoint + ChokeInward * 60.f, false, nullptr, ETeleportType::TeleportPhysics);
+				for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+				TestFalse(TEXT("Approaching choke point springs the goblin ambush immediately"),
+					ArmedAI->GetCombatContext().bInChokeAmbush);
 			}
 		}
 	}
