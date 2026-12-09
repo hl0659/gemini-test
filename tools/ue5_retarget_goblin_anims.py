@@ -384,6 +384,50 @@ def _bake_jaw_opening(seq: unreal.AnimSequence, gob_skm, t0_frac: float, t1_frac
     unreal.log(f"[GOBLIN_JAW] Baked jaw track onto {seq.get_name()}: keys={n_keys} peak_roll={max_open_roll_deg:+.1f}deg [{t0_frac:.2f}..{t1_frac:.2f}]")
 
 
+def _stabilize_idle_head_gaze(seq: unreal.AnimSequence, gob_skm) -> None:
+    """Lock neck_01 & head in A_Goblin_Idle to its forward-facing ref pose (with hunched upward gaze) so goblins never
+    look around left/right during combat."""
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    locked_rel = {}
+    try:
+        comp = actor.skeletal_mesh_component
+        comp.set_skeletal_mesh_asset(gob_skm)
+        # Sample frame 0 of A_Goblin_Run_F (verified straight-ahead gaze: yaw=[0.7..8.0], pitch=[-8.5..10.7])
+        run_seq = unreal.load_asset(f"{OUT_PKG}/A_Goblin_Run_F.A_Goblin_Run_F")
+        if isinstance(run_seq, unreal.AnimSequence):
+            unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(comp, run_seq, 0.0)
+        for bn in ("neck_01", "head"):
+            pbn = comp.get_parent_bone(bn)
+            tb = comp.get_socket_transform(bn, unreal.RelativeTransformSpace.RTS_COMPONENT)
+            tp = comp.get_socket_transform(pbn, unreal.RelativeTransformSpace.RTS_COMPONENT)
+            locked_rel[bn] = unreal.MathLibrary.make_relative_transform(tb, tp)
+    finally:
+        actor_sub.destroy_actor(actor)
+
+    n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
+    if n_keys < 2:
+        return
+    ctrl = seq.controller
+    ctrl.open_bracket("StabilizeGoblinIdleGaze")
+    try:
+        for bn, t_rel in locked_rel.items():
+            if hasattr(ctrl, "add_bone_curve"):
+                ctrl.add_bone_curve(bn)
+            elif hasattr(ctrl, "add_bone_track"):
+                ctrl.add_bone_track(bn)
+            ctrl.set_bone_track_keys(
+                bn,
+                [t_rel.translation] * n_keys,
+                [t_rel.rotation] * n_keys,
+                [unreal.Vector(1.0, 1.0, 1.0)] * n_keys,
+            )
+    finally:
+        ctrl.close_bracket()
+    eal.save_loaded_asset(seq, only_if_is_dirty=False)
+    unreal.log(f"[GOBLIN_GAZE] Stabilized neck_01/head gaze on {seq.get_name()} (keys={n_keys})")
+
+
 def _measure_and_audit(clips: dict, gob_skm) -> dict:
     """Measure root travel, 44 cm cleaver blade-tip speed windows, Goblin grounded heights, and stance foot-slide."""
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -683,6 +727,10 @@ def main() -> None:
 
     # Bake clenched cleaver fist + feral claw fingers onto all combat/loco clips
     _bake_combat_hand_grip(clips, gob_skm)
+
+    # Stabilize A_Goblin_Idle neck_01/head so goblins stay eyes-locked forward in combat instead of looking around
+    if "A_Goblin_Idle" in clips:
+        _stabilize_idle_head_gaze(clips["A_Goblin_Idle"], gob_skm)
 
     # Animate `jaw` bone open on Shout, heavy attacks, and stagger/hit clips (stays closed fierce scowl on idle/loco!)
     for cname, (f0, f1, peak_deg) in JAW_PROFILES.items():

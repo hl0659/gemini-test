@@ -470,6 +470,10 @@ def main():
 
     meshes = gym.load_survival_kit_meshes()
     world, level_sub, actor_sub = gym.open_or_create_clean_level(MAP_PATH, "L_DungeonGym")
+    # Use GlobalDefaultGameMode (AAshenGameMode) so on-demand [B] Goblin pack spawning works on L_DungeonGym while keeping BeginPlay zero-enemy.
+    ws_gym = world.get_world_settings() if world else None
+    if ws_gym:
+        ws_gym.set_editor_property("default_game_mode", None)
 
     # Bay A: Neutral 6500K Studio Reference (Architecture, Props, Torch + Gate 3 Rival Knight PBR Reference)
     gym.build_survival_chamber_and_corridor(actor_sub, meshes, 0.0, "Neutral", corr_bays=2, interactive_crates=False)

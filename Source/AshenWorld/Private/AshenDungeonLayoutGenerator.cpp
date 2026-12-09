@@ -278,38 +278,57 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 	case EAshenRoomArchetype::Corridor:
 		if (Room.DepthFromShrine <= 2)
 		{
-			// Opening hallway scout: single aggressive Pack Swarmer (space to read & test combat!)
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector(160.f, 0.f, 0.f), 180.f, 0 });
-			Room.RoomClearShardBonus = 20;
+			// Opening hallway goblin scout pack (pure Floor 1 Goblin slice; legacy Ash Hound held until A4)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f, -90.f, 0.f), 170.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 220.f,  90.f, 0.f), 190.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 310.f,   0.f, 0.f), 180.f, 0 });
+			Room.RoomClearShardBonus = 30;
 		}
 		// Deeper approach corridors (e.g., Vault Approach) stay eerily empty for atmospheric tension!
 		break;
 
 	case EAshenRoomArchetype::VerticalAtrium:
-		// Lower cistern patrol visible from the Upper Gallery (Z=-200) — well-spaced pair!
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer,    FVector( 120.f, -210.f, -200.f), 180.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalSwordsman, FVector( 290.f,  160.f, -200.f), 180.f, 0 });
-		Room.RoomClearShardBonus = 40;
+		// Lower cistern nocturnal goblin patrol visible from the Upper Gallery (Z=-200)
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f, -240.f, -200.f), 165.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  -70.f, -200.f), 175.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,   90.f, -200.f), 185.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f,  240.f, -200.f), 195.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 290.f,    0.f, -200.f), 180.f, 0 });
+		Room.RoomClearShardBonus = 50;
 		break;
 
 	case EAshenRoomArchetype::Stairwell:
-		// Rival Pyromancer holding the lower stair landing — tests ranged Ember Bolt pressure & Class Soul-Shard drop!
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalPyromancer, FVector(320.f, 0.f, -200.f), 180.f, 0 });
-		Room.RoomClearShardBonus = 38;
+		// Lower stair landing goblin ambush pack
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 240.f, -110.f, -200.f), 170.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 240.f,  110.f, -200.f), 190.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f,  -70.f, -200.f), 175.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f,   70.f, -200.f), 185.f, 0 });
+		Room.RoomClearShardBonus = 45;
 		break;
 
 	case EAshenRoomArchetype::CombatChamber:
 		if (Room.bIsSideBranch)
 		{
-			// Clean 1v1 Highland Troll (Heavy Brute) guarding the optional side alcove
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute, FVector(180.f, 0.f, 0.f), 180.f, 0 });
+			// Side alcove goblin treasury raiders (legacy Highland Troll held until A4)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f, -240.f, 0.f), 160.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f,  -80.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f,   80.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f,  240.f, 0.f), 200.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f, -140.f, 0.f), 170.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f,  140.f, 0.f), 190.f, 0 });
 			Room.RoomClearShardBonus = 75;
 		}
 		else if (Room.InjectableVignette == EAshenRoomInjectable::RivalClimberAmbush)
 		{
-			// Tense Rival Climber ambush: Rival Pyromancer!
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::RivalPyromancer, FVector(210.f, 0.f, 0.f), 180.f, 1 });
-			Room.RoomClearShardBonus = 58;
+			// Nocturnal goblin ambush pack (pure Goblin A3.5 vertical slice)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f, -300.f, 0.f), 155.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f, -100.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f,  100.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f,  300.f, 0.f), 205.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f, -180.f, 0.f), 165.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 310.f,    0.f, 0.f), 180.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f,  180.f, 0.f), 195.f, 0 });
+			Room.RoomClearShardBonus = 65;
 		}
 		else if (Room.DepthFromShrine <= 3)
 		{
@@ -344,9 +363,19 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		break;
 
 	case EAshenRoomArchetype::BossVault:
-		// Focused Boss Vault showdown: Vault Warden + 1 agile flanker
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::DungeonMiniBoss, FVector(260.f,    0.f, 0.f), 180.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer,     FVector( 40.f, -310.f, 0.f), 160.f, 0 });
+		// Boss Vault Goblin Nest horde (pure Goblin A3.5 vertical slice; legacy Vault Guardian held until A4)
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( -40.f, -360.f, 0.f), 150.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f, -130.f, 0.f), 170.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f,  130.f, 0.f), 190.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( -40.f,  360.f, 0.f), 210.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f, -340.f, 0.f), 160.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f, -110.f, 0.f), 175.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f,  110.f, 0.f), 185.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  340.f, 0.f), 200.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f, -300.f, 0.f), 165.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f, -100.f, 0.f), 178.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f,  100.f, 0.f), 182.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,  300.f, 0.f), 195.f, 0 });
 		Room.RoomClearShardBonus = 150;
 		break;
 	}

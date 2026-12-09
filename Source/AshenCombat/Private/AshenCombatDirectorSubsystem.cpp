@@ -302,6 +302,8 @@ EAshenSquadMoraleState UAshenCombatDirectorSubsystem::EvaluateSquadMoraleOnCasua
 	if (!bRegroup)
 	{
 		Squad->MoraleState = EAshenSquadMoraleState::FleePermanently;
+		const FVector ThreatLoc = ThreatActor ? ThreatActor->GetActorLocation() : CasualtyLoc;
+		OnSquadFleeStarted.Broadcast(SquadId, ThreatLoc);
 		return Squad->MoraleState;
 	}
 
@@ -350,6 +352,36 @@ bool UAshenCombatDirectorSubsystem::HasSquadMoraleResolved(FName SquadId) const
 {
 	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
 	return Squad ? Squad->bMoraleResolved : false;
+}
+
+void UAshenCombatDirectorSubsystem::SetSquadFleeDestination(FName SquadId, const FVector& Destination, FName JoinSquadId)
+{
+	if (!EnsureServerAuthority(TEXT("SetSquadFleeDestination")) || SquadId.IsNone())
+	{
+		return;
+	}
+	if (FSquadState* Squad = Squads.Find(SquadId))
+	{
+		Squad->bHasFleeDestination = true;
+		Squad->FleeDestination = Destination;
+		Squad->FleeJoinSquadId = JoinSquadId;
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::GetSquadFleeDestination(FName SquadId, FVector& OutDestination, FName& OutJoinSquadId) const
+{
+	OutDestination = FVector::ZeroVector;
+	OutJoinSquadId = NAME_None;
+	if (const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId))
+	{
+		if (Squad->bHasFleeDestination)
+		{
+			OutDestination = Squad->FleeDestination;
+			OutJoinSquadId = Squad->FleeJoinSquadId;
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UAshenCombatDirectorSubsystem::RegisterAgent(AActor* Agent, const UAshenEnemyArchetype* Archetype, FName SquadId)

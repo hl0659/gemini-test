@@ -745,10 +745,17 @@ namespace AshenEnemyAnimBuilderInternal
 			UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
 			UpperReadyNode->Node.LayerSetup.SetNum(1);
 			{
-				FBranchFilter SpineFilter;
-				SpineFilter.BoneName = FName(TEXT("spine_02"));
-				SpineFilter.BlendDepth = 0;
-				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(SpineFilter);
+				// Blend weapon-ready idle onto clavicles/arms ONLY so locomotion's hunched torso and laser-locked
+				// neck/head stare stay straight ahead on the target (never inheriting idle look-around head turns!).
+				FBranchFilter RightArmFilter;
+				RightArmFilter.BoneName = FName(TEXT("clavicle_r"));
+				RightArmFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(RightArmFilter);
+
+				FBranchFilter LeftArmFilter;
+				LeftArmFilter.BoneName = FName(TEXT("clavicle_l"));
+				LeftArmFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(LeftArmFilter);
 			}
 			UpperReadyNode->Node.BlendWeights.SetNum(1);
 			UpperReadyNode->Node.BlendWeights[0] = 0.78f;

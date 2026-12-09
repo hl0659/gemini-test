@@ -1071,19 +1071,70 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 			Ctx.bPlayedPanicScreech = true;
 			Enemy->MulticastPlayFeralRoar(/*bPlayMontage=*/false, AI->GetAIRng().RandRange(1, 999999));
 		}
+
+		// Frantic full-speed sprint when running away (~610 cm/s: real sprint animation in BS_Goblin_CombatLocomotion,
+		// visibly bolting in terror while still catchable by Lv1 player 660 cm/s sprint!).
+		const float FleeSprintSpeed = FMath::Min(Arch->ChaseSpeed, 610.f);
+
+		// Dungeon-wide refuge routing: sprint out of the room to join another uncleared room's beasts or bolt for the exit!
+		FVector RefugeDest = FVector::ZeroVector;
+		FName JoinSquadId = NAME_None;
+		const UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+		if (Director && Director->GetSquadFleeDestination(AI->GetSquadId(), RefugeDest, JoinSquadId))
+		{
+			const float DistToRefuge = FVector::Dist2D(MyLoc, RefugeDest);
+			if (!JoinSquadId.IsNone() && DistToRefuge <= 420.f)
+			{
+				// Alert living beasts/allies in the destination room so they surge into the fight!
+				if (UWorld* World = AI->GetWorld())
+				{
+					for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+					{
+						AAshenEnemyCharacter* Ally = *It;
+						if (!Ally || Ally == Enemy || Ally->IsDefeated() || Ally->IsTrainingDummy())
+						{
+							continue;
+						}
+						if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+						{
+							if (AllyAI->GetSquadId() == JoinSquadId)
+							{
+								AllyAI->AlertAggro(true, const_cast<AAshenCharacter*>(Target));
+							}
+						}
+					}
+				}
+				// Armed goblins rally into the destination beasts' squad and rejoin the brawl; disarmed goblins stay fleeing behind them.
+				if (!Combat->IsDisarmed() && !Enemy->IsWeaponArmSevered())
+				{
+					AI->JoinExistingSquad(JoinSquadId);
+					Ctx.SquadMoraleState = Director->GetSquadMoraleState(JoinSquadId);
+					return EStateTreeRunStatus::Succeeded;
+				}
+			}
+
+			if (DistToRefuge > 110.f)
+			{
+				AI->FaceDirectionSmoothly(RefugeDest - MyLoc, DeltaTime, 12.f);
+				AI->MoveTowardLocation(RefugeDest, 85.f, FleeSprintSpeed);
+				return YieldStatus;
+			}
+		}
+
+		// Arena / fallback flee: sprint directly away from threat (clamped to arena bounds when HomeArea is active).
 		FVector AwayDir = Target ? (MyLoc - Target->GetActorLocation()).GetSafeNormal2D() : -Enemy->GetActorForwardVector().GetSafeNormal2D();
 		if (AwayDir.IsNearlyZero())
 		{
 			AwayDir = FVector::ForwardVector;
 		}
-		FVector FleeGoal = AI->ClampPointToHomeArea(MyLoc + AwayDir * 420.f);
+		FVector FleeGoal = AI->ClampPointToHomeArea(MyLoc + AwayDir * 520.f);
 		FleeGoal.Z = MyLoc.Z;
 
-		// If cornered near room boundary, sidestep along tangent and face the threat while cowering (stays killable inside room).
+		// If cornered near arena boundary, sidestep along tangent and face threat while cowering (stays killable).
 		if (FVector::Dist2D(MyLoc, FleeGoal) < 85.f)
 		{
 			const FVector Tangent = FVector::CrossProduct(FVector::UpVector, AwayDir).GetSafeNormal2D();
-			FleeGoal = AI->ClampPointToHomeArea(MyLoc + Tangent * (Ctx.StrafeSign * 190.f));
+			FleeGoal = AI->ClampPointToHomeArea(MyLoc + Tangent * (Ctx.StrafeSign * 220.f));
 			FleeGoal.Z = MyLoc.Z;
 			if (Target)
 			{
@@ -1094,10 +1145,7 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 		{
 			AI->FaceDirectionSmoothly(FleeGoal - MyLoc, DeltaTime, 12.f);
 		}
-		// Panicked stumble-flee speed (~455-480 cm/s): faster than Lv1 walk (430) so player sprints to chase down,
-		// slower than Lv1 sprint (660) so fleeing goblins are genuinely catchable inside their room (S1).
-		const float FleeSpeed = FMath::Min(Arch->WalkSpeed, 480.f);
-		AI->MoveTowardLocation(FleeGoal, 35.f, FleeSpeed);
+		AI->MoveTowardLocation(FleeGoal, 35.f, FleeSprintSpeed);
 		return YieldStatus;
 	}
 
@@ -1362,6 +1410,29 @@ EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Conte
 	const EAshenCombatPhase Phase = Combat->GetPhase();
 	const EAshenCombatPhase LastPhase = static_cast<EAshenCombatPhase>(Inst.LastPhase);
 	Inst.LastPhase = static_cast<uint8>(Phase);
+	const bool bMustFleeOrRegroup = AshenAIBrain::ShouldFleeOrRegroup(AI);
+
+	// Panic interrupt on morale break or arm-sever disarm: never throw feint follow-ups or linger in windup/recovery
+	// when the pack just broke in terror (still respects already-flashed parry tells & Active frames!).
+	if (bMustFleeOrRegroup)
+	{
+		if (Inst.FeintFollowupTimer > 0.f)
+		{
+			Inst.FeintFollowupTimer = 0.f;
+			return EStateTreeRunStatus::Succeeded;
+		}
+		if (Phase == EAshenCombatPhase::Windup && !Combat->IsInParryableTell())
+		{
+			Combat->RequestFeint();
+			return EStateTreeRunStatus::Succeeded;
+		}
+		if (Phase == EAshenCombatPhase::Recovery)
+		{
+			AI->ReleaseHeldToken(false);
+			FinishAttackCycle(AI);
+			return EStateTreeRunStatus::Succeeded;
+		}
+	}
 
 	// Track the target except during Active follow-through, so sidesteps stay honest.
 	if (Phase != EAshenCombatPhase::Active)
@@ -1415,7 +1486,7 @@ EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Conte
 	}
 
 	// Combo continuation needs a fresh token (never bypasses K/H/S); otherwise the chain ends.
-	if (Inst.RemainingComboHits > 0 && Phase == EAshenCombatPhase::Recovery && Ctx.HeldTokenHandle == 0
+	if (!bMustFleeOrRegroup && Inst.RemainingComboHits > 0 && Phase == EAshenCombatPhase::Recovery && Ctx.HeldTokenHandle == 0
 		&& Combat->GetQueuedAttack() == EAshenAttackVector::None && Ctx.DistanceCm <= MeleeReachCm(Arch) + 45.f)
 	{
 		const FAshenArchetypeAttack* Next = PickAttack(AI, true, Inst.CurrentVector);
@@ -1504,6 +1575,14 @@ EStateTreeRunStatus FAshenST_ReactiveGuard::Tick(FStateTreeExecutionContext& Con
 	}
 	FAshenAICombatContext& Ctx = AI->GetCombatContext();
 	UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	if (AshenAIBrain::ShouldFleeOrRegroup(AI))
+	{
+		if (Combat && Combat->IsBlocking())
+		{
+			Combat->StopBlock();
+		}
+		return EStateTreeRunStatus::Failed;
+	}
 	if (!Combat->IsBlocking())
 	{
 		return EStateTreeRunStatus::Succeeded; // guard broken / parried out of block

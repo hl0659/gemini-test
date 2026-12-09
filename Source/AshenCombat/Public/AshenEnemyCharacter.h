@@ -91,6 +91,7 @@ public:
 	/** Live knockdown ragdoll & get-up recovery state queries. */
 	bool IsKnockedDown() const { return KnockdownState != EAshenKnockdownState::Standing; }
 	bool IsRagdolling() const { return KnockdownState == EAshenKnockdownState::Ragdolling; }
+	bool HasHyperArmorAttacks() const { return bHyperArmorAttacks; }
 	EAshenKnockdownState GetKnockdownState() const { return KnockdownState; }
 	float GetKnockdownResistanceThreshold() const { return KnockdownResistanceThreshold; }
 	bool CanBeKnockedDownBy(const FAshenMeleeHitInfo& HitInfo, float* OutEffectiveThreshold = nullptr, bool bTreatAsPostureBroken = false) const;

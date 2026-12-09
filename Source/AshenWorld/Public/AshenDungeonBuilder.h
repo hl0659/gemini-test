@@ -75,6 +75,8 @@ public:
 	FString GetRoomLabelAtLocation(const FVector& WorldLocation) const;
 	const TArray<TWeakObjectPtr<AAshenEnemyCharacter>>& GetSpawnedEnemies() const { return SpawnedEnemies; }
 	int32 GetAliveEnemyCount() const;
+	/** Registers an externally spawned enemy (e.g. Rival ambush / tests) with the dungeon's defeat & Class Soul-Shard pipeline. */
+	void RegisterExternalEnemyForDefeatTracking(AAshenEnemyCharacter* Enemy);
 
 	FAshenDungeonEnemySlainEvent OnDungeonEnemySlain;
 	FAshenDungeonRoomClearedEvent OnDungeonRoomCleared;
@@ -82,6 +84,7 @@ public:
 protected:
 	void HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy);
 	void HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed);
+	void HandleSquadFleeStarted(FName SquadId, const FVector& ThreatLocation);
 	FName MakeRoomSquadId(int32 RoomIndex) const;
 
 	FAshenDungeonLayout ActiveLayout;
@@ -110,6 +113,7 @@ protected:
 	TMap<int32, int32> RemainingEnemiesPerRoom;
 	TMap<FName, int32> SquadIdToRoomIndex;
 	FDelegateHandle ReinforceDelegateHandle;
+	FDelegateHandle FleeDelegateHandle;
 	int32 ClearedEncounterRooms = 0;
 	bool bBossDefeated = false;
 };

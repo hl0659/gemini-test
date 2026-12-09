@@ -7,6 +7,7 @@
 #include "AshenEnemyCharacter.h"
 #include "Components/StateTreeAIComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/CrowdFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -561,7 +562,26 @@ void AAshenAIController::SetDesiredMoveSpeed(float SpeedCmPerSec) const
 
 void AAshenAIController::HaltMovement()
 {
-	StopMovement();
+	// Preserve active Push/Kick knockback launch velocity so entering StaggeredWait never cancels a shove on the next frame!
+	bool bPreserveKnockback = false;
+	if (const ACharacter* CharPawn = Cast<ACharacter>(GetPawn()))
+	{
+		if (const UCharacterMovementComponent* CMC = CharPawn->GetCharacterMovement())
+		{
+			bPreserveKnockback = (!CMC->IsMovingOnGround()) || (CMC->Velocity.Size2D() > 140.f && GetEnemyCombat() && GetEnemyCombat()->IsStaggered());
+		}
+	}
+	if (bPreserveKnockback)
+	{
+		if (UPathFollowingComponent* PFC = GetPathFollowingComponent())
+		{
+			PFC->AbortMove(*this, FPathFollowingResultFlags::ForcedScript, FAIRequestID::CurrentRequest, EPathFollowingVelocityMode::Keep);
+		}
+	}
+	else
+	{
+		StopMovement();
+	}
 	bDirectMoveActive = false;
 	LastCrowdGoal = FVector(TNumericLimits<float>::Max());
 }

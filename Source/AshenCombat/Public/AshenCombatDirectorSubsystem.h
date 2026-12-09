@@ -166,6 +166,12 @@ DECLARE_MULTICAST_DELEGATE_FourParams(
 	int32 /*RequestedCount*/,
 	int32 /*EncounterSeed*/);
 
+/** Broadcast synchronously on the server when a broken pack rolls FleePermanently so dungeon builders can route survivors to another room or exit. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(
+	FAshenSquadFleeStartedEvent,
+	FName /*SquadId*/,
+	const FVector& /*ThreatLocation*/);
+
 /** Squad configuration (Goblin Pack vs Rival Climber Squad). */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenSquadConfig
@@ -250,10 +256,16 @@ public:
 	EAshenSquadMoraleState GetSquadMoraleState(FName SquadId) const;
 	FVector GetSquadRallyLocation(FName SquadId) const;
 	bool HasSquadMoraleResolved(FName SquadId) const;
+	/** Sets an optional map-wide refuge destination (another uncleared room's beasts or dungeon exit) for fleeing squad survivors. */
+	void SetSquadFleeDestination(FName SquadId, const FVector& Destination, FName JoinSquadId = NAME_None);
+	bool GetSquadFleeDestination(FName SquadId, FVector& OutDestination, FName& OutJoinSquadId) const;
 	static bool ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed);
 
 	/** Broadcast synchronously when a pack rolls RegroupWithReinforcements so the level spawner spawns reinforcements immediately. */
 	FAshenSquadReinforcementsRequestedEvent OnSquadReinforcementsRequested;
+
+	/** Broadcast synchronously when a pack rolls FleePermanently so dungeon builders can route fleeing survivors to another room or the exit. */
+	FAshenSquadFleeStartedEvent OnSquadFleeStarted;
 
 	/** Newest unexpired squad event of Kind (any target). Returns false when none is active. */
 	bool GetActiveSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor*& OutSubject, AActor*& OutTarget) const;
@@ -365,6 +377,9 @@ private:
 		bool bReinforcementsSpawned = false;
 		double RegroupEndTime = 0.0;
 		FVector RegroupRallyLocation = FVector::ZeroVector;
+		bool bHasFleeDestination = false;
+		FVector FleeDestination = FVector::ZeroVector;
+		FName FleeJoinSquadId = NAME_None;
 	};
 
 	struct FTokenLease

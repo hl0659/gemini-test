@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenCombatComponent.h"
+#include "AshenEnemyCharacter.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "AshenAnimInstance.h"
@@ -1293,15 +1294,48 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 	{
 		if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 		{
-			FVector Push = HitInfo.SwingDirection;
-			Push.Z = 0.f;
-			if (!Push.IsNearlyZero())
+			const bool bIsShove = (HitInfo.AttackVector == EAshenAttackVector::Push || HitInfo.AttackVector == EAshenAttackVector::Kick);
+			FVector PushDir = FVector::ZeroVector;
+			if (bIsShove && HitInfo.Attacker)
 			{
-				Push.Normalize();
-				const float Impulse = (HitInfo.StaggerImpulse > 0.f)
-					? HitInfo.StaggerImpulse
-					: (HitInfo.bIsHeavy ? 260.f : 145.f);
-				OwnerChar->LaunchCharacter(Push * Impulse, false, false);
+				// Push & Kick always shove radially AWAY from the attacker (never sideways along the horizontal sweep!).
+				PushDir = (OwnerChar->GetActorLocation() - HitInfo.Attacker->GetActorLocation()).GetSafeNormal2D();
+				if (PushDir.IsNearlyZero())
+				{
+					PushDir = HitInfo.Attacker->GetActorForwardVector().GetSafeNormal2D();
+				}
+			}
+			else
+			{
+				PushDir = HitInfo.SwingDirection.GetSafeNormal2D();
+			}
+
+			if (!PushDir.IsNearlyZero())
+			{
+				if (bIsShove)
+				{
+					// Real Vermintide-style physical shove: override incoming chase velocity and lift slightly off ground friction
+					// so swarming goblins visibly fly ~150-210 cm backward and carve real breathing room!
+					float MassScale = 1.0f;
+					if (const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar))
+					{
+						if (EnemyOwner->HasHyperArmorAttacks())
+						{
+							MassScale = 0.52f;
+						}
+					}
+					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? 860.f : 780.f;
+					const float ShoveSpeed = FMath::Max(BaseShoveSpeed, HitInfo.StaggerImpulse * 2.2f) * MassScale;
+					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? 145.f : 135.f;
+					OwnerChar->LaunchCharacter(PushDir * ShoveSpeed + FVector(0.f, 0.f, LiftZ), true, true);
+				}
+				else
+				{
+					const float Impulse = (HitInfo.StaggerImpulse > 0.f)
+						? HitInfo.StaggerImpulse
+						: (HitInfo.bIsHeavy ? 260.f : 145.f);
+					OwnerChar->LaunchCharacter(PushDir * Impulse, false, false);
+				}
 			}
 		}
 	}
@@ -1624,7 +1658,7 @@ void UAshenCombatComponent::ComputeActiveSweepSegmentWorld(const FAshenComboNode
 	}
 	else if (AttackVector == EAshenAttackVector::Push)
 	{
-		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
+		const float YawDeg = FMath::Lerp(-58.f, 58.f, Alpha);
 		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
 	}
 	else if (AttackVector == EAshenAttackVector::Kick)
@@ -1648,9 +1682,16 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const FAshenComboNode* ActiveNode = GetActiveComboNode();
 	const FAshenAttackProfile& LegacyProfile = EquippedWeapon->GetAttackProfile(CurrentAttack);
 
-	const float ReachCm = ActiveNode ? ActiveNode->ReachCm : LegacyProfile.ReachCm;
-	const float SweepRadiusCm = ActiveNode ? ActiveNode->SweepRadiusCm : LegacyProfile.SweepRadiusCm;
-	const int32 MaxCleave = ActiveNode ? FMath::Max(1, ActiveNode->MaxCleaveTargets) : 3;
+	float ReachCm = ActiveNode ? ActiveNode->ReachCm : LegacyProfile.ReachCm;
+	float SweepRadiusCm = ActiveNode ? ActiveNode->SweepRadiusCm : LegacyProfile.SweepRadiusCm;
+	int32 MaxCleave = ActiveNode ? FMath::Max(1, ActiveNode->MaxCleaveTargets) : 3;
+	if (CurrentAttack == EAshenAttackVector::Push)
+	{
+		// Open-palm Push clears an entire front wave of swarming goblins (Vermintide 2 pack shove)
+		ReachCm = FMath::Max(ReachCm, 195.f);
+		SweepRadiusCm = FMath::Max(SweepRadiusCm, 42.f);
+		MaxCleave = FMath::Max(MaxCleave, 8);
+	}
 	const float BaseDamage = ActiveNode ? ActiveNode->BaseDamage : LegacyProfile.BaseDamage;
 	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;
 	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;

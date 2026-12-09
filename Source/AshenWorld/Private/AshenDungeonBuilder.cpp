@@ -17,17 +17,22 @@ AAshenDungeonBuilder::AAshenDungeonBuilder()
 
 void AAshenDungeonBuilder::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (ReinforceDelegateHandle.IsValid())
+	if (UWorld* World = GetWorld())
 	{
-		if (UWorld* World = GetWorld())
+		if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
 		{
-			if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
+			if (ReinforceDelegateHandle.IsValid())
 			{
 				Director->OnSquadReinforcementsRequested.Remove(ReinforceDelegateHandle);
 			}
+			if (FleeDelegateHandle.IsValid())
+			{
+				Director->OnSquadFleeStarted.Remove(FleeDelegateHandle);
+			}
 		}
-		ReinforceDelegateHandle.Reset();
 	}
+	ReinforceDelegateHandle.Reset();
+	FleeDelegateHandle.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -192,6 +197,11 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 		{
 			ReinforceDelegateHandle = Director->OnSquadReinforcementsRequested.AddUObject(
 				this, &AAshenDungeonBuilder::HandleSquadReinforcementsRequested);
+		}
+		if (!FleeDelegateHandle.IsValid())
+		{
+			FleeDelegateHandle = Director->OnSquadFleeStarted.AddUObject(
+				this, &AAshenDungeonBuilder::HandleSquadFleeStarted);
 		}
 	}
 
@@ -377,6 +387,85 @@ void AAshenDungeonBuilder::HandleSquadReinforcementsRequested(FName SquadId, con
 		// Synchronously increment remaining room enemy count before survivors can die (zero race window!)
 		(*RemainingPtr)++;
 	}
+}
+
+void AAshenDungeonBuilder::HandleSquadFleeStarted(FName SquadId, const FVector& ThreatLocation)
+{
+	UWorld* World = GetWorld();
+	const int32* RoomIdxPtr = SquadIdToRoomIndex.Find(SquadId);
+	if (!World || !RoomIdxPtr || !ActiveLayout.Rooms.IsValidIndex(*RoomIdxPtr))
+	{
+		return;
+	}
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	if (!Director)
+	{
+		return;
+	}
+
+	const int32 SourceRoomIdx = *RoomIdxPtr;
+	const FVector SourceCenter = ActiveLayout.Rooms[SourceRoomIdx].WorldBounds.GetCenter();
+
+	// Pick the nearest OTHER uncleared dungeon room with living beasts/allies to sprint toward & alert;
+	// if no other uncleared encounter rooms remain, bolt for Room 0 (Camp Entrance / dungeon exit)!
+	int32 BestRefugeRoom = INDEX_NONE;
+	float BestDistSq = FLT_MAX;
+	for (const TPair<int32, int32>& Pair : RemainingEnemiesPerRoom)
+	{
+		if (Pair.Key == SourceRoomIdx || Pair.Value <= 0 || !ActiveLayout.Rooms.IsValidIndex(Pair.Key))
+		{
+			continue;
+		}
+		const float DistSq = FVector::DistSquared2D(SourceCenter, ActiveLayout.Rooms[Pair.Key].WorldBounds.GetCenter());
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			BestRefugeRoom = Pair.Key;
+		}
+	}
+
+	FVector RefugeLoc = FVector::ZeroVector;
+	FName JoinSquadId = NAME_None;
+	if (BestRefugeRoom != INDEX_NONE)
+	{
+		RefugeLoc = ActiveLayout.Rooms[BestRefugeRoom].WorldBounds.GetCenter();
+		RefugeLoc.Z = ActiveLayout.Rooms[BestRefugeRoom].WorldTransform.GetLocation().Z + 75.f;
+		JoinSquadId = MakeRoomSquadId(BestRefugeRoom);
+	}
+	else if (ActiveLayout.Rooms.IsValidIndex(0))
+	{
+		RefugeLoc = ActiveLayout.Rooms[0].WorldBounds.GetCenter();
+		RefugeLoc.Z = ActiveLayout.Rooms[0].WorldTransform.GetLocation().Z + 75.f;
+	}
+
+	Director->SetSquadFleeDestination(SquadId, RefugeLoc, JoinSquadId);
+
+	// Release the old room HomeArea clamp on surviving members so they actually sprint out the doorway down the hallways!
+	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : SpawnedEnemies)
+	{
+		AAshenEnemyCharacter* E = EPtr.Get();
+		if (!E || E->IsDefeated())
+		{
+			continue;
+		}
+		if (AAshenAIController* EAI = Cast<AAshenAIController>(E->GetController()))
+		{
+			if (EAI->GetSquadId() == SquadId)
+			{
+				EAI->SetHomeArea(FVector::ZeroVector, 0.f);
+			}
+		}
+	}
+}
+
+void AAshenDungeonBuilder::RegisterExternalEnemyForDefeatTracking(AAshenEnemyCharacter* Enemy)
+{
+	if (!Enemy)
+	{
+		return;
+	}
+	Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);
+	SpawnedEnemies.AddUnique(Enemy);
 }
 
 void AAshenDungeonBuilder::HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy)

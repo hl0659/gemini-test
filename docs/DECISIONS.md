@@ -133,7 +133,8 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     - **Rule-5 test commits approved:** Branch 2 (`5729598`, `cca1b8d`) and Branch 3 (`03fc5ad`, `c8b0fc8`, `b274ac9`).
     - **Quick-loot currencies bind:** Rebound from `[C]` to **`[Z]`** (crosshair quick-loot + loot menu Coin/Cores shortcut) so `[C]` stays pure Quick-Push with zero overlap.
     - **Morale & disarm behavior:** Keep fleeing goblins catchable (`455 cm/s` stumble-flee vs `660 cm/s` player sprint, no room auto-clear while fleeing goblins remain); disarmed melee enemies retreating while bleeding out is approved as default.
-    - **Dungeon goblin hordes (`L_MiniDungeon`):** Approved swapping Upper Guardhouse & Deep Crypt to nocturnal Goblin packs and scaling them up to true swarm sizes (8 Guardhouse / 12 Deep Crypt, plus `1v12` Test Room step & `10` in `L_DungeonGym`). Ash Hound remains untouched on its legacy path until A4.
+    - **Dungeon goblin hordes (`L_MiniDungeon`):** Pure Floor 1 nocturnal Goblin dungeon for A3.5 (3 Entry Hallway, 5 Atrium, 4 Stairwell, 6 Side Alcove, 7 Ambush, 8 Guardhouse, 12 Deep Crypt, 12 Boss Vault Nest; legacy Ash Hound, Highland Troll, and Vault Guardian held until A4 rebuild). Also `1v12` Test Room step & `10` in `L_DungeonGym`.
+    - **Fleeing goblins & Block-Push (Hayden live PIE, 2026-12-08):** Fleeing goblins sprint at full run speed (`610 cm/s`) out of their room to alert & join living beasts in another uncleared dungeon room (or bolt for the dungeon entrance/exit); Block-Push (`RMB+LMB` / `[C]`) physically shoves swarming enemies radially backward (`780 cm/s` + `MaxCleave=8`) to carve real Vermintide 2 breathing room.
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 
 ## Animation strategy
