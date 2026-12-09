@@ -4531,9 +4531,14 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 		TestEqual(TEXT("Player picked up dropped Goblin Cleaver into inventory"), Inv->GetTotalItemCount(), 1);
 	}
 
-	// 4e. [C] Quick-Loot currencies ONLY (leaves non-currency trophies/scraps on corpse!)
+	// 4e. [Z] Quick-Loot currencies ONLY (leaves non-currency trophies/scraps on corpse!)
+	// Walk Knight up to the fallen goblin's corpse (disarmed goblin sprints rapidly away during the 0.5s bleed tick!)
 	if (LootComp && Inv)
 	{
+		const FVector CorpseLootPos = (Goblin->GetMesh() && Goblin->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+			? Goblin->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+			: Goblin->GetActorLocation();
+		Knight->SetActorLocation(CorpseLootPos + FVector(-110.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
 		const int32 TotalBefore = LootComp->GetLootItems().Num();
 		Knight->ServerQuickLootCorpseCurrencies(Goblin);
 		TestTrue(TEXT("[Z] Quick-loot collected Coins/Cores/Crystals"), (Inv->GetCoins() + Inv->GetMonsterCores() + Inv->GetCrystals()) > 0);
@@ -4755,6 +4760,28 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		FrontSlots >= 2 && FlankSlots >= 2);
 	TestTrue(FString::Printf(TEXT("Anti-stall measurement: at least 7/8 goblins moved >=80 cm in 1.4s (got %d/8)"), MovingGoblins),
 		MovingGoblins >= 7);
+
+	// 3a-push: Verify Block-Push physically shoves a goblin backward (>=60 cm radially away, never cancelled by StaggeredWait HaltMovement!)
+	if (PackGoblins.Num() > 1)
+	{
+		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
+		const FVector PrePushLoc = PushTarget->GetActorLocation();
+		const FVector AwayFromP1 = (PrePushLoc - Player1->GetActorLocation()).GetSafeNormal2D();
+		FAshenMeleeHitInfo PushHit;
+		PushHit.Attacker = Player1;
+		PushHit.AttackerCombat = Player1->GetCombatComponent();
+		PushHit.AttackVector = EAshenAttackVector::Push;
+		PushHit.BaseDamage = 0.f;
+		PushHit.PostureDamage = 45.f;
+		PushHit.StaggerImpulse = 320.f;
+		PushHit.bBreaksGuard = true;
+		PushHit.SwingDirection = FVector::CrossProduct(FVector::UpVector, AwayFromP1); // deliberately sideways to verify radial override!
+		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
+		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=60 cm (got %.1f cm)"), RadialPushDist),
+			RadialPushDist >= 60.f);
+	}
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
 	if (PackGoblins.Num() > 0 && PackGoblins[0]->GetGoreProfile())

@@ -385,19 +385,35 @@ bool FAshenDungeonCampSoulAndThresholdTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// 4. Conquer Boss Vault -> Crystal Threshold awakens -> stepping through ([X]) transitions via Underway to a fresh seed!
+	// 4. Conquer Boss Vault (now a 12-goblin pack that may spawn 2-3 reinforcements mid-clear) -> Crystal Threshold awakens!
 	const int32 BossRoomIdx = Builder->GetLayout().BossRoomIndex;
-	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	for (int32 WavePass = 0; WavePass < 4 && !Builder->IsBossDefeated(); ++WavePass)
 	{
-		if (AAshenEnemyCharacter* E = EPtr.Get())
+		TArray<AAshenEnemyCharacter*> BossRoomSnapshot;
+		for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 		{
-			if (!E->IsDefeated() && E->GetAssignedRoomIndex() == BossRoomIdx)
+			if (AAshenEnemyCharacter* E = EPtr.Get())
+			{
+				if (!E->IsDefeated() && E->GetAssignedRoomIndex() == BossRoomIdx)
+				{
+					BossRoomSnapshot.Add(E);
+				}
+			}
+		}
+		if (BossRoomSnapshot.Num() == 0)
+		{
+			break;
+		}
+		for (AAshenEnemyCharacter* E : BossRoomSnapshot)
+		{
+			if (E && !E->IsDefeated())
 			{
 				FAshenMeleeHitInfo BossFinisher;
 				BossFinisher.Attacker = Knight;
 				BossFinisher.AttackerCombat = Knight->GetCombatComponent();
 				BossFinisher.BaseDamage = 9999.f;
 				BossFinisher.bUnblockable = true;
+				BossFinisher.bIsMagical = true;
 				E->GetCombatComponent()->ReceiveMeleeHit(BossFinisher);
 			}
 		}
@@ -447,19 +463,27 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	}
 
 	AAshenDungeonBuilder* Builder = DGM->GetDungeonBuilder();
-	AAshenEnemyCharacter* NativeHound = nullptr;
-	AAshenEnemyCharacter* RivalPyro = nullptr;
+	AAshenEnemyCharacter* NativeMonster = nullptr;
 	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 	{
 		if (AAshenEnemyCharacter* E = EPtr.Get())
 		{
-			if (!NativeHound && E->GetEnemyRole() == EAshenEnemyRole::PackSwarmer) { NativeHound = E; }
-			if (!RivalPyro && E->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer) { RivalPyro = E; }
+			if (!NativeMonster && !E->IsRivalClimber()) { NativeMonster = E; break; }
 		}
 	}
-	TestNotNull(TEXT("Dungeon spawned Floor 1 Ash Hound"), NativeHound);
-	TestNotNull(TEXT("Dungeon spawned Rival Pyromancer"), RivalPyro);
-	if (!NativeHound || !RivalPyro)
+	TestNotNull(TEXT("Dungeon spawned Floor 1 native monster (Goblin)"), NativeMonster);
+	// Spawn a Rival Pyromancer tracked by Builder so Pillar 3 Class Soul-Shard absorption stays verified while L_MiniDungeon is pure Goblin for A3.5
+	const FTransform PyroTM(FRotator(0.f, 180.f, 0.f), FVector(320.f, 0.f, 96.f));
+	AAshenEnemyCharacter* RivalPyro = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), PyroTM, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (RivalPyro)
+	{
+		RivalPyro->ApplyEnemyRole(EAshenEnemyRole::RivalPyromancer, 0, false);
+		RivalPyro->FinishSpawning(PyroTM);
+		Builder->RegisterExternalEnemyForDefeatTracking(RivalPyro);
+	}
+	TestNotNull(TEXT("Spawned Rival Pyromancer for Class Soul-Shard absorption check"), RivalPyro);
+	if (!NativeMonster || !RivalPyro)
 	{
 		WorldWrapper.EndPlayInTestWorld();
 		WorldWrapper.DestroyTestWorld(true);
@@ -472,8 +496,9 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	Finisher.AttackerCombat = Knight->GetCombatComponent();
 	Finisher.BaseDamage = 9999.f;
 	Finisher.bUnblockable = true;
-	NativeHound->GetCombatComponent()->ReceiveMeleeHit(Finisher);
-	TestEqual(TEXT("Slaying native Ash Hound spawns 0 Class Soul-Shards"), Builder->GetActiveClassSoulShards().Num(), 0);
+	Finisher.bIsMagical = true;
+	NativeMonster->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+	TestEqual(TEXT("Slaying native Floor 1 monster spawns 0 Class Soul-Shards"), Builder->GetActiveClassSoulShards().Num(), 0);
 
 	// 2. Slaying a Rival Pyromancer spawns a glowing Class Soul-Shard for [X] Multi-Class Relic absorption!
 	RivalPyro->GetCombatComponent()->ReceiveMeleeHit(Finisher);
@@ -610,6 +635,64 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		}
 	}
 	TestEqual(TEXT("Slaying reinforcements cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
+
+	// Also verify dungeon-wide FleePermanently routing: find a seed where a goblin room rolls Flee, slay 50%,
+	// and verify AAshenDungeonBuilder assigns a refuge destination in another uncleared room & releases HomeArea!
+	int32 FleeSeed = 1337;
+	int32 FleeGobRoomIdx = INDEX_NONE;
+	for (int32 TrySeed = 1337; TrySeed < 1390; ++TrySeed)
+	{
+		const FAshenDungeonLayout Probe = FAshenDungeonLayoutGenerator::GenerateLayout(TrySeed);
+		for (const FAshenPlacedRoomNode& Room : Probe.Rooms)
+		{
+			int32 Gobs = 0;
+			for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns) { if (S.Role == EAshenEnemyRole::Goblin) { Gobs++; } }
+			if (Gobs >= 8)
+			{
+				const FName RSquad(*FString::Printf(TEXT("Dungeon_Room_%d"), Room.RoomIndex));
+				if (!UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(RSquad, TrySeed ^ (Room.RoomIndex * 7919)))
+				{
+					FleeSeed = TrySeed;
+					FleeGobRoomIdx = Room.RoomIndex;
+					break;
+				}
+			}
+		}
+		if (FleeGobRoomIdx != INDEX_NONE) { break; }
+	}
+	if (TestTrue(TEXT("Found deterministic dungeon seed with goblin room rolling Flee"), FleeGobRoomIdx != INDEX_NONE))
+	{
+		TestTrue(TEXT("Rebuild dungeon with FleeSeed succeeds"), Builder->BuildDungeon(FleeSeed));
+		TArray<AAshenEnemyCharacter*> FleeRoomGobs;
+		for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+		{
+			if (AAshenEnemyCharacter* E = EPtr.Get())
+			{
+				if (E->GetAssignedRoomIndex() == FleeGobRoomIdx && E->GetEnemyRole() == EAshenEnemyRole::Goblin)
+				{
+					FleeRoomGobs.Add(E);
+				}
+			}
+		}
+		for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		const int32 HalfKill = (FleeRoomGobs.Num() + 1) / 2;
+		for (int32 i = 0; i < HalfKill; ++i)
+		{
+			FleeRoomGobs[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+		}
+		const FName FleeSquadId(*FString::Printf(TEXT("Dungeon_Room_%d"), FleeGobRoomIdx));
+		FVector RefugeDest = FVector::ZeroVector;
+		FName JoinSquad = NAME_None;
+		TestTrue(TEXT("Dungeon builder assigns refuge FleeDestination on FleePermanently"),
+			Director->GetSquadFleeDestination(FleeSquadId, RefugeDest, JoinSquad));
+		TestFalse(TEXT("Fleeing dungeon goblins route to another uncleared room's squad"), JoinSquad.IsNone());
+		if (FleeRoomGobs.Num() > HalfKill)
+		{
+			const AAshenAIController* SurvAI = Cast<AAshenAIController>(FleeRoomGobs.Last()->GetController());
+			TestTrue(TEXT("Fleeing dungeon goblin releases old room HomeArea clamp so it can run down hallways"),
+				SurvAI && !SurvAI->HasHomeArea());
+		}
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
