@@ -122,7 +122,16 @@ MOTIFECT_CLIPS = [
      f"{MOTIFECT_FANTASY_ROOT}/beast_pounce_Anim",                 "A_Goblin_BeastPounce",    True),
     (f"{MOTIFECT_INJURED_ROOT}/drag_self_forward.drag_self_forward",
      f"{MOTIFECT_INJURED_ROOT}/drag_self_forward_Anim",            "A_Goblin_LegCrawl",       False),
+    (f"{MOTIFECT_FANTASY_ROOT}/cast_fireball.cast_fireball",
+     f"{MOTIFECT_FANTASY_ROOT}/cast_fireball_Anim",                "A_Goblin_CastFireball",   False),
+    (f"{MOTIFECT_FANTASY_ROOT}/cast_dark_summon.cast_dark_summon",
+     f"{MOTIFECT_FANTASY_ROOT}/cast_dark_summon_Anim",             "A_Goblin_ShamanRally",    False),
 ]
+
+SHAMAN_CLIP_NAMES = {
+    "A_Goblin_CastFireball",
+    "A_Goblin_ShamanRally",
+}
 
 KNIGHT_CLIPS = [
     (f"{KNIGHT_ROOT}/CoreAssets/Animations/Anim_Knight_Combat_Skill_DashAttack",          "A_Goblin_DashAttack",   True),
@@ -147,6 +156,8 @@ JAW_PROFILES = {
     "A_Goblin_BeastPounce":  (0.08, 0.65, -14.0),
     "A_Goblin_Hit_Front":    (0.05, 0.45,  -9.0),
     "A_Goblin_Groggy_Start": (0.10, 0.65, -10.0),
+    "A_Goblin_CastFireball": (0.28, 0.72, -13.0),
+    "A_Goblin_ShamanRally":  (0.18, 0.76, -15.0),
 }
 
 ATTACK_NAMES = {
@@ -685,6 +696,8 @@ def _write_timings_json(report: dict) -> None:
         react_entry("AM_Goblin_Parry",        "A_Goblin_Parry",        0.06, 0.18),
         react_entry("AM_Goblin_Groggy_Start", "A_Goblin_Groggy_Start", 0.10, 0.15),
         react_entry("AM_Goblin_Shout",        "A_Goblin_Shout",        0.12, 0.24),
+        react_entry("AM_Goblin_CastFireball", "A_Goblin_CastFireball", 0.12, 0.22),
+        react_entry("AM_Goblin_ShamanRally",  "A_Goblin_ShamanRally",  0.14, 0.26),
     ]
     os.makedirs(os.path.dirname(TIMINGS_CONFIG_PATH), exist_ok=True)
     with open(TIMINGS_CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -699,6 +712,73 @@ def _write_timings_json(report: dict) -> None:
     unreal.log(f"[GOBLIN_TIMINGS] Wrote {len(montages)} montage specs to {TIMINGS_CONFIG_PATH}")
 
 
+def _ground_clip_to_floor(seq: unreal.AnimSequence, gob_skm, target_foot_z_cm: float = 7.2) -> None:
+    """Shift pelvis translation in root-local space (handling root's +90 deg Roll on SKM_Monster_Goblin_Floor1)
+    so min(foot_l.z, foot_r.z) sits cleanly at target_foot_z_cm (matching A_Goblin_Idle's ~7.3 cm ankle Z)."""
+    dur = float(seq.get_play_length())
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    probe = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    try:
+        pcomp = probe.skeletal_mesh_component
+        pcomp.set_skeletal_mesh_asset(gob_skm)
+        min_f = 9999.0
+        q_root = unreal.Quat(0.0, 0.0, 0.0, 1.0)
+        for sf in (0.05, 0.25, 0.50, 0.75, 0.95):
+            unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(pcomp, seq, dur * sf)
+            if sf == 0.05:
+                q_root = pcomp.get_socket_transform(unreal.Name("root"), unreal.RelativeTransformSpace.RTS_COMPONENT).rotation
+            fl_z = float(pcomp.get_socket_transform(unreal.Name("foot_l"), unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+            fr_z = float(pcomp.get_socket_transform(unreal.Name("foot_r"), unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+            min_f = min(min_f, fl_z, fr_z)
+    finally:
+        actor_sub.destroy_actor(probe)
+
+    dz_comp = target_foot_z_cm - min_f
+    if abs(dz_comp) < 2.0:
+        return
+    # Transform component +Z delta into root-local space (root Roll=+90 deg maps +Z_comp -> -Y_local!)
+    delta_local = unreal.MathLibrary.quat_unrotate_vector(q_root, unreal.Vector(0.0, 0.0, dz_comp))
+    n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
+    if n_keys < 2:
+        raise RuntimeError(f"_ground_clip_to_floor: invalid key count {n_keys} on {seq.get_name()}")
+    pos_keys = []
+    rot_keys = []
+    scl_keys = []
+    for k in range(n_keys):
+        t = (dur * float(k)) / float(max(1, n_keys - 1))
+        xf = unreal.AnimationLibrary.get_bone_pose_for_time(seq, "pelvis", t, False)
+        pos_keys.append(xf.translation + delta_local)
+        rot_keys.append(xf.rotation)
+        scl_keys.append(xf.scale3d)
+    ctrl = seq.controller
+    ctrl.open_bracket("GroundGoblinShamanClip")
+    try:
+        ctrl.set_bone_track_keys("pelvis", pos_keys, rot_keys, scl_keys)
+    finally:
+        ctrl.close_bracket()
+    eal.save_loaded_asset(seq, only_if_is_dirty=False)
+    unreal.log(
+        f"[GOBLIN_SHAMAN_GROUND] {seq.get_name()}: min_foot_z={min_f:.1f} -> dz_comp={dz_comp:+.1f}cm "
+        f"pelvis_local_delta=({delta_local.x:+.1f},{delta_local.y:+.1f},{delta_local.z:+.1f}) keys={n_keys}"
+    )
+
+
+def _postprocess_shaman_clips(clips: dict, gob_skm) -> None:
+    """Trim Motifect shaman takes to crisp cast/rally windows and ground pelvis cleanly onto floor."""
+    if "A_Goblin_CastFireball" in clips:
+        seq = clips["A_Goblin_CastFireball"]
+        if float(seq.get_play_length()) > 3.0:
+            if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(seq, 1.00, 3.30):
+                raise RuntimeError("Failed trimming A_Goblin_CastFireball window")
+        _ground_clip_to_floor(seq, gob_skm, 7.2)
+    if "A_Goblin_ShamanRally" in clips:
+        seq = clips["A_Goblin_ShamanRally"]
+        if float(seq.get_play_length()) > 3.2:
+            if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(seq, 6.20, 8.70):
+                raise RuntimeError("Failed trimming A_Goblin_ShamanRally window")
+        _ground_clip_to_floor(seq, gob_skm, 7.2)
+
+
 def main() -> None:
     gob_skm = unreal.load_asset(GOBLIN_MESH_PATH)
     if not isinstance(gob_skm, unreal.SkeletalMesh) or not gob_skm.skeleton:
@@ -707,8 +787,37 @@ def main() -> None:
 
     ambient_audit_only = os.environ.get("ASHEN_GOBLIN_AMBIENT_AUDIT_ONLY", "0") == "1"
     ambient_only = os.environ.get("ASHEN_GOBLIN_AMBIENT_ONLY", "0") == "1"
+    shaman_only = os.environ.get("ASHEN_GOBLIN_SHAMAN_CLIPS_ONLY", "0") == "1"
     post_only = os.environ.get("ASHEN_GOBLIN_POST_ONLY", "0") == "1"
     clips = {}
+    if shaman_only:
+        shaman_temp_rig_pkg = f"{MOTIFECT_FANTASY_ROOT}/_TempGoblinShamanRigs"
+        try:
+            gob_rig = _ensure_auto_ikrig("IK_Goblin_Floor1", shaman_temp_rig_pkg, gob_skm)
+            eal.make_directory(OUT_PKG)
+            for idx, (m_mesh_path, src_pkg, out_name, want_rm) in enumerate(MOTIFECT_CLIPS):
+                if out_name not in SHAMAN_CLIP_NAMES:
+                    continue
+                m_skm = unreal.load_asset(m_mesh_path)
+                if not m_skm:
+                    raise RuntimeError(f"Missing Motifect Shaman source mesh: {m_mesh_path}")
+                m_rig = _ensure_auto_ikrig(f"IK_Motifect_Shaman_{idx}_Src", shaman_temp_rig_pkg, m_skm)
+                rtg_m = _ensure_retargeter(f"RTG_Motifect_Shaman_{idx}_To_Goblin", shaman_temp_rig_pkg, m_rig, gob_rig)
+                seq = _retarget_one(src_pkg, out_name, want_rm, m_skm, gob_skm, gob_skel, rtg_m)
+                clips[out_name] = seq
+            _postprocess_shaman_clips(clips, gob_skm)
+            _bake_combat_hand_grip(clips, gob_skm)
+            for cname, (f0, f1, peak_deg) in JAW_PROFILES.items():
+                if cname in clips:
+                    _bake_jaw_opening(clips[cname], gob_skm, f0, f1, peak_deg)
+            report = _measure_and_audit(clips, gob_skm)
+            for cname, info in report.items():
+                unreal.log(f"[GOBLIN_SHAMAN_AUDIT] {cname:26s} dur={info['duration_s']:.2f}s min_z={info['pose_min_z_cm']} hunch={info['hunch_cm']}")
+        finally:
+            if eal.does_directory_exist(shaman_temp_rig_pkg):
+                eal.delete_directory(shaman_temp_rig_pkg)
+        unreal.log(f"GOBLIN_SHAMAN_CLIPS_OK clips={len(clips)}")
+        return
     if ambient_audit_only:
         for out_name in sorted(AMBIENT_CLIP_NAMES):
             seq = unreal.load_asset(f"{OUT_PKG}/{out_name}.{out_name}")
@@ -815,6 +924,7 @@ def main() -> None:
             raise RuntimeError("Failed trimming A_Goblin_LegCrawl loop window")
         if not unreal.AshenEnemyAnimBuilder.offset_bone_track_z(clips["A_Goblin_LegCrawl"], "pelvis", -40.0):
             raise RuntimeError("Failed grounding A_Goblin_LegCrawl pelvis Z")
+    _postprocess_shaman_clips(clips, gob_skm)
 
     # Bake clenched cleaver fist + feral claw fingers onto all combat/loco clips
     _bake_combat_hand_grip(clips, gob_skm)

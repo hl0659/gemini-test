@@ -28,6 +28,7 @@ HANDPOSE_FBX = str(repo_path("ArtSource", "Exports", "Goblin", "A_Goblin_HandPos
 TEX_DIR = str(repo_path("ArtSource", "Textures", "Golden", "Goblin_Floor1"))
 CLEAVER_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinCleaver_01.fbx"))
 SHIV_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShiv_01.fbx"))
+STAFF_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShamanStaff_01.fbx"))
 
 
 def _import_texture(src_path: str, dest_dir: str, asset_name: str, mode: str):
@@ -166,7 +167,7 @@ def _import_goblin_handpose(skel):
     return seq
 
 
-def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather):
+def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather, mi_wood=None, mi_ember=None):
     if not os.path.exists(fbx_path):
         raise RuntimeError(f"Missing weapon FBX: {fbx_path}")
     eal.make_directory(WEAPONS_DEST)
@@ -198,11 +199,15 @@ def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather):
     if not isinstance(sm, unreal.StaticMesh):
         raise RuntimeError(f"Failed importing StaticMesh: {WEAPONS_DEST}/{asset_name}")
 
-    # Assign grounded Floor 1 iron/leather materials by slot name
+    # Assign grounded Floor 1 iron/leather/wood/ember materials by slot name
     mats = sm.get_editor_property("static_materials")
     for idx, slot in enumerate(mats):
         sname = str(slot.material_slot_name)
-        if "Leather" in sname or "Grip" in sname:
+        if "Ember" in sname and mi_ember:
+            sm.set_material(idx, mi_ember)
+        elif "Wood" in sname and mi_wood:
+            sm.set_material(idx, mi_wood)
+        elif "Leather" in sname or "Grip" in sname:
             sm.set_material(idx, mi_leather)
         else:
             sm.set_material(idx, mi_iron)
@@ -369,7 +374,38 @@ def _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq, write_contract
         actor_sub.destroy_actor(actor)
 
 
+def _import_shaman_assets():
+    """Import Goblin Shaman Totem Staff + create distinct dark-soot/ochre MI_Ashen_Goblin_Shaman (0-credit variant)."""
+    tex_d = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_D")
+    tex_n = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_N")
+    tex_arm = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_ARM")
+    if not (tex_d and tex_n and tex_arm):
+        raise RuntimeError("Missing base Goblin textures for MI_Ashen_Goblin_Shaman")
+
+    # Distinct charcoal-ash & warm burnt-ochre ritual palette so Shamans read immediately in dark goblin packs
+    _create_or_update_mi(
+        GOBLIN_DEST,
+        "MI_Ashen_Goblin_Shaman",
+        "/Game/Art/Materials/M_AshenCharacter",
+        tex_params={"AlbedoMap": tex_d, "NormalMap": tex_n, "ARMMap": tex_arm},
+        scalar_params={"AlbedoGain": 0.92, "RoughnessBias": 0.04, "Desaturation": 0.25, "CreviceDarken": 0.32},
+        vec_params={"AlbedoTint": (0.86, 0.56, 0.42, 1.0)},
+    )
+    mi_iron = eal.load_asset("/Game/Art/Materials/MI_Ashen_WroughtIron")
+    mi_leather = eal.load_asset("/Game/Art/Materials/MI_Ashen_WornLeather")
+    mi_wood = eal.load_asset("/Game/Art/Materials/MI_Ashen_AgedOak")
+    mi_ember = eal.load_asset("/Game/Art/Materials/M_Ashen_EmberGlow")
+    if not (mi_iron and mi_leather and mi_wood and mi_ember):
+        raise RuntimeError(f"Missing Shaman Staff materials: iron={mi_iron} leather={mi_leather} wood={mi_wood} ember={mi_ember}")
+    _import_weapon(STAFF_FBX, "SM_Weapon_GoblinShamanStaff_01", mi_iron, mi_leather, mi_wood, mi_ember)
+    unreal.log("GOBLIN_SHAMAN_ASSETS_IMPORT_OK")
+
+
 def main():
+    if "--shaman-only" in sys.argv:
+        _import_shaman_assets()
+        return
+
     skm = _import_goblin_skm()
 
     # 1. Import golden baked 2K PBR textures & bind untainted MI_Ashen_Goblin_Floor1
@@ -412,6 +448,7 @@ def main():
         raise RuntimeError(f"Missing required base weapon material(s): iron={mi_iron} leather={mi_leather}")
     _import_weapon(CLEAVER_FBX, "SM_Weapon_GoblinCleaver_01", mi_iron, mi_leather)
     _import_weapon(SHIV_FBX, "SM_Weapon_GoblinShiv_01", mi_iron, mi_leather)
+    _import_shaman_assets()
 
     unreal.log("GOBLIN_ASSETS_IMPORT_ALL_OK")
 
