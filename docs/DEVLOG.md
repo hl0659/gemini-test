@@ -6,7 +6,7 @@
 
 ## 2026-12-08 — Gemini + Claude (Consult/Review) — A0 Look-Down Fix: 3-Component Mutable Body1P & Removal of HideBoneByName Hack   (branch: a0/mutable-body1p-lookdown, commits: c6c19fc..HEAD)
 
-Status: Checked (pending Hayden live PIE sign-off to close A0; `[RULE-5 REVIEW]` commits `fab380f`, `692e5e5`)
+Status: Hayden-approved (2026-12-08; `[RULE-5 REVIEW]` commits `fab380f`, `692e5e5` approved; merged to `main`; A0 and A3.5 closed)
 
 Changed:
 - `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`, `Content/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PUpperBodyMask.uasset`, `Content/Art/Gear/Mutable/CO_Ashen_Hero_Base.uasset`, `docs/ASSET_SOURCES.md`: built 60-tri watertight inverted-U clip hull `SM_ClipHull_1PUpperBodyMask` (hull `z_cut=138.0 cm`, `0` non-manifold edges, `100%` arm/collar clipped & lower kept in Blender Mutable triangle-culling audit) and added 3rd UE 5.9 Mutable component `"Body1P"` (`_B1P` + `Body1P_Mask` tags, `Chest`/`Legs`/`Feet`/`Waist`) to `CO_Ashen_Hero_Base` (`RootComp Linked=3`).
@@ -25,10 +25,10 @@ Known problems / still broken:
 - `FirstPersonBodyMesh` stays empty for the ~10-frame initial Mutable compile on level load (deliberate to avoid flashing unclipped head/arms before `"Body1P"` arrives); `LookDownMinPitchDeg=-80°` clamps straight-down pitch at `-80°` rather than `-89°`.
 
 Needs from Hayden:
-- Live PIE check of look-down (armored + `[K]` bare + `[Q]` Kick) + sign-off on camera feel (`LookDownEyeOffsetCm=(28,0,2)`, `LookDownFullPitchDeg=58°`, `LookDownMinPitchDeg=-80°`) and `[RULE-5 REVIEW]` test commits to close **A0**.
+- Nothing — A0 and A3.5 signed off; moving into **A4 — Floor 1 roster v1**.
 
 Next step:
-- Merge `a0/mutable-body1p-lookdown` after Hayden's PIE sign-off, tick off **A0** (and **A3.5**), and begin **A4 — Floor 1 roster v1**.
+- **A4 — Floor 1 roster v1:** Goblin variant + Wolves (Ash Hound) + Troll (Highland Troll) + Rival Climber squad.
 
 ---
 

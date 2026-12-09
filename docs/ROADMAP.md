@@ -51,21 +51,18 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 Goal: Hayden plays ~10 minutes in one dungeon, first person, with a one-handed arming sword + kick + battle surge
 against varied, smart enemies that come apart when hit — and wants to play again. First real playtest: the goblin
 slice (A3.5).
-- [ ] **A0 — Sword grip & readability:** arming sword mesh (Forma-Pipe, hard surface) on `weapon_r_socket`; grip posed
+- [x] **A0 — Sword grip & readability (Hayden-approved & merged to `main` 2026-12-08):** arming sword mesh (Forma-Pipe, hard surface) on `weapon_r_socket`; grip posed
       by eye in Blender around the real sword mesh, layered onto the finger bones; socket placed by eye in the posed
       hand; `GetFingerCurlProfile` curl table deleted (plan: `docs/DECISIONS.md` "The grip fix"). Free off-hand:
-      loose fist near the chest in guard, out of frame during swings. Live PIE sign-off.
+      loose fist near the chest in guard, out of frame during swings. Live PIE sign-off completed 2026-12-08.
       Already Checked and kept: forearm twist under Mutable, `A_John_Combat_*` wiring + root-lock, grip measurement,
-      1P view layer (`FAshen1PGuardPose`; its number tuning is past the two-attempt cap, A1.5 replaces it in 1P),
-      Blender arming-sword grip/poses + look-down eye blend (`claude/scope-cut-milestone-a`, merged via `claude/remove-shield`;
-      flagged commits `5d97419` and `07c20f4` Hayden-approved 2026-12-06; live PIE sign-off batched after Battle Surge).
+      Blender arming-sword grip/poses (`5d97419`, `07c20f4`), Split-Rig `Arms1P` (`A1.5`), and 3-component Mutable
+      `"Body1P"` (`a0/mutable-body1p-lookdown`, Hayden-approved 2026-12-08 incl. `[RULE-5 REVIEW]` `fab380f`/`692e5e5`):
+      watertight `SM_ClipHull_1PUpperBodyMask` (`z_cut=138.0 cm`), owner-only `FirstPersonBodyMesh` (`LeaderPose`
+      follower of `GetMesh()`), `HideBoneByName` & `-7 cm` shift deleted (full armed world shadow restored),
+      `LookDownEyeOffsetCm=(28,0,2)` / `LookDownMinPitchDeg=-80°`, `0/0` armored & bare leaks, `442` open-edge rim verts
+      `on_screen=0` at `-60°`/`-80°`, `VisualHarness` clearance `35.7–37.9 cm` (`inside_mesh_rays=0`).
       Parked with the shield: shield grip, the shield 1 cm self-test failure (-0.8 mm baseline).
-      **Known bug (Hayden PIE 2026-12-06):** looking down with weapons drawn puts the camera inside the gambeson
-      collar/chest. Fix in the 1P view layer: camera near-clip/forward offset or local-viewer-only collar/neck
-      hiding; add a "look down 60°" shot preset + a check that the camera is outside the body (approved clearance
-      threshold: `>= 2 cm`).
-      **Known bug (Hayden PIE 2026-12-07):** looking down 60°+ leaves John's persistent full-body arms sticking
-      straight forward horizontally (needs AimOffset / camera-pitch follow later).
 - [x] **A1 — AI instrumentation + honest attack timing (pure C++, cloud lane writes / PC lane builds):** *(Hayden-approved 2026-12-06 as "a good step in the right direction… pretty good for now". Follow-up for A2: the spark/glint
       tell may be too easy once real attack anims carry the tell; revisit then. Checked on PC @ ba87501 incl. review fixes 5efb338:
       `tools/run_checks.ps1` → `[TESTS] PASS (22/22)`, per Gemini's A1 review (git history); clip-timestamp timing deferred to A2)* telemetry;
@@ -127,9 +124,8 @@ slice (A3.5).
       - [x] **Branch 1 (`a3/goblin-asset-and-anims`, Hayden-approved & merged to `main` 2026-12-08):** Meshy 7.1 Cycles-baked 22k/2K PBR Goblin (`0.00%` miss, LookDev Studio Gate 2 pass), 54-bone UE5 rig with closed-scowl rest reshape & animated `jaw` bone, 13/13 gore-bone `PhysicsAsset`, forged Cleaver & Shiv, UE5-verified `weapon_r_socket` (`dot_Z=1.000`, `idx=4.66/mid=3.72 cm` wrap), 32 retargeted clips (Attempt #2: shieldless 1H idle/loco, 1H slashes, forward `+Roll` hunch, animated jaw, clenched fist), `ABP_Ashen_Goblin`, `UAshenEnemyVisualProfile` (`VP_Ashen_Goblin_Floor1`), `DA_Archetype_GoblinSwarmer`, Mutable teardown on non-humanoids + deferred TestRoom spawn, and `L_CombatTestRoom` `[B]` 1v1/1v3 preview.
       - [x] **Branch 2 (`a3/live-dismemberment-and-drops`, Hayden-approved & merged via Branch 3 2026-12-08):** `Config/Gore/Goblin.json` 9-zone plane-cut stumps & limb-only PhysicsAsset gibs (`DA_Gore_Goblin_Floor1`), survivable limb loss (right arm drops cleaver & disarms + bleed, leg = downed bleed-out, head = instant kill), physical in-hand weapon drops (`AAshenDroppedWeaponPickup`), Skyrim-style `[X]` Slate corpse loot menu (click/`[R]` Take All/`[Z]` quick-loot currencies, atomic `EntryId` co-op), plus Rule-5 commits `5729598`, `cca1b8d`.
       - [x] **Branch 3 (`a3/goblin-pack-ai-and-slice`, Hayden-approved & merged to `main` 2026-12-08):** nocturnal Goblin horde AI (4 mid-fight stall causes fixed, laser-locked chase gaze via `clavicle_r`/`clavicle_l` arm-only blend + stabilized `A_Goblin_Idle`, smooth `WalkSpeed` continuous prowling + mid-brawl wait-ring feral taunts, species-gated no human comms, bounded `0.80 s` feral roar, `455/690 cm/s`, `Aggression=0.92`, `0` block, 7 combat/loco + 8 grounded ambient owned-vault clips at `$0` spend, Cleaver/Shiv mix), sole-source `UAshenLootTableDataAsset`s with auto-collected Monster Cores on kill, partial Goblin physical loot (~55% lootable / ~45% empty) & replicated corpse ash-dissolve (empty corpses dissolve after `1.5 s` settle; lootable corpses sleep at `2.6 s` and dissolve after `[X]` open+close or `[Z]` empty), Director co-op shared cap (`2` solo / `3` duo per squad), zero dungeon pop-in spawns (fleeing survivors sprint at `610 cm/s` to the next uncleared room's real `FAshenDoorSocketDef` doorway to alert & tuck behind NavMesh-validated doorway cheeks), HUD world-geometry LOS occlusion, organic 2–3 huddle room spawns + 9-way coprime-dealt ambient & role-split ambush poses (zero on-all-fours groggy idle/ambush), full-room world-geometry LOS alerts (`1800 cm` cap), real radial Block-Push shove (`940 cm/s` + `175` lift + `MaxCleave=8`), `[Z]` quick-loot currencies (pure `[C]` Quick-Push), Test Room HUD fix + gib/drop sweep, wired in `L_CombatTestRoom` (`[B]` 1v1/1v3/1v8/1v12), `L_DungeonGym` (`[B]` 10 on-demand), and pure Floor 1 Goblin `L_MiniDungeon` (`3/5/4/6/7/8/12/12`; legacy Ash Hound/Troll/Guardian held for A4).
-- [ ] **A3.5 — First real playtest (goblin slice) (ACTIVE):** Hayden plays ~10 min in `L_MiniDungeon` / `L_DungeonGym` with a short "judge only /
-      known broken" card → fun yes/no + notes.
-- [ ] **A4 — Floor 1 roster v1:** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
+- [x] **A3.5 — First real playtest (goblin slice) (Hayden-approved 2026-12-08):** Hayden played the goblin slice in PIE — combat feel is solid ("definitely doesn't feel bad at all... would be a blast" with a progression/roguelike loop; looting value waits for Milestone B; SFX/VFX polish parked for later). Sword grip approved; look-down rebuilt & closed under **A0**.
+- [ ] **A4 — Floor 1 roster v1 (ACTIVE):** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
       Hound), troll (early elite, reuse Highland Troll), one Rival Climber squad (`SquadBudget` sequencing tuned in PIE,
       Hayden 2026-12-07). Each gets distinct behaviour, not a reskin.
 - [ ] **A5 — Pacing:** encounter mixing/director so 10 minutes has rhythm (research phase 5).
