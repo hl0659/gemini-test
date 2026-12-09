@@ -343,8 +343,8 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPreview(bool bPackOfThree)
 	if (bPackOfThree)
 	{
 		AAshenEnemyCharacter* G1 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(740.f, -180.f, 75.f), FaceWest, SquadId, SquadCfg, Player, 0, 1337);
-		AAshenEnemyCharacter* G2 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(780.f,    0.f, 75.f), FaceWest, SquadId, SquadCfg, Player, 1, 1354);
-		AAshenEnemyCharacter* G3 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(740.f,  180.f, 75.f), FaceWest, SquadId, SquadCfg, Player, 0, 1371);
+		AAshenEnemyCharacter* G2 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(740.f,  180.f, 75.f), FaceWest, SquadId, SquadCfg, Player, 1, 1354);
+		AAshenEnemyCharacter* G3 = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinShamanPath,  FVector(960.f,    0.f, 75.f), FaceWest, SquadId, SquadCfg, Player, 0, 1371);
 		if (!G1 || !G2 || !G3)
 		{
 			ClearLiveArenaEnemies();
@@ -383,16 +383,19 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 	ActiveArenaSquadId = SquadId;
 	const FRotator FaceWest(0.f, 180.f, 0.f);
 
-	// Staggered crescent ranks (4 per rank) on the north arena ring (well inside the 24m x 24m NavMesh)
+	// Staggered crescent ranks (4 per rank) on the north arena ring; back-rank Shaman(s) rally & lob reckless cinderballs!
+	const int32 ShamanCount = (ClampedSize >= 12) ? 2 : 1;
 	for (int32 i = 0; i < ClampedSize; ++i)
 	{
 		const int32 Row = i / 4;
 		const int32 Col = i % 4;
 		const float PosX = 620.f + Row * 165.f + ((Col == 0 || Col == 3) ? -55.f : 20.f);
 		const float PosY = -360.f + Col * 240.f + ((Row % 2 == 0) ? -25.f : 25.f);
+		const bool bIsShamanSlot = (i >= ClampedSize - ShamanCount);
+		const TCHAR* ArchPath = bIsShamanSlot ? UAshenEnemyArchetype::GoblinShamanPath : UAshenEnemyArchetype::GoblinSwarmerPath;
 		AAshenEnemyCharacter* G = SpawnArenaEnemy(
-			UAshenEnemyArchetype::GoblinSwarmerPath,
-			FVector(PosX, PosY, 75.f),
+			ArchPath,
+			FVector(bIsShamanSlot ? (PosX + 90.f) : PosX, PosY, 75.f),
 			FaceWest,
 			SquadId,
 			SquadCfg,
@@ -457,10 +460,10 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 		|| ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack12) && Total > 0)
 	{
 		const TCHAR* ModeLabel = (ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack12)
-			? TEXT("1v12 NOCTURNAL GOBLIN HORDE")
+			? TEXT("1v12 GOBLIN HORDE (10 SWARMERS + 2 SHAMANS)")
 			: ((ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
-				? TEXT("1v8 NOCTURNAL GOBLIN PACK")
-				: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK") : TEXT("1v1 GOBLIN")));
+				? TEXT("1v8 GOBLIN PACK (7 SWARMERS + 1 SHAMAN)")
+				: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK (2 SWARMERS + 1 SHAMAN)") : TEXT("1v1 GOBLIN")));
 		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8/1v12  [V] Knight  [N] Party  [G] Reset"),
 			ModeLabel, Alive, Total);
 	}

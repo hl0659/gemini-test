@@ -284,7 +284,22 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 				{
 					Enemy->SetAssignedRoomIndex(Node.RoomIndex);
 					Enemy->SetWeaponVariantIndex(SpawnIdx);
-					Enemy->ApplyEnemyRole(EnemySpec.Role, EnemySpec.DifficultyTier, true);
+					if (!EnemySpec.ArchetypePath.IsEmpty())
+					{
+						if (UAshenEnemyArchetype* OverrideArch = LoadObject<UAshenEnemyArchetype>(nullptr, *EnemySpec.ArchetypePath))
+						{
+							Enemy->ApplyArchetype(OverrideArch, EnemySpec.DifficultyTier);
+						}
+						else
+						{
+							UE_LOG(LogTemp, Error, TEXT("AshenDungeonBuilder: Missing ArchetypePath '%s' in room %d (Rule 6: no silent fallback)."),
+								*EnemySpec.ArchetypePath, Node.RoomIndex);
+						}
+					}
+					else
+					{
+						Enemy->ApplyEnemyRole(EnemySpec.Role, EnemySpec.DifficultyTier, true);
+					}
 					Enemy->FinishSpawning(SpawnTM);
 
 					if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))

@@ -500,14 +500,18 @@ bool AshenAIBrain::ShouldFleeOrRegroup(const AAshenAIController* AI)
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
 	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
-	if (!Enemy || !Combat || !Arch || Arch->bIsRangedCaster)
+	if (!Enemy || !Combat || !Arch)
 	{
 		return false;
 	}
-	// Any disarmed melee enemy retreats while bleeding out instead of stalling indefinitely in MoveToSlot (S2).
+	// Any disarmed or weapon-arm-severed enemy (melee OR staff caster like Goblin Shaman) flees instead of stalling!
 	if (Combat->IsDisarmed() || Enemy->IsWeaponArmSevered())
 	{
 		return true;
+	}
+	if (Arch->bIsRangedCaster && !Arch->bChecksPackMorale)
+	{
+		return false;
 	}
 	if (!Arch->bChecksPackMorale)
 	{
@@ -550,13 +554,15 @@ bool AshenAIBrain::ShouldGuard(const AAshenAIController* AI)
 
 bool AshenAIBrain::IsRangedCasterWithTarget(const AAshenAIController* AI)
 {
-	if (!AI || IsIncapacitated(AI))
+	if (!AI || IsIncapacitated(AI) || ShouldFleeOrRegroup(AI))
 	{
 		return false;
 	}
 	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
-	return Arch && Arch->bIsRangedCaster && Enemy && Enemy->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer
+	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	return Arch && Arch->bIsRangedCaster && Enemy && Combat
+		&& !Combat->IsDisarmed() && !Enemy->IsWeaponArmSevered()
 		&& !AI->GetCombatContext().bInChokeAmbush && AI->GetCombatContext().Target.IsValid();
 }
 
@@ -639,6 +645,7 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	// Timers
 	Ctx.AttackCooldownRemaining = FMath::Max(0.f, Ctx.AttackCooldownRemaining - DeltaTime);
 	Ctx.RangedCastCooldownRemaining = FMath::Max(0.f, Ctx.RangedCastCooldownRemaining - DeltaTime);
+	Ctx.RallyCooldownRemaining = FMath::Max(0.f, Ctx.RallyCooldownRemaining - DeltaTime);
 	Ctx.RushEventCooldownRemaining = FMath::Max(0.f, Ctx.RushEventCooldownRemaining - DeltaTime);
 	Ctx.GapCloserCooldownRemaining = FMath::Max(0.f, Ctx.GapCloserCooldownRemaining - DeltaTime);
 	Ctx.StrafeFlipTimer -= DeltaTime;
@@ -780,6 +787,7 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	// <= 55% HP enrage; world stats / skill loadouts plug into the same FAshenArchetypeStatContext later.
 	FAshenArchetypeStatContext StatCtx;
 	StatCtx.RecentFlinches = Combat->GetRecentFlinchCount();
+	StatCtx.AttackCadenceMultiplier *= Enemy->GetFrenzyAttackSpeedMultiplier();
 	if (Enemy->GetEnemyRole() == EAshenEnemyRole::DungeonMiniBoss)
 	{
 		if (const UAshenAttributeSet* Attrs = Enemy->GetAttributeSet())
@@ -1857,7 +1865,7 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		}
 		AI->FaceActorSmoothly(Target, DeltaTime, 10.f);
 		Inst.CastElapsed += DeltaTime;
-		if (!Enemy->IsCastingEmber() || Inst.CastElapsed > 2.5f)
+		if (!Enemy->IsCastingEmber() || Inst.CastElapsed > 3.2f)
 		{
 			AI->ReleaseHeldToken(false);
 			Inst.bCasting = false;
@@ -1867,7 +1875,7 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		return EStateTreeRunStatus::Running;
 	}
 
-	if (AshenAIBrain::ShouldGuard(AI))
+	if (AshenAIBrain::ShouldFleeOrRegroup(AI) || AshenAIBrain::ShouldGuard(AI))
 	{
 		return EStateTreeRunStatus::Succeeded;
 	}
@@ -1890,6 +1898,51 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		}
 		AI->MoveTowardLocation(MyLoc + RetreatDir * 300.f, 20.f, Arch->ChaseSpeed);
 		return YieldStatus;
+	}
+
+	// Periodic Pack Frenzy Rally (Goblin Shaman): buff >=2 nearby non-frenzied allies before lobbing cinderballs.
+	if (Arch->bHasPackRallyBuff && Ctx.RallyCooldownRemaining <= 0.f && Ctx.RangedCastCooldownRemaining <= 0.f
+		&& Combat->GetPhase() == EAshenCombatPhase::Idle && !bIsRushed)
+	{
+		int32 UnbuffedNearbyAllies = 0;
+		const float RallyRadSq = FMath::Square(Arch->RallyRadiusCm);
+		if (UWorld* World = Enemy->GetWorld())
+		{
+			for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+			{
+				const AAshenEnemyCharacter* Ally = *It;
+				if (!Ally || Ally == Enemy || Ally->IsDefeated() || Ally->IsTrainingDummy() || Ally->IsFrenzied())
+				{
+					continue;
+				}
+				if (Ally->GetEnemyRole() == Enemy->GetEnemyRole() && FVector::DistSquared(MyLoc, Ally->GetActorLocation()) <= RallyRadSq)
+				{
+					UnbuffedNearbyAllies++;
+				}
+			}
+		}
+		if (UnbuffedNearbyAllies >= 2)
+		{
+			EAshenTokenDenial Denial = EAshenTokenDenial::None;
+			if (AI->RequestAttackToken(EAshenTokenKind::Special, Denial))
+			{
+				AI->HaltMovement();
+				if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
+				{
+					Move->StopMovementImmediately();
+				}
+				if (Enemy->TriggerRivalEmberCast(Target, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally))
+				{
+					Inst.bCasting = true;
+					Inst.bHasVantageGoal = false;
+					Inst.CastElapsed = 0.f;
+					Ctx.RallyCooldownRemaining = Arch->RallyCooldownSec;
+					Telemetry.PackRalliesCast++;
+					return EStateTreeRunStatus::Running;
+				}
+				AI->ReleaseHeldToken(true);
+			}
+		}
 	}
 
 	// Evaluate spell kit clearance against living allies (systemic friendly-fire discipline + future multi-spell selection).

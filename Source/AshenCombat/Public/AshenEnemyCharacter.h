@@ -149,6 +149,13 @@ public:
 	UStaticMeshComponent* GetHeadAccessoryMeshComp() const { return HeadAccessoryMeshComp; }
 	UStaticMeshComponent* GetWeaponMeshComp() const { return WeaponMeshComp; }
 
+	/** A4 Goblin Shaman Pack Frenzy buff state & server entry points (replicated to co-op clients). */
+	bool IsFrenzied() const { return bIsFrenzied; }
+	float GetFrenzyMoveSpeedMultiplier() const { return bIsFrenzied ? FrenzyMoveSpeedMult : 1.f; }
+	float GetFrenzyAttackSpeedMultiplier() const { return bIsFrenzied ? FrenzyAttackSpeedMult : 1.f; }
+	void ApplyPackFrenzyBuff(float DurationSec, float MoveSpeedMult, float AttackSpeedMult);
+	int32 TriggerPackRallyBuff(float RadiusCm, float DurationSec, float MoveSpeedMult, float AttackSpeedMult);
+
 	/** A2 Enemy 3P AnimBP + Montage + MotionWarping queries. */
 	bool IsUsingEnemyAnimBP() const { return bUseEnemyAnimBP; }
 	UAshenEnemyAnimInstance* GetEnemy3PAnimInstance() const;
@@ -220,6 +227,9 @@ protected:
 	void TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo);
 	UFUNCTION()
 	void OnRep_AshDissolveStarted();
+	UFUNCTION()
+	void OnRep_IsFrenzied();
+	void RefreshStaffEmberLight();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -270,6 +280,7 @@ protected:
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageGroggyStart;
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageShout;
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageCastEmber;
+	UPROPERTY() TObjectPtr<UAnimMontage> MontageRally;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAshenEnemyVisualProfile> ActiveVisualProfile;
@@ -393,9 +404,18 @@ protected:
 	float RoleMeshBaseYaw = -90.f;
 
 	float EmberCastRemaining = 0.f;
+	float ActiveCastDurationSec = 1.18f;
+	float ActiveCastReleaseRemainingSec = 0.56f;
 	bool bEmberProjectileLaunched = false;
 	FGameplayTag ActiveEmberSpellTag;
 	TWeakObjectPtr<AActor> EmberCastTarget;
+	TWeakObjectPtr<UAnimMontage> ActiveCastMontage;
+
+	UPROPERTY(ReplicatedUsing = OnRep_IsFrenzied)
+	bool bIsFrenzied = false;
+	float FrenzyRemainingSec = 0.f;
+	float FrenzyMoveSpeedMult = 1.f;
+	float FrenzyAttackSpeedMult = 1.f;
 
 	EAshenKnockdownState KnockdownState = EAshenKnockdownState::Standing;
 	float KnockdownElapsed = 0.f;

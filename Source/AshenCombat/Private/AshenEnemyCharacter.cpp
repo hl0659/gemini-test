@@ -118,6 +118,7 @@ void AAshenEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(AAshenEnemyCharacter, bWeaponDropped);
 	DOREPLIFETIME(AAshenEnemyCharacter, LastSeverEvent);
 	DOREPLIFETIME(AAshenEnemyCharacter, WeaponVariantIndex);
+	DOREPLIFETIME(AAshenEnemyCharacter, bIsFrenzied);
 }
 
 void AAshenEnemyCharacter::OnConstruction(const FTransform& Transform)
@@ -637,6 +638,27 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	GetMesh()->SetRenderInMainPass(true);
 	GetMesh()->SetCastShadow(true);
 
+	// Optional VisualProfile material override (e.g. MI_Ashen_Goblin_Shaman war-paint variant — fail-closed Rule 6)
+	if (!Profile->MaterialOverride.IsNull())
+	{
+		UMaterialInterface* OverrideMat = Profile->MaterialOverride.LoadSynchronous();
+		if (!OverrideMat)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing MaterialOverride '%s' on '%s'."),
+				*Profile->MaterialOverride.ToString(), *GetNameSafe(Profile));
+			return false;
+		}
+		const int32 NumMats = FMath::Max(1, GetMesh()->GetNumMaterials());
+		for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx)
+		{
+			GetMesh()->SetMaterial(MatIdx, OverrideMat);
+		}
+	}
+	else
+	{
+		GetMesh()->EmptyOverrideMaterials();
+	}
+
 	if (GetMesh()->GetAnimClass() != AnimClass)
 	{
 		GetMesh()->SetAnimInstanceClass(AnimClass);
@@ -753,7 +775,8 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	MontageParry       = LoadOptionalReact(Profile->MontageParry,       TEXT("Parry"));
 	MontageGroggyStart = LoadOptionalReact(Profile->MontageGroggyStart, TEXT("GroggyStart"));
 	MontageShout       = LoadOptionalReact(Profile->MontageShout,       TEXT("Shout"));
-	MontageCastEmber   = nullptr;
+	MontageCastEmber   = LoadOptionalReact(Profile->MontageCastSpell,   TEXT("CastSpell"));
+	MontageRally       = LoadOptionalReact(Profile->MontageRally,       TEXT("Rally"));
 	CachedFeralRoarSFX = !Profile->FeralRoarSFX.IsNull() ? Profile->FeralRoarSFX.LoadSynchronous() : nullptr;
 
 	if (CombatComponent)
@@ -765,6 +788,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 
 	ActiveVisualProfile = const_cast<UAshenEnemyVisualProfile*>(Profile);
 	ApplyVisualProfileWeaponMesh();
+	RefreshStaffEmberLight();
 	if (!Profile->GoreProfile.IsNull())
 	{
 		UAshenGoreProfile* Gore = Profile->GoreProfile.LoadSynchronous();
@@ -1753,6 +1777,18 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		TickEmberCast(DeltaTime);
 	}
 
+	if (HasAuthority() && bIsFrenzied)
+	{
+		FrenzyRemainingSec = FMath::Max(0.f, FrenzyRemainingSec - DeltaTime);
+		if (FrenzyRemainingSec <= 0.f)
+		{
+			bIsFrenzied = false;
+			FrenzyMoveSpeedMult = 1.f;
+			FrenzyAttackSpeedMult = 1.f;
+			OnRep_IsFrenzied();
+		}
+	}
+
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		if (EmberCastRemaining > 0.f)
@@ -1767,7 +1803,8 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 		}
 		else
 		{
-			const float TargetSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
+			const float BaseSpeed = CombatComponent->IsChilled() ? (DesiredMoveSpeed * 0.60f) : DesiredMoveSpeed;
+			const float TargetSpeed = BaseSpeed * GetFrenzyMoveSpeedMultiplier();
 			Move->MaxWalkSpeed = FMath::FInterpTo(Move->MaxWalkSpeed, TargetSpeed, DeltaTime, 10.f);
 		}
 	}
@@ -1797,21 +1834,132 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
+void AAshenEnemyCharacter::RefreshStaffEmberLight()
+{
+	if (!PyroCastLight)
+	{
+		return;
+	}
+	if (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight && WeaponMeshComp)
+	{
+		PyroCastLight->AttachToComponent(WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, ActiveVisualProfile->StaffTipOffsetCm));
+		PyroCastLight->SetLightColor(FLinearColor(1.0f, 0.36f, 0.08f));
+		PyroCastLight->SetAttenuationRadius(360.f);
+		const bool bStaffLit = !bIsDefeated && !bWeaponDropped && !bWeaponArmSevered && WeaponMeshComp->IsVisible();
+		PyroCastLight->SetVisibility(bStaffLit);
+		PyroCastLight->SetIntensity(bStaffLit ? 28.f : 0.f);
+	}
+	else if (GetMesh())
+	{
+		const FName AttachSock = GetMesh()->DoesSocketExist(TEXT("hand_l")) ? FName(TEXT("hand_l")) : NAME_None;
+		PyroCastLight->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, AttachSock);
+		PyroCastLight->SetRelativeLocation(FVector::ZeroVector);
+		PyroCastLight->SetVisibility(false);
+		PyroCastLight->SetIntensity(0.f);
+	}
+}
+
+void AAshenEnemyCharacter::OnRep_IsFrenzied()
+{
+	// Subtle warm ember sheen pulse on frenzied Goblin allies (does not overwrite MaterialOverride).
+	if (GetMesh() && EnemyRole == EAshenEnemyRole::Goblin && !bIsDefeated)
+	{
+		if (bIsFrenzied)
+		{
+			ApplyMaterialTintToMesh(GetMesh(), FLinearColor(1.18f, 0.72f, 0.56f, 1.f), FLinearColor(1.15f, 0.65f, 0.45f, 1.f), true);
+		}
+		else
+		{
+			ApplyMaterialTintToMesh(GetMesh(), FLinearColor::White, FLinearColor::White, false);
+		}
+	}
+}
+
+void AAshenEnemyCharacter::ApplyPackFrenzyBuff(float DurationSec, float MoveSpeedMult, float AttackSpeedMult)
+{
+	if (!HasAuthority() || bIsDefeated || DurationSec <= 0.f)
+	{
+		return;
+	}
+	bIsFrenzied = true;
+	FrenzyRemainingSec = FMath::Max(FrenzyRemainingSec, DurationSec);
+	FrenzyMoveSpeedMult = FMath::Clamp(MoveSpeedMult, 1.f, 2.f);
+	FrenzyAttackSpeedMult = FMath::Clamp(AttackSpeedMult, 1.f, 2.f);
+	OnRep_IsFrenzied();
+}
+
+int32 AAshenEnemyCharacter::TriggerPackRallyBuff(float RadiusCm, float DurationSec, float MoveSpeedMult, float AttackSpeedMult)
+{
+	if (!HasAuthority() || bIsDefeated)
+	{
+		return 0;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0;
+	}
+	int32 BuffedCount = 0;
+	const float RadiusSq = FMath::Square(FMath::Max(100.f, RadiusCm));
+	const FVector MyLoc = GetActorLocation();
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		AAshenEnemyCharacter* Ally = *It;
+		if (!Ally || Ally == this || Ally->IsDefeated() || Ally->IsTrainingDummy())
+		{
+			continue;
+		}
+		if (Ally->GetEnemyRole() != EnemyRole)
+		{
+			continue;
+		}
+		if (FVector::DistSquared(MyLoc, Ally->GetActorLocation()) <= RadiusSq)
+		{
+			Ally->ApplyPackFrenzyBuff(DurationSec, MoveSpeedMult, AttackSpeedMult);
+			BuffedCount++;
+		}
+	}
+	return BuffedCount;
+}
+
 bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float ExtraWindupSec, FGameplayTag SpellTag)
 {
-	if (bIsDefeated || IsKnockedDown() || EmberCastRemaining > 0.f || !TargetActor || EnemyRole != EAshenEnemyRole::RivalPyromancer)
+	const bool bAllowedCaster = (EnemyRole == EAshenEnemyRole::RivalPyromancer)
+		|| (ActiveArchetype && ActiveArchetype->bIsRangedCaster);
+	if (bIsDefeated || IsKnockedDown() || EmberCastRemaining > 0.f || !TargetActor || !bAllowedCaster)
 	{
 		return false;
 	}
-	if (!CombatComponent || CombatComponent->GetPhase() != EAshenCombatPhase::Idle)
+	if (bWeaponArmSevered || bWeaponDropped || !CombatComponent || CombatComponent->IsDisarmed() || CombatComponent->GetPhase() != EAshenCombatPhase::Idle)
 	{
 		return false;
 	}
 
+	const FGameplayTag ResolvedSpell = SpellTag.IsValid() ? SpellTag : AshenGameplayTags::Skill_Elementalist_Fireball;
+	const bool bIsRally = (ResolvedSpell == AshenGameplayTags::Skill_Goblin_ShamanRally);
+	UAnimMontage* ChosenMontage = bIsRally ? MontageRally.Get() : MontageCastEmber.Get();
+	if (ActiveVisualProfile && !ChosenMontage)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TriggerRivalEmberCast: missing required %s montage on VisualProfile '%s' (fail-closed Rule 6)."),
+			bIsRally ? TEXT("MontageRally") : TEXT("MontageCastSpell"), *GetNameSafe(ActiveVisualProfile));
+		return false;
+	}
+
+	ClearPreAggroAmbientPose(0.12f);
 	EmberCastTarget = TargetActor;
-	EmberCastRemaining = 1.18f + FMath::Max(0.f, ExtraWindupSec);
+	const float BaseDur = bIsRally
+		? 1.35f
+		: (ActiveVisualProfile ? ActiveVisualProfile->CastDurationSec : 1.18f);
+	const float BaseRelease = bIsRally
+		? 0.58f
+		: (ActiveVisualProfile ? ActiveVisualProfile->CastReleaseTimeSec : 0.62f);
+	ActiveCastDurationSec = BaseDur + FMath::Max(0.f, ExtraWindupSec);
+	ActiveCastReleaseRemainingSec = FMath::Max(0.15f, ActiveCastDurationSec - (BaseRelease + FMath::Max(0.f, ExtraWindupSec)));
+	EmberCastRemaining = ActiveCastDurationSec;
 	bEmberProjectileLaunched = false;
-	ActiveEmberSpellTag = SpellTag.IsValid() ? SpellTag : AshenGameplayTags::Skill_Elementalist_Fireball;
+	ActiveEmberSpellTag = ResolvedSpell;
+	ActiveCastMontage = ChosenMontage;
 
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
@@ -1822,56 +1970,140 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 	if (PyroCastLight)
 	{
 		PyroCastLight->SetVisibility(true);
-		PyroCastLight->SetIntensity(140.f);
+		PyroCastLight->SetIntensity(bIsRally ? 190.f : 140.f);
 	}
 	if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
 	{
-		EnemyAnim->PlayEnemyMontage(MontageCastEmber, 1.0f, 0.f);
+		if (ChosenMontage)
+		{
+			EnemyAnim->PlayEnemyMontage(ChosenMontage, bIsRally ? 1.35f : 1.25f, 0.f);
+		}
+	}
+	if (bIsRally && HasAuthority())
+	{
+		int32 SoundSeed = 1337;
+		if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
+		{
+			SoundSeed = AI->GetAIRng().RandRange(1, 999999);
+		}
+		MulticastPlayFeralRoar(/*bPlayMontage=*/false, SoundSeed);
 	}
 	return true;
 }
 
 void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 {
+	if (bWeaponArmSevered || bWeaponDropped || (CombatComponent && CombatComponent->IsDisarmed()))
+	{
+		EmberCastRemaining = 0.f;
+		bEmberProjectileLaunched = true;
+		RefreshStaffEmberLight();
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (UAnimMontage* PlayingCast = ActiveCastMontage.Get())
+			{
+				if (EnemyAnim->Montage_IsPlaying(PlayingCast))
+				{
+					EnemyAnim->StopEnemyMontages(0.15f);
+				}
+			}
+		}
+		ActiveCastMontage.Reset();
+		return;
+	}
+
 	EmberCastRemaining = FMath::Max(0.f, EmberCastRemaining - DeltaTime);
+	const bool bIsRally = (ActiveEmberSpellTag == AshenGameplayTags::Skill_Goblin_ShamanRally);
+	const bool bStaffIdleGlow = (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight && !bWeaponDropped && !bWeaponArmSevered);
 	if (PyroCastLight)
 	{
-		const float Pulse = bEmberProjectileLaunched ? 0.f : (110.f + 50.f * FMath::Sin(EmberCastRemaining * 22.f));
+		const float PulseBase = bIsRally ? 175.f : 110.f;
+		const float Pulse = bEmberProjectileLaunched
+			? (bStaffIdleGlow ? 28.f : 0.f)
+			: (PulseBase + 55.f * FMath::Sin(EmberCastRemaining * 22.f));
 		PyroCastLight->SetIntensity(Pulse);
 	}
 
-	// Launch Ember Bolt right at frame 38 (after 0.62s unmistakable glowing gather!)
-	if (!bEmberProjectileLaunched && EmberCastRemaining <= 0.56f)
+	if (!bEmberProjectileLaunched && EmberCastRemaining <= ActiveCastReleaseRemainingSec)
 	{
 		bEmberProjectileLaunched = true;
-		if (UWorld* World = GetWorld())
+		if (bIsRally)
 		{
-			const FVector MuzzleLoc = (GetMesh() && GetMesh()->GetBoneIndex(TEXT("hand_l")) != INDEX_NONE)
-				? GetMesh()->GetBoneLocation(TEXT("hand_l")) + GetActorForwardVector() * 48.f
-				: GetActorLocation() + GetActorForwardVector() * 80.f + FVector(0.f, 0.f, 35.f);
-
-			FVector AimDir = GetActorForwardVector();
-			if (const AActor* Tgt = EmberCastTarget.Get())
+			const float Radius = ActiveArchetype ? ActiveArchetype->RallyRadiusCm : 900.f;
+			const float Dur    = ActiveArchetype ? ActiveArchetype->RallyDurationSec : 6.0f;
+			const float MoveM  = ActiveArchetype ? ActiveArchetype->RallyMoveSpeedMultiplier : 1.22f;
+			const float AtkM   = ActiveArchetype ? ActiveArchetype->RallyAttackSpeedMultiplier : 1.18f;
+			TriggerPackRallyBuff(Radius, Dur, MoveM, AtkM);
+		}
+		else if (UWorld* World = GetWorld())
+		{
+			FVector MuzzleLoc = FVector::ZeroVector;
+			bool bHaveValidMuzzle = false;
+			if (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight)
 			{
-				const FVector TargetChest = Tgt->GetActorLocation() + FVector(0.f, 0.f, 22.f);
-				AimDir = (TargetChest - MuzzleLoc).GetSafeNormal();
-			}
-
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			if (AAshenFireballProjectile* Bolt = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), MuzzleLoc, AimDir.Rotation(), Params))
-			{
-				const bool bSingleTargetBolt = (ActiveEmberSpellTag == AshenGameplayTags::Skill_Elementalist_FireBolt);
-				if (bSingleTargetBolt)
+				if (WeaponMeshComp && WeaponMeshComp->IsVisible())
 				{
-					// Precision single-target Fire Bolt: zero AoE splash so allies engaged in melee are safe (friendly fire still applies on direct hit).
-					Bolt->SetActorScale3D(FVector(0.36f));
-					Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, TSoftObjectPtr<USoundBase>());
+					MuzzleLoc = WeaponMeshComp->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, ActiveVisualProfile->StaffTipOffsetCm));
+					bHaveValidMuzzle = true;
 				}
 				else
 				{
-					Bolt->SetActorScale3D(FVector(0.68f));
-					Bolt->InitializeFireball(this, AimDir, 18.f, 20.f, 165.f, 210.f, TSoftObjectPtr<USoundBase>());
+					UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TickEmberCast: staff caster '%s' missing visible WeaponMeshComp for muzzle (Rule 6)."), *GetName());
+				}
+			}
+			else if (GetMesh() && GetMesh()->GetBoneIndex(TEXT("hand_l")) != INDEX_NONE)
+			{
+				MuzzleLoc = GetMesh()->GetBoneLocation(TEXT("hand_l")) + GetActorForwardVector() * 48.f;
+				bHaveValidMuzzle = true;
+			}
+			else
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TickEmberCast: caster '%s' missing required 'hand_l' bone for muzzle (Rule 6)."), *GetName());
+			}
+
+			if (bHaveValidMuzzle)
+			{
+				FVector AimDir = GetActorForwardVector();
+				if (const AActor* Tgt = EmberCastTarget.Get())
+				{
+					const FVector TargetChest = Tgt->GetActorLocation() + FVector(0.f, 0.f, 22.f);
+					AimDir = (TargetChest - MuzzleLoc).GetSafeNormal();
+				}
+
+				// Deterministic server-seeded reckless spread (Rule 11 — never FMath::Rand)
+				const float SpreadDeg = ActiveArchetype ? ActiveArchetype->RangedSpreadDeg : 0.f;
+				if (SpreadDeg > KINDA_SMALL_NUMBER)
+				{
+					float YawJitter = 0.f;
+					float PitchJitter = 0.f;
+					if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
+					{
+						YawJitter   = AI->GetAIRng().FRandRange(-SpreadDeg, SpreadDeg);
+						PitchJitter = AI->GetAIRng().FRandRange(-SpreadDeg * 0.45f, SpreadDeg * 0.45f);
+					}
+					AimDir = (AimDir.Rotation() + FRotator(PitchJitter, YawJitter, 0.f)).Vector().GetSafeNormal();
+				}
+
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (AAshenFireballProjectile* Bolt = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), MuzzleLoc, AimDir.Rotation(), Params))
+				{
+					const bool bSingleTargetBolt = (ActiveEmberSpellTag == AshenGameplayTags::Skill_Elementalist_FireBolt);
+					if (bSingleTargetBolt)
+					{
+						// Precision single-target Fire Bolt: zero AoE splash so allies engaged in melee are safe (friendly fire still applies on direct hit).
+						Bolt->SetActorScale3D(FVector(0.36f));
+						Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, TSoftObjectPtr<USoundBase>());
+					}
+					else
+					{
+						const float SplashDmg     = ActiveArchetype ? ActiveArchetype->RangedSplashDamage : 18.f;
+						const float SplashPosture = ActiveArchetype ? ActiveArchetype->RangedSplashPostureDamage : 20.f;
+						const float SplashRadius  = ActiveArchetype ? ActiveArchetype->RangedSplashRadiusCm : 165.f;
+						const float SplashForce   = ActiveArchetype ? ActiveArchetype->RangedSplashKnockdownForce : 210.f;
+						Bolt->SetActorScale3D(FVector(0.68f));
+						Bolt->InitializeFireball(this, AimDir, SplashDmg, SplashPosture, SplashRadius, SplashForce, TSoftObjectPtr<USoundBase>());
+					}
 				}
 			}
 		}
@@ -1879,19 +2111,18 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 
 	if (EmberCastRemaining <= 0.f)
 	{
-		if (PyroCastLight)
-		{
-			PyroCastLight->SetIntensity(0.f);
-			PyroCastLight->SetVisibility(false);
-		}
-		// Cleanly blend out the 2.97 s cast montage tail so the caster never glides while finishing hand gestures.
+		RefreshStaffEmberLight();
+		// Cleanly blend out the cast/rally montage tail so the caster never glides while finishing hand gestures.
 		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
 		{
-			if (MontageCastEmber && EnemyAnim->Montage_IsPlaying(MontageCastEmber))
+			UAnimMontage* PlayingCast = ActiveCastMontage.Get();
+			if (!PlayingCast) { PlayingCast = MontageCastEmber; }
+			if (PlayingCast && EnemyAnim->Montage_IsPlaying(PlayingCast))
 			{
 				EnemyAnim->StopEnemyMontages(0.28f);
 			}
 		}
+		ActiveCastMontage.Reset();
 	}
 }
 
@@ -2824,6 +3055,13 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	}
 
 	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
+	bIsFrenzied = false;
+	FrenzyRemainingSec = 0.f;
+	FrenzyMoveSpeedMult = 1.f;
+	FrenzyAttackSpeedMult = 1.f;
+	EmberCastRemaining = 0.f;
+	ActiveCastMontage.Reset();
+	RefreshStaffEmberLight();
 
 	ClearAttackMotionWarpTarget();
 	ActiveAttackMontage.Reset();
@@ -2985,6 +3223,7 @@ void AAshenEnemyCharacter::OnRep_WeaponDropped()
 	{
 		WeaponMeshComp->SetVisibility(!bWeaponDropped && WeaponMeshComp->GetStaticMesh() != nullptr);
 	}
+	RefreshStaffEmberLight();
 }
 
 bool AAshenEnemyCharacter::IsBoneOrAncestorSevered(FName BoneName) const
@@ -3074,9 +3313,18 @@ AAshenDroppedWeaponPickup* AAshenEnemyCharacter::DropHeldWeaponPhysically(const 
 	switch (EnemyRole)
 	{
 	case EAshenEnemyRole::Goblin:
-		WeaponId = FName(TEXT("GoblinCleaver"));
-		DisplayName = FText::FromString(TEXT("Rusty Goblin Cleaver"));
-		ValueCoin = 10;
+		if (ActiveArchetype && ActiveArchetype->bIsRangedCaster)
+		{
+			WeaponId = FName(TEXT("GoblinShamanStaff"));
+			DisplayName = FText::FromString(TEXT("Goblin Cinder Totem Staff"));
+			ValueCoin = 26;
+		}
+		else
+		{
+			WeaponId = FName(TEXT("GoblinCleaver"));
+			DisplayName = FText::FromString(TEXT("Rusty Goblin Cleaver"));
+			ValueCoin = 10;
+		}
 		break;
 	case EAshenEnemyRole::RivalSwordsman:
 		WeaponId = FName(TEXT("IronLongsword"));
@@ -3111,6 +3359,13 @@ AAshenDroppedWeaponPickup* AAshenEnemyCharacter::DropHeldWeaponPhysically(const 
 
 	bWeaponDropped = true;
 	WeaponMeshComp->SetVisibility(false);
+	if (EmberCastRemaining > 0.f)
+	{
+		EmberCastRemaining = 0.f;
+		bEmberProjectileLaunched = true;
+		ActiveCastMontage.Reset();
+	}
+	RefreshStaffEmberLight();
 
 	AAshenDroppedWeaponPickup* Pickup = AAshenDroppedWeaponPickup::SpawnDroppedWeapon(
 		GetWorld(),

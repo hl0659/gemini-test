@@ -176,6 +176,12 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 		UE_LOG(LogAshenCombat, Error, TEXT("AAshenGameMode::SpawnDungeonGymGoblinPack: missing '%s'."), UAshenEnemyArchetype::GoblinSwarmerPath);
 		return false;
 	}
+	UAshenEnemyArchetype* ShamanArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinShamanPath);
+	if (!ShamanArch)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenGameMode::SpawnDungeonGymGoblinPack: missing '%s'."), UAshenEnemyArchetype::GoblinShamanPath);
+		return false;
+	}
 
 	AAshenCharacter* TargetPlayer = nullptr;
 	for (const TWeakObjectPtr<AAshenCharacter>& P : GymBoundPlayers)
@@ -209,6 +215,7 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 		? (TargetPlayer->GetActorLocation() - Anchor).GetSafeNormal2D().Rotation()
 		: FRotator::ZeroRotator;
 
+	const int32 ShamanCount = (ClampedSize >= 10) ? 2 : ((ClampedSize >= 3) ? 1 : 0);
 	for (int32 i = 0; i < ClampedSize; ++i)
 	{
 		const int32 Row = i / 2;
@@ -225,8 +232,9 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 		{
 			continue;
 		}
+		const bool bIsShaman = (i >= ClampedSize - ShamanCount);
 		Goblin->SetWeaponVariantIndex(i);
-		Goblin->ApplyArchetype(GoblinArch, 0);
+		Goblin->ApplyArchetype(bIsShaman ? ShamanArch : GoblinArch, 0);
 		Goblin->FinishSpawning(SpawnTM);
 		if (AAshenAIController* AI = Cast<AAshenAIController>(Goblin->GetController()))
 		{

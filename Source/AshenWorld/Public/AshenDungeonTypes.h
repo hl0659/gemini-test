@@ -101,6 +101,10 @@ struct ASHENWORLD_API FAshenEncounterSpawnSpec
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 DifficultyTier = 0;
+
+	/** Optional explicit UAshenEnemyArchetype object path override (empty = default archetype for Role). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString ArchetypePath;
 };
 
 USTRUCT(BlueprintType)

@@ -33,6 +33,7 @@ namespace AshenGameplayTags
 	ASHENCOMBAT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_Elementalist_Fireball);
 	ASHENCOMBAT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_Elementalist_FireBolt);
 	ASHENCOMBAT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_Combo_FrostAura);
+	ASHENCOMBAT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Skill_Goblin_ShamanRally);
 
 	// GAS Skill Cooldown Tags (per-slot & extensible)
 	ASHENCOMBAT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown_Skill_Main1);

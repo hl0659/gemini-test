@@ -16,6 +16,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/Polys.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "Model.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -416,6 +417,127 @@ namespace AshenEnemyAIBuilderInternal
 		return true;
 	}
 
+	bool BuildGoblinShamanVisualProfile()
+	{
+		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_Goblin_Shaman"));
+		if (!VP)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_Goblin_Shaman"));
+			return false;
+		}
+		VP->Modify();
+		VP->SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1.SKM_Monster_Goblin_Floor1")));
+		VP->AnimBlueprintClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/ABP_Ashen_Goblin.ABP_Ashen_Goblin_C")));
+		VP->MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman.MI_Ashen_Goblin_Shaman")));
+		VP->CapsuleRadiusCm = 32.f;
+		VP->CapsuleHalfHeightCm = 72.f;
+		VP->MeshZOffsetCm = -72.f;
+		VP->MeshYawDeg = -90.f;
+		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01.SM_Weapon_GoblinShamanStaff_01")));
+		VP->AlternateWeaponMeshes.Reset();
+		VP->WeaponSocketName = TEXT("weapon_r_socket");
+		VP->WeaponBladeLengthCm = 92.f;
+		VP->WeaponReachCm = 155.f;
+		VP->WeaponSweepRadiusCm = 24.f;
+		VP->BaseLightDamage = 12.f;
+		VP->BaseHeavyDamage = 20.f;
+		VP->BasePostureDamage = 15.f;
+		VP->MinReadableWindupSec = 0.44f;
+		VP->bUsesRootMotionMontages = true;
+		VP->bHasMetalArmor = false;
+		VP->bHasMetalHelm = false;
+		VP->bHasStaffTipEmberLight = true;
+		VP->StaffTipOffsetCm = 86.5f;
+		VP->CastDurationSec = 1.32f;
+		VP->CastReleaseTimeSec = 0.72f;
+
+		VP->AttackMontages.Reset();
+		VP->AttackMontages.Add(EAshenAttackVector::SlashRight, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight.AM_Goblin_SlashRight"))));
+		VP->AttackMontages.Add(EAshenAttackVector::SlashLeft,  TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft.AM_Goblin_SlashLeft"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Overhead,   TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead.AM_Goblin_Overhead"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"))));
+		VP->AdditionalAttackMontages.Reset();
+
+		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
+		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
+		VP->MontageHitLeft     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Left.AM_Goblin_Hit_Left")));
+		VP->MontageHitRight    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Right.AM_Goblin_Hit_Right")));
+		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
+		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
+		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
+		VP->MontageCastSpell   = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_CastFireball.AM_Goblin_CastFireball")));
+		VP->MontageRally       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShamanRally.AM_Goblin_ShamanRally")));
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl")));
+		VP->FeralRoarPitchMin  = 1.48f;
+		VP->FeralRoarPitchMax  = 1.72f;
+		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
+
+		FString Err;
+		if (!VP->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_Goblin_Shaman: %s"), *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(VP))
+		{
+			return false;
+		}
+		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_VISUAL_PROFILE_OK VP_Ashen_Goblin_Shaman attacks=%d"), VP->AttackMontages.Num());
+		return true;
+	}
+
+	void ConfigureGoblinShaman(UAshenEnemyArchetype* A)
+	{
+		using namespace AshenGameplayTags;
+		A->DisplayName = TEXT("GOBLIN SHAMAN");
+		A->EnemyRole = EAshenEnemyRole::Goblin;
+		A->RoleTag = AI_Role_Ranged;
+		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::GoblinShamanPath));
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::GoblinFloor1Path));
+		A->PreferredSlot = EAshenSlotKind::Ranged;
+		A->PreferredSpacingMinCm = 520.f;
+		A->PreferredSpacingMaxCm = 980.f;
+		SetTemperament(A, 0.72f, 0.0f, 0.f, 1, 0.f, 0.f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.22f;
+		A->ReactionDelayMaxSec = 0.36f;
+		A->Courage = 0.40f;
+		A->bUsesHumanSquadBarks = false;
+		A->bUseWideFlankOrbit = false;
+		A->bCanUseFrontSlotsAsFallback = false;
+		A->bUsesFeralPackRoar = true;
+		A->bChecksPackMorale = true;
+		A->TellLeadSec = 0.42f;
+		SetPoise(A, true, 2, 2.0f, 0.9f);
+		SetVitals(A, 54.f, 40.f, 7.f, 100.f, 7.f, 14.f, 410.f, 610.f, 1.05f, 0.90f, 0.85f, 2.0f);
+		// Reckless caster (Hayden 2026-12-09): bRespectsFriendlyFire=false -> lobs sloppy AoE cinderballs even scorching Swarmers!
+		A->bIsRangedCaster = true;
+		A->RangedCastMinCm = 340.f;
+		A->RangedCastMaxCm = 1150.f;
+		A->RushDistanceCm = 360.f;
+		A->RangedCastCooldownMinSec = 2.6f;
+		A->RangedCastCooldownMaxSec = 3.8f;
+		A->bRespectsFriendlyFire = false;
+		A->RangedSpreadDeg = 3.8f;
+		A->RangedSplashDamage = 14.f;
+		A->RangedSplashPostureDamage = 16.f;
+		A->RangedSplashRadiusCm = 185.f;
+		A->RangedSplashKnockdownForce = 145.f;
+		// Periodic Pack Frenzy Rally buff for nearby Goblin Swarmers
+		A->bHasPackRallyBuff = true;
+		A->RallyCooldownSec = 9.0f;
+		A->RallyRadiusCm = 900.f;
+		A->RallyDurationSec = 6.0f;
+		A->RallyMoveSpeedMultiplier = 1.22f;
+		A->RallyAttackSpeedMultiplier = 1.18f;
+		A->MeshScale = 1.04f; // slightly taller hunched silhouette + 139 cm Totem Staff
+		A->bShowHelm = false;
+		A->bUseArmorTint = false;
+		A->Attacks = {
+			// Sloppy AoE Cinderball (bRespectsFriendlyFire=false ignores ally splash/corridor; still needs sightline)
+			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 340.f, 1150.f, 1.0f, false, false, 35.f, 2.6f, 220.f, 90.f, true)
+		};
+	}
+
 	void ConfigureGoblinSwarmer(UAshenEnemyArchetype* A)
 	{
 		using namespace AshenGameplayTags;
@@ -559,7 +681,7 @@ bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 	{
 		return false;
 	}
-	if (!BuildGoblinVisualProfile())
+	if (!BuildGoblinVisualProfile() || !BuildGoblinShamanVisualProfile())
 	{
 		return false;
 	}
@@ -571,7 +693,8 @@ bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 		{ TEXT("DA_Archetype_PackSwarmer"),     &ConfigurePackSwarmer },
 		{ TEXT("DA_Archetype_HeavyBrute"),      &ConfigureHeavyBrute },
 		{ TEXT("DA_Archetype_DungeonMiniBoss"), &ConfigureDungeonMiniBoss },
-		{ TEXT("DA_Archetype_GoblinSwarmer"),   &ConfigureGoblinSwarmer }
+		{ TEXT("DA_Archetype_GoblinSwarmer"),   &ConfigureGoblinSwarmer },
+		{ TEXT("DA_Archetype_GoblinShaman"),    &ConfigureGoblinShaman }
 	};
 	int32 NumOk = 0;
 	for (const FEntry& E : Entries)

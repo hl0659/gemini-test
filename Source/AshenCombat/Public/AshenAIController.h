@@ -96,6 +96,7 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	// Timers & pending decisions
 	float AttackCooldownRemaining = 0.5f;
 	float RangedCastCooldownRemaining = 1.0f;
+	float RallyCooldownRemaining = 0.f;
 	float RushEventCooldownRemaining = 0.f;
 	bool bWantsGapCloser = false;
 	float GapCloserRerollTimer = 1.5f;
@@ -131,6 +132,7 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 RangedCastsStarted = 0;
 	int32 RangedCastsHeldForFriendlyFire = 0;
 	int32 RangedSightlineRepositions = 0;
+	int32 PackRalliesCast = 0;
 	int32 RushedBacklinerEventsPublished = 0;
 	int32 TargetOpenedEventsPublished = 0;
 	int32 PeelResponses = 0;
