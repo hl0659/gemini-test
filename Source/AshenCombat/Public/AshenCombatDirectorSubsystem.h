@@ -234,8 +234,9 @@ public:
 
 	/** Registers or updates a squad policy (Goblin Pack vs Rival Squad). */
 	bool RegisterSquad(FName SquadId, const FAshenSquadConfig& Config);
-	/** Clears transient morale, roar, bark, and peak counters when an arena/room squad is respawned. */
+	/** Clears transient morale, roar, bark, active leases/slots, and peak counters when an arena/room squad is respawned. */
 	void ResetSquad(FName SquadId);
+	bool GetSquadConfig(FName SquadId, FAshenSquadConfig& OutConfig) const;
 	bool IsSquadRegistered(FName SquadId) const { return Squads.Contains(SquadId); }
 	bool IsAgentRegistered(const AActor* Agent) const;
 
@@ -346,6 +347,7 @@ private:
 
 	struct FSquadState
 	{
+		FName SquadId = NAME_None;
 		FAshenSquadConfig Config;
 		int32 InUse[3] = { 0, 0, 0 };
 		TArray<FSquadEvent> Events;

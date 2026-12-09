@@ -45,5 +45,6 @@ protected:
 	TArray<TWeakObjectPtr<AAshenEnemyCharacter>> GymGoblinPack;
 
 	FDelegateHandle GymReinforceHandle;
+	FVector LastGymPackAnchor = FVector(-360.f, 2605.f, 75.f);
 	static const FName GymGoblinSquadId;
 };

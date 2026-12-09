@@ -1524,6 +1524,10 @@ void UAshenCombatComponent::PublishReplicatedAttackState()
 	ReplicatedAttackState.PhaseDuration = PhaseDuration;
 	ReplicatedAttackState.bPostureBroken = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsPostureBrokenStagger;
 	ReplicatedAttackState.bParriedStagger = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsParriedStagger;
+	if (CurrentPhase == EAshenCombatPhase::Windup)
+	{
+		ReplicatedAttackState.AttackSwingIndex = static_cast<uint8>((ReplicatedAttackState.AttackSwingIndex + 1u) & 0xFFu);
+	}
 	ReplicatedAttackState.SequenceId = static_cast<uint8>((ReplicatedAttackState.SequenceId % 255u) + 1u);
 }
 

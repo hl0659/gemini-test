@@ -337,12 +337,6 @@ void AAshenDungeonBuilder::HandleSquadReinforcementsRequested(FName SquadId, con
 	const FVector RoomExtent = Node.WorldBounds.GetExtent();
 	const float HomeRadius = FMath::Max(220.f, FMath::Min(RoomExtent.X, RoomExtent.Y) - 95.f);
 
-	FAshenSquadConfig RoomSquadCfg;
-	RoomSquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
-	RoomSquadCfg.SharedEncounterCapSolo = 2;
-	RoomSquadCfg.SharedEncounterCapCoop = 3;
-	RoomSquadCfg.EncounterSeed = EncounterSeed;
-
 	const float FloorZ = Node.WorldTransform.GetLocation().Z + 75.f;
 	for (int32 i = 0; i < RequestedCount; ++i)
 	{
@@ -374,7 +368,8 @@ void AAshenDungeonBuilder::HandleSquadReinforcementsRequested(FName SquadId, con
 			EnemyAI->SetAISeed(EncounterSeed + i * 37);
 			EnemyAI->SetRequireLineOfSightToAggro(false);
 			EnemyAI->SetHomeArea(RoomCenter, HomeRadius);
-			EnemyAI->SetSquad(SquadId, RoomSquadCfg);
+			// Join existing room squad without overwriting its original FAshenSquadConfig (S5).
+			EnemyAI->JoinExistingSquad(SquadId);
 			EnemyAI->AlertAggro(false, nullptr);
 		}
 		Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);

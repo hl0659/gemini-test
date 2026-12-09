@@ -115,6 +115,7 @@ void AAshenEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(AAshenEnemyCharacter, SeveredZoneMask);
 	DOREPLIFETIME(AAshenEnemyCharacter, bWeaponDropped);
 	DOREPLIFETIME(AAshenEnemyCharacter, LastSeverEvent);
+	DOREPLIFETIME(AAshenEnemyCharacter, WeaponVariantIndex);
 }
 
 void AAshenEnemyCharacter::OnConstruction(const FTransform& Transform)
@@ -497,6 +498,73 @@ void AAshenEnemyCharacter::LoadEnemyAssets()
 	}
 }
 
+void AAshenEnemyCharacter::SetWeaponVariantIndex(int32 InVariantIndex)
+{
+	WeaponVariantIndex = FMath::Max(0, InVariantIndex);
+	if (ActiveVisualProfile)
+	{
+		ApplyVisualProfileWeaponMesh();
+	}
+}
+
+void AAshenEnemyCharacter::OnRep_WeaponVariantIndex()
+{
+	if (ActiveVisualProfile && !bWeaponDropped)
+	{
+		ApplyVisualProfileWeaponMesh();
+	}
+}
+
+void AAshenEnemyCharacter::ApplyVisualProfileWeaponMesh()
+{
+	if (!WeaponMeshComp || !ActiveVisualProfile || !GetMesh())
+	{
+		return;
+	}
+	TSoftObjectPtr<UStaticMesh> ChosenWeaponPtr = ActiveVisualProfile->PrimaryWeaponMesh;
+	if (WeaponVariantIndex > 0 && ActiveVisualProfile->AlternateWeaponMeshes.Num() > 0)
+	{
+		const int32 TotalSlots = 1 + ActiveVisualProfile->AlternateWeaponMeshes.Num();
+		const int32 ModIdx = WeaponVariantIndex % TotalSlots;
+		if (ModIdx > 0 && !ActiveVisualProfile->AlternateWeaponMeshes[ModIdx - 1].IsNull())
+		{
+			ChosenWeaponPtr = ActiveVisualProfile->AlternateWeaponMeshes[ModIdx - 1];
+		}
+	}
+	if (!ChosenWeaponPtr.IsNull())
+	{
+		UStaticMesh* WMesh = ChosenWeaponPtr.LoadSynchronous();
+		if (!WMesh)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyVisualProfileWeaponMesh: missing weapon mesh '%s' on '%s'."),
+				*ChosenWeaponPtr.ToString(), *GetNameSafe(ActiveVisualProfile));
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+		else if (!GetMesh()->DoesSocketExist(ActiveVisualProfile->WeaponSocketName))
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyVisualProfileWeaponMesh: missing required socket '%s' on '%s'."),
+				*ActiveVisualProfile->WeaponSocketName.ToString(), *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()));
+			WeaponMeshComp->SetStaticMesh(nullptr);
+			WeaponMeshComp->SetVisibility(false);
+		}
+		else
+		{
+			WeaponMeshComp->SetStaticMesh(WMesh);
+			WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, ActiveVisualProfile->WeaponSocketName);
+			WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
+			WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
+			WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
+			WeaponMeshComp->SetVisibility(!bWeaponDropped);
+		}
+	}
+	else
+	{
+		WeaponMeshComp->SetStaticMesh(nullptr);
+		WeaponMeshComp->SetVisibility(false);
+	}
+}
+
 bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile)
 {
 	bUseEnemyAnimBP = false;
@@ -508,6 +576,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	ActiveVisualProfile = nullptr;
 	ActiveGoreProfile = nullptr;
 	ProfileAttackMontages.Reset();
+	LoadedVisualProfileMontages.Reset();
 	ProfileAttackMontageVariants.Reset();
 	MontagePhaseTimingsByAsset.Reset();
 	AttackMontageTimings.Reset();
@@ -585,6 +654,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	MontageThrust = nullptr;
 	MontageDashAttack = nullptr;
 	ProfileAttackMontages.Reset();
+	LoadedVisualProfileMontages.Reset();
 	ProfileAttackMontageVariants.Reset();
 	MontagePhaseTimingsByAsset.Reset();
 	AttackMontageTimings.Reset();
@@ -609,6 +679,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 			continue;
 		}
 		ProfileAttackMontages.Add(Pair.Key, M);
+		LoadedVisualProfileMontages.AddUnique(M);
 		ProfileAttackMontageVariants.FindOrAdd(Pair.Key).Add(M);
 		FAshenMontagePhaseTimings Timings;
 		if (UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(M, Timings))
@@ -645,6 +716,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: variant montage '%s' missing valid attack phase notifies."), *GetNameSafe(VM));
 				continue;
 			}
+			LoadedVisualProfileMontages.AddUnique(VM);
 			ProfileAttackMontageVariants.FindOrAdd(Pair.Key).AddUnique(VM);
 			MontagePhaseTimingsByAsset.Add(VM, VarTimings);
 		}
@@ -689,54 +761,8 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		CombatComponent->SetUseMontageRootMotion(Profile->bUsesRootMotionMontages);
 	}
 
-	// Attach physical weapon strictly to authored WeaponSocketName (supports AlternateWeaponMeshes for pack variety)
-	if (WeaponMeshComp)
-	{
-		TSoftObjectPtr<UStaticMesh> ChosenWeaponPtr = Profile->PrimaryWeaponMesh;
-		if (WeaponVariantIndex > 0 && Profile->AlternateWeaponMeshes.Num() > 0)
-		{
-			const int32 TotalSlots = 1 + Profile->AlternateWeaponMeshes.Num();
-			const int32 ModIdx = WeaponVariantIndex % TotalSlots;
-			if (ModIdx > 0 && !Profile->AlternateWeaponMeshes[ModIdx - 1].IsNull())
-			{
-				ChosenWeaponPtr = Profile->AlternateWeaponMeshes[ModIdx - 1];
-			}
-		}
-		if (!ChosenWeaponPtr.IsNull())
-		{
-			UStaticMesh* WMesh = ChosenWeaponPtr.LoadSynchronous();
-			if (!WMesh)
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing weapon mesh '%s' on '%s'."),
-					*ChosenWeaponPtr.ToString(), *GetNameSafe(Profile));
-				WeaponMeshComp->SetStaticMesh(nullptr);
-				WeaponMeshComp->SetVisibility(false);
-			}
-			else if (!GetMesh()->DoesSocketExist(Profile->WeaponSocketName))
-			{
-				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing required socket '%s' on '%s'."),
-					*Profile->WeaponSocketName.ToString(), *GetNameSafe(SkelMesh));
-				WeaponMeshComp->SetStaticMesh(nullptr);
-				WeaponMeshComp->SetVisibility(false);
-			}
-			else
-			{
-				WeaponMeshComp->SetStaticMesh(WMesh);
-				WeaponMeshComp->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, Profile->WeaponSocketName);
-				WeaponMeshComp->SetRelativeLocation(FVector::ZeroVector);
-				WeaponMeshComp->SetRelativeRotation(FRotator::ZeroRotator);
-				WeaponMeshComp->SetRelativeScale3D(FVector(1.0f));
-				WeaponMeshComp->SetVisibility(true);
-			}
-		}
-		else
-		{
-			WeaponMeshComp->SetStaticMesh(nullptr);
-			WeaponMeshComp->SetVisibility(false);
-		}
-	}
-
 	ActiveVisualProfile = const_cast<UAshenEnemyVisualProfile*>(Profile);
+	ApplyVisualProfileWeaponMesh();
 	if (!Profile->GoreProfile.IsNull())
 	{
 		UAshenGoreProfile* Gore = Profile->GoreProfile.LoadSynchronous();
@@ -1739,7 +1765,10 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			{
 				if (Variants->Num() > 1)
 				{
-					const int32 PickIdx = static_cast<int32>((static_cast<uint32>(AttackSwingCounter) + GetUniqueID()) % static_cast<uint32>(Variants->Num()));
+					// Deterministic across server & all co-op clients via replicated AttackSwingIndex + WeaponVariantIndex.
+					const uint32 SwingSeed = static_cast<uint32>(CombatComponent->GetReplicatedAttackSwingIndex())
+						+ static_cast<uint32>(FMath::Max(0, WeaponVariantIndex));
+					const int32 PickIdx = static_cast<int32>(SwingSeed % static_cast<uint32>(Variants->Num()));
 					if (UAnimMontage* Picked = (*Variants)[PickIdx].Get())
 					{
 						Montage = Picked;
@@ -1750,7 +1779,6 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 					}
 				}
 			}
-			AttackSwingCounter++;
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
@@ -2339,11 +2367,8 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 
 	ApplyLethalRagdollPhysics(KillImpulseDir);
 
-	OnEnemyDefeated.Broadcast(this);
-
-	// Server-side squad reaction when a squadmate falls:
-	// - If only 1 ally remains alive -> immediate panicked LastSurvivor callout (bypasses cooldown).
-	// - If >= 2 allies remain alive  -> shocked AllyFell callout on the nearest living ally (bypasses cooldown).
+	// Evaluate pack morale & synchronous reinforcements BEFORE broadcasting OnEnemyDefeated so room-clear
+	// listeners always observe incremented reinforcement counts before testing RemainingEnemies == 0.
 	if (HasAuthority() && !IsTrainingDummy())
 	{
 		if (UWorld* World = GetWorld())
@@ -2402,6 +2427,8 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 			}
 		}
 	}
+
+	OnEnemyDefeated.Broadcast(this);
 }
 
 void AAshenEnemyCharacter::RespawnForNewDuel()

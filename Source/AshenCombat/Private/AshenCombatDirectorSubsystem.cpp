@@ -98,6 +98,7 @@ bool UAshenCombatDirectorSubsystem::RegisterSquad(FName SquadId, const FAshenSqu
 	}
 
 	FSquadState& State = Squads.FindOrAdd(SquadId);
+	State.SquadId = SquadId;
 	State.Config = Config;
 	State.Config.MaxConcurrentAttackers = FMath::Max(1, State.Config.MaxConcurrentAttackers);
 	State.Config.MaxConcurrentHeavy = FMath::Clamp(State.Config.MaxConcurrentHeavy, 0, State.Config.MaxConcurrentAttackers);
@@ -113,12 +114,49 @@ void UAshenCombatDirectorSubsystem::ResetSquad(FName SquadId)
 	{
 		return;
 	}
+	// Release all active token leases & ring slots belonging to SquadId BEFORE zeroing squad state so stale
+	// leases from the cleared pack can never later decrement the newly spawned pack's InUse counters (S4).
+	for (int32 i = ActiveLeases.Num() - 1; i >= 0; --i)
+	{
+		if (ActiveLeases[i].SquadId == SquadId)
+		{
+			ReleaseLeaseInternal(i, false);
+		}
+	}
+	for (auto& RingPair : TargetRings)
+	{
+		for (FRingSlot& Slot : RingPair.Value.Slots)
+		{
+			if (AActor* Occ = Slot.Occupant.Get())
+			{
+				if (const FAgentRecord* Rec = RegisteredAgents.Find(TObjectKey<AActor>(Occ)))
+				{
+					if (Rec->SquadId == SquadId)
+					{
+						Slot.Occupant.Reset();
+						Slot.LastRenewTime = 0.0;
+					}
+				}
+			}
+		}
+	}
 	if (FSquadState* State = Squads.Find(SquadId))
 	{
 		const FAshenSquadConfig SavedCfg = State->Config;
 		*State = FSquadState{};
+		State->SquadId = SquadId;
 		State->Config = SavedCfg;
 	}
+}
+
+bool UAshenCombatDirectorSubsystem::GetSquadConfig(FName SquadId, FAshenSquadConfig& OutConfig) const
+{
+	if (const FSquadState* State = SquadId.IsNone() ? nullptr : Squads.Find(SquadId))
+	{
+		OutConfig = State->Config;
+		return true;
+	}
+	return false;
 }
 
 bool UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed)
@@ -889,6 +927,8 @@ bool UAshenCombatDirectorSubsystem::CanAcceptKindForSquad(const FSquadState& Squ
 	}
 
 	// Optional co-op shared encounter budget on PerTargetPool squads (DECISIONS.md: solo K=2, 2+ players K=3).
+	// Count ONLY TargetRings actively engaged by THIS squad (via an active lease or occupied ring slot),
+	// so another squad fighting Player 2 elsewhere in the world never inflates a solo pack's cap (S3).
 	if (Squad.Config.SharedEncounterCapSolo > 0)
 	{
 		int32 ActiveTargets = 0;
@@ -898,19 +938,33 @@ bool UAshenCombatDirectorSubsystem::CanAcceptKindForSquad(const FSquadState& Squ
 			{
 				continue;
 			}
-			bool bEngaged = (Pair.Value.InUse[0] + Pair.Value.InUse[1] + Pair.Value.InUse[2]) > 0;
-			if (!bEngaged)
+			bool bEngagedByThisSquad = false;
+			for (const FTokenLease& Lease : ActiveLeases)
+			{
+				if (Lease.SquadId == Squad.SquadId && Lease.TargetKey == Pair.Key)
+				{
+					bEngagedByThisSquad = true;
+					break;
+				}
+			}
+			if (!bEngagedByThisSquad)
 			{
 				for (const FRingSlot& Slot : Pair.Value.Slots)
 				{
-					if (Slot.Occupant.IsValid())
+					if (const AActor* Occ = Slot.Occupant.Get())
 					{
-						bEngaged = true;
-						break;
+						if (const FAgentRecord* OccRec = RegisteredAgents.Find(TObjectKey<AActor>(Occ)))
+						{
+							if (OccRec->SquadId == Squad.SquadId)
+							{
+								bEngagedByThisSquad = true;
+								break;
+							}
+						}
 					}
 				}
 			}
-			if (bEngaged)
+			if (bEngagedByThisSquad)
 			{
 				ActiveTargets++;
 			}

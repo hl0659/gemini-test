@@ -241,6 +241,14 @@ void AAshenTestRoomGameMode::HandleSquadReinforcementsRequested(FName SquadId, c
 	SquadCfg.SharedEncounterCapSolo = 2;
 	SquadCfg.SharedEncounterCapCoop = 3;
 	SquadCfg.EncounterSeed = EncounterSeed;
+	if (UWorld* World = GetWorld())
+	{
+		if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
+		{
+			// Preserve the squad's original config (EncounterSeed, MaxConcurrent*) without clobbering it (S5).
+			Director->GetSquadConfig(SquadId, SquadCfg);
+		}
+	}
 
 	const FRotator FaceWest(0.f, 180.f, 0.f);
 	for (int32 i = 0; i < RequestedCount; ++i)

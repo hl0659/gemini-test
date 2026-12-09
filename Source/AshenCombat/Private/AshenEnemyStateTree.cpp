@@ -499,7 +499,8 @@ bool AshenAIBrain::ShouldFleeOrRegroup(const AAshenAIController* AI)
 	}
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
-	if (!Enemy || !Combat)
+	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
+	if (!Enemy || !Combat || !Arch || Arch->bIsRangedCaster || !Arch->bChecksPackMorale)
 	{
 		return false;
 	}
@@ -744,6 +745,7 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	{
 		Ctx.SlotIndex = INDEX_NONE;
 		Ctx.bOffScreen = false;
+		Ctx.bPendingFeralRoar = false;
 		return;
 	}
 
@@ -1014,6 +1016,18 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::EnterState(FStateTreeExecutionContex
 	}
 	AI->ReleaseHeldToken(true);
 	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	if (UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+	{
+		if (APawn* MyPawn = AI->GetPawn())
+		{
+			if (AActor* CurTarget = Ctx.Target.Get())
+			{
+				Director->ReleaseSlot(MyPawn, CurTarget);
+			}
+		}
+	}
+	Ctx.SlotIndex = INDEX_NONE;
+	Ctx.SlotKind = EAshenSlotKind::Wait;
 	Ctx.ActiveTask = EAshenAIBrainTask::FleeOrRegroup;
 	Context.GetInstanceData(*this).YieldTimer = 0.20f;
 	return EStateTreeRunStatus::Running;
@@ -1075,11 +1089,14 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 		{
 			AI->FaceDirectionSmoothly(FleeGoal - MyLoc, DeltaTime, 12.f);
 		}
-		AI->MoveTowardLocation(FleeGoal, 35.f, Arch->ChaseSpeed);
+		// Panicked stumble-flee speed (~455-480 cm/s): faster than Lv1 walk (430) so player sprints to chase down,
+		// slower than Lv1 sprint (660) so fleeing goblins are genuinely catchable inside their room (S1).
+		const float FleeSpeed = FMath::Min(Arch->WalkSpeed, 480.f);
+		AI->MoveTowardLocation(FleeGoal, 35.f, FleeSpeed);
 		return YieldStatus;
 	}
 
-	// Regrouping with reinforcements: sprint to rally point, emit one rally screech, then surge back when Director marks Regrouped.
+	// Regrouping with reinforcements: pull back to rally point, emit one rally screech, then surge back when Director marks Regrouped.
 	AI->GetBrainTelemetry().RegroupTicks++;
 	FVector RallyGoal = MyLoc;
 	if (const UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
@@ -1095,7 +1112,7 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 	if (FVector::Dist2D(MyLoc, RallyGoal) > 90.f)
 	{
 		AI->FaceDirectionSmoothly(RallyGoal - MyLoc, DeltaTime, 12.f);
-		AI->MoveTowardLocation(RallyGoal, 45.f, Arch->ChaseSpeed);
+		AI->MoveTowardLocation(RallyGoal, 45.f, Arch->WalkSpeed);
 	}
 	else if (Target)
 	{

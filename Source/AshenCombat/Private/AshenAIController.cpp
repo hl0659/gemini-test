@@ -217,6 +217,25 @@ void AAshenAIController::SetSquad(FName InSquadId, const FAshenSquadConfig& Conf
 	}
 }
 
+void AAshenAIController::JoinExistingSquad(FName InSquadId)
+{
+	SquadId = InSquadId.IsNone() ? DefaultSquadId : InSquadId;
+	if (UAshenCombatDirectorSubsystem* Director = GetDirector())
+	{
+		if (!Director->IsSquadRegistered(SquadId))
+		{
+			Director->RegisterSquad(SquadId, FAshenSquadConfig{});
+		}
+		if (APawn* MyPawn = GetPawn())
+		{
+			if (Director->IsAgentRegistered(MyPawn))
+			{
+				CombatContext.bRegisteredWithDirector = Director->RegisterAgent(MyPawn, GetArchetype(), SquadId);
+			}
+		}
+	}
+}
+
 void AAshenAIController::SetHomeArea(const FVector& InCenter, float InRadiusCm)
 {
 	HomeAreaCenter = InCenter;

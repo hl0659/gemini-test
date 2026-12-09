@@ -122,7 +122,7 @@ public:
 	void MulticastPlayFeralRoar(bool bPlayMontage, int32 SoundSeed);
 
 	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */
-	void SetWeaponVariantIndex(int32 InVariantIndex) { WeaponVariantIndex = FMath::Max(0, InVariantIndex); }
+	void SetWeaponVariantIndex(int32 InVariantIndex);
 	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
 	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
 	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
@@ -188,6 +188,11 @@ protected:
 	void ApplyLethalRagdollPhysics(const FVector& KillImpulseDir);
 	UFUNCTION()
 	void OnRep_IsDefeated();
+
+	UFUNCTION()
+	void OnRep_WeaponVariantIndex();
+
+	void ApplyVisualProfileWeaponMesh();
 	UFUNCTION()
 	void OnRep_SeveredZoneMask();
 	UFUNCTION()
@@ -264,12 +269,17 @@ protected:
 	UPROPERTY(Transient)
 	TMap<EAshenAttackVector, TObjectPtr<UAnimMontage>> ProfileAttackMontages;
 
+	/** Strong GC root for all primary and variant attack montages loaded from ActiveVisualProfile. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimMontage>> LoadedVisualProfileMontages;
+
 	TMap<EAshenAttackVector, TArray<TObjectPtr<UAnimMontage>>> ProfileAttackMontageVariants;
 	TMap<TObjectPtr<UAnimMontage>, FAshenMontagePhaseTimings> MontagePhaseTimingsByAsset;
 	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> CachedFeralRoarSFX;
+
+	UPROPERTY(ReplicatedUsing = OnRep_WeaponVariantIndex)
 	int32 WeaponVariantIndex = 0;
-	int32 AttackSwingCounter = 0;
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;

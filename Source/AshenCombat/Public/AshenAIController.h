@@ -164,8 +164,10 @@ public:
 	void SetAISeed(int32 InSeed);
 	int32 GetAISeed() const { return AISeed; }
 	void SetRequireLineOfSightToAggro(bool bRequireLOS) { bRequireLineOfSightToAggro = bRequireLOS; }
-	/** Assigns this agent to a Director squad (registers the squad config if it is not registered yet). */
+	/** Assigns this agent to a Director squad (registers/updates the squad config). */
 	void SetSquad(FName InSquadId, const FAshenSquadConfig& Config);
+	/** Joins an already-registered Director squad without overwriting its FAshenSquadConfig (used by reinforcements). */
+	void JoinExistingSquad(FName InSquadId);
 	FName GetSquadId() const { return SquadId; }
 	/** Optional arena/room home area bounds so fleeing pack members stay killable inside their chamber. */
 	void SetHomeArea(const FVector& InCenter, float InRadiusCm);

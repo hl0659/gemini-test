@@ -9,6 +9,38 @@
 #include "AshenEnemyCharacter.h"
 #include "AshenHUD.h"
 #include "EngineUtils.h"
+#include "NavigationSystem.h"
+
+namespace
+{
+	/** Projects a candidate gym spawn point onto walkable NavMesh (or floor trace) so uneven corridors never spawn floating/buried goblins (S7). */
+	FVector ResolveGymFloorSpawnLocation(UWorld* World, const FVector& Candidate, float FallbackZ, float CapsuleHalfHeight = 72.f)
+	{
+		FVector OutLoc(Candidate.X, Candidate.Y, FallbackZ);
+		if (!World)
+		{
+			return OutLoc;
+		}
+		if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+		{
+			FNavLocation NavLoc;
+			if (NavSys->ProjectPointToNavigation(FVector(Candidate.X, Candidate.Y, FallbackZ), NavLoc, FVector(220.f, 220.f, 260.f)))
+			{
+				OutLoc = NavLoc.Location + FVector(0.f, 0.f, CapsuleHalfHeight + 2.f);
+				return OutLoc;
+			}
+		}
+		FHitResult GroundHit;
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(AshenGymGoblinSpawn), false);
+		const FVector TraceStart(Candidate.X, Candidate.Y, FallbackZ + 180.f);
+		const FVector TraceEnd(Candidate.X, Candidate.Y, FallbackZ - 320.f);
+		if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, TraceParams))
+		{
+			OutLoc.Z = GroundHit.ImpactPoint.Z + CapsuleHalfHeight + 2.f;
+		}
+		return OutLoc;
+	}
+}
 
 const FName AAshenGameMode::GymGoblinSquadId(TEXT("DungeonGym_GoblinPack8"));
 
@@ -155,10 +187,13 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 	SquadCfg.SharedEncounterCapCoop = 3;
 	SquadCfg.EncounterSeed = EncounterSeed;
 
-	// Spawn inside L_DungeonGym Bay B torchlit corridor & chamber (NavMeshBounds_DungeonGym center ~(-400, 2800))
-	const FVector Anchor = TargetPlayer
+	// Spawn inside L_DungeonGym Bay B torchlit corridor & chamber, projected onto NavMesh/floor height (S7).
+	const float BaseZ = TargetPlayer ? TargetPlayer->GetActorLocation().Z : 75.f;
+	const FVector RawAnchor = TargetPlayer
 		? (TargetPlayer->GetActorLocation() + TargetPlayer->GetActorForwardVector().GetSafeNormal2D() * 480.f)
-		: FVector(-360.f, 2605.f, 75.f);
+		: FVector(-360.f, 2605.f, BaseZ);
+	const FVector Anchor = ResolveGymFloorSpawnLocation(World, RawAnchor, BaseZ);
+	LastGymPackAnchor = Anchor;
 	const int32 ClampedSize = FMath::Clamp(PackSize, 3, 12);
 	const FRotator FacePlayer = TargetPlayer
 		? (TargetPlayer->GetActorLocation() - Anchor).GetSafeNormal2D().Rotation()
@@ -170,8 +205,9 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 		const float Side = (i % 2 == 0) ? -90.f : 90.f;
 		const FVector Forward = FacePlayer.Vector().GetSafeNormal2D();
 		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal2D();
-		const FVector SpawnLoc = Anchor - Forward * (Row * 140.f) + Right * Side;
-		const FTransform SpawnTM(FacePlayer, FVector(SpawnLoc.X, SpawnLoc.Y, 75.f));
+		const FVector RawSpawn = Anchor - Forward * (Row * 140.f) + Right * Side;
+		const FVector SpawnLoc = ResolveGymFloorSpawnLocation(World, RawSpawn, Anchor.Z);
+		const FTransform SpawnTM(FacePlayer, SpawnLoc);
 		AAshenEnemyCharacter* Goblin = World->SpawnActorDeferred<AAshenEnemyCharacter>(
 			AAshenEnemyCharacter::StaticClass(), SpawnTM, nullptr, nullptr,
 			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
@@ -208,15 +244,12 @@ void AAshenGameMode::HandleGymSquadReinforcements(FName SquadId, const FVector& 
 		return;
 	}
 	AAshenCharacter* TargetPlayer = GymBoundPlayers.Num() > 0 ? GymBoundPlayers[0].Get() : nullptr;
-	FAshenSquadConfig SquadCfg;
-	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
-	SquadCfg.SharedEncounterCapSolo = 2;
-	SquadCfg.SharedEncounterCapCoop = 3;
-	SquadCfg.EncounterSeed = EncounterSeed;
+	const float BaseZ = TargetPlayer ? TargetPlayer->GetActorLocation().Z : LastGymPackAnchor.Z;
 
 	for (int32 i = 0; i < RequestedCount; ++i)
 	{
-		const FVector Loc(RallyLocation.X, RallyLocation.Y + (i - 1) * 110.f, 75.f);
+		const FVector RawLoc(RallyLocation.X, RallyLocation.Y + (i - 1) * 110.f, BaseZ);
+		const FVector Loc = ResolveGymFloorSpawnLocation(World, RawLoc, BaseZ);
 		const FTransform SpawnTM(FRotator::ZeroRotator, Loc);
 		AAshenEnemyCharacter* Goblin = World->SpawnActorDeferred<AAshenEnemyCharacter>(
 			AAshenEnemyCharacter::StaticClass(), SpawnTM, nullptr, nullptr,
@@ -228,9 +261,10 @@ void AAshenGameMode::HandleGymSquadReinforcements(FName SquadId, const FVector& 
 		if (AAshenAIController* AI = Cast<AAshenAIController>(Goblin->GetController()))
 		{
 			AI->SetAISeed(EncounterSeed + i * 19);
-			AI->SetHomeArea(RallyLocation, 780.f);
+			AI->SetHomeArea(LastGymPackAnchor, 780.f);
 			AI->SetRequireLineOfSightToAggro(false);
-			AI->SetSquad(GymGoblinSquadId, SquadCfg);
+			// Join existing gym squad without overwriting its original FAshenSquadConfig (S5).
+			AI->JoinExistingSquad(GymGoblinSquadId);
 			AI->AlertAggro(false, TargetPlayer);
 		}
 		GymGoblinPack.Add(Goblin);

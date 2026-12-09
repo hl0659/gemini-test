@@ -95,6 +95,10 @@ struct ASHENCOMBAT_API FAshenReplicatedAttackState
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
 	uint8 SequenceId = 0;
 
+	/** Monotonic swing counter incremented on Windup entry so server and clients pick identical attack montage variants. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	uint8 AttackSwingIndex = 0;
+
 	/** True when Staggered phase represents a Riposte-vulnerable break (parry or posture break). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
 	bool bPostureBroken = false;
@@ -207,6 +211,7 @@ public:
 	float GetPhaseDuration() const { return PhaseDuration; }
 	float GetPhaseElapsed() const { return PhaseElapsed; }
 	const FAshenReplicatedAttackState& GetReplicatedAttackState() const { return ReplicatedAttackState; }
+	uint8 GetReplicatedAttackSwingIndex() const { return ReplicatedAttackState.AttackSwingIndex; }
 	/** When true, attack translation comes from CMC montage root motion + MotionWarping (disables LaunchCharacter lunges). */
 	void SetUseMontageRootMotion(bool bInUseMontageRootMotion) { bUseMontageRootMotion = bInUseMontageRootMotion; }
 	bool IsUsingMontageRootMotion() const { return bUseMontageRootMotion; }
