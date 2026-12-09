@@ -4415,8 +4415,35 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	TestNotNull(TEXT("Goblin has UAshenLootComponent"), LootComp);
 	if (LootComp)
 	{
-		TestTrue(TEXT("Goblin corpse loot populated on spawn"), LootComp->HasAnyLoot());
-		TestTrue(TEXT("Goblin corpse loot includes quick-loot currencies"), LootComp->HasQuickLootCurrencies());
+		TestTrue(TEXT("Goblin corpse loot populated on spawn"), LootComp->IsLootPopulated());
+		// Verify partial-drop distribution across 40 seeds on DA_LootTable_Goblin_Floor1: some goblins drop physical loot, some drop nothing (-> ash dissolve!).
+		if (const UAshenLootTableDataAsset* GobTable = UAshenLootTableDataAsset::LoadDefaultForRole(EAshenEnemyRole::Goblin))
+		{
+			int32 EmptyPhysicalRolls = 0;
+			int32 PhysicalLootRolls = 0;
+			for (int32 ProbeSeed = 100; ProbeSeed < 140; ++ProbeSeed)
+			{
+				LootComp->PopulateFromLootTable(GobTable, ProbeSeed);
+				TArray<FAshenLootItem> IgnoredCores;
+				LootComp->TakeMonsterCoresOnly(IgnoredCores);
+				if (LootComp->HasAnyLoot()) { PhysicalLootRolls++; }
+				else { EmptyPhysicalRolls++; }
+			}
+			TestTrue(FString::Printf(TEXT("Goblin loot table produces both empty-body ash dissolves (%d) and lootable bodies (%d)"), EmptyPhysicalRolls, PhysicalLootRolls),
+				EmptyPhysicalRolls >= 5 && PhysicalLootRolls >= 5);
+		}
+		// Seed deterministic core + coin + 2 trophies on this test goblin so auto-core, [Z], [X], EntryId, [R], and post-close ash dissolve all run cleanly!
+		LootComp->ClearAllLoot();
+		{
+			FAshenLootItem CoreItem; CoreItem.ItemId = TEXT("Goblin_MinorCore"); CoreItem.DisplayName = FText::FromString(TEXT("Dim Goblin Core")); CoreItem.Category = EAshenLootCategory::MonsterCore; CoreItem.Quantity = 1; CoreItem.ValueCoin = 12;
+			FAshenLootItem CoinItem; CoinItem.ItemId = TEXT("Floor1_Coin"); CoinItem.DisplayName = FText::FromString(TEXT("Floor 1 Coin")); CoinItem.Category = EAshenLootCategory::Coin; CoinItem.Quantity = 5; CoinItem.ValueCoin = 1;
+			FAshenLootItem EarItem;  EarItem.ItemId  = TEXT("Goblin_Ear"); EarItem.DisplayName = FText::FromString(TEXT("Nocturnal Goblin Ear")); EarItem.Category = EAshenLootCategory::Trophy; EarItem.Quantity = 1; EarItem.ValueCoin = 4;
+			FAshenLootItem ScrapItem; ScrapItem.ItemId = TEXT("Ragged_HideScrap"); ScrapItem.DisplayName = FText::FromString(TEXT("Ragged Hide Scraps")); ScrapItem.Category = EAshenLootCategory::Material; ScrapItem.Quantity = 2; ScrapItem.ValueCoin = 3;
+			LootComp->AddLootItemDirect(CoreItem);
+			LootComp->AddLootItemDirect(CoinItem);
+			LootComp->AddLootItemDirect(EarItem);
+			LootComp->AddLootItemDirect(ScrapItem);
+		}
 		for (const FAshenLootItem& Item : LootComp->GetLootItems())
 		{
 			TestFalse(TEXT("Corpse loot NEVER duplicates automatic Ash Shards"),
@@ -4512,23 +4539,27 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	}
 	TestTrue(TEXT("Leg-severed Goblin NEVER recovers from downed ragdoll after 2.5s"), Goblin->IsKnockedDown());
 
-	// 4c. Head sever -> instant kill, OnEnemyDefeated fires strictly once, severed bones stay hidden, mesh blocks Visibility for loot traces
+	// 4c. Head sever -> instant kill, OnEnemyDefeated fires strictly once, Monster Core auto-collected, lootable corpse stays on ground!
+	UAshenInventoryComponent* Inv = Knight->GetInventoryComponent();
+	TestNotNull(TEXT("Player has UAshenInventoryComponent"), Inv);
+	const int32 CoresBeforeKill = Inv ? Inv->GetMonsterCores() : 0;
 	TestTrue(TEXT("TrySeverZone(Head) succeeds"), Goblin->TrySeverZone(HeadFallbackIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 103));
 	TestTrue(TEXT("Head sever instantly defeats Goblin"), Goblin->IsDefeated());
 	TestEqual(TEXT("OnEnemyDefeated fires strictly once"), DefeatedBroadcasts, 1);
+	TestTrue(TEXT("Monster Core auto-collected into player inventory on kill"), Inv && Inv->GetMonsterCores() > CoresBeforeKill);
+	TestFalse(TEXT("Corpse with physical loot stays on ground until opened & closed"), Goblin->IsDissolvingIntoAsh());
 	TestTrue(TEXT("UpperArmR stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
 	TestTrue(TEXT("Head stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("head"))));
 	TestEqual(TEXT("Dead ragdoll mesh blocks ECC_Visibility for [X]/[C] loot traces"),
 		Goblin->GetMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Block);
 
 	// 4d. Player [X] physical weapon pickup
-	UAshenInventoryComponent* Inv = Knight->GetInventoryComponent();
-	TestNotNull(TEXT("Player has UAshenInventoryComponent"), Inv);
 	if (DroppedCleaver && Inv)
 	{
+		const int32 ItemsBeforeWeapon = Inv->GetTotalItemCount();
 		DroppedCleaver->SetActorLocation(Knight->GetActorLocation() + FVector(100.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 		Knight->ServerTryPickupDroppedWeapon(DroppedCleaver);
-		TestEqual(TEXT("Player picked up dropped Goblin Cleaver into inventory"), Inv->GetTotalItemCount(), 1);
+		TestEqual(TEXT("Player picked up dropped Goblin Cleaver into inventory"), Inv->GetTotalItemCount(), ItemsBeforeWeapon + 1);
 	}
 
 	// 4e. [Z] Quick-Loot currencies ONLY (leaves non-currency trophies/scraps on corpse!)
@@ -4563,17 +4594,41 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 		TestFalse(TEXT("Atomic co-op take on empty corpse returns false"), LootComp->TakeItemByEntryId(FirstEntryId, DupOut));
 		Knight->CloseCorpseLootMenu();
 		TestFalse(TEXT("CloseCorpseLootMenu closes menu cleanly"), Knight->IsLootMenuOpen());
+		TestTrue(TEXT("Closing loot menu triggers corpse ash-dissolve"), Goblin->IsDissolvingIntoAsh());
+		for (int32 t = 0; t < 30; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		TestTrue(TEXT("Looted corpse finishes dissolving into ash cleanly"), Goblin->HasDissolvedIntoAsh());
 	}
 
-	// 4g. RespawnForNewDuel cleanly restores limbs, removes stumps, clears disarm, and repopulates loot
+	// 4g. RespawnForNewDuel cleanly restores limbs, removes stumps, clears disarm & ash-dissolve, and repopulates loot
 	Goblin->RespawnForNewDuel();
 	TestFalse(TEXT("Respawned Goblin is alive"), Goblin->IsDefeated());
+	TestFalse(TEXT("Respawned Goblin cleared ash-dissolve state"), Goblin->IsDissolvingIntoAsh() || Goblin->HasDissolvedIntoAsh());
 	TestEqual(TEXT("Respawned Goblin cleared SeveredZoneMask"), static_cast<int32>(Goblin->GetSeveredZoneMask()), 0);
 	TestEqual(TEXT("Respawned Goblin removed all stump components"), Goblin->GetAttachedStumpCount(), 0);
 	TestFalse(TEXT("Respawned Goblin unhid upperarm_r"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
 	TestFalse(TEXT("Respawned Goblin cleared disarmed flag"), Goblin->GetCombatComponent()->IsDisarmed());
 	TestFalse(TEXT("Respawned Goblin cleared WeaponDropped flag"), Goblin->HasDroppedWeapon());
-	TestTrue(TEXT("Respawned Goblin repopulated corpse loot"), LootComp && LootComp->HasAnyLoot());
+	TestTrue(TEXT("Respawned Goblin repopulated corpse loot state"), LootComp && LootComp->IsLootPopulated());
+
+	// 4h. Empty-loot Goblin (only a Monster Core, zero physical corpse drops) auto-collects core & automatically dissolves into ash!
+	if (LootComp && Inv)
+	{
+		LootComp->ClearAllLoot();
+		FAshenLootItem CoreOnly;
+		CoreOnly.ItemId = TEXT("Goblin_MinorCore");
+		CoreOnly.DisplayName = FText::FromString(TEXT("Dim Goblin Core"));
+		CoreOnly.Category = EAshenLootCategory::MonsterCore;
+		CoreOnly.Quantity = 1;
+		CoreOnly.ValueCoin = 12;
+		LootComp->AddLootItemDirect(CoreOnly);
+		const int32 CoresBeforeEmptyKill = Inv->GetMonsterCores();
+		TestTrue(TEXT("Empty-loot Goblin decapitation succeeds"),
+			Goblin->TrySeverZone(HeadFallbackIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 104));
+		TestEqual(TEXT("Empty-loot Goblin auto-collected Monster Core on death"), Inv->GetMonsterCores(), CoresBeforeEmptyKill + 1);
+		TestTrue(TEXT("Empty-loot Goblin automatically begins ash-dissolve without opening menu"), Goblin->IsDissolvingIntoAsh());
+		for (int32 t = 0; t < 60; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		TestTrue(TEXT("Empty-loot Goblin finishes dissolving into ash after ragdoll settle"), Goblin->HasDissolvedIntoAsh());
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

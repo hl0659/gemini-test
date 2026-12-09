@@ -4898,6 +4898,14 @@ namespace AshenPIETestInternal
 						StepTicks = 0;
 						return false;
 					}
+					if (UAshenLootComponent* ShowcaseLoot = LiveGoblin->GetLootComponent())
+					{
+						// Guarantee physical corpse loot on this showcase goblin so Step 9 always captures a lootable corpse + Skyrim menu!
+						FAshenLootItem ShowcaseCoin; ShowcaseCoin.ItemId = TEXT("Floor1_Coin"); ShowcaseCoin.DisplayName = FText::FromString(TEXT("Floor 1 Coin")); ShowcaseCoin.Category = EAshenLootCategory::Coin; ShowcaseCoin.Quantity = 5; ShowcaseCoin.ValueCoin = 1;
+						FAshenLootItem ShowcaseEar;  ShowcaseEar.ItemId  = TEXT("Goblin_Ear");  ShowcaseEar.DisplayName  = FText::FromString(TEXT("Nocturnal Goblin Ear")); ShowcaseEar.Category = EAshenLootCategory::Trophy; ShowcaseEar.Quantity = 1; ShowcaseEar.ValueCoin = 4;
+						ShowcaseLoot->AddLootItemDirect(ShowcaseCoin);
+						ShowcaseLoot->AddLootItemDirect(ShowcaseEar);
+					}
 					bool bFb = false;
 					const int32 ArmIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
 					const int32 HeadIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("head")), false, bFb);
