@@ -504,7 +504,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->bUsesHumanSquadBarks = false;
 		A->bUseWideFlankOrbit = false;
 		A->bCanUseFrontSlotsAsFallback = false;
-		A->bUsesFeralPackRoar = true;
+		A->bUsesFeralPackRoar = false; // Swarmers own feral detect/chase roars; Shaman owns dedicated Pack Frenzy Rally chant
 		A->bChecksPackMorale = true;
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 0.9f);
@@ -522,10 +522,10 @@ namespace AshenEnemyAIBuilderInternal
 		A->RangedSplashPostureDamage = 16.f;
 		A->RangedSplashRadiusCm = 185.f;
 		A->RangedSplashKnockdownForce = 145.f;
-		// Periodic Pack Frenzy Rally buff for nearby Goblin Swarmers
+		// Periodic Pack Frenzy Rally buff for nearby Goblin Swarmers (covers full 1150 cm ranged casting band!)
 		A->bHasPackRallyBuff = true;
 		A->RallyCooldownSec = 9.0f;
-		A->RallyRadiusCm = 900.f;
+		A->RallyRadiusCm = 1250.f;
 		A->RallyDurationSec = 6.0f;
 		A->RallyMoveSpeedMultiplier = 1.22f;
 		A->RallyAttackSpeedMultiplier = 1.18f;

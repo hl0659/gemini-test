@@ -1923,24 +1923,20 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 		}
 		if (UnbuffedNearbyAllies >= 2)
 		{
-			EAshenTokenDenial Denial = EAshenTokenDenial::None;
-			if (AI->RequestAttackToken(EAshenTokenKind::Special, Denial))
+			// Support buff chant (does not attack the player): governed by RallyCooldownSec so Shamans can rally packs mid-brawl!
+			AI->HaltMovement();
+			if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
 			{
-				AI->HaltMovement();
-				if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
-				{
-					Move->StopMovementImmediately();
-				}
-				if (Enemy->TriggerRivalEmberCast(Target, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally))
-				{
-					Inst.bCasting = true;
-					Inst.bHasVantageGoal = false;
-					Inst.CastElapsed = 0.f;
-					Ctx.RallyCooldownRemaining = Arch->RallyCooldownSec;
-					Telemetry.PackRalliesCast++;
-					return EStateTreeRunStatus::Running;
-				}
-				AI->ReleaseHeldToken(true);
+				Move->StopMovementImmediately();
+			}
+			if (Enemy->TriggerRivalEmberCast(Target, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally))
+			{
+				Inst.bCasting = true;
+				Inst.bHasVantageGoal = false;
+				Inst.CastElapsed = 0.f;
+				Ctx.RallyCooldownRemaining = Arch->RallyCooldownSec;
+				Telemetry.PackRalliesCast++;
+				return EStateTreeRunStatus::Running;
 			}
 		}
 	}

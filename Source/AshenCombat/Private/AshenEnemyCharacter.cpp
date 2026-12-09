@@ -1845,10 +1845,10 @@ void AAshenEnemyCharacter::RefreshStaffEmberLight()
 		PyroCastLight->AttachToComponent(WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, ActiveVisualProfile->StaffTipOffsetCm));
 		PyroCastLight->SetLightColor(FLinearColor(1.0f, 0.36f, 0.08f));
-		PyroCastLight->SetAttenuationRadius(360.f);
+		PyroCastLight->SetAttenuationRadius(240.f);
 		const bool bStaffLit = !bIsDefeated && !bWeaponDropped && !bWeaponArmSevered && WeaponMeshComp->IsVisible();
 		PyroCastLight->SetVisibility(bStaffLit);
-		PyroCastLight->SetIntensity(bStaffLit ? 28.f : 0.f);
+		PyroCastLight->SetIntensity(bStaffLit ? 14.f : 0.f);
 	}
 	else if (GetMesh())
 	{
@@ -1969,8 +1969,9 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 
 	if (PyroCastLight)
 	{
+		const bool bStaffCaster = (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight);
 		PyroCastLight->SetVisibility(true);
-		PyroCastLight->SetIntensity(bIsRally ? 190.f : 140.f);
+		PyroCastLight->SetIntensity(bStaffCaster ? (bIsRally ? 65.f : 52.f) : (bIsRally ? 190.f : 140.f));
 	}
 	if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
 	{
@@ -2017,10 +2018,11 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 	const bool bStaffIdleGlow = (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight && !bWeaponDropped && !bWeaponArmSevered);
 	if (PyroCastLight)
 	{
-		const float PulseBase = bIsRally ? 175.f : 110.f;
+		const float PulseBase = bStaffIdleGlow ? (bIsRally ? 58.f : 46.f) : (bIsRally ? 175.f : 110.f);
+		const float PulseAmp  = bStaffIdleGlow ? 16.f : 55.f;
 		const float Pulse = bEmberProjectileLaunched
-			? (bStaffIdleGlow ? 28.f : 0.f)
-			: (PulseBase + 55.f * FMath::Sin(EmberCastRemaining * 22.f));
+			? (bStaffIdleGlow ? 14.f : 0.f)
+			: (PulseBase + PulseAmp * FMath::Sin(EmberCastRemaining * 22.f));
 		PyroCastLight->SetIntensity(Pulse);
 	}
 
