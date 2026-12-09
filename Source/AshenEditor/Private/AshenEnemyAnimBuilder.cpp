@@ -4,6 +4,7 @@
 
 #include "AnimGraphNode_BlendListByBool.h"
 #include "AnimGraphNode_BlendSpacePlayer.h"
+#include "AnimGraphNode_Inertialization.h"
 #include "AnimGraphNode_LayeredBoneBlend.h"
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_SequencePlayer.h"
@@ -147,8 +148,8 @@ namespace AshenEnemyAnimBuilderInternal
 		ParamY.bSnapToGrid = false;
 		ParamY.bWrapInput = false;
 
-		BS->InterpolationParam[0].InterpolationTime = 0.14f;
-		BS->InterpolationParam[1].InterpolationTime = 0.14f;
+		BS->InterpolationParam[0].InterpolationTime = 0.18f;
+		BS->InterpolationParam[1].InterpolationTime = 0.16f;
 
 		while (BS->GetNumberOfBlendSamples() > 0)
 		{
@@ -771,6 +772,16 @@ namespace AshenEnemyAnimBuilderInternal
 			UpperReadyCreator.Finalize();
 			UpperReadyNode->ReconstructNode();
 
+			// Link dynamic UpperReadyWeight so idle clavicle pose fades out cleanly while sprinting/staggered!
+			UK2Node_VariableGet* UpperWeightVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("UpperReadyWeight")), -560, -240);
+			UEdGraphPin* UpperWeightPin = FindPinContaining(UpperReadyNode, EGPD_Input, TEXT("BlendWeights"));
+			if (!UpperWeightVar || !UpperWeightVar->GetValuePin() || !UpperWeightPin)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating UpperReadyWeight pin on UpperReadyNode"));
+				return nullptr;
+			}
+			UpperWeightVar->GetValuePin()->MakeLinkTo(UpperWeightPin);
+
 			UEdGraphPin* UpperBasePin = FindPosePin(UpperReadyNode, EGPD_Input, 0);
 			UEdGraphPin* UpperLayerPin = FindPosePin(UpperReadyNode, EGPD_Input, 1);
 			if (!UpperBasePin || !UpperLayerPin)
@@ -801,12 +812,44 @@ namespace AshenEnemyAnimBuilderInternal
 		GroggyCreator.Finalize();
 		GroggyNode->ReconstructNode();
 
-		// 4. BlendListByBool #1: bIsBlocking ? GuardLoop : LocomotionBS
+		auto ConfigureInertialBlendList = [](UAnimGraphNode_BlendListByBool* BlendNode, float TrueTime, float FalseTime) -> bool
+		{
+			if (!BlendNode) { return false; }
+			UScriptStruct* BaseStruct = FAnimNode_BlendListBase::StaticStruct();
+			if (FProperty* TransProp = BaseStruct->FindPropertyByName(TEXT("TransitionType")))
+			{
+				EBlendListTransitionType* Val = TransProp->ContainerPtrToValuePtr<EBlendListTransitionType>(&BlendNode->Node);
+				if (Val) { *Val = EBlendListTransitionType::Inertialization; }
+			}
+			if (FProperty* OptProp = BaseStruct->FindPropertyByName(TEXT("BlendType")))
+			{
+				EAlphaBlendOption* Val = OptProp->ContainerPtrToValuePtr<EAlphaBlendOption>(&BlendNode->Node);
+				if (Val) { *Val = EAlphaBlendOption::HermiteCubic; }
+			}
+			if (FProperty* TimeProp = BaseStruct->FindPropertyByName(TEXT("BlendTime")))
+			{
+				TArray<float>* Times = TimeProp->ContainerPtrToValuePtr<TArray<float>>(&BlendNode->Node);
+				if (Times)
+				{
+					Times->SetNum(2);
+					(*Times)[0] = TrueTime;
+					(*Times)[1] = FalseTime;
+				}
+			}
+			return BlendNode->Node.GetTransitionType() == EBlendListTransitionType::Inertialization;
+		};
+
+		// 4. BlendListByBool #1: bIsBlocking ? GuardLoop : LocomotionBS (Inertialized!)
 		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> BlockBlendCreator(*AnimGraph);
 		UAnimGraphNode_BlendListByBool* BlockBlend = BlockBlendCreator.CreateNode();
 		BlockBlend->NodePosX = -120;
 		BlockBlend->NodePosY = -40;
 		BlockBlendCreator.Finalize();
+		if (!ConfigureInertialBlendList(BlockBlend, 0.14f, 0.16f))
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed enabling Inertialization on BlockBlend"));
+			return nullptr;
+		}
 		BlockBlend->ReconstructNode();
 
 		UK2Node_VariableGet* BlockVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("bIsBlocking")), -380, -240);
@@ -822,12 +865,17 @@ namespace AshenEnemyAnimBuilderInternal
 		FindPosePin(GuardNode, EGPD_Output, 0)->MakeLinkTo(BlockTruePin);
 		FindPosePin(LocoOutNode, EGPD_Output, 0)->MakeLinkTo(BlockFalsePin);
 
-		// 5. BlendListByBool #2: bIsPostureBroken ? GroggyLoop : BlockBlend
+		// 5. BlendListByBool #2: bIsPostureBroken ? GroggyLoop : BlockBlend (Inertialized!)
 		FGraphNodeCreator<UAnimGraphNode_BlendListByBool> GroggyBlendCreator(*AnimGraph);
 		UAnimGraphNode_BlendListByBool* GroggyBlend = GroggyBlendCreator.CreateNode();
 		GroggyBlend->NodePosX = 200;
 		GroggyBlend->NodePosY = 0;
 		GroggyBlendCreator.Finalize();
+		if (!ConfigureInertialBlendList(GroggyBlend, 0.14f, 0.18f))
+		{
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed enabling Inertialization on GroggyBlend"));
+			return nullptr;
+		}
 		GroggyBlend->ReconstructNode();
 
 		UK2Node_VariableGet* GroggyVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("bIsPostureBroken")), -40, -180);
@@ -900,7 +948,15 @@ namespace AshenEnemyAnimBuilderInternal
 		HandBlend->Node.InvalidatePerBoneBlendWeights();
 		HandBlend->ReconstructNode();
 
-		RootNode->NodePosX = 1140;
+		// 9. Single top-level Inertialization node right before Root (handles all upstream BlendListByBool + Montage inertial requests!)
+		FGraphNodeCreator<UAnimGraphNode_Inertialization> InertialCreator(*AnimGraph);
+		UAnimGraphNode_Inertialization* InertialNode = InertialCreator.CreateNode();
+		InertialNode->NodePosX = 1120;
+		InertialNode->NodePosY = 0;
+		InertialCreator.Finalize();
+		InertialNode->ReconstructNode();
+
+		RootNode->NodePosX = 1420;
 		RootNode->NodePosY = 0;
 
 		UEdGraphPin* SlotIn = FindPosePin(SlotNode, EGPD_Input, 0);
@@ -909,16 +965,19 @@ namespace AshenEnemyAnimBuilderInternal
 		UEdGraphPin* HandBlendLayerIn = FindPosePin(HandBlend, EGPD_Input, 1);
 		UEdGraphPin* HandBlendOut = FindPosePin(HandBlend, EGPD_Output, 0);
 		UEdGraphPin* HandPoseOut = FindPosePin(HandPoseNode, EGPD_Output, 0);
+		UEdGraphPin* InertialIn = FindPosePin(InertialNode, EGPD_Input, 0);
+		UEdGraphPin* InertialOut = FindPosePin(InertialNode, EGPD_Output, 0);
 		UEdGraphPin* RootIn = FindPosePin(RootNode, EGPD_Input, 0);
-		if (!SlotIn || !SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandBlendOut || !HandPoseOut || !RootIn)
+		if (!SlotIn || !SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandBlendOut || !HandPoseOut || !InertialIn || !InertialOut || !RootIn)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/LayeredBoneBlend/Root pose pins"));
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/LayeredBoneBlend/Inertialization/Root pose pins"));
 			return nullptr;
 		}
 		FindPosePin(GroggyBlend, EGPD_Output, 0)->MakeLinkTo(SlotIn);
 		SlotOut->MakeLinkTo(HandBlendBaseIn);
 		HandPoseOut->MakeLinkTo(HandBlendLayerIn);
-		HandBlendOut->MakeLinkTo(RootIn);
+		HandBlendOut->MakeLinkTo(InertialIn);
+		InertialOut->MakeLinkTo(RootIn);
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBP);
 		FKismetEditorUtilities::CompileBlueprint(AnimBP, EBlueprintCompileOptions::SkipGarbageCollection);
@@ -1331,7 +1390,9 @@ bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, 
 	ScaleKeys.Reserve(NumKeys);
 
 	const bool bHasRootTrack = Model->IsValidBoneTrackName(RootBoneName);
-	const FVector BasePos = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetTranslation() : FVector::ZeroVector;
+	// Always anchor frame-0 root translation to ZeroVector so trimmed clips (e.g. BeastPounce/ShivStab) never carry
+	// stale non-zero r0 offsets that teleport the mesh out of its capsule when EnableRootMotion=true!
+	const FVector BasePos = FVector::ZeroVector;
 	const FQuat BaseRot   = bHasRootTrack ? Model->GetBoneTrackTransform(RootBoneName, FFrameNumber(0)).GetRotation().GetNormalized() : FQuat::Identity;
 
 	for (int32 K = 0; K < NumKeys; ++K)

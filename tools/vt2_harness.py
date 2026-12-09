@@ -218,10 +218,18 @@ def analyze_push(telemetry: dict) -> dict:
     }
 
 
+def _quat_angle_deg(q1: Sequence[float], q2: Sequence[float]) -> float:
+    dot = abs(q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3])
+    dot = min(1.0, max(0.0, dot))
+    return math.degrees(2.0 * math.acos(dot))
+
+
 def analyze_goblin(telemetry: dict) -> dict:
     frames = telemetry.get("frames", [])
     max_bone_pop = 0.0
     max_bone_pop_info = ""
+    max_pelvis_offset = 0.0
+    min_foot_z = 999.0
     max_montage_wjump = 0.0
     max_dir_jump = 0.0
     max_foot_slide = 0.0
@@ -237,6 +245,7 @@ def analyze_goblin(telemetry: dict) -> dict:
             continue
         e = enemies[0]
         fnum = fr["frame"]
+        max_pelvis_offset = max(max_pelvis_offset, float(e.get("pelvis_offset_cm", 0.0)))
         mw = float(e.get("montage_weight", 0.0))
         if prev_mw is not None:
             wj = abs(mw - prev_mw)
@@ -255,11 +264,14 @@ def analyze_goblin(telemetry: dict) -> dict:
         for bname, rot in bones.items():
             if bname in prev_bones:
                 p = prev_bones[bname]
-                ang = math.sqrt(
-                    _angle_diff_deg(p[0], rot[0]) ** 2
-                    + _angle_diff_deg(p[1], rot[1]) ** 2
-                    + _angle_diff_deg(p[2], rot[2]) ** 2
-                )
+                if len(rot) == 4 and len(p) == 4:
+                    ang = _quat_angle_deg(p, rot)
+                else:
+                    ang = math.sqrt(
+                        _angle_diff_deg(p[0], rot[0]) ** 2
+                        + _angle_diff_deg(p[1], rot[1]) ** 2
+                        + _angle_diff_deg(p[2], rot[2]) ** 2
+                    )
                 if ang > max_bone_pop:
                     max_bone_pop = ang
                     max_bone_pop_info = f"f{fnum}:{bname}={ang:.1f}deg"
@@ -268,6 +280,7 @@ def analyze_goblin(telemetry: dict) -> dict:
         # Planted foot-slide check (foot Z within 12 cm of lowest observed foot Z)
         fl = np.array(e.get("foot_l", [0, 0, 999]), dtype=float)
         fr_p = np.array(e.get("foot_r", [0, 0, 999]), dtype=float)
+        min_foot_z = min(min_foot_z, float(fl[2]), float(fr_p[2]))
         if prev_fl is not None and fl[2] < 18.0 and prev_fl[2] < 18.0 and e.get("phase") == "Idle":
             slide = float(np.linalg.norm(fl[:2] - prev_fl[:2]))
             max_foot_slide = max(max_foot_slide, slide)
@@ -280,6 +293,8 @@ def analyze_goblin(telemetry: dict) -> dict:
     return {
         "max_bone_ang_vel_deg_per_frame": round(max_bone_pop, 2),
         "max_bone_pop_where": max_bone_pop_info,
+        "max_pelvis_capsule_offset_cm": round(max_pelvis_offset, 2),
+        "min_foot_world_z_cm": round(min_foot_z, 2),
         "max_montage_weight_jump": round(max_montage_wjump, 3),
         "max_anim_dir_jump_deg": round(max_dir_jump, 2),
         "max_planted_foot_slide_cm_per_frame": round(max_foot_slide, 2),

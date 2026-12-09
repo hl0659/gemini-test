@@ -734,10 +734,13 @@ namespace AshenVT2CaptureInternal
 				TArray<FString> BoneRows;
 				FVector FootL = FVector::ZeroVector;
 				FVector FootR = FVector::ZeroVector;
+				float PelvisOffset2D = 0.f;
 				if (const USkeletalMeshComponent* Skel = G->GetMesh())
 				{
 					FootL = Skel->GetBoneLocation(FName(TEXT("foot_l")), EBoneSpaces::WorldSpace);
 					FootR = Skel->GetBoneLocation(FName(TEXT("foot_r")), EBoneSpaces::WorldSpace);
+					const FVector PelvisW = Skel->GetBoneLocation(FName(TEXT("pelvis")), EBoneSpaces::WorldSpace);
+					PelvisOffset2D = FVector::Dist2D(PelvisW, Pos);
 					if (Scenario == EVT2Scenario::GoblinFluidity)
 					{
 						for (const FName& BName : TrackedBones)
@@ -745,16 +748,16 @@ namespace AshenVT2CaptureInternal
 							const int32 BIdx = Skel->GetBoneIndex(BName);
 							if (BIdx != INDEX_NONE)
 							{
-								const FRotator BRot = Skel->GetBoneQuaternion(BName, EBoneSpaces::WorldSpace).Rotator();
-								BoneRows.Add(FString::Printf(TEXT("\"%s\":[%.2f,%.2f,%.2f]"), *BName.ToString(), BRot.Pitch, BRot.Yaw, BRot.Roll));
+								const FQuat BQ = Skel->GetBoneQuaternion(BName, EBoneSpaces::WorldSpace).GetNormalized();
+								BoneRows.Add(FString::Printf(TEXT("\"%s\":[%.5f,%.5f,%.5f,%.5f]"), *BName.ToString(), BQ.X, BQ.Y, BQ.Z, BQ.W));
 							}
 						}
 					}
 				}
 
 				EnemyRows.Add(FString::Printf(
-					TEXT("{\"idx\":%d,\"pos\":[%.2f,%.2f,%.2f],\"delta_z_cm\":%.2f,\"horiz_disp_cm\":%.2f,\"move_mode\":\"%s\",\"vel_2d\":%.2f,\"anim_speed\":%.2f,\"anim_dir_deg\":%.2f,\"phase\":\"%s\",\"staggered\":%s,\"montage\":\"%s\",\"montage_weight\":%.3f,\"montage_pos\":%.3f,\"foot_l\":[%.2f,%.2f,%.2f],\"foot_r\":[%.2f,%.2f,%.2f],\"bones\":{%s}}"),
-					i, Pos.X, Pos.Y, Pos.Z, DeltaZ, HorizDisp, *MoveMode, Vel2D, AnimGroundSpeed, AnimDirDeg,
+					TEXT("{\"idx\":%d,\"pos\":[%.2f,%.2f,%.2f],\"delta_z_cm\":%.2f,\"horiz_disp_cm\":%.2f,\"pelvis_offset_cm\":%.2f,\"move_mode\":\"%s\",\"vel_2d\":%.2f,\"anim_speed\":%.2f,\"anim_dir_deg\":%.2f,\"phase\":\"%s\",\"staggered\":%s,\"montage\":\"%s\",\"montage_weight\":%.3f,\"montage_pos\":%.3f,\"foot_l\":[%.2f,%.2f,%.2f],\"foot_r\":[%.2f,%.2f,%.2f],\"bones\":{%s}}"),
+					i, Pos.X, Pos.Y, Pos.Z, DeltaZ, HorizDisp, PelvisOffset2D, *MoveMode, Vel2D, AnimGroundSpeed, AnimDirDeg,
 					*EPhase, bEStag ? TEXT("true") : TEXT("false"), *JsonEscape(ActiveMontageName),
 					MontageWeight, MontagePos,
 					FootL.X, FootL.Y, FootL.Z, FootR.X, FootR.Y, FootR.Z,

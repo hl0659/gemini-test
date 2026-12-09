@@ -17,18 +17,39 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const FVector Vel = OwnerPawn->GetVelocity();
 	const FVector Vel2D(Vel.X, Vel.Y, 0.f);
-	GroundSpeed = Vel2D.Size();
-	bIsMoving = GroundSpeed > 8.f;
+	const float RawSpeed = Vel2D.Size();
+	const float SafeDt = FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
 
-	if (bIsMoving)
+	// Smooth GroundSpeed (eliminates 1-frame idle<->sprint BlendSpace pops)
+	if (!bHasSmoothedLocomotion || SafeDt <= 0.f)
 	{
-		const FVector LocalVel = OwnerPawn->GetActorTransform().InverseTransformVectorNoScale(Vel2D);
-		DirectionDeg = FMath::RadiansToDegrees(FMath::Atan2(LocalVel.Y, LocalVel.X));
+		GroundSpeed = RawSpeed;
 	}
 	else
 	{
-		DirectionDeg = 0.f;
+		GroundSpeed = FMath::FInterpTo(GroundSpeed, RawSpeed, SafeDt, 10.0f);
 	}
+
+	// Hysteresis prevents rapid moving/idle chatter around a hard 8 cm/s cutoff
+	bIsMoving = bIsMoving ? (RawSpeed > 10.f) : (RawSpeed > 18.f);
+
+	// Wrap-safe shortest-angle interpolation; hold last heading when nearly stationary instead of snapping to 0 deg!
+	if (RawSpeed > 18.f)
+	{
+		const FVector LocalVel = OwnerPawn->GetActorTransform().InverseTransformVectorNoScale(Vel2D);
+		const float TargetDir = FMath::RadiansToDegrees(FMath::Atan2(LocalVel.Y, LocalVel.X));
+		if (!bHasSmoothedLocomotion || SafeDt <= 0.f)
+		{
+			DirectionDeg = FRotator::NormalizeAxis(TargetDir);
+		}
+		else
+		{
+			const float DeltaAng = FMath::FindDeltaAngleDegrees(DirectionDeg, TargetDir);
+			const float Alpha = 1.f - FMath::Exp(-12.0f * SafeDt);
+			DirectionDeg = FRotator::NormalizeAxis(DirectionDeg + DeltaAng * Alpha);
+		}
+	}
+	bHasSmoothedLocomotion = true;
 
 	if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(OwnerPawn))
 	{
@@ -47,6 +68,19 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 			bIsPostureBroken = false;
 		}
 	}
+
+	// Scale down upper-body idle weapon-ready blend while sprinting/staggered so running arms swing naturally
+	float TargetUpperWeight = 0.78f;
+	if (bIsDead || bIsPostureBroken || CombatPhase == EAshenCombatPhase::Staggered)
+	{
+		TargetUpperWeight = 0.f;
+	}
+	else
+	{
+		const float SprintFrac = FMath::GetMappedRangeValueClamped(FVector2D(140.f, 360.f), FVector2D(0.f, 1.f), GroundSpeed);
+		TargetUpperWeight = FMath::Lerp(0.78f, 0.08f, SprintFrac);
+	}
+	UpperReadyWeight = (SafeDt > 0.f) ? FMath::FInterpTo(UpperReadyWeight, TargetUpperWeight, SafeDt, 8.0f) : TargetUpperWeight;
 }
 
 bool UAshenEnemyAnimInstance::PlayEnemyMontage(UAnimMontage* Montage, float PlayRate, float StartTime)
@@ -55,9 +89,9 @@ bool UAshenEnemyAnimInstance::PlayEnemyMontage(UAnimMontage* Montage, float Play
 	{
 		return false;
 	}
-	const float SafeRate = FMath::Clamp(PlayRate, 0.25f, 3.0f);
-	const float Dur = Montage_Play(Montage, SafeRate, EMontagePlayReturnType::MontageLength, FMath::Max(0.f, StartTime), /*bStopAllMontages=*/true);
-	return Dur > 0.f;
+	const float AuthoredBlendIn = Montage->BlendIn.GetBlendTime();
+	const float EffectiveBlendIn = FMath::Max(0.08f, AuthoredBlendIn);
+	return PlayEnemyMontageWithBlend(Montage, PlayRate, StartTime, EffectiveBlendIn, /*bUseInertialization=*/true);
 }
 
 bool UAshenEnemyAnimInstance::PlayEnemyMontageWithBlend(UAnimMontage* Montage, float PlayRate, float StartTime, float BlendInSeconds, bool bUseInertialization)
@@ -67,7 +101,7 @@ bool UAshenEnemyAnimInstance::PlayEnemyMontageWithBlend(UAnimMontage* Montage, f
 		return false;
 	}
 	FMontageBlendSettings BlendIn;
-	BlendIn.Blend.BlendTime = FMath::Max(0.02f, BlendInSeconds);
+	BlendIn.Blend.BlendTime = FMath::Max(0.03f, BlendInSeconds);
 	BlendIn.Blend.BlendOption = EAlphaBlendOption::HermiteCubic;
 	BlendIn.BlendMode = bUseInertialization ? EMontageBlendMode::Inertialization : EMontageBlendMode::Standard;
 	const float SafeRate = FMath::Clamp(PlayRate, 0.25f, 3.0f);
@@ -99,7 +133,11 @@ void UAshenEnemyAnimInstance::SetEnemyMontagePosition(const UAnimMontage* Montag
 
 void UAshenEnemyAnimInstance::StopEnemyMontages(float BlendOutSeconds)
 {
-	StopAllMontages(FMath::Max(0.f, BlendOutSeconds));
+	FMontageBlendSettings BlendOut;
+	BlendOut.Blend.BlendTime = FMath::Max(0.12f, BlendOutSeconds);
+	BlendOut.Blend.BlendOption = EAlphaBlendOption::HermiteCubic;
+	BlendOut.BlendMode = EMontageBlendMode::Inertialization;
+	Montage_StopWithBlendSettings(BlendOut, nullptr);
 }
 
 float UAshenEnemyAnimInstance::GetEnemyMontagePosition(const UAnimMontage* Montage) const

@@ -2779,7 +2779,7 @@ void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutc
 	{
 		HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
 	}
-	EnemyAnim->PlayEnemyMontageWithBlend(HitMontage, 0.95f, 0.f, 0.05f, /*bUseInertialization=*/false);
+	EnemyAnim->PlayEnemyMontageWithBlend(HitMontage, 0.95f, 0.f, 0.06f, /*bUseInertialization=*/true);
 }
 
 void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)
