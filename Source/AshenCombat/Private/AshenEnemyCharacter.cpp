@@ -1846,7 +1846,7 @@ void AAshenEnemyCharacter::RefreshStaffEmberLight()
 	{
 		PyroCastLight->AttachToComponent(WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, ActiveVisualProfile->StaffTipOffsetCm));
-		PyroCastLight->SetLightColor(FLinearColor(1.0f, 0.36f, 0.08f));
+		PyroCastLight->SetLightColor(FLinearColor(0.70f, 0.34f, 1.0f));
 		PyroCastLight->SetAttenuationRadius(240.f);
 		const bool bStaffLit = !bIsDefeated && !bWeaponDropped && !bWeaponArmSevered && WeaponMeshComp->IsVisible();
 		PyroCastLight->SetVisibility(bStaffLit);
@@ -2008,6 +2008,10 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 	if (PyroCastLight)
 	{
 		const bool bStaffCaster = (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight);
+		if (bStaffCaster)
+		{
+			PyroCastLight->SetLightColor(bIsRally ? FLinearColor(0.76f, 0.36f, 1.0f) : FLinearColor(1.0f, 0.38f, 0.12f));
+		}
 		PyroCastLight->SetVisibility(true);
 		PyroCastLight->SetIntensity(bStaffCaster ? (bIsRally ? 65.f : 52.f) : (bIsRally ? 190.f : 140.f));
 	}

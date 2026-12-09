@@ -447,7 +447,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->bHasMetalArmor = false;
 		VP->bHasMetalHelm = false;
 		VP->bHasStaffTipEmberLight = true;
-		VP->StaffTipOffsetCm = 86.5f;
+		VP->StaffTipOffsetCm = 70.0f;
 		VP->CastDurationSec = 1.32f;
 		VP->CastReleaseTimeSec = 0.72f;
 

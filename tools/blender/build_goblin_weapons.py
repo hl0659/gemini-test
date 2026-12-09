@@ -11,9 +11,8 @@ tools/pipeline/socket_contract.json (`weapon_r_socket`):
     triangulated with weighted/beveled normals and convex UCX collision hulls.
 
 Outputs:
-  - ArtSource/Exports/Weapons/SM_Weapon_GoblinCleaver_01.fbx    (~54 cm crude butcher cleaver)
-  - ArtSource/Exports/Weapons/SM_Weapon_GoblinShiv_01.fbx       (~46 cm wicked curved scavenged dagger)
-  - ArtSource/Exports/Weapons/SM_Weapon_GoblinShamanStaff_01.fbx (~135 cm gnarled cinder-totem shaman staff)
+  - ArtSource/Exports/Weapons/SM_Weapon_GoblinCleaver_01.fbx (~54 cm crude butcher cleaver)
+  - ArtSource/Exports/Weapons/SM_Weapon_GoblinShiv_01.fbx    (~46 cm wicked curved scavenged dagger)
   - ArtSource/QA/Goblin_Weapons_preview.png
 """
 from __future__ import annotations
@@ -251,131 +250,6 @@ def build_shiv(mats) -> tuple[bpy.types.Object, bpy.types.Object]:
     return finalize_mesh(bm, "SM_Weapon_GoblinShiv_01", mats)
 
 
-def make_ember_mat(name: str, base_rgb=(1.0, 0.32, 0.06)) -> bpy.types.Material:
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = (*base_rgb, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.25
-    if "Emission Color" in bsdf.inputs:
-        bsdf.inputs["Emission Color"].default_value = (*base_rgb, 1.0)
-        bsdf.inputs["Emission Strength"].default_value = 6.0
-    return mat
-
-
-def build_shaman_staff(mats: list[bpy.types.Material]) -> tuple[bpy.types.Object, bpy.types.Object]:
-    """
-    ~135 cm nocturnal Goblin Shaman cinder-totem staff along Z (origin = right-hand grip center):
-      - Butt end at z=-0.42 m (forged iron ferrule)
-      - Gnarled organic dark-wood shaft from z=-0.40 m to z=+0.76 m with wrapped leather grip around z=0
-      - Lashed iron collar bands + 3 curved forged-iron brazier prongs at z=+0.76..+0.94 m
-      - Faceted glowing cinder crystal core suspended inside the iron cage at z=+0.86 m (mat index 3 -> M_Ashen_EmberGlow)
-      - Crossed bone/iron ritual fetishes lashed below the brazier collar for unmistakable silhouette!
-    """
-    bm = bmesh.new()
-
-    # 1. Gnarled wood shaft with organic S-bend near top (stays centered through grip z in [-0.12, +0.12])
-    n_rings = 24
-    n_seg = 12
-    prev_ring = None
-    z_bot, z_top = -0.40, 0.76
-    for k in range(n_rings + 1):
-        t = k / n_rings
-        z = z_bot + t * (z_top - z_bot)
-        # Keep grip section straight; add subtle gnarled bend above z=+0.18 m
-        gnarl = max(0.0, (z - 0.16) / 0.60)
-        cx = 0.022 * math.sin(gnarl * math.pi * 1.45) * gnarl
-        cy = 0.012 * math.cos(gnarl * math.pi * 1.15) * (gnarl ** 1.3)
-        rad = 0.0155 + 0.0055 * (t ** 1.6) + 0.0022 * math.sin(t * math.pi * 6.0)
-        ring = []
-        for i in range(n_seg):
-            a = 2.0 * math.pi * i / n_seg
-            bump = 1.0 + 0.08 * math.sin(a * 3.0 + t * 9.0)
-            ring.append(bm.verts.new((cx + rad * bump * math.cos(a), cy + rad * bump * math.sin(a), z)))
-        if prev_ring:
-            for i in range(n_seg):
-                j = (i + 1) % n_seg
-                f = bm.faces.new((prev_ring[i], prev_ring[j], ring[j], ring[i]))
-                f.material_index = 2  # dark gnarled wood
-        else:
-            bm.faces.new(list(reversed(ring))).material_index = 0
-        prev_ring = ring
-    bm.faces.new(prev_ring).material_index = 0
-
-    # 2. Forged iron butt ferrule at z=-0.42 m
-    ret = bmesh.ops.create_cone(
-        bm, cap_ends=True, cap_tris=False, segments=10,
-        radius1=0.009, radius2=0.0175, depth=0.055,
-        matrix=Matrix.Translation((0.0, 0.0, -0.405)),
-    )
-    for f in set(f for v in ret["verts"] for f in v.link_faces):
-        f.material_index = 0
-
-    # 3. Wrapped leather grip centered cleanly at origin (0,0,0) matching weapon_r_socket
-    add_wrapped_grip(bm, -0.095, 0.095, 0.0185, 0.0175)
-
-    # 4. Iron collar bands + crossed ritual trophy bar below brazier (z=0.68..0.75 m)
-    top_x = 0.022 * math.sin(math.pi * 1.45)
-    top_y = 0.012 * math.cos(math.pi * 1.15)
-    for zb, r_band in ((0.66, 0.026), (0.74, 0.032)):
-        gn = max(0.0, (zb - 0.16) / 0.60)
-        bx = 0.022 * math.sin(gn * math.pi * 1.45) * gn
-        by = 0.012 * math.cos(gn * math.pi * 1.15) * (gn ** 1.3)
-        ret = bmesh.ops.create_cone(
-            bm, cap_ends=True, cap_tris=False, segments=12,
-            radius1=r_band, radius2=r_band * 1.08, depth=0.026,
-            matrix=Matrix.Translation((bx, by, zb)),
-        )
-        for f in set(f for v in ret["verts"] for f in v.link_faces):
-            f.material_index = 0
-
-    # Asymmetric cross-totem iron/wood bar at z=0.69 m (readable silhouette from 10m away)
-    ret = bmesh.ops.create_cone(
-        bm, cap_ends=True, cap_tris=False, segments=8,
-        radius1=0.008, radius2=0.011, depth=0.22,
-        matrix=Matrix.Translation((top_x * 0.85, top_y * 0.85, 0.69))
-        @ Matrix.Rotation(math.radians(82.0), 4, "Y")
-        @ Matrix.Rotation(math.radians(12.0), 4, "Z"),
-    )
-    for f in set(f for v in ret["verts"] for f in v.link_faces):
-        f.material_index = 1
-
-    # 5. Three curved forged-iron brazier prongs framing the glowing ember crystal (z=0.75..0.95 m)
-    for p_idx in range(3):
-        ang = (2.0 * math.pi * p_idx) / 3.0 + 0.3
-        p_prev = None
-        for s in range(9):
-            u = s / 8.0
-            r_out = 0.024 + 0.052 * math.sin(u * math.pi * 0.88) + 0.012 * u
-            pz = 0.745 + u * 0.215
-            px = top_x + r_out * math.cos(ang)
-            py = top_y + r_out * math.sin(ang)
-            thick = 0.0085 * (1.0 - 0.55 * u)
-            ring = []
-            for ci in range(6):
-                ca = 2.0 * math.pi * ci / 6.0
-                ring.append(bm.verts.new((px + thick * math.cos(ca), py + thick * math.sin(ca), pz)))
-            if p_prev:
-                for ci in range(6):
-                    cj = (ci + 1) % 6
-                    f = bm.faces.new((p_prev[ci], p_prev[cj], ring[cj], ring[ci]))
-                    f.material_index = 0
-            else:
-                bm.faces.new(list(reversed(ring))).material_index = 0
-            p_prev = ring
-        bm.faces.new(p_prev).material_index = 0
-
-    # 6. Faceted glowing cinder crystal suspended inside the iron brazier cage (z=+0.86 m)
-    ret = bmesh.ops.create_icosphere(
-        bm, subdivisions=1, radius=0.044,
-        matrix=Matrix.Translation((top_x, top_y, 0.865)) @ Matrix.Diagonal((0.92, 0.88, 1.38, 1.0)),
-    )
-    for f in set(f for v in ret["verts"] for f in v.link_faces):
-        f.material_index = 3  # M_Ashen_EmberGlow
-
-    return finalize_mesh(bm, "SM_Weapon_GoblinShamanStaff_01", mats)
-
-
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     QA_DIR.mkdir(parents=True, exist_ok=True)
@@ -385,30 +259,25 @@ def main():
         make_forged_iron_mat("MI_Ashen_GoblinRustyIron", (0.12, 0.11, 0.10), rough=0.46, metal=0.88),
         make_leather_mat("MI_Ashen_GoblinGripLeather", (0.09, 0.065, 0.048), rough=0.78),
         make_leather_mat("MI_Ashen_GoblinWood", (0.13, 0.095, 0.07), rough=0.82),
-        make_ember_mat("M_Ashen_EmberGlow", (1.0, 0.34, 0.05)),
     ]
 
-    cleaver, cleaver_ucx = build_cleaver(mats[:3])
-    shiv, shiv_ucx = build_shiv(mats[:3])
-    staff, staff_ucx = build_shaman_staff(mats)
+    cleaver, cleaver_ucx = build_cleaver(mats)
+    shiv, shiv_ucx = build_shiv(mats)
 
     # Convert meters -> exact UE5 1:1 cm vertex coordinates for export_static_mesh_fbx (scale_length=0.01)
-    for o in (cleaver, cleaver_ucx, shiv, shiv_ucx, staff, staff_ucx):
+    for o in (cleaver, cleaver_ucx, shiv, shiv_ucx):
         for v in o.data.vertices:
             v.co *= 100.0
         o.data.update()
 
     cleaver_fbx = export_static_mesh_fbx(OUT_DIR / "SM_Weapon_GoblinCleaver_01.fbx", [cleaver, cleaver_ucx])
     shiv_fbx = export_static_mesh_fbx(OUT_DIR / "SM_Weapon_GoblinShiv_01.fbx", [shiv, shiv_ucx])
-    staff_fbx = export_static_mesh_fbx(OUT_DIR / "SM_Weapon_GoblinShamanStaff_01.fbx", [staff, staff_ucx])
 
     # Render full-length side-by-side preview
     cleaver_ucx.hide_render = True
     shiv_ucx.hide_render = True
-    staff_ucx.hide_render = True
-    cleaver.location = (-28.0, 0.0, 0.0)
-    shiv.location = (0.0, 0.0, 0.0)
-    staff.location = (28.0, 0.0, 0.0)
+    cleaver.location = (-13.0, 0.0, 0.0)
+    shiv.location = (13.0, 0.0, 0.0)
 
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -423,7 +292,7 @@ def main():
     world.node_tree.nodes["Background"].inputs[0].default_value = (0.14, 0.16, 0.19, 1.0)
     world.node_tree.nodes["Background"].inputs[1].default_value = 0.7
 
-    center = Vector((0.0, 0.0, 26.0))
+    center = Vector((0.0, 0.0, 16.0))
     for name, loc, energy in [
         ("Key", Vector((45.0, -90.0, 60.0)), 220000.0),
         ("Fill", Vector((-60.0, -50.0, 25.0)), 75000.0),
@@ -444,15 +313,14 @@ def main():
     cam = bpy.data.objects.new("C", cd)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    cam.location = Vector((0.0, -280.0, 26.0))
+    cam.location = Vector((0.0, -115.0, 16.0))
     cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = str(QA_DIR / "Goblin_Weapons_preview.png")
     bpy.ops.render.render(write_still=True)
 
     c_dims = cleaver.dimensions
     s_dims = shiv.dimensions
-    t_dims = staff.dimensions
-    print(f"GOBLIN_WEAPONS_OK cleaver={cleaver_fbx.name} ({c_dims.x:.1f}x{c_dims.y:.1f}x{c_dims.z:.1f}cm) shiv={shiv_fbx.name} ({s_dims.x:.1f}x{s_dims.y:.1f}x{s_dims.z:.1f}cm) staff={staff_fbx.name} ({t_dims.x:.1f}x{t_dims.y:.1f}x{t_dims.z:.1f}cm)")
+    print(f"GOBLIN_WEAPONS_OK cleaver={cleaver_fbx.name} ({c_dims.x:.1f}x{c_dims.y:.1f}x{c_dims.z:.1f}cm) shiv={shiv_fbx.name} ({s_dims.x:.1f}x{s_dims.y:.1f}x{s_dims.z:.1f}cm)")
 
 
 if __name__ == "__main__":

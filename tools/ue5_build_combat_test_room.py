@@ -374,7 +374,7 @@ def main() -> None:
                 raise RuntimeError(f"ColorWall missing required weapon StaticMesh: {weapon_sm_path}")
             w_act = actor_sub.spawn_actor_from_class(
                 unreal.StaticMeshActor,
-                unreal.Vector(loc[0] + 45.0, loc[1] + 25.0, 48.0),
+                unreal.Vector(loc[0] + 54.0, loc[1] + 22.0, 62.5),
                 unreal.Rotator(0.0, 0.0, yaw_deg),
             )
             w_act.set_actor_label(f"{label}_StaffDisplay")

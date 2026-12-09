@@ -29,6 +29,8 @@ TEX_DIR = str(repo_path("ArtSource", "Textures", "Golden", "Goblin_Floor1"))
 CLEAVER_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinCleaver_01.fbx"))
 SHIV_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShiv_01.fbx"))
 STAFF_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShamanStaff_01.fbx"))
+STAFF_TEX_DIR = str(repo_path("ArtSource", "Exports", "Weapons", "ShamanStaffTextures"))
+STAFF_MAT_DEST = f"{WEAPONS_DEST}/GoblinShamanStaff"
 
 
 def _import_texture(src_path: str, dest_dir: str, asset_name: str, mode: str):
@@ -374,8 +376,47 @@ def _calibrate_and_verify_goblin_socket_in_ue5(skm, handpose_seq, write_contract
         actor_sub.destroy_actor(actor)
 
 
+def _build_shaman_staff_material(tex_d, tex_n, tex_arm, tex_e):
+    """Build native UE 5.9 PBR + Emissive material for Hayden's Hyper3D sculpted Goblin Shaman Staff."""
+    eal.make_directory(STAFF_MAT_DEST)
+    mat_pkg = f"{STAFF_MAT_DEST}/M_GoblinShamanStaff"
+    mat = eal.load_asset(mat_pkg) if eal.does_asset_exist(mat_pkg) else None
+    if not isinstance(mat, unreal.Material):
+        mat = at.create_asset("M_GoblinShamanStaff", STAFF_MAT_DEST, unreal.Material, unreal.MaterialFactoryNew())
+    mat_lib.delete_all_material_expressions(mat)
+
+    def _tex_node(tex, sampler_type, x, y):
+        node = mat_lib.create_material_expression(mat, unreal.MaterialExpressionTextureSample, x, y)
+        node.texture = tex
+        node.sampler_type = sampler_type
+        return node
+
+    n_d = _tex_node(tex_d, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, -280)
+    n_n = _tex_node(tex_n, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -480, -40)
+    n_arm = _tex_node(tex_arm, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -480, 200)
+    n_e = _tex_node(tex_e, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, 440)
+
+    e_gain = mat_lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -300, 560)
+    e_gain.set_editor_property("r", 4.2)
+    e_mul = mat_lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, 460)
+    mat_lib.connect_material_expressions(n_e, "RGB", e_mul, "A")
+    mat_lib.connect_material_expressions(e_gain, "", e_mul, "B")
+
+    mat_lib.connect_material_property(n_d, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mat_lib.connect_material_property(n_n, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    mat_lib.connect_material_property(n_arm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    mat_lib.connect_material_property(n_arm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    mat_lib.connect_material_property(n_arm, "B", unreal.MaterialProperty.MP_METALLIC)
+    mat_lib.connect_material_property(e_mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    mat_lib.recompile_material(mat)
+    eal.save_loaded_asset(mat, only_if_is_dirty=False)
+    unreal.log(f"[GOBLIN_SHAMAN_STAFF] Built PBR+Emissive material {mat_pkg}")
+    return mat
+
+
 def _import_shaman_assets():
-    """Import Goblin Shaman Totem Staff + create distinct dark-soot/ochre MI_Ashen_Goblin_Shaman (0-credit variant)."""
+    """Import Hayden's Hyper3D Goblin Shaman Totem Staff + dark-soot/ochre MI_Ashen_Goblin_Shaman."""
     tex_d = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_D")
     tex_n = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_N")
     tex_arm = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_ARM")
@@ -391,13 +432,13 @@ def _import_shaman_assets():
         scalar_params={"AlbedoGain": 0.92, "RoughnessBias": 0.04, "Desaturation": 0.25, "CreviceDarken": 0.32},
         vec_params={"AlbedoTint": (0.86, 0.56, 0.42, 1.0)},
     )
-    mi_iron = eal.load_asset("/Game/Art/Materials/MI_Ashen_WroughtIron")
-    mi_leather = eal.load_asset("/Game/Art/Materials/MI_Ashen_WornLeather")
-    mi_wood = eal.load_asset("/Game/Art/Materials/MI_Ashen_AgedOak")
-    mi_ember = eal.load_asset("/Game/Art/Materials/M_Ashen_EmberGlow")
-    if not (mi_iron and mi_leather and mi_wood and mi_ember):
-        raise RuntimeError(f"Missing Shaman Staff materials: iron={mi_iron} leather={mi_leather} wood={mi_wood} ember={mi_ember}")
-    _import_weapon(STAFF_FBX, "SM_Weapon_GoblinShamanStaff_01", mi_iron, mi_leather, mi_wood, mi_ember)
+    eal.make_directory(STAFF_MAT_DEST)
+    st_d = _import_texture(os.path.join(STAFF_TEX_DIR, "T_GoblinShamanStaff_D.png"), STAFF_MAT_DEST, "T_GoblinShamanStaff_D", "D")
+    st_n = _import_texture(os.path.join(STAFF_TEX_DIR, "T_GoblinShamanStaff_N.png"), STAFF_MAT_DEST, "T_GoblinShamanStaff_N", "N")
+    st_arm = _import_texture(os.path.join(STAFF_TEX_DIR, "T_GoblinShamanStaff_ARM.png"), STAFF_MAT_DEST, "T_GoblinShamanStaff_ARM", "ARM")
+    st_e = _import_texture(os.path.join(STAFF_TEX_DIR, "T_GoblinShamanStaff_E.png"), STAFF_MAT_DEST, "T_GoblinShamanStaff_E", "D")
+    m_staff = _build_shaman_staff_material(st_d, st_n, st_arm, st_e)
+    _import_weapon(STAFF_FBX, "SM_Weapon_GoblinShamanStaff_01", m_staff, m_staff, m_staff, m_staff)
     unreal.log("GOBLIN_SHAMAN_ASSETS_IMPORT_OK")
 
 
