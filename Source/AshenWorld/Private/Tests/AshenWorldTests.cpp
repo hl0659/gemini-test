@@ -725,16 +725,19 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		{
 			AAshenEnemyCharacter* GobViewer = FleeRoomGobs[0];
 			AAshenEnemyCharacter* GobBlocker = FleeRoomGobs[1];
-			const FVector BaseLoc = GobViewer->GetActorLocation();
+			const FAshenPlacedRoomNode& FleeNodeB1 = Builder->GetLayout().Rooms[FleeGobRoomIdx];
+			const FVector OrigViewerLoc = GobViewer->GetActorLocation();
 			const FVector OrigBlockerLoc = GobBlocker->GetActorLocation();
 			const FVector OrigKnightLoc = Knight->GetActorLocation();
+			const FVector BaseLoc(FleeNodeB1.WorldBounds.GetCenter().X - 200.f, FleeNodeB1.WorldBounds.GetCenter().Y, FleeNodeB1.WorldTransform.GetLocation().Z + 75.f);
 			if (const AAshenAIController* ViewerAI = Cast<AAshenAIController>(GobViewer->GetController()))
 			{
-				// Place GobBlocker at +150 cm, a WorldStatic cube wall at +300 cm, and Knight at +480 cm along +X
+				// Place Viewer at -200, Blocker at -50, WorldStatic wall at +80, and Knight at +200 (all safely inside open room center!)
+				GobViewer->SetActorLocation(BaseLoc, false, nullptr, ETeleportType::TeleportPhysics);
 				GobBlocker->SetActorLocation(BaseLoc + FVector(150.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-				Knight->SetActorLocation(BaseLoc + FVector(480.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Knight->SetActorLocation(BaseLoc + FVector(400.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 				AStaticMeshActor* WallActor = World->SpawnActor<AStaticMeshActor>(
-					AStaticMeshActor::StaticClass(), BaseLoc + FVector(300.f, 0.f, 40.f), FRotator::ZeroRotator);
+					AStaticMeshActor::StaticClass(), BaseLoc + FVector(280.f, 0.f, 40.f), FRotator::ZeroRotator);
 				if (WallActor && WallActor->GetStaticMeshComponent())
 				{
 					WallActor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
@@ -754,6 +757,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 				TestTrue(TEXT("Front-row goblin alone (no wall) does NOT block HasLineOfSightTo"),
 					ViewerAI->HasLineOfSightTo(Knight));
 			}
+			GobViewer->SetActorLocation(OrigViewerLoc, false, nullptr, ETeleportType::TeleportPhysics);
 			GobBlocker->SetActorLocation(OrigBlockerLoc, false, nullptr, ETeleportType::TeleportPhysics);
 			Knight->SetActorLocation(OrigKnightLoc, false, nullptr, ETeleportType::TeleportPhysics);
 		}
