@@ -381,6 +381,10 @@ protected:
 
 	bool bHasFullBodyMesh = false;
 	bool bUsingSplitBodyHead = false;
+	bool bAppliedLocal1PViewPitchMin = false;
+	float SavedNon1PViewPitchMin = -89.9f;
+	EVisibilityBasedAnimTickOption SavedBodyAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	bool bSavedBodyAnimTickOption = false;
 	FVector SmoothedFirstPersonCameraCm = FVector(10.f, 0.f, 82.f);
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;

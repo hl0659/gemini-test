@@ -278,6 +278,17 @@ void AAshenCharacter::PossessedBy(AController* NewController)
 
 void AAshenCharacter::UnPossessed()
 {
+	if (bAppliedLocal1PViewPitchMin)
+	{
+		if (APlayerController* PrevPC = Cast<APlayerController>(GetController()))
+		{
+			if (PrevPC->PlayerCameraManager)
+			{
+				PrevPC->PlayerCameraManager->ViewPitchMin = SavedNon1PViewPitchMin;
+			}
+		}
+		bAppliedLocal1PViewPitchMin = false;
+	}
 	CloseCorpseLootMenu();
 	Super::UnPossessed();
 	SyncArms1PEquipmentBinding();
@@ -1945,7 +1956,17 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 			BodyMesh->SetOwnerNoSee(bWantLocal1PBody);
 			if (bWantLocal1PBody)
 			{
+				if (!bSavedBodyAnimTickOption)
+				{
+					SavedBodyAnimTickOption = BodyMesh->VisibilityBasedAnimTickOption;
+					bSavedBodyAnimTickOption = true;
+				}
 				BodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			}
+			else if (bSavedBodyAnimTickOption)
+			{
+				BodyMesh->VisibilityBasedAnimTickOption = SavedBodyAnimTickOption;
+				bSavedBodyAnimTickOption = false;
 			}
 			if (FullBodyHeadMeshComp && bUsingSplitBodyHead)
 			{
@@ -1963,13 +1984,23 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 			{
 				EquipmentComponent->SetBodyFallbackOwnerNoSee(bWantLocal1PBody);
 			}
-			if (bWantLocal1PBody)
+			if (APlayerController* LocalPC = Cast<APlayerController>(GetController()))
 			{
-				if (APlayerController* LocalPC = Cast<APlayerController>(GetController()))
+				if (LocalPC->IsLocalPlayerController() && LocalPC->PlayerCameraManager)
 				{
-					if (LocalPC->IsLocalPlayerController() && LocalPC->PlayerCameraManager)
+					if (bWantLocal1PBody)
 					{
+						if (!bAppliedLocal1PViewPitchMin)
+						{
+							SavedNon1PViewPitchMin = LocalPC->PlayerCameraManager->ViewPitchMin;
+							bAppliedLocal1PViewPitchMin = true;
+						}
 						LocalPC->PlayerCameraManager->ViewPitchMin = LookDownMinPitchDeg;
+					}
+					else if (bAppliedLocal1PViewPitchMin)
+					{
+						LocalPC->PlayerCameraManager->ViewPitchMin = SavedNon1PViewPitchMin;
+						bAppliedLocal1PViewPitchMin = false;
 					}
 				}
 			}
