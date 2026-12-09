@@ -500,13 +500,18 @@ bool AshenAIBrain::ShouldFleeOrRegroup(const AAshenAIController* AI)
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
 	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
-	if (!Enemy || !Combat || !Arch || Arch->bIsRangedCaster || !Arch->bChecksPackMorale)
+	if (!Enemy || !Combat || !Arch || Arch->bIsRangedCaster)
 	{
 		return false;
 	}
+	// Any disarmed melee enemy retreats while bleeding out instead of stalling indefinitely in MoveToSlot (S2).
 	if (Combat->IsDisarmed() || Enemy->IsWeaponArmSevered())
 	{
 		return true;
+	}
+	if (!Arch->bChecksPackMorale)
+	{
+		return false;
 	}
 	const EAshenSquadMoraleState Morale = AI->GetCombatContext().SquadMoraleState;
 	return Morale == EAshenSquadMoraleState::FleePermanently || Morale == EAshenSquadMoraleState::Regrouping;
