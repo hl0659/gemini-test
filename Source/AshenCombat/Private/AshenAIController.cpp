@@ -224,6 +224,7 @@ void AAshenAIController::JoinExistingSquad(FName InSquadId)
 	CombatContext.bAlertedRefugeSquad = false;
 	CombatContext.bReachedFleeRefuge = false;
 	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
 	if (UAshenCombatDirectorSubsystem* Director = GetDirector())
 	{
 		if (!Director->IsSquadRegistered(SquadId))
@@ -320,6 +321,7 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator, boo
 {
 	bHasAggroed = true;
 	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
 	if (AAshenEnemyCharacter* MyEnemy = GetEnemyPawn())
 	{
 		MyEnemy->ClearPreAggroAmbientPose(0.20f);
@@ -361,6 +363,7 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator, boo
 void AAshenAIController::SpringChokeAmbush(bool bIncludeSquad, AActor* InInstigator)
 {
 	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
 	AlertAggro(false, InInstigator);
 	if (!bIncludeSquad || SquadId.IsNone() || !GetWorld())
 	{
@@ -378,6 +381,7 @@ void AAshenAIController::SpringChokeAmbush(bool bIncludeSquad, AActor* InInstiga
 			if (AllyAI->GetSquadId() == SquadId)
 			{
 				AllyAI->GetCombatContext().bInChokeAmbush = false;
+				AllyAI->GetCombatContext().bIsDoorwayFlanker = false;
 				AllyAI->AlertAggro(false, InInstigator);
 			}
 		}

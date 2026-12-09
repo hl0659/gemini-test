@@ -296,7 +296,9 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 						EnemyAI->SetRequireLineOfSightToAggro(true);
 						EnemyAI->SetHomeArea(RoomCenter, HomeRadius);
 						EnemyAI->SetSquad(RoomSquadId, RoomSquadCfg);
-						Enemy->ApplyPreAggroAmbientPose(static_cast<int32>(MixedSeed));
+						const uint32 RoomPoseBase = (static_cast<uint32>(Seed) * 2654435761u)
+							^ (static_cast<uint32>(Node.RoomIndex) * 2246822519u);
+						Enemy->ApplyPreAggroAmbientPose(static_cast<int32>(RoomPoseBase), SpawnIdx);
 					}
 					else
 					{

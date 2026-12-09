@@ -1121,11 +1121,13 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 								if (AllyAI->GetSquadId() == JoinSquadId)
 								{
 									AllyAI->AlertAggro(false, Target);
-									// If player hasn't arrived yet, alerted room allies poise in ambush facing the choke point instead of trickling out singly.
+									// If player hasn't arrived yet, alerted room allies stand up from rest/ambient idles into alert combat stances facing the choke point.
 									if (bPlayerFarFromChoke && !ChokePoint.IsNearlyZero() && (!Target || !AllyAI->HasLineOfSightTo(Target)))
 									{
+										Ally->ClearPreAggroAmbientPose(0.14f);
 										FAshenAICombatContext& AllyCtx = AllyAI->GetCombatContext();
 										AllyCtx.bInChokeAmbush = true;
+										AllyCtx.bIsDoorwayFlanker = false;
 										AllyCtx.AmbushSpot = Ally->GetActorLocation();
 										AllyCtx.AmbushFacingPoint = ChokePoint;
 									}
@@ -1144,12 +1146,53 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 						const FVector Lateral = FVector::CrossProduct(FVector::UpVector, ChokeInwardDir).GetSafeNormal2D();
 						const float SideSign = (Ctx.StrafeSign >= 0.f) ? 1.f : -1.f;
 						// DoorWidth is 280 cm (half-width 140 cm): tuck ambushers 220..285 cm laterally behind the solid stone
-						// archway cheeks and 85..150 cm inside the room so they genuinely hide out of hallway view!
-						const float InwardDepth = AI->GetAIRng().FRandRange(85.f, 150.f);
+						// archway cheeks and 95..205 cm inside the room, verified against NavMesh so narrow corridors don't snap them into the doorway!
+						const float InwardDepth = AI->GetAIRng().FRandRange(95.f, 205.f);
 						const float LateralDist = AI->GetAIRng().FRandRange(220.f, 285.f);
+						FVector CandidateSpot = ChokePoint + ChokeInwardDir * InwardDepth + Lateral * (SideSign * LateralDist);
+						CandidateSpot.Z = MyLoc.Z;
+
+						bool bValidDoorwayCheek = true;
+						if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(AI->GetWorld()))
+						{
+							FNavLocation NavLoc;
+							if (NavSys->ProjectPointToNavigation(CandidateSpot, NavLoc, FVector(120.f, 120.f, 120.f)))
+							{
+								const FVector Delta = NavLoc.Location - ChokePoint;
+								const float InwardProj = FVector::DotProduct(Delta, ChokeInwardDir);
+								const float LateralProj = FMath::Abs(FVector::DotProduct(Delta, Lateral));
+								if (InwardProj >= 55.f && LateralProj >= 150.f)
+								{
+									CandidateSpot = NavLoc.Location;
+								}
+								else
+								{
+									bValidDoorwayCheek = false;
+								}
+							}
+							else
+							{
+								bValidDoorwayCheek = false;
+							}
+						}
+
 						Ctx.bInChokeAmbush = true;
-						Ctx.AmbushSpot = ChokePoint + ChokeInwardDir * InwardDepth + Lateral * (SideSign * LateralDist);
-						Ctx.AmbushSpot.Z = MyLoc.Z;
+						if (bValidDoorwayCheek)
+						{
+							Ctx.bIsDoorwayFlanker = true;
+							Ctx.AmbushSpot = CandidateSpot;
+						}
+						else
+						{
+							// Narrow room/corridor: pull deeper into the chamber instead of crouching in the middle of the doorway!
+							Ctx.bIsDoorwayFlanker = false;
+							const float FallbackLat = AI->GetAIRng().FRandRange(-90.f, 90.f);
+							const float FallbackIn = AI->GetAIRng().FRandRange(280.f, 440.f);
+							Ctx.AmbushSpot = RefugeDest.IsNearlyZero()
+								? (ChokePoint + ChokeInwardDir * FallbackIn + Lateral * FallbackLat)
+								: (RefugeDest + Lateral * FallbackLat);
+							Ctx.AmbushSpot.Z = MyLoc.Z;
+						}
 						Ctx.AmbushFacingPoint = ChokePoint - ChokeInwardDir * 120.f;
 						Ctx.AmbushFacingPoint.Z = MyLoc.Z;
 					}
@@ -1309,7 +1352,8 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 			AI->FaceDirectionSmoothly(Ctx.AmbushFacingPoint - MyLoc, DeltaTime, 10.f);
 			if (AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn())
 			{
-				Enemy->EnterAmbushCrouchPose();
+				const int32 AmbushPoseSeed = static_cast<int32>(GetTypeHash(Enemy->GetFName())) ^ 0x5A3C19;
+				Enemy->EnterAmbushCrouchPose(Ctx.bIsDoorwayFlanker, AmbushPoseSeed);
 			}
 		}
 		return YieldStatus;

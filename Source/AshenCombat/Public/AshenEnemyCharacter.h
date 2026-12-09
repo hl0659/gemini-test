@@ -126,10 +126,10 @@ public:
 	void SetWeaponVariantIndex(int32 InVariantIndex);
 	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
 	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
-	/** Plays a varied pre-aggro ambient loop on dungeon goblins (kneeling/crouched/hunched/desynced idle). */
-	void ApplyPreAggroAmbientPose(int32 PoseSeed);
-	/** Drops into a low crouch while tucked beside a doorway in choke-point ambush stance. */
-	void EnterAmbushCrouchPose();
+	/** Plays a varied pre-aggro ambient loop on dungeon goblins (9-way grounded rest/crouch/hunch/look/looter/thief/blade/guard pool). */
+	void ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex = INDEX_NONE);
+	/** Puts a Goblin into a doorway-flank crouch/stalker or room-alert waiting stance during choke-point ambush. */
+	void EnterAmbushCrouchPose(bool bDoorwayFlanker = false, int32 PoseSeed = 0);
 	/** Blends out any active pre-aggro or ambush ambient pose loop when waking into combat. */
 	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f);
 	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage != nullptr; }

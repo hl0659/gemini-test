@@ -88,6 +88,7 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	bool bAlertedRefugeSquad = false;
 	bool bReachedFleeRefuge = false;
 	bool bInChokeAmbush = false;
+	bool bIsDoorwayFlanker = false;
 	FVector AmbushSpot = FVector::ZeroVector;
 	FVector AmbushFacingPoint = FVector::ZeroVector;
 	EAshenSquadMoraleState SquadMoraleState = EAshenSquadMoraleState::Steady;

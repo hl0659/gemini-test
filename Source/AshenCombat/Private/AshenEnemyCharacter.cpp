@@ -1154,7 +1154,7 @@ void AAshenEnemyCharacter::StopFeralRoarMontage(float BlendOutSec)
 	}
 }
 
-void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
+void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex)
 {
 	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin)
 	{
@@ -1173,22 +1173,31 @@ void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
 	{
 		return;
 	}
-	FRandomStream Rng(PoseSeed);
-	const int32 Roll = Rng.RandRange(0, 9);
-	const TCHAR* ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle.A_Goblin_Idle");
-	float PlayRate = Rng.FRandRange(0.86f, 1.14f);
-	if (Roll <= 3)
-	{
-		// ~40%: kneeling/crouched down on haunches scavenging or resting
-		ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop.A_Goblin_Groggy_Loop");
-		PlayRate = Rng.FRandRange(0.72f, 0.96f);
-	}
-	else if (Roll <= 5)
-	{
-		// ~20%: low hunched lurking crouch
-		ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Flee.A_Goblin_Flee");
-		PlayRate = Rng.FRandRange(0.55f, 0.78f);
-	}
+	const int32 TimingSeed = (RoomSlotIndex >= 0)
+		? static_cast<int32>(static_cast<uint32>(PoseSeed) ^ (static_cast<uint32>(RoomSlotIndex) * 3266489917u))
+		: PoseSeed;
+	FRandomStream Rng(TimingSeed);
+	// 9-way grounded Goblin ambient pose pool (never A_Goblin_Groggy_Loop on-all-fours stun or A_Goblin_Flee cower):
+	// mixes floor-resting, bipedal stealth crouch, gnarled hunch, feral sniffing/scanning, looting, shifty stalking,
+	// blade-ready idle, fidget break, and weapon guard with desynced phase & rate.
+	static const TCHAR* PreAggroPool[] = {
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Rest.A_Goblin_Ambient_Rest"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Crouch.A_Goblin_Ambient_Crouch"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Hunched.A_Goblin_Ambient_Hunched"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_LookAround.A_Goblin_Ambient_LookAround"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Looter.A_Goblin_Ambient_Looter"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Thief.A_Goblin_Ambient_Thief"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Dagger.A_Goblin_Ambient_Dagger"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_StandBreak.A_Goblin_Ambient_StandBreak"),
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop.A_Goblin_Guard_Loop"),
+	};
+	constexpr int32 PoolCount = UE_ARRAY_COUNT(PreAggroPool);
+	// Coprime stride (gcd(4, 9) == 1) guarantees zero duplicate poses in any room of <= 9 goblins!
+	const int32 PoolIdx = (RoomSlotIndex >= 0)
+		? ((static_cast<int32>(static_cast<uint32>(PoseSeed) % PoolCount) + RoomSlotIndex * 4) % PoolCount)
+		: Rng.RandRange(0, PoolCount - 1);
+	const TCHAR* ClipPath = PreAggroPool[PoolIdx];
+	const float PlayRate = Rng.FRandRange(0.84f, 1.14f);
 	if (UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, ClipPath))
 	{
 		const float Dur = Seq->GetPlayLength();
@@ -1199,9 +1208,13 @@ void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
 			ActiveAmbientLoopMontage = Dyn;
 		}
 	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("ApplyPreAggroAmbientPose: missing Goblin ambient anim '%s'"), ClipPath);
+	}
 }
 
-void AAshenEnemyCharacter::EnterAmbushCrouchPose()
+void AAshenEnemyCharacter::EnterAmbushCrouchPose(bool bDoorwayFlanker, int32 PoseSeed)
 {
 	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin || ActiveAmbientLoopMontage != nullptr)
 	{
@@ -1212,13 +1225,54 @@ void AAshenEnemyCharacter::EnterAmbushCrouchPose()
 	{
 		return;
 	}
-	if (UAnimSequence* CrouchSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop.A_Goblin_Groggy_Loop")))
+	FRandomStream Rng(PoseSeed != 0 ? PoseSeed : static_cast<int32>(GetTypeHash(GetFName())));
+	const TCHAR* ClipPath = nullptr;
+	if (bDoorwayFlanker)
 	{
+		// Tucked doorway flankers use upright coiled crouch or shifty thief stalker (never beaten on-all-fours groggy).
+		ClipPath = (Rng.RandRange(0, 9) <= 5)
+			? TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Crouch.A_Goblin_Ambient_Crouch")
+			: TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Thief.A_Goblin_Ambient_Thief");
+	}
+	else
+	{
+		// Alerted room allies hold varied combat-ready waiting stances facing the doorway.
+		const int32 Roll = Rng.RandRange(0, 19);
+		if (Roll <= 5)
+		{
+			ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop.A_Goblin_Guard_Loop");
+		}
+		else if (Roll <= 10)
+		{
+			ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Dagger.A_Goblin_Ambient_Dagger");
+		}
+		else if (Roll <= 14)
+		{
+			ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Thief.A_Goblin_Ambient_Thief");
+		}
+		else if (Roll <= 17)
+		{
+			ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_LookAround.A_Goblin_Ambient_LookAround");
+		}
+		else
+		{
+			ClipPath = TEXT("/Game/Art/Animations/Goblin/A_Goblin_Ambient_Crouch.A_Goblin_Ambient_Crouch");
+		}
+	}
+	const float PlayRate = Rng.FRandRange(0.86f, 1.12f);
+	if (UAnimSequence* CrouchSeq = LoadObject<UAnimSequence>(nullptr, ClipPath))
+	{
+		const float Dur = CrouchSeq->GetPlayLength();
+		const float StartPos = (Dur > 0.1f) ? Rng.FRandRange(0.f, Dur * 0.90f) : 0.f;
 		if (UAnimMontage* Dyn = EnemyAnim->PlaySlotAnimationAsDynamicMontage(
-			CrouchSeq, FName(TEXT("DefaultSlot")), 0.18f, 0.18f, 0.85f, /*LoopCount=*/9999))
+			CrouchSeq, FName(TEXT("DefaultSlot")), 0.18f, 0.18f, PlayRate, /*LoopCount=*/9999, -1.f, StartPos))
 		{
 			ActiveAmbientLoopMontage = Dyn;
 		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("EnterAmbushCrouchPose: missing Goblin ambush anim '%s'"), ClipPath);
 	}
 }
 
