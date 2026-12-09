@@ -13,6 +13,17 @@
       "blend_out_s": 0.3
     },
     {
+      "name": "AM_Goblin_SlashRight_Alt",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_SlashRight_Alt",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.388,
+      "active_end_s": 0.528,
+      "recovery_end_s": 0.978,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
       "name": "AM_Goblin_SlashLeft",
       "clip": "/Game/Art/Animations/Goblin/A_Goblin_SlashLeft",
       "is_attack": true,
@@ -24,6 +35,17 @@
       "blend_out_s": 0.3
     },
     {
+      "name": "AM_Goblin_SlashLeft_Alt",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_SlashLeft_Alt",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 1.368,
+      "active_end_s": 1.594,
+      "recovery_end_s": 2.0333333015441895,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
       "name": "AM_Goblin_Overhead",
       "clip": "/Game/Art/Animations/Goblin/A_Goblin_Overhead",
       "is_attack": true,
@@ -31,6 +53,17 @@
       "windup_end_s": 0.759,
       "active_end_s": 0.899,
       "recovery_end_s": 1.349,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_Overhead_Alt",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_Overhead_Alt",
+      "is_attack": true,
+      "motion_warp_windup": false,
+      "windup_end_s": 1.008,
+      "active_end_s": 1.182,
+      "recovery_end_s": 1.632,
       "blend_in_s": 0.12,
       "blend_out_s": 0.3
     },
@@ -53,6 +86,17 @@
       "windup_end_s": 0.538,
       "active_end_s": 0.713,
       "recovery_end_s": 1.163,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_LeapAttack",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_LeapAttack",
+      "is_attack": true,
+      "motion_warp_windup": true,
+      "windup_end_s": 1.11,
+      "active_end_s": 1.26,
+      "recovery_end_s": 1.71,
       "blend_in_s": 0.12,
       "blend_out_s": 0.3
     },
