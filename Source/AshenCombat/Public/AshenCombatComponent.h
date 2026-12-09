@@ -95,6 +95,10 @@ struct ASHENCOMBAT_API FAshenReplicatedAttackState
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
 	uint8 SequenceId = 0;
 
+	/** Monotonic swing counter incremented on Windup entry so server and clients pick identical attack montage variants. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
+	uint8 AttackSwingIndex = 0;
+
 	/** True when Staggered phase represents a Riposte-vulnerable break (parry or posture break). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Net")
 	bool bPostureBroken = false;
@@ -182,6 +186,8 @@ public:
 	EAshenHitOutcome ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo);
 	void TriggerStagger(float DurationSeconds, bool bPostureBroken, const FString& EventBanner, bool bFromParry = false);
 	void SetDead(bool bInDead);
+	void SetDisarmed(bool bInDisarmed);
+	bool IsDisarmed() const { return bIsDisarmed; }
 	void ResetCombatState();
 	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
 	void ForceCancelActionForSkill();
@@ -205,6 +211,7 @@ public:
 	float GetPhaseDuration() const { return PhaseDuration; }
 	float GetPhaseElapsed() const { return PhaseElapsed; }
 	const FAshenReplicatedAttackState& GetReplicatedAttackState() const { return ReplicatedAttackState; }
+	uint8 GetReplicatedAttackSwingIndex() const { return ReplicatedAttackState.AttackSwingIndex; }
 	/** When true, attack translation comes from CMC montage root motion + MotionWarping (disables LaunchCharacter lunges). */
 	void SetUseMontageRootMotion(bool bInUseMontageRootMotion) { bUseMontageRootMotion = bInUseMontageRootMotion; }
 	bool IsUsingMontageRootMotion() const { return bUseMontageRootMotion; }
@@ -309,6 +316,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
 
+	/** Designer-tunable radial Block-Push / Kick shove physics (Vermintide 2 crowd-shove feel: ~150-200 cm shove). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float PushShoveSpeedCmPerSec = 940.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float KickShoveSpeedCmPerSec = 1020.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float PushShoveLiftZCmPerSec = 175.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float KickShoveLiftZCmPerSec = 190.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float HeavyTargetShoveScale = 0.52f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float HeavyTargetKnockdownThreshold = 700.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float MinPushReachCm = 195.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float MinPushSweepRadiusCm = 42.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	int32 MinPushCleaveTargets = 8;
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> CombatTargetActor;
 
@@ -353,6 +388,7 @@ protected:
 	bool bIsPostureBrokenStagger = false;
 	bool bIsParriedStagger = false;
 	bool bIsDead = false;
+	bool bIsDisarmed = false;
 
 	float PhaseElapsed = 0.f;
 	float PhaseDuration = 0.f;

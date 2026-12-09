@@ -7,6 +7,8 @@
 #include "AshenAnimNotifies.h"
 #include "AshenCombatComponent.h"
 #include "AshenEnemyArchetype.h"
+#include "AshenGoreTypes.h"
+#include "AshenLootTypes.h"
 #include "GameFramework/Character.h"
 #include "AshenEnemyCharacter.generated.h"
 
@@ -55,8 +57,10 @@ public:
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
 	UAshenEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	UAshenLootComponent* GetLootComponent() const { return LootComponent; }
 	UMotionWarpingComponent* GetMotionWarpingComponent() const { return MotionWarpingComponent; }
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -68,12 +72,26 @@ public:
 	/** True when currently in a lethal ragdoll / defeated state. */
 	bool IsDefeated() const { return bIsDefeated; }
 
+	/** Live dismemberment, bleed-out, and physical weapon-drop queries & server entry points (A3 Branch 2). */
+	const UAshenGoreProfile* GetGoreProfile() const { return ActiveGoreProfile; }
+	uint16 GetSeveredZoneMask() const { return SeveredZoneMask; }
+	bool IsWeaponArmSevered() const { return bWeaponArmSevered; }
+	bool IsLegSeveredDowned() const { return bLegSeveredDowned; }
+	bool HasDroppedWeapon() const { return bWeaponDropped; }
+	float GetActiveBleedDps() const { return ActiveBleedDps; }
+	int32 GetAttachedStumpCount() const { return AttachedStumpComps.Num(); }
+	AAshenDroppedWeaponPickup* GetLastDroppedWeaponPickup() const { return LastDroppedWeaponPickup.Get(); }
+	AAshenSeveredGibActor* GetLastSpawnedGibActor() const { return LastSpawnedGibActor.Get(); }
+	bool TrySeverZone(int32 ZoneIndex, const FVector& ImpactPoint, const FVector& ImpulseDir, int32 RandomSeed, const FAshenMeleeHitInfo* OptionalHitInfo = nullptr);
+	AAshenDroppedWeaponPickup* DropHeldWeaponPhysically(const FVector& HitImpulse = FVector::ZeroVector);
+
 	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of AI loops). */
 	virtual bool IsTrainingDummy() const { return false; }
 
 	/** Live knockdown ragdoll & get-up recovery state queries. */
 	bool IsKnockedDown() const { return KnockdownState != EAshenKnockdownState::Standing; }
 	bool IsRagdolling() const { return KnockdownState == EAshenKnockdownState::Ragdolling; }
+	bool HasHyperArmorAttacks() const { return bHyperArmorAttacks; }
 	EAshenKnockdownState GetKnockdownState() const { return KnockdownState; }
 	float GetKnockdownResistanceThreshold() const { return KnockdownResistanceThreshold; }
 	bool CanBeKnockedDownBy(const FAshenMeleeHitInfo& HitInfo, float* OutEffectiveThreshold = nullptr, bool bTreatAsPostureBroken = false) const;
@@ -99,6 +117,23 @@ public:
 	/** Unreliable multicast squad bark: sends ONLY the DataTable RowName; clients resolve FText from /Game/Data/AI/DT_AshenSquadBarks. */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlaySquadBark(FName BarkRowName);
+
+	/** Unreliable multicast feral pack roar / panic screech (no English HUD subtitles; routed via UAshenAudioSubsystem). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayFeralRoar(bool bPlayMontage, int32 SoundSeed);
+
+	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */
+	void SetWeaponVariantIndex(int32 InVariantIndex);
+	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
+	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
+	/** Plays a varied pre-aggro ambient loop on dungeon goblins (9-way grounded rest/crouch/hunch/look/looter/thief/blade/guard pool). */
+	void ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex = INDEX_NONE);
+	/** Puts a Goblin into a doorway-flank crouch/stalker or room-alert waiting stance during choke-point ambush. */
+	void EnterAmbushCrouchPose(bool bDoorwayFlanker = false, int32 PoseSeed = 0);
+	/** Blends out any active pre-aggro or ambush ambient pose loop when waking into combat. */
+	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f);
+	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage != nullptr; }
+	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -130,6 +165,13 @@ public:
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;
 
+	/** Corpse ash-dissolve lifecycle (empty corpses dissolve automatically; lootable corpses dissolve after menu open+close). */
+	void BeginAshDissolve(float DelaySec = 0.10f);
+	void NotifyLootMenuOpened();
+	void NotifyLootMenuClosed();
+	bool IsDissolvingIntoAsh() const { return bAshDissolvePending || bAshDissolveStarted; }
+	bool HasDissolvedIntoAsh() const { return bAshDissolved; }
+
 	/** Cleanly resets/respawns this enemy at its original transform (re-applies its archetype). */
 	void RespawnForNewDuel();
 
@@ -151,11 +193,33 @@ protected:
 	UAshenAnimInstance* EnsureLegacyMonsterAnimInstance();
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
+	bool TryEvaluateAndApplyDismemberment(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
+	bool ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt, bool bSpawnFlyingGibAndBurst = true);
+	void ReapplyHiddenSeveredBones();
+	void ClearAllDismembermentVisuals();
+	bool IsBoneOrAncestorSevered(FName BoneName) const;
+	void TickBleedOut(float DeltaTime);
+	void PopulateCorpseLoot();
+	void ApplyLethalRagdollPhysics(const FVector& KillImpulseDir);
+	UFUNCTION()
+	void OnRep_IsDefeated();
+
+	UFUNCTION()
+	void OnRep_WeaponVariantIndex();
+
+	void ApplyVisualProfileWeaponMesh();
+	UFUNCTION()
+	void OnRep_SeveredZoneMask();
+	UFUNCTION()
+	void OnRep_WeaponDropped();
 	void TickKnockdownRagdoll(float DeltaTime);
+	void TickDefeatedCorpse(float DeltaTime);
 	void BeginKnockdownRecovery();
 	void FinishKnockdownRecovery();
 	FVector GetRagdollPelvisLocation() const;
 	void TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo);
+	UFUNCTION()
+	void OnRep_AshDissolveStarted();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -168,6 +232,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
 	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Loot")
+	TObjectPtr<UAshenLootComponent> LootComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Motion")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
@@ -208,10 +275,34 @@ protected:
 	TObjectPtr<UAshenEnemyVisualProfile> ActiveVisualProfile;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UAshenGoreProfile> ActiveGoreProfile;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> AttachedStumpComps;
+
+	TMap<int32, TObjectPtr<UStaticMeshComponent>> ZoneToStumpComp;
+	TWeakObjectPtr<AAshenDroppedWeaponPickup> LastDroppedWeaponPickup;
+	TWeakObjectPtr<AAshenSeveredGibActor> LastSpawnedGibActor;
+
+	UPROPERTY(Transient)
 	TMap<EAshenAttackVector, TObjectPtr<UAnimMontage>> ProfileAttackMontages;
+
+	/** Strong GC root for all primary and variant attack montages loaded from ActiveVisualProfile. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimMontage>> LoadedVisualProfileMontages;
+
+	TMap<EAshenAttackVector, TArray<TObjectPtr<UAnimMontage>>> ProfileAttackMontageVariants;
+	TMap<TObjectPtr<UAnimMontage>, FAshenMontagePhaseTimings> MontagePhaseTimingsByAsset;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> CachedFeralRoarSFX;
+
+	UPROPERTY(ReplicatedUsing = OnRep_WeaponVariantIndex)
+	int32 WeaponVariantIndex = 0;
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveAmbientLoopMontage;
 	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
 	FVector WindupStartLocation = FVector::ZeroVector;
 	float BasePhaseMontageRate = 1.f;
@@ -245,7 +336,42 @@ protected:
 	TObjectPtr<UAshenEnemyArchetype> BrainDefaultArchetype;
 
 	int32 ActiveDifficultyTier = 0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_IsDefeated)
 	bool bIsDefeated = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_AshDissolveStarted)
+	bool bAshDissolveStarted = false;
+
+	bool bAshDissolvePending = false;
+	bool bAshDissolved = false;
+	bool bRagdollPutToSleep = false;
+	bool bWasLootMenuInspected = false;
+	int32 ActiveLootViewers = 0;
+	float DefeatedAgeSec = 0.f;
+	float AshDissolveDelayRemaining = 0.f;
+	float AshDissolveElapsed = 0.f;
+	FVector DissolveStartMeshScale = FVector::OneVector;
+	FVector DissolveStartMeshRelLoc = FVector::ZeroVector;
+
+	UPROPERTY(ReplicatedUsing = OnRep_SeveredZoneMask)
+	uint16 SeveredZoneMask = 0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_WeaponDropped)
+	bool bWeaponDropped = false;
+
+	UPROPERTY(Replicated)
+	FAshenSeveredImpulseEvent LastSeverEvent;
+
+	uint16 AppliedSeveredZoneMask = 0;
+	uint8 LastAppliedSeverSequence = 0;
+	bool bWeaponArmSevered = false;
+	bool bLegSeveredDowned = false;
+	float ActiveBleedDps = 0.f;
+	float BleedDecalTimer = 0.f;
+	int32 SeverSeedCounter = 1337;
+	uint8 SeverSequenceCounter = 0;
+
 	bool bPlayingLocomotionWalk = false;
 	float FlinchTimer = 0.f;
 

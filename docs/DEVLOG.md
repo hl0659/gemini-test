@@ -4,6 +4,64 @@
 
 ---
 
+## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 3: Nocturnal Goblin Pack AI, Choke-Point Ambushes, LOS Room Alerts, Active Prowling & Radial Push   (branch: a3/goblin-pack-ai-and-slice, commits: b94b90f..HEAD)
+
+Status: Hayden-approved (live PIE sign-off 2026-12-08; `[RULE-5 REVIEW]` commits `03fc5ad`/`c8b0fc8`/`b274ac9`/`2594d54`/`d2fcbfb`/`8cc6dd3`/`d21ff47`/`a08293b`/`939df6f`/`cddb40d`/`8875fad`/`4471a27`/`b8fade9` approved; merged to `main`)
+
+Changed:
+- `Source/AshenCombat/{Public,Private}/AshenCombatDirectorSubsystem.{h,cpp}`, `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenCombatComponent.{h,cpp}`, `AshenAudioSubsystem.{h,cpp}`, `AshenEnemyArchetype.h`, `AshenEnemyVisualProfile.h`, `AshenLootTypes.{h,cpp}`, `AshenCharacter.{h,cpp}`, `SAshenLootMenuWidget.cpp`, `AshenHUD.cpp`, `AshenTestRoomGameMode.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenWorld/AshenDungeon{Builder,LayoutGenerator}.{h,cpp}`, `Config/DefaultGame.ini`, `docs/DECISIONS.md`: fixed all 4 mid-fight Goblin stall causes; tuned `DA_Archetype_GoblinSwarmer` (`455/690 cm/s`, `Aggression=0.92`, `0` block); added per-squad co-op Director cap (`2` solo / `3` duo), `0.80 s` `FAshenST_FeralRoar`, sole-source `UAshenLootTableDataAsset`s with auto-collected Monster Cores on kill, partial Goblin physical drop odds (~55% lootable / ~45% empty), and replicated corpse ash-dissolve (Hayden confirmed working in live PIE), designer-tunable radial Block-Push/Kick shove (`940 cm/s` + `175` lift + `MaxCleave=8`), `[Z]` quick-loot currencies (`[C]` pure Quick-Push), Test Room HUD `Y=226` + gib/drop sweep, pure Floor 1 Goblin `L_MiniDungeon` (`3/5/4/6/7/8/12/12`), ZERO mid-room pop-in spawns, HUD world-geometry LOS occlusion, organic 2–3 huddle room spawns (`135 cm` wall clearance), 9-way coprime-dealt grounded pre-aggro ambient pose pool + role-split doorway-flanker (`A_Goblin_Ambient_Crouch`/`Thief`) vs room-alert (`Guard_Loop`/`Dagger`/`Thief`/`LookAround`/`Crouch`) ambush stances (zero `A_Goblin_Groggy_Loop` on-all-fours idle/ambush) with NavMesh doorway-cheek validation, world-geometry-only `HasLineOfSightTo` + full-room LOS `AlertAggro`, and smooth `WalkSpeed` continuous prowling + mid-brawl wait-ring feral taunts.
+- `tools/ue5_retarget_goblin_anims.py`, `tools/ue5_build_dungeon_gym.py`, `tools/ue5_build_enemy_ai_assets.py`, `Source/AshenEditor/AshenEnemy{AI,Anim}Builder.{h,cpp}`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/Animations/Goblin/*`, `Content/Data/AI/*`, `Content/Maps/L_DungeonGym.umap`: retargeted 7 combat/loco clips + 8 grounded ambient clips (`A_Goblin_Ambient_{Crouch,Dagger,Hunched,LookAround,Looter,Rest,StandBreak,Thief}` from owned `JohnAshenSpire`, `MonsterAnims`, and `Free_Idle_Animation_Pack_anim`, `$0` spend); stabilized `A_Goblin_Idle` head gaze (`58.8°/91.4°` -> `1.9°/3.3°`); scoped `clavicle_r`/`clavicle_l` arm-only blend strictly to `ABP_Ashen_Goblin`; cleared `L_DungeonGym.umap` `default_game_mode` override to `None`; rebuilt `DA_LootTable_Goblin_Floor1.uasset` with partial physical drop odds.
+- Claude cold-review fixes across 4 review passes (`cf5613a`, `9120818`, `c8b0fc8`, `b274ac9`, `832af86`, `d2fcbfb`, `a7f56fd`, `d21ff47`, `1d08f76`, `939df6f`): fixed Blocker `B1` (`LineTraceSingleByObjectType(WorldStatic|WorldDynamic)` + wall-behind-goblin test) and `S1`–`S6`.
+- `[RULE-5 REVIEW]` (`03fc5ad`, `c8b0fc8`, `b274ac9` approved; `2594d54`, `d2fcbfb`, `8cc6dd3`, `d21ff47`, `a08293b`, `939df6f`, `cddb40d`, `8875fad`, `4471a27` new + `SEATED_FLOOR_CLIPS` audit bucket in `tools/ue5_retarget_goblin_anims.py`): `ST_Ashen_HumanoidCombat` `6 -> 8`; `GoblinPackMoraleRoarStallAndLoot`, `LiveDismembermentWeaponDropAndLoot`, and `GoblinPackRoomsAndReinforcements` (`tools/expected_tests.txt`=34).
+
+Checked (command → result):
+- `tools/ue5_retarget_goblin_anims.py` (`ASHEN_GOBLIN_AMBIENT_AUDIT_ONLY=1`) → `GOBLIN_AMBIENT_AUDIT_OK clips=8` (`Rest` pelvis=9.8/head=53.2/foot=0.5 cm, `Crouch` pelvis=33.9/head=76.4/foot=3.4 cm, 6 upright clips pelvis=70.9..73.4 cm).
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (34/34 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=84.0, Moved=132.8cm, Mutable=True)` & `PASS (6/6 render tests)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 836 game-path refs, 34 catalog refs, 94 python files, 40 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
+
+Not checked:
+- Claude cold-review on solo-session fast-track polish commits `1cd2409`..`b8fade9` (Hayden approved direct merge per AGENTS.md Cross-review rule 8); 5–8 s PIE MP4; 2-client co-op.
+
+Known problems / still broken:
+- `FeralRoarSFX` uses Ash Hound snarl as a `$0` placeholder; `A_Goblin_LegCrawl` is saved on disk as a preview clip only (`pose_min_z=55.2 cm`); a goblin that flees into and joins another room's squad still counts toward its original room's clear tally; wall-burrow/hole reinforcement spawners are deferred to future Goblin Hive dungeons.
+
+Needs from Hayden:
+- Nothing — A3 (Branches 1–3) signed off and merged to `main`.
+
+Next step:
+- **A3.5 — First real playtest (goblin slice)** in `L_MiniDungeon` / `L_DungeonGym` → fun yes/no + notes, then **A4 — Floor 1 roster v1**.
+
+---
+
+## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 2: Live Dismemberment, Physical In-Hand Weapon Drops & Skyrim Corpse Looting   (branch: a3/live-dismemberment-and-drops, commits: c122345..HEAD)
+
+Status: Hayden-approved (live PIE sign-off & `[RULE-5 REVIEW]` commits `5729598`/`cca1b8d` approved 2026-12-08; merged to `main` via `a3/goblin-pack-ai-and-slice`)
+
+Changed:
+- `Config/Gore/Goblin.json`, `tools/blender/build_goblin_gore_parts.py`, `tools/ue5_import_goblin_gore.py`, `Content/Art/Characters/Monsters/Goblin_Floor1/Gore/*`, `Content/Art/Materials/M_Ashen_Gore{Flesh,Bone}.uasset`, `Content/Data/AI/DA_Gore_Goblin_Floor1.uasset`, `docs/{DECISIONS,ASSET_SOURCES}.md`: single-source 9-zone Goblin gore config (`Head`, `UpperArm/LowerArm L/R`, `Thigh/Calf L/R`), Blender plane-cut watertight stump caps + rigid/articulated gibs, dark wet arterial flesh & bone materials, dedicated limb-only `PhysicsAsset`s (`BuildGoblinGibPhysicsAsset`, 0 phantom torso bodies), flush `HideBone` joint-pivot stump seating, and simple box collision on droppable enemy weapons.
+- `Source/AshenCombat/{Public,Private}/AshenGoreTypes.{h,cpp}`, `AshenLootTypes.{h,cpp}`, `SAshenLootMenuWidget.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenCombatComponent.{h,cpp}`, `AshenCharacter.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenEnemyVisualProfile.h`, `AshenEditor/AshenEnemy{AI,Anim}Builder.{h,cpp}`: live survivable dismemberment (`Head`=instant kill, `ArmR`=physical weapon drop + `SetDisarmed(true)` + bleed-out, `ArmL`=stagger + bleed, `Leg`=downed bleed-out ragdoll blocking recovery), `SplitMix32` sever hashing, `UpdateKinematicBonesToAnim` pose-matched gibs, replicated `bIsDefeated`/`SeveredZoneMask`/`bWeaponDropped`/`LastSeverEvent` (`OnRep` respawn & silent late-join), `AAshenDroppedWeaponPickup` (FIFO cap `16`), `UAshenLootComponent` (stable `EntryId` atomic co-op looting, never duplicates Ash Shards), `UAshenInventoryComponent` (`COND_OwnerOnly`), Skyrim-style Slate modal menu (`[X]` open/pick up, click take, `[R]` Take All, `[C]` Coin/Cores, `[X]/[Esc]/[Tab]` close), and `[C]` crosshair quick-loot currencies.
+- Claude cold-review fixes: Fixed all 3 Blockers (`SplitMix32` uniform RNG, limb-only gib PhysicsAssets with 0 phantom torso bodies, `EntryId` atomic co-op looting) + Should-Fixes 4, 5, 7, 8, 10, 11, 14 + Nits 17–21; deferred data-driven enemy loot tables (SF-9) and multi-client NetDriver harness (SF-6) to Branch 3/Milestone B.
+- `[RULE-5 REVIEW]` (`5729598` + review-hardening test commit): new `AshenCombat.Gore.LiveDismembermentWeaponDropAndLoot` (`tools/expected_tests.txt`=32; covers 9-zone validation, explicit bone > Overhead, SplitMix32 distribution, Push exclusion, pose-matched arm gib `< 1.5 cm`, zero phantom pelvis/head bodies + Visibility trace check, disarm/bleed/leg-downed/decapitation, `[X]` weapon pickup, `[C]` quick-loot, stale `EntryId` co-op guard, respawn cleanup) and fail-closed live DX12 PIE shot `10_TestRoom_GoblinDismemberAndLoot.png` in `AshenPIE.CombatTestRoomShowcase`.
+
+Checked (command → result):
+- `tools/blender/build_goblin_gore_parts.py` & `tools/ue5_import_goblin_gore.py` → `GOBLIN_GORE_PARTS_OK zones=9`, `GOBLIN_GIB_PHYS_OK` (4/4 limb-only), `GOBLIN_GORE_IMPORT_ALL_OK zones=9`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (32/32 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=82.4, Moved=136.3cm, Mutable=True)` & `PASS (6/6 render tests)`.
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 796 game-path refs, 34 catalog refs, 94 python files, 38 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
+
+Not checked:
+- Hayden live PIE sign-off of dismemberment feel, dropped cleaver physics, `[X]` Skyrim loot menu, and `[C]` currency quick-loot; real 2-client `NM_Client` co-op session; 5–8 s live PIE MP4 capture; pre-existing Test Room top-left arena banner overlapping legend line 1 (noticed, not touched).
+
+Known problems / still broken:
+- Role-based corpse loot items and dropped-weapon labels are still C++ defaults (DataAsset loot table deferred to Branch 3 / Milestone B); `[C]` quick-loot fires before Quick Push when aiming directly at a currency-bearing corpse while not blocking (confirm with Hayden).
+
+Needs from Hayden:
+- Nothing — signed off and merged to `main` via `a3/goblin-pack-ai-and-slice`.
+
+Next step:
+- In a new chat, branch `a3/goblin-pack-ai-and-slice` (A3 Branch 3) off `a3/live-dismemberment-and-drops` so Branch 2 + Branch 3 can be live-PIE tested together when Hayden is back at his PC.
+
+---
+
 ## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 1: Floor 1 Nocturnal Goblin Asset, Jaw Rig, Weapons, Anims & Test Room Preview   (branch: a3/goblin-asset-and-anims, commits: 510a1bb..HEAD)
 
 Status: Hayden-approved (live PIE sign-off 2026-12-08 + Rule-5 commits `bcfe3d7`/`2879bb4`/`2ca54bd` & Goblin audit thresholds approved; merged to `main`; animation variety & pack AI behavior calls logged in `docs/DECISIONS.md` for Branch 3)
@@ -31,64 +89,3 @@ Needs from Hayden:
 
 Next step:
 - Branch 2 (`a3/live-dismemberment-and-drops`): `Config/Gore/Goblin.json` plane-cut gibs/stumps, survivable limb loss, physical in-hand weapon drops, Skyrim-style body looting.
-
----
-
-## 2026-12-08 — Gemini — A2 Branch 3: Squad Barks, VT2 Off-Screen Warning, Flanking, Athletic 3P Loco & Disciplined Caster Kit   (branch: a2/squad-barks-testroom, commits: 8d234d1..HEAD)
-
-Status: Hayden-approved (live PIE sign-off 2026-12-08 + Rule-5 commits `079b8cd`/`1cf138f`/`c65fa71`/`102bcdd`/`b70d4d6`/`efcb882`/`27d254a` approved; merged with `a2/statetree-brain` into `main` to close Milestone A2)
-
-Changed:
-- `AshenEnemyArchetype`, `AshenGameplayTags`, `AshenEnemyStateTree`, `AshenEnemyCharacter`, `AshenFireballProjectile`, `AshenEnemyAIBuilder`, `Content/Data/AI/*`: systemic caster friendly-fire schema (`FriendlyFireSplashRadiusCm`, `ProjectileCorridorRadiusCm`, `bRequiresClearSightline`, `bRespectsFriendlyFire`), `DA_Archetype_FireballMage` 2-spell kit (`Fireball` AoE when isolated + single-target `FireBolt` `0 cm` splash / `75 cm` corridor when allies are in melee via `PickClearRangedSpell`), active lateral sightline-seeking (`FindBestSightlineVantage`), and 100% planted casting (`StopMovementImmediately`, `MaxWalkSpeed=0`, `0.28 s` `MontageCastEmber` blend-out on completion).
-- `WeaponDataAsset`, `AshenCombatComponent`, `AshenCombatDirectorSubsystem`, `AshenCharacter`, `AshenHUD`, `AshenEnemyAnimBuilder`, `AshenTestRoomGameMode`, `L_CombatTestRoom.umap`: differentiated gap-closers (`Frontliner`=`Thrust` `195..330 cm`, `Skirmisher`=`DashAttack` `320..560 cm` flank-gated) + squad cooldown (`2.8 s`), wide `±115°/±145°` flanking orbit, living-ally-aware `DT_AshenSquadBarks` (`15` rows incl. `LastSurvivor` panic & `AllyFell`), VT2 directional off-screen edge darkening + quiet cue, local-1P upright idle + `LookDownEyeOffsetCm=(17,0,9)`, athletic 8-dir 1H-sword walk/run + upper-body `A_John_Combat_Idle_01` blend (AniBearlee shield clips kept on disk for future Sword-and-Shield Rival Climbers), fail-closed TestRoom NavMesh (`4/4` verified) + Station D (1v1) & Station E (1v3).
-- `[RULE-5 REVIEW]` (`c65fa71`, `102bcdd`, `b70d4d6`, `efcb882`, caster-discipline test commit): `AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom` (`expected_tests.txt`=30; covers caster friendly-fire clearance, `FireBolt` fallback, active sightline-seeking, planted casting + montage stop, differentiated gap-closers, `360 cm` warp clamp, `LastSurvivor` panic, VT2 classifier, TestRoom 1v1/1v3).
-
-Checked (command → result):
-- `ue5_build_enemy_ai_assets.py` / `ue5_build_enemy_3p_anim_assets.py` / `ue5_build_combat_test_room.py` → `AI_BUILD_EXIT=0` (`DT_AshenSquadBarks rows=15`), `ANIM_BUILD_EXIT=0` (`samples=23`, `ABP status=3`), `TESTROOM_BUILD_EXIT=0` (`NAVMESH_BUILD_OK verified_points=4/4`, `ppv=1 nav_vol=1`).
-- `.\tools\run_checks.ps1 -All` & `check_repo.py` → `[BUILD] PASS`, `30/30 logic` & `6/6 render` (`FPS=80.5`, `0` warnings/errors), `0 problems`, `9/9` selftest caught.
-
-Not checked:
-- Live PIE check of Pyromancer `FireBolt` melee fallback, active lateral sightline-seeking, planted cast feet/montage stop, and `LookDownEyeOffsetCm=(17,0,9)`; multi-client `NM_Client` RPCs.
-
-Known problems / still broken:
-- `A_Enemy3P_DashAttack` starts crouched (judge on flanking Skirmisher in PIE); Test Room `[V]`/`[N]`/`[X]`/`[G]` & `GetAuthGameMode` HUD prompt are host/solo-only (tracked in `ROADMAP.md`).
-
-Needs from Hayden:
-- Nothing — Milestone A2 signed off and merged to `main`.
-
-Next step:
-- Start **A3 — Goblin pack vertical slice** (free concept preview first before any Meshy spend; optional Infra #3 Git LFS first if Hayden wants).
-
----
-
-## 2026-12-08 — Claude + Gemini (Review) — A2 Branch 2: StateTree brain + Director + Aggression/Defense archetypes, Gauntlet deleted   (branch: a2/statetree-brain, commits: f132101..1cf138f)
-
-Status: Hayden-approved (Claude built, Gemini cold-reviewed + built assets + verified; combined live PIE & Rule-5 sign-off 2026-12-08, merged to `main` with `a2/squad-barks-testroom`)
-
-Changed:
-- `AshenEnemyArchetype.{h,cpp}`, `Content/Data/AI/DA_Archetype_*.uasset` (6 archetypes): sole enemy config (`Aggression`/`Defense` + weights, poise/timing, vitals, visuals, ranged band); pure `EvaluateTemperament`; `Validate()` keeps `0.15 s` reaction floor.
-- `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `Content/Data/AI/ST_Ashen_HumanoidCombat.uasset`: thin controller (`UStateTreeAIComponent`, Sight+Damage perception, `UCrowdFollowingComponent`, any-player co-op targeting) + C++ evaluator/4 conditions/5 tasks; legacy `EAshenDuelAIState` `Tick()` switch deleted.
-- `AshenEnemyCharacter.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenHUD.{h,cpp}`, `AshenCharacter.cpp`, Test-room/Dungeon GameModes, `AshenCombatComponent.{h,cpp}`: `ApplyArchetype`; deleted obsolete `L_CombatGauntlet.umap` & `AshenDuelWaveDataAsset.{h,cpp}`; one-shot off-screen `+0.15 s` extra windup on melee & Fireball cast.
-- `AshenEditor/AshenEnemyAIBuilder.{h,cpp}` (`PropertyBindingUtils`), `tools/ue5_build_enemy_ai_assets.py`, `Config/DefaultGame.ini` `/Game/Data/AI` AlwaysCook.
-- Gemini cold-review fixes (`fc9764f`): `InInstigator` C4458 fix, `FAshenST_EmptyInstanceData` for UE 5.9 StateTree compile, feint follow-up token-kind cap + off-screen tell, mid-cast `RangedCast` peel publication, off-screen `+0.15 s` windup on `TriggerRivalEmberCast`.
-- `[RULE-5 REVIEW]` (`079b8cd`, `1cf138f`): 2 Gauntlet tests → `AI.ArchetypeTemperamentAndDataAssets` + `AI.StateTreeDirector1v3Party`; 4 tests ported off wave config; `SpawnTestArenaFloor` for real `MOVE_Walking` friction in AI tests; pause AI in manual player/clash combat tests & `500 cm` clash setup spacing clear of `MotionWarping`.
-
-Checked (command → result):
-- `tools/ue5_build_enemy_ai_assets.py` → `AI_BUILD_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 6/6`, `ENEMY_AI_STATETREE_OK ST_Ashen_HumanoidCombat schema=StateTreeAIComponentSchema states=6 ready=1`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (29/29 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=73.6, Moved=159.7cm, Mutable=True)` & `PASS (6/6 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 685 game-path refs, 33 catalog refs, 87 python files, 35 listed tests, 101 doc links, 0 problems`; `9/9 planted violations caught`.
-
-Not checked:
-- Live interactive PIE combat feel of StateTree + Detour Crowd on a real NavMesh (unit tests run NavMesh-less direct steer), multi-client `NM_Client` co-op replication, and `AM_Enemy3P_DashAttack` / enemy dodge (not wired yet).
-
-Known problems / still broken:
-- Bare-spawned enemies (no `ApplyArchetype`) keep BeginPlay baseline vitals while the brain uses the role-default archetype.
-- `AshenSpire.uproject` emits a non-fatal UBT warning because `AshenEditor` links `PropertyBindingUtils` (left `.uproject` untouched pending plugin-rule sign-off).
-
-Needs from Hayden:
-- Live PIE sign-off on `a2/statetree-brain` (e.g. `L_DungeonGym` live Rival Climbers + `L_CombatTestRoom` regression check).
-- Rule-5 sign-off on `079b8cd` & `1cf138f`.
-- Design call: should `AM_Enemy3P_DashAttack` (3.2 m sprint gap-closer) get its own `EAshenAttackVector` in Branch 3 (currently `Thrust` 130 cm horizontal lunge is the gap-closer)?
-
-Next step:
-- Merge `a2/statetree-brain` to `main` after Hayden approval, then start Branch 3 (`a2/squad-barks-testroom`: DataTable squad barks → HUD subtitles + 1v1 Duel & 1v3 RPG Party stations in `L_CombatTestRoom` + render presets).

@@ -621,7 +621,8 @@ namespace AshenEnemyAnimBuilderInternal
 	UAnimBlueprint* BuildEnemyAnimBlueprintFromSpec(
 		const TCHAR* OutBaseDir, const TCHAR* OutABPName,
 		USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq,
-		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg)
+		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg,
+		bool bArmOnlyUpperReadyBlend = false)
 	{
 		UAnimSequence* GuardLoop = LoadClip(GuardLoopPkg);
 		UAnimSequence* GroggyLoop = LoadClip(GroggyLoopPkg);
@@ -724,8 +725,10 @@ namespace AshenEnemyAnimBuilderInternal
 		DirVar->GetValuePin()->MakeLinkTo(BSXPin);
 		SpdVar->GetValuePin()->MakeLinkTo(BSYPin);
 
-		// 1b. Optional upper-body weapon-ready layer (blends weapon-ready idle onto spine_02 during shieldless
-		// locomotion; active on both Rival Climbers and Floor 1 Goblins when SwordReadyIdle is provided).
+		// 1b. Optional upper-body weapon-ready layer:
+		//     - Rival Climbers (bArmOnlyUpperReadyBlend=false): blend onto spine_02 for upright sword-ready stance.
+		//     - Floor 1 Goblins (bArmOnlyUpperReadyBlend=true): blend onto clavicle_r/clavicle_l ONLY so locomotion's
+		//       hunched torso and straight-ahead neck/head stare stay laser-locked on the player while chasing!
 		UEdGraphNode* LocoOutNode = BSNode;
 		if (SwordReadyIdle)
 		{
@@ -744,6 +747,19 @@ namespace AshenEnemyAnimBuilderInternal
 			UpperReadyNode->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
 			UpperReadyNode->Node.bMeshSpaceRotationBlend = true;
 			UpperReadyNode->Node.LayerSetup.SetNum(1);
+			if (bArmOnlyUpperReadyBlend)
+			{
+				FBranchFilter RightArmFilter;
+				RightArmFilter.BoneName = FName(TEXT("clavicle_r"));
+				RightArmFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(RightArmFilter);
+
+				FBranchFilter LeftArmFilter;
+				LeftArmFilter.BoneName = FName(TEXT("clavicle_l"));
+				LeftArmFilter.BlendDepth = 0;
+				UpperReadyNode->Node.LayerSetup[0].BranchFilters.Add(LeftArmFilter);
+			}
+			else
 			{
 				FBranchFilter SpineFilter;
 				SpineFilter.BoneName = FName(TEXT("spine_02"));
@@ -1000,29 +1016,29 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),    0.f, 0.f },
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),   90.f, 0.f },
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  180.f, 0.f },
-		// Speed 210: hunched 8-dir prowling walk
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 210.f },
-		// Speed 410: hunched 8-dir feral scurry run
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 410.f },
+		// Speed 280: hunched 8-dir prowling walk
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 280.f },
+		// Speed 690: fast hunched 8-dir feral sprint (faster than Lv1 player 660 cm/s)
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 690.f },
 	};
 
-	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 410.f, GoblinLocoSpecs);
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 690.f, GoblinLocoSpecs);
 	if (!LocoBS)
 	{
 		return false;
@@ -1054,7 +1070,8 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		Skel, PreviewMesh, LocoBS, HandPoseSeq,
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop"),
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop"),
-		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"));
+		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),
+		/*bArmOnlyUpperReadyBlend=*/true);
 	if (!AnimBP)
 	{
 		return false;
@@ -1184,6 +1201,104 @@ bool UAshenEnemyAnimBuilder::BuildGoblinPhysicsAssetAndVerifyGoreBones(USkeletal
 	return true;
 }
 
+bool UAshenEnemyAnimBuilder::BuildGoblinGibPhysicsAsset(USkeletalMesh* GibSkelMesh, FName RootLimbBone)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!GibSkelMesh || !GibSkelMesh->GetSkeleton() || RootLimbBone.IsNone())
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset: invalid GibSkelMesh or RootLimbBone"));
+		return false;
+	}
+
+	const FString SkmPkg = GibSkelMesh->GetOutermost()->GetName();
+	const FString AssetName = FPackageName::GetShortName(SkmPkg);
+	const FString PaPkgName = FString::Printf(TEXT("%s_PhysicsAsset"), *SkmPkg);
+	const FString PaAssetName = FString::Printf(TEXT("%s_PhysicsAsset"), *AssetName);
+
+	UPackage* Pkg = CreatePackage(*PaPkgName);
+	if (!Pkg) { return false; }
+	UPhysicsAsset* PhysAsset = FindObject<UPhysicsAsset>(Pkg, *PaAssetName);
+	if (!PhysAsset)
+	{
+		PhysAsset = NewObject<UPhysicsAsset>(Pkg, FName(*PaAssetName), RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(PhysAsset);
+	}
+
+	FPhysAssetCreateParams Params;
+	Params.MinBoneSize = 2.0f;
+	Params.GeomType = EFG_Sphyl;
+	Params.VertWeight = EVW_DominantWeight;
+	Params.bAutoOrientToBone = true;
+	Params.bCreateConstraints = true;
+	Params.bWalkPastSmall = false;
+	Params.bBodyForAll = false;
+	Params.AngularConstraintMode = ACM_Limited;
+
+	FText ErrMsg;
+	if (!FPhysicsAssetUtils::CreateFromSkeletalMesh(PhysAsset, GibSkelMesh, Params, ErrMsg, true, false))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset(%s): CreateFromSkeletalMesh failed: %s"), *AssetName, *ErrMsg.ToString());
+		return false;
+	}
+
+	// Strictly prune any body or constraint outside RootLimbBone's subtree so zero phantom torso/head bodies can exist!
+	const FReferenceSkeleton& RefSkel = GibSkelMesh->GetRefSkeleton();
+	const int32 RootIdx = RefSkel.FindBoneIndex(RootLimbBone);
+	TSet<FName> AllowedBones;
+	if (RootIdx != INDEX_NONE)
+	{
+		for (int32 i = 0; i < RefSkel.GetNum(); ++i)
+		{
+			int32 Cur = i;
+			while (Cur != INDEX_NONE)
+			{
+				if (Cur == RootIdx)
+				{
+					AllowedBones.Add(RefSkel.GetBoneName(i));
+					break;
+				}
+				Cur = RefSkel.GetParentIndex(Cur);
+			}
+		}
+	}
+
+	for (int32 i = PhysAsset->SkeletalBodySetups.Num() - 1; i >= 0; --i)
+	{
+		const USkeletalBodySetup* BS = PhysAsset->SkeletalBodySetups[i];
+		if (!BS || !AllowedBones.Contains(BS->BoneName))
+		{
+			FPhysicsAssetUtils::DestroyBody(PhysAsset, i);
+		}
+	}
+	for (int32 i = PhysAsset->ConstraintSetup.Num() - 1; i >= 0; --i)
+	{
+		const UPhysicsConstraintTemplate* CT = PhysAsset->ConstraintSetup[i];
+		if (!CT || !AllowedBones.Contains(CT->DefaultInstance.ConstraintBone1) || !AllowedBones.Contains(CT->DefaultInstance.ConstraintBone2))
+		{
+			PhysAsset->ConstraintSetup.RemoveAt(i);
+		}
+	}
+	PhysAsset->UpdateBodySetupIndexMap();
+	PhysAsset->UpdateBoundsBodiesArray();
+
+	if (PhysAsset->SkeletalBodySetups.Num() == 0)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinGibPhysicsAsset(%s): 0 bodies left for subtree '%s'"), *AssetName, *RootLimbBone.ToString());
+		return false;
+	}
+
+	PhysAsset->MarkPackageDirty();
+	GibSkelMesh->SetPhysicsAsset(PhysAsset);
+	GibSkelMesh->MarkPackageDirty();
+	if (!SaveAssetPackage(PhysAsset) || !SaveAssetPackage(GibSkelMesh))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_GIB_PHYS_OK %s root=%s bodies=%d constraints=%d"),
+		*AssetName, *RootLimbBone.ToString(), PhysAsset->SkeletalBodySetups.Num(), PhysAsset->ConstraintSetup.Num());
+	return true;
+}
+
 bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, float StartSec, float EndSec, float ForwardDistCm)
 {
 	using namespace AshenEnemyAnimBuilderInternal;
@@ -1260,5 +1375,130 @@ bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, 
 	}
 	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_LUNGE_BAKED %s dist=%.1fcm window=[%.2f..%.2fs] keys=%d"),
 		*GetNameSafe(Sequence), ForwardDistCm, StartSec, EndSec, NumKeys);
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::TrimAnimSequenceWindow(UAnimSequence* Sequence, float StartSec, float EndSec)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || EndSec <= StartSec + 0.1f)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("TrimAnimSequenceWindow: invalid arguments"));
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model)
+	{
+		return false;
+	}
+	const int32 OrigKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	if (OrigKeys < 3 || Rate.AsDecimal() <= 0.0)
+	{
+		return false;
+	}
+	const double OrigDurSec = Rate.AsSeconds(FFrameTime(OrigKeys - 1));
+	if (StartSec < 0.f || static_cast<double>(EndSec) > OrigDurSec + 0.05)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("TrimAnimSequenceWindow: window [%.2f..%.2fs] exceeds clip '%s' duration %.2fs (fail-closed)."),
+			StartSec, EndSec, *GetNameSafe(Sequence), OrigDurSec);
+		return false;
+	}
+
+	const int32 StartIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(StartSec) * Rate.AsDecimal()), 0, OrigKeys - 2);
+	const int32 EndIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(EndSec) * Rate.AsDecimal()), StartIdx + 2, OrigKeys - 1);
+	const int32 NewNumKeys = (EndIdx - StartIdx) + 1;
+
+	TArray<FName> TrackNames;
+	Model->GetBoneTrackNames(TrackNames);
+	struct FSlicedTrack
+	{
+		FName Name;
+		TArray<FVector> Pos;
+		TArray<FQuat> Rot;
+		TArray<FVector> Scl;
+	};
+	TArray<FSlicedTrack> Sliced;
+	Sliced.Reserve(TrackNames.Num());
+	for (const FName& TName : TrackNames)
+	{
+		FSlicedTrack ST;
+		ST.Name = TName;
+		ST.Pos.Reserve(NewNumKeys);
+		ST.Rot.Reserve(NewNumKeys);
+		ST.Scl.Reserve(NewNumKeys);
+		for (int32 K = StartIdx; K <= EndIdx; ++K)
+		{
+			const FTransform Xf = Model->GetBoneTrackTransform(TName, FFrameNumber(K));
+			ST.Pos.Add(Xf.GetTranslation());
+			ST.Rot.Add(Xf.GetRotation().GetNormalized());
+			ST.Scl.Add(Xf.GetScale3D());
+		}
+		Sliced.Add(MoveTemp(ST));
+	}
+
+	Sequence->Modify();
+	Sequence->Notifies.Reset();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Trim AnimSequence Window")), false);
+	Ctrl.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, false);
+	Ctrl.SetNumberOfFrames(FFrameNumber(NewNumKeys - 1), false);
+	for (const FSlicedTrack& ST : Sliced)
+	{
+		Ctrl.SetBoneTrackKeys(ST.Name, ST.Pos, ST.Rot, ST.Scl, false);
+	}
+	Ctrl.CloseBracket(false);
+
+	Sequence->PostEditChange();
+	if (!SaveAssetPackage(Sequence))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_TRIMMED %s [%.2f..%.2fs] -> keys=%d (dur=%.3fs)"),
+		*GetNameSafe(Sequence), StartSec, EndSec, NewNumKeys, Sequence->GetPlayLength());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::OffsetBoneTrackZ(UAnimSequence* Sequence, FName BoneName, float DeltaZCm)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || BoneName.IsNone())
+	{
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model || !Model->IsValidBoneTrackName(BoneName))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("OffsetBoneTrackZ: missing bone track '%s' on %s"), *BoneName.ToString(), *GetNameSafe(Sequence));
+		return false;
+	}
+	const int32 NumKeys = Model->GetNumberOfKeys();
+	TArray<FVector> Pos;
+	TArray<FQuat> Rot;
+	TArray<FVector> Scl;
+	Pos.Reserve(NumKeys);
+	Rot.Reserve(NumKeys);
+	Scl.Reserve(NumKeys);
+	for (int32 K = 0; K < NumKeys; ++K)
+	{
+		const FTransform Xf = Model->GetBoneTrackTransform(BoneName, FFrameNumber(K));
+		Pos.Add(Xf.GetTranslation() + FVector(0.f, 0.f, DeltaZCm));
+		Rot.Add(Xf.GetRotation().GetNormalized());
+		Scl.Add(Xf.GetScale3D());
+	}
+
+	Sequence->Modify();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Offset Bone Track Z")), false);
+	const bool bOk = Ctrl.SetBoneTrackKeys(BoneName, Pos, Rot, Scl, false);
+	Ctrl.CloseBracket(false);
+
+	Sequence->PostEditChange();
+	if (!bOk || !SaveAssetPackage(Sequence))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_OFFSET_Z %s bone=%s dz=%+.1fcm keys=%d"),
+		*GetNameSafe(Sequence), *BoneName.ToString(), DeltaZCm, NumKeys);
 	return true;
 }

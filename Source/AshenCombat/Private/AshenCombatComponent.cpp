@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenCombatComponent.h"
+#include "AshenEnemyCharacter.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "AshenAnimInstance.h"
@@ -115,9 +116,19 @@ void UAshenCombatComponent::SetDead(bool bInDead)
 	}
 }
 
+void UAshenCombatComponent::SetDisarmed(bool bInDisarmed)
+{
+	bIsDisarmed = bInDisarmed;
+	if (bIsDisarmed && !bIsDead)
+	{
+		ForceCancelActionForSkill();
+	}
+}
+
 void UAshenCombatComponent::ResetCombatState()
 {
 	bIsDead = false;
+	bIsDisarmed = false;
 	bAttackButtonHeld = false;
 	bBlockButtonHeld = false;
 	bIsHeavyAttack = false;
@@ -766,7 +777,7 @@ void UAshenCombatComponent::PromoteWindupToHeavyNode(int32 HeavyNodeIndex)
 
 bool UAshenCombatComponent::CanAcceptAttackVector(EAshenAttackVector Vector) const
 {
-	if (bIsDead || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || bIsDisarmed || !EquippedWeapon || Vector == EAshenAttackVector::None || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return false;
 	}
@@ -819,7 +830,7 @@ void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 {
-	if (bIsDead || !EquippedWeapon)
+	if (bIsDead || bIsDisarmed || !EquippedWeapon)
 	{
 		return;
 	}
@@ -860,7 +871,7 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::StartBlock()
 {
-	if (bIsDead || CurrentPhase == EAshenCombatPhase::Staggered)
+	if (bIsDead || bIsDisarmed || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return;
 	}
@@ -1283,15 +1294,59 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 	{
 		if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
 		{
-			FVector Push = HitInfo.SwingDirection;
-			Push.Z = 0.f;
-			if (!Push.IsNearlyZero())
+			const bool bIsShove = (HitInfo.AttackVector == EAshenAttackVector::Push || HitInfo.AttackVector == EAshenAttackVector::Kick);
+			FVector PushDir = FVector::ZeroVector;
+			if (bIsShove && HitInfo.Attacker)
 			{
-				Push.Normalize();
-				const float Impulse = (HitInfo.StaggerImpulse > 0.f)
-					? HitInfo.StaggerImpulse
-					: (HitInfo.bIsHeavy ? 260.f : 145.f);
-				OwnerChar->LaunchCharacter(Push * Impulse, false, false);
+				// Push & Kick always shove radially AWAY from the attacker (never sideways along the horizontal sweep!).
+				PushDir = (OwnerChar->GetActorLocation() - HitInfo.Attacker->GetActorLocation()).GetSafeNormal2D();
+				if (PushDir.IsNearlyZero())
+				{
+					PushDir = HitInfo.Attacker->GetActorForwardVector().GetSafeNormal2D();
+				}
+			}
+			else
+			{
+				PushDir = HitInfo.SwingDirection.GetSafeNormal2D();
+			}
+
+			if (!PushDir.IsNearlyZero())
+			{
+				if (bIsShove)
+				{
+					// Real Vermintide-style physical shove: override incoming chase velocity and lift slightly off ground friction
+					// so swarming goblins visibly fly ~150-210 cm backward and carve real breathing room!
+					float MassScale = 1.0f;
+					if (const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar))
+					{
+						if (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks())
+						{
+							MassScale = HeavyTargetShoveScale;
+						}
+					}
+					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
+					const float ShoveSpeed = FMath::Max(BaseShoveSpeed, HitInfo.StaggerImpulse * 2.2f) * MassScale;
+					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveLiftZCmPerSec : PushShoveLiftZCmPerSec;
+					// Immediately clear any active root-motion montage (e.g. goblin mid-pounce/lunge) so CMC applies LaunchCharacter cleanly!
+					if (USkeletalMeshComponent* OwnerSkel = OwnerChar->GetMesh())
+					{
+						if (UAnimInstance* OwnerAnim = OwnerSkel->GetAnimInstance())
+						{
+							if (OwnerAnim->IsAnyMontagePlaying())
+							{
+								OwnerAnim->StopAllMontages(0.0f);
+							}
+						}
+					}
+					OwnerChar->LaunchCharacter(PushDir * ShoveSpeed + FVector(0.f, 0.f, LiftZ), true, true);
+				}
+				else
+				{
+					const float Impulse = (HitInfo.StaggerImpulse > 0.f)
+						? HitInfo.StaggerImpulse
+						: (HitInfo.bIsHeavy ? 260.f : 145.f);
+					OwnerChar->LaunchCharacter(PushDir * Impulse, false, false);
+				}
 			}
 		}
 	}
@@ -1514,6 +1569,10 @@ void UAshenCombatComponent::PublishReplicatedAttackState()
 	ReplicatedAttackState.PhaseDuration = PhaseDuration;
 	ReplicatedAttackState.bPostureBroken = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsPostureBrokenStagger;
 	ReplicatedAttackState.bParriedStagger = (CurrentPhase == EAshenCombatPhase::Staggered) && bIsParriedStagger;
+	if (CurrentPhase == EAshenCombatPhase::Windup)
+	{
+		ReplicatedAttackState.AttackSwingIndex = static_cast<uint8>((ReplicatedAttackState.AttackSwingIndex + 1u) & 0xFFu);
+	}
 	ReplicatedAttackState.SequenceId = static_cast<uint8>((ReplicatedAttackState.SequenceId % 255u) + 1u);
 }
 
@@ -1610,7 +1669,7 @@ void UAshenCombatComponent::ComputeActiveSweepSegmentWorld(const FAshenComboNode
 	}
 	else if (AttackVector == EAshenAttackVector::Push)
 	{
-		const float YawDeg = FMath::Lerp(-42.f, 42.f, Alpha);
+		const float YawDeg = FMath::Lerp(-58.f, 58.f, Alpha);
 		LocalDir = FRotator(-4.f, YawDeg, 0.f).Vector();
 	}
 	else if (AttackVector == EAshenAttackVector::Kick)
@@ -1634,9 +1693,16 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 	const FAshenComboNode* ActiveNode = GetActiveComboNode();
 	const FAshenAttackProfile& LegacyProfile = EquippedWeapon->GetAttackProfile(CurrentAttack);
 
-	const float ReachCm = ActiveNode ? ActiveNode->ReachCm : LegacyProfile.ReachCm;
-	const float SweepRadiusCm = ActiveNode ? ActiveNode->SweepRadiusCm : LegacyProfile.SweepRadiusCm;
-	const int32 MaxCleave = ActiveNode ? FMath::Max(1, ActiveNode->MaxCleaveTargets) : 3;
+	float ReachCm = ActiveNode ? ActiveNode->ReachCm : LegacyProfile.ReachCm;
+	float SweepRadiusCm = ActiveNode ? ActiveNode->SweepRadiusCm : LegacyProfile.SweepRadiusCm;
+	int32 MaxCleave = ActiveNode ? FMath::Max(1, ActiveNode->MaxCleaveTargets) : 3;
+	if (CurrentAttack == EAshenAttackVector::Push)
+	{
+		// Open-palm Push clears an entire front wave of swarming goblins (Vermintide 2 pack shove)
+		ReachCm = FMath::Max(ReachCm, MinPushReachCm);
+		SweepRadiusCm = FMath::Max(SweepRadiusCm, MinPushSweepRadiusCm);
+		MaxCleave = FMath::Max(MaxCleave, MinPushCleaveTargets);
+	}
 	const float BaseDamage = ActiveNode ? ActiveNode->BaseDamage : LegacyProfile.BaseDamage;
 	const float PostureDamage = ActiveNode ? ActiveNode->PostureDamage : LegacyProfile.PostureDamage;
 	const float HitstopSeconds = ActiveNode ? ActiveNode->HitstopSeconds : LegacyProfile.HitstopSeconds;

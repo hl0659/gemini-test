@@ -28,6 +28,8 @@ class ASHENWORLD_API AAshenDungeonBuilder : public AActor
 public:
 	AAshenDungeonBuilder();
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	/** Clears any existing dungeon actors and builds a fresh deterministic dungeon from Seed. */
 	UFUNCTION(BlueprintCallable, Category = "Dungeon")
 	bool BuildDungeon(int32 Seed);
@@ -73,12 +75,18 @@ public:
 	FString GetRoomLabelAtLocation(const FVector& WorldLocation) const;
 	const TArray<TWeakObjectPtr<AAshenEnemyCharacter>>& GetSpawnedEnemies() const { return SpawnedEnemies; }
 	int32 GetAliveEnemyCount() const;
+	/** Registers an externally spawned enemy (e.g. Rival ambush / tests) with the dungeon's defeat & Class Soul-Shard pipeline. */
+	void RegisterExternalEnemyForDefeatTracking(AAshenEnemyCharacter* Enemy);
 
 	FAshenDungeonEnemySlainEvent OnDungeonEnemySlain;
 	FAshenDungeonRoomClearedEvent OnDungeonRoomCleared;
 
 protected:
 	void HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy);
+	void HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed);
+	void HandleSquadFleeStarted(FName SquadId, const FVector& ThreatLocation);
+	void RouteSquadToRefugeRoom(FName SquadId, bool bAllowExitFallback);
+	FName MakeRoomSquadId(int32 RoomIndex) const;
 
 	FAshenDungeonLayout ActiveLayout;
 
@@ -104,6 +112,9 @@ protected:
 	TArray<TWeakObjectPtr<AAshenShrineActor>> ActiveClassSoulShards;
 
 	TMap<int32, int32> RemainingEnemiesPerRoom;
+	TMap<FName, int32> SquadIdToRoomIndex;
+	FDelegateHandle ReinforceDelegateHandle;
+	FDelegateHandle FleeDelegateHandle;
 	int32 ClearedEncounterRooms = 0;
 	bool bBossDefeated = false;
 };

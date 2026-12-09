@@ -26,6 +26,9 @@ public:
 	static bool BuildEnemyArchetypes();
 
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
+	static bool BuildLootTables();
+
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")
 	static bool BuildHumanoidCombatStateTree();
 
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAI")

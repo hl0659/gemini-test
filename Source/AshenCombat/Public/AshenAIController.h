@@ -21,6 +21,8 @@ enum class EAshenAIBrainTask : uint8
 {
 	None,
 	StaggeredWait,
+	FleeOrRegroup,
+	FeralRoar,
 	MoveToSlot,
 	MeleeAttack,
 	ReactiveGuard,
@@ -78,6 +80,19 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	/** True when this squad ever had >= 2 members (distinguishes a panicked last survivor from a 1v1 duelist). */
 	bool bSquadHadAllies = false;
 
+	// Feral pack roar & morale state (A3 Branch 3)
+	bool bHadEverAcquiredTarget = false;
+	bool bPendingFeralRoar = false;
+	bool bPlayedPanicScreech = false;
+	bool bPlayedRegroupRallyScreech = false;
+	bool bAlertedRefugeSquad = false;
+	bool bReachedFleeRefuge = false;
+	bool bInChokeAmbush = false;
+	bool bIsDoorwayFlanker = false;
+	FVector AmbushSpot = FVector::ZeroVector;
+	FVector AmbushFacingPoint = FVector::ZeroVector;
+	EAshenSquadMoraleState SquadMoraleState = EAshenSquadMoraleState::Steady;
+
 	// Timers & pending decisions
 	float AttackCooldownRemaining = 0.5f;
 	float RangedCastCooldownRemaining = 1.0f;
@@ -121,6 +136,10 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 PeelResponses = 0;
 	int32 DirectMoveFallbackTicks = 0;
 	int32 CrowdMoveRequests = 0;
+	int32 MoveRecoveryFallbacks = 0;
+	int32 FeralRoarsPlayed = 0;
+	int32 FleeTicks = 0;
+	int32 RegroupTicks = 0;
 	int32 TargetSwitches = 0;
 };
 
@@ -151,12 +170,22 @@ public:
 	void SetAISeed(int32 InSeed);
 	int32 GetAISeed() const { return AISeed; }
 	void SetRequireLineOfSightToAggro(bool bRequireLOS) { bRequireLineOfSightToAggro = bRequireLOS; }
-	/** Assigns this agent to a Director squad (registers the squad config if it is not registered yet). */
+	/** Assigns this agent to a Director squad (registers/updates the squad config). */
 	void SetSquad(FName InSquadId, const FAshenSquadConfig& Config);
+	/** Joins an already-registered Director squad without overwriting its FAshenSquadConfig (used by reinforcements). */
+	void JoinExistingSquad(FName InSquadId);
 	FName GetSquadId() const { return SquadId; }
+	/** Optional arena/room home area bounds so fleeing pack members stay killable inside their chamber. */
+	void SetHomeArea(const FVector& InCenter, float InRadiusCm);
+	bool HasHomeArea() const { return HomeAreaRadiusCm > 10.f; }
+	FVector ClampPointToHomeArea(const FVector& Point) const;
+	/** Co-op-safe check: true when NO living player in the world is within MinDistCm of this pawn. */
+	bool AreAllPlayersFartherThan(float MinDistCm) const;
 	/** Aggro this agent (and nearby allies) immediately, e.g. after being hit. */
-	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr);
+	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr, bool bFromDamage = false);
 	bool HasAggroed() const { return bHasAggroed; }
+	/** Releases choke-point ambush hold on this enemy (and optionally all allies in the same room squad). */
+	void SpringChokeAmbush(bool bIncludeSquad = true, AActor* InInstigator = nullptr);
 	/** Called by AAshenEnemyCharacter when one of our blocks absorbed a hit (counter-attack opportunity). */
 	void NotifyBlockedHit();
 	/** Re-applies archetype, resets runtime context & RNG (after RespawnForNewDuel / ApplyArchetype). */
@@ -190,6 +219,7 @@ public:
 	void MoveTowardLocation(const FVector& Goal, float AcceptanceRadiusCm, float SpeedCmPerSec);
 	void HaltMovement();
 	void FaceActorSmoothly(const AActor* Target, float DeltaTime, float InterpSpeed = 14.f);
+	void FaceDirectionSmoothly(const FVector& WorldDir2D, float DeltaTime, float InterpSpeed = 14.f);
 	void SetDesiredMoveSpeed(float SpeedCmPerSec) const;
 	bool HasLineOfSightTo(const AActor* Other) const;
 
@@ -216,6 +246,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "AI|Perception")
 	float LoseAggroRadiusCm = 2600.f;
 
+	/** Extended tracking radius used ONLY while holding a choke-point ambush or routing across dungeon rooms. */
+	UPROPERTY(EditAnywhere, Category = "AI|Perception")
+	float AmbushAlertTrackingRadiusCm = 5200.f;
+
 	FName SquadId = NAME_None;
 	FRandomStream AIRng;
 	int32 RespawnCount = 0;
@@ -225,6 +259,8 @@ protected:
 	bool bDirectMoveActive = false;
 	FVector LastCrowdGoal = FVector(TNumericLimits<float>::Max());
 	double LastCrowdRequestTime = -1000.0;
+	FVector HomeAreaCenter = FVector::ZeroVector;
+	float HomeAreaRadiusCm = 0.f;
 	TWeakObjectPtr<AActor> LastInstigator;
 
 	FAshenAICombatContext CombatContext;

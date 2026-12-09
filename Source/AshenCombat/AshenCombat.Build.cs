@@ -33,7 +33,11 @@ public class AshenCombat : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"AnimationCore"
+			"AnimationCore",
+			"Slate",
+			"SlateCore",
+			"Json",
+			"JsonUtilities"
 		});
 	}
 }

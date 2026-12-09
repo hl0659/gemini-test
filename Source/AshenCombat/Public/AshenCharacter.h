@@ -6,10 +6,13 @@
 #include "AbilitySystemInterface.h"
 #include "AshenAnimInstance.h"
 #include "AshenCombatComponent.h"
+#include "AshenLootTypes.h"
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
 #include "AshenCharacter.generated.h"
 
+class AAshenEnemyCharacter;
+class SAshenLootMenuWidget;
 class UAbilitySystemComponent;
 class UAnimSequence;
 class UAshenAttributeSet;
@@ -67,6 +70,7 @@ public:
 	UAshenAttributeSet* GetAttributeSet() const { return AttributeSet; }
 	UAshenCombatComponent* GetCombatComponent() const { return CombatComponent; }
 	UAshenEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	UAshenInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 	UAshenSkillComponent* GetSkillComponent() const { return SkillComponent; }
 	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	void PlaySkillAnim(UAnimSequence* AnimSeq, float TargetDuration);
@@ -120,7 +124,32 @@ public:
 	const TArray<FAshenOffScreenThreatIndicator>& GetActiveOffScreenThreats() const { return ActiveOffScreenThreats; }
 	void PruneExpiredOffScreenThreats(double NowSeconds);
 
+	/** A3 Branch 2: Physical weapon pickups, Skyrim-style corpse loot menu ([X]), and [C] currency quick-loot. */
+	AAshenDroppedWeaponPickup* GetFocusedWeaponPickup() const { return FocusedWeaponPickup.Get(); }
+	AAshenEnemyCharacter* GetFocusedLootCorpse() const { return FocusedLootCorpse.Get(); }
+	AAshenEnemyCharacter* GetActiveLootCorpse() const { return ActiveLootCorpse.Get(); }
+	bool IsLootMenuOpen() const { return bLootMenuOpen; }
+	bool OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse);
+	void CloseCorpseLootMenu();
+	void UpdateLootAndPickupFocus();
+	const FString& GetLastLootToastText() const { return LastLootToastText; }
+	float GetLastLootToastAge() const { return LastLootToastAge; }
+
+	UFUNCTION(Server, Reliable)
+	void ServerTryPickupDroppedWeapon(AAshenDroppedWeaponPickup* Pickup);
+	UFUNCTION(Server, Reliable)
+	void ServerTakeCorpseLootItem(AAshenEnemyCharacter* Corpse, int32 EntryId);
+	UFUNCTION(Server, Reliable)
+	void ServerTakeAllCorpseLoot(AAshenEnemyCharacter* Corpse);
+	UFUNCTION(Server, Reliable)
+	void ServerQuickLootCorpseCurrencies(AAshenEnemyCharacter* Corpse);
+	UFUNCTION(Server, Reliable)
+	void ServerNotifyCorpseLootMenuState(AAshenEnemyCharacter* Corpse, bool bOpened);
+	UFUNCTION(Client, Unreliable)
+	void ClientNotifyLootToast(const FString& ToastText);
+
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
@@ -156,6 +185,7 @@ protected:
 	void OnBlockPressed();
 	void OnBlockReleased();
 	void OnPushPressed();
+	void OnQuickLootPressed();
 	void OnDodgePressed();
 	void OnSkill1Pressed();
 	void OnSkill1Released();
@@ -224,6 +254,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
 	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
+	TObjectPtr<UAshenInventoryComponent> InventoryComponent;
 
 	// Stage 1 Greybox Skill Presentation Components (Sword-Tip Gathering Flame & Frost Aura Glow)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Visuals")
@@ -298,6 +331,8 @@ protected:
 	TObjectPtr<UInputAction> IA_Block;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_Push;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_QuickLoot;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_Dodge;
 	UPROPERTY()
@@ -421,4 +456,14 @@ protected:
 	bool bAlternateBlockHitReact = false;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;
+
+	// --- A3 Branch 2: Focused pickup/corpse + Skyrim-style Slate loot menu state ---
+	TWeakObjectPtr<AAshenDroppedWeaponPickup> FocusedWeaponPickup;
+	TWeakObjectPtr<AAshenEnemyCharacter> FocusedLootCorpse;
+	TWeakObjectPtr<AAshenEnemyCharacter> ActiveLootCorpse;
+	TSharedPtr<SAshenLootMenuWidget> LootMenuWidget;
+	FDelegateHandle ActiveLootChangedHandle;
+	bool bLootMenuOpen = false;
+	FString LastLootToastText;
+	float LastLootToastAge = 99.f;
 };

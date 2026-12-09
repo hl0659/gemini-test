@@ -315,7 +315,7 @@ bool FAshenAIArchetypeTemperamentTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("ST_Ashen_HumanoidCombat IsReadyToRun()"), ST->IsReadyToRun());
 		TestTrue(TEXT("ST_Ashen_HumanoidCombat uses UStateTreeAIComponentSchema"), ST->GetSchema() && ST->GetSchema()->IsA<UStateTreeAIComponentSchema>());
-		TestEqual(TEXT("ST_Ashen_HumanoidCombat has Root + 5 states"), ST->GetStates().Num(), 6);
+		TestEqual(TEXT("ST_Ashen_HumanoidCombat has Root + 7 states (incl. FleeOrRegroup + FeralRoar)"), ST->GetStates().Num(), 8);
 	}
 	return !HasAnyErrors();
 }
@@ -4332,6 +4332,716 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 
 			TestGM->ClearLiveArenaEnemies();
 		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoreLiveDismembermentWeaponDropAndLootTest,
+	"AshenCombat.Gore.LiveDismembermentWeaponDropAndLoot",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Parameters)
+{
+	// 1. Validate DA_Gore_Goblin_Floor1 DataAsset & VP_Ashen_Goblin_Floor1 linkage
+	UAshenGoreProfile* GoreProfile = LoadObject<UAshenGoreProfile>(nullptr, UAshenGoreProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("DA_Gore_Goblin_Floor1 loaded"), GoreProfile);
+	UAshenEnemyVisualProfile* GoblinVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("VP_Ashen_Goblin_Floor1 loaded"), GoblinVP);
+	if (!GoreProfile || !GoblinVP)
+	{
+		return false;
+	}
+	FString GoreErr;
+	TestTrue(FString::Printf(TEXT("DA_Gore_Goblin_Floor1 Validate() passed (%s)"), *GoreErr), GoreProfile->Validate(GoreErr));
+	TestEqual(TEXT("DA_Gore_Goblin_Floor1 defines all 9 severable zones"), GoreProfile->Zones.Num(), 9);
+	TestEqual(TEXT("VP_Ashen_Goblin_Floor1 links DA_Gore_Goblin_Floor1"), GoblinVP->GoreProfile.LoadSynchronous(), GoreProfile);
+
+	// 2. Explicit hit bone ALWAYS wins over AttackVector == Overhead fallback
+	bool bUsedFallback = false;
+	const int32 ArmZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), /*bIsOverheadAttack=*/true, bUsedFallback);
+	TestTrue(TEXT("Explicit upperarm_r hit on Overhead resolves to UpperArmR"), ArmZoneIdx != INDEX_NONE && GoreProfile->Zones[ArmZoneIdx].ZoneId == FName(TEXT("UpperArmR")));
+	TestFalse(TEXT("Explicit hit bone never uses Overhead fallback"), bUsedFallback);
+
+	const int32 HeadFallbackIdx = GoreProfile->FindZoneIndexForHitBone(NAME_None, /*bIsOverheadAttack=*/true, bUsedFallback);
+	TestTrue(TEXT("NAME_None on Overhead falls back to Head"), HeadFallbackIdx != INDEX_NONE && GoreProfile->Zones[HeadFallbackIdx].ZoneId == FName(TEXT("Head")));
+	TestTrue(TEXT("NAME_None fallback reports bUsedFallback=true"), bUsedFallback);
+
+	const int32 ThighZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("thigh_l")), false, bUsedFallback);
+	TestTrue(TEXT("Explicit thigh_l resolves to ThighL"), ThighZoneIdx != INDEX_NONE && GoreProfile->Zones[ThighZoneIdx].ZoneId == FName(TEXT("ThighL")));
+
+	// 3. Deterministic sever trigger gating & non-linear SplitMix32 distribution across 100 consecutive seeds
+	TestFalse(TEXT("Low-STR non-lethal hit without guard-break cannot live-sever"),
+		GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever - 2.f, 42));
+	int32 LightLethalHits = 0;
+	int32 HeavyLiveHits = 0;
+	for (int32 Seed = 1337; Seed < 1437; ++Seed)
+	{
+		if (GoreProfile->EvaluateSeverTrigger(true, false, false, 10.f, Seed)) { ++LightLethalHits; }
+		if (GoreProfile->EvaluateSeverTrigger(false, true, false, GoreProfile->MinStrengthForLiveSever + 4.f, Seed)) { ++HeavyLiveHits; }
+	}
+	TestTrue(FString::Printf(TEXT("Light lethal 25%% sever roll is non-degenerate across 100 sequential seeds (got %d/100)"), LightLethalHits),
+		LightLethalHits >= 12 && LightLethalHits <= 42);
+	TestTrue(FString::Printf(TEXT("Heavy live sever roll is non-degenerate across 100 sequential seeds (got %d/100)"), HeavyLiveHits),
+		HeavyLiveHits >= 35 && HeavyLiveHits <= 75);
+
+	// 4. Live world test: right-arm disarm + physical cleaver drop, leg downed bleed-out, head decapitation,
+	//    [X] weapon pickup, [C] currency quick-loot, Skyrim Take / Take All, and RespawnForNewDuel cleanup
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Create test world for Gore/Loot"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Goblin = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(140.f, 0.f, 80.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Knight || !Goblin)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Goblin->ApplyEnemyRole(EAshenEnemyRole::Goblin, 0, false);
+	TestEqual(TEXT("Goblin loaded ActiveGoreProfile"), Goblin->GetGoreProfile(), static_cast<const UAshenGoreProfile*>(GoreProfile));
+
+	UAshenLootComponent* LootComp = Goblin->GetLootComponent();
+	TestNotNull(TEXT("Goblin has UAshenLootComponent"), LootComp);
+	if (LootComp)
+	{
+		TestTrue(TEXT("Goblin corpse loot populated on spawn"), LootComp->IsLootPopulated());
+		// Verify partial-drop distribution across 40 seeds on DA_LootTable_Goblin_Floor1: some goblins drop physical loot, some drop nothing (-> ash dissolve!).
+		if (const UAshenLootTableDataAsset* GobTable = UAshenLootTableDataAsset::LoadDefaultForRole(EAshenEnemyRole::Goblin))
+		{
+			int32 EmptyPhysicalRolls = 0;
+			int32 PhysicalLootRolls = 0;
+			for (int32 ProbeSeed = 100; ProbeSeed < 140; ++ProbeSeed)
+			{
+				LootComp->PopulateFromLootTable(GobTable, ProbeSeed);
+				TArray<FAshenLootItem> IgnoredCores;
+				LootComp->TakeMonsterCoresOnly(IgnoredCores);
+				if (LootComp->HasAnyLoot()) { PhysicalLootRolls++; }
+				else { EmptyPhysicalRolls++; }
+			}
+			TestTrue(FString::Printf(TEXT("Goblin loot table produces both empty-body ash dissolves (%d) and lootable bodies (%d)"), EmptyPhysicalRolls, PhysicalLootRolls),
+				EmptyPhysicalRolls >= 5 && PhysicalLootRolls >= 5);
+		}
+		// Seed deterministic core + coin + 2 trophies on this test goblin so auto-core, [Z], [X], EntryId, [R], and post-close ash dissolve all run cleanly!
+		LootComp->ClearAllLoot();
+		{
+			FAshenLootItem CoreItem; CoreItem.ItemId = TEXT("Goblin_MinorCore"); CoreItem.DisplayName = FText::FromString(TEXT("Dim Goblin Core")); CoreItem.Category = EAshenLootCategory::MonsterCore; CoreItem.Quantity = 1; CoreItem.ValueCoin = 12;
+			FAshenLootItem CoinItem; CoinItem.ItemId = TEXT("Floor1_Coin"); CoinItem.DisplayName = FText::FromString(TEXT("Floor 1 Coin")); CoinItem.Category = EAshenLootCategory::Coin; CoinItem.Quantity = 5; CoinItem.ValueCoin = 1;
+			FAshenLootItem EarItem;  EarItem.ItemId  = TEXT("Goblin_Ear"); EarItem.DisplayName = FText::FromString(TEXT("Nocturnal Goblin Ear")); EarItem.Category = EAshenLootCategory::Trophy; EarItem.Quantity = 1; EarItem.ValueCoin = 4;
+			FAshenLootItem ScrapItem; ScrapItem.ItemId = TEXT("Ragged_HideScrap"); ScrapItem.DisplayName = FText::FromString(TEXT("Ragged Hide Scraps")); ScrapItem.Category = EAshenLootCategory::Material; ScrapItem.Quantity = 2; ScrapItem.ValueCoin = 3;
+			LootComp->AddLootItemDirect(CoreItem);
+			LootComp->AddLootItemDirect(CoinItem);
+			LootComp->AddLootItemDirect(EarItem);
+			LootComp->AddLootItemDirect(ScrapItem);
+		}
+		for (const FAshenLootItem& Item : LootComp->GetLootItems())
+		{
+			TestFalse(TEXT("Corpse loot NEVER duplicates automatic Ash Shards"),
+				Item.DisplayName.ToString().Contains(TEXT("Ash Shard")));
+		}
+	}
+
+	int32 DefeatedBroadcasts = 0;
+	Goblin->OnEnemyDefeated.AddLambda([&DefeatedBroadcasts](AAshenEnemyCharacter*) { ++DefeatedBroadcasts; });
+
+	// 4a-pre. Exercise the REAL ReceiveMeleeHit -> HandleReceivedHit -> TryEvaluateAndApplyDismemberment path:
+	//         Push/Kick and Blocked hits on upperarm_r must NEVER sever!
+	{
+		FAshenMeleeHitInfo PushHit;
+		PushHit.Attacker = Knight;
+		PushHit.AttackerCombat = Knight->GetCombatComponent();
+		PushHit.AttackVector = EAshenAttackVector::Push;
+		PushHit.BaseDamage = 1.f;
+		PushHit.PostureDamage = 5.f;
+		PushHit.bIsHeavy = true;
+		PushHit.HitBoneName = FName(TEXT("upperarm_r"));
+		PushHit.HitLocation = Goblin->GetActorLocation();
+		PushHit.SwingDirection = FVector(1.f, 0.f, 0.f);
+		Goblin->GetCombatComponent()->ReceiveMeleeHit(PushHit);
+		TestEqual(TEXT("Push hit never triggers dismemberment"), static_cast<int32>(Goblin->GetSeveredZoneMask()), 0);
+	}
+
+	// 4a. Live Right Arm sever -> physically drops Goblin Cleaver, hides upperarm_r, attaches stump, spawns gib, disarms & bleeds
+	const FVector PreSeverArmBoneLoc = Goblin->GetMesh()->GetBoneLocation(FName(TEXT("upperarm_r")));
+	const float HpBeforeArm = Goblin->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("TrySeverZone(UpperArmR) succeeds"), Goblin->TrySeverZone(ArmZoneIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 101));
+	TestFalse(TEXT("Goblin survives live Right Arm sever"), Goblin->IsDefeated());
+	TestTrue(TEXT("Goblin marked WeaponArmSevered"), Goblin->IsWeaponArmSevered());
+	TestTrue(TEXT("Goblin CombatComponent disarmed"), Goblin->GetCombatComponent()->IsDisarmed());
+	TestFalse(TEXT("Disarmed Goblin refuses melee attack requests"), Goblin->GetCombatComponent()->CanAcceptAttackVector(EAshenAttackVector::SlashRight));
+	TestTrue(TEXT("Goblin physically dropped in-hand weapon"), Goblin->HasDroppedWeapon());
+	TestFalse(TEXT("Goblin held WeaponMeshComp hidden after drop"), Goblin->GetWeaponMeshComp()->IsVisible());
+	TestEqual(TEXT("Goblin has 1 bloody stump cap attached"), Goblin->GetAttachedStumpCount(), 1);
+	TestTrue(TEXT("Goblin hid upperarm_r bone"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	AAshenSeveredGibActor* ArmGib = Goblin->GetLastSpawnedGibActor();
+	TestNotNull(TEXT("Right arm sever spawned articulated gib actor"), ArmGib);
+	if (ArmGib && ArmGib->GetSkinnedMeshComp())
+	{
+		// Blocker 2 regression guard: articulated arm gib uses a limb-only PhysicsAsset (NO pelvis/head bodies exist!)
+		// AND its upperarm_r physics body teleports directly to the Goblin's live arm pose at spawn!
+		TestNull(TEXT("Articulated arm gib has NO phantom pelvis physics body"),
+			ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("pelvis"))));
+		TestNull(TEXT("Articulated arm gib has NO phantom head physics body"),
+			ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("head"))));
+		const FBodyInstance* ArmBI = ArmGib->GetSkinnedMeshComp()->GetBodyInstance(FName(TEXT("upperarm_r")));
+		TestNotNull(TEXT("Articulated arm gib retains its own upperarm_r physics body"), ArmBI);
+		if (ArmBI)
+		{
+			const float SpawnPoseErrCm = FVector::Dist(PreSeverArmBoneLoc, ArmBI->GetUnrealWorldTransform().GetLocation());
+			TestTrue(FString::Printf(TEXT("Articulated gib upperarm_r physics body spawns pose-matched to live arm (< 1.5 cm, got %.2f cm)"), SpawnPoseErrCm),
+				SpawnPoseErrCm < 1.5f);
+		}
+		const FVector PelvisWorld = Goblin->GetMesh()->GetBoneLocation(FName(TEXT("pelvis")));
+		FHitResult PhantomTraceHit;
+		FCollisionQueryParams PhantomParams(SCENE_QUERY_STAT(AshenGibPhantomCheck), false, Goblin);
+		PhantomParams.AddIgnoredActor(Knight);
+		const bool bHitPhantomGib = World->LineTraceSingleByChannel(
+			PhantomTraceHit, PelvisWorld - FVector(120.f, 0.f, 0.f), PelvisWorld + FVector(120.f, 0.f, 0.f), ECC_Visibility, PhantomParams)
+			&& PhantomTraceHit.GetActor() == ArmGib;
+		TestFalse(TEXT("Visibility trace through Goblin torso never hits severed arm gib"), bHitPhantomGib);
+	}
+	TestTrue(TEXT("Right arm sever added bleed DPS"), Goblin->GetActiveBleedDps() > 0.f);
+
+	AAshenDroppedWeaponPickup* DroppedCleaver = Goblin->GetLastDroppedWeaponPickup();
+	TestNotNull(TEXT("Physical AAshenDroppedWeaponPickup spawned"), DroppedCleaver);
+	if (DroppedCleaver)
+	{
+		TestEqual(TEXT("Dropped weapon ID is GoblinCleaver"), DroppedCleaver->GetWeaponId(), FName(TEXT("GoblinCleaver")));
+		TestNotNull(TEXT("Dropped cleaver mesh valid"), DroppedCleaver->GetPickupMeshComp()->GetStaticMesh().Get());
+	}
+
+	// Tick 0.5s to confirm authoritative bleed-out ticks down HP
+	for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	TestTrue(TEXT("Bleed-out reduced Goblin HP while alive"), Goblin->GetAttributeSet()->GetHealth() < HpBeforeArm);
+
+	// 4b. Live Leg sever -> downed ragdoll bleed-out that NEVER recovers to standing
+	TestTrue(TEXT("TrySeverZone(ThighL) succeeds"), Goblin->TrySeverZone(ThighZoneIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 102));
+	TestTrue(TEXT("Leg sever marks Goblin downed"), Goblin->IsLegSeveredDowned());
+	TestTrue(TEXT("Leg sever puts Goblin into knockdown ragdoll"), Goblin->IsKnockedDown());
+	TestEqual(TEXT("Goblin now has 2 bloody stump caps"), Goblin->GetAttachedStumpCount(), 2);
+
+	// Keep HP above zero during knockdown recovery test so we verify recovery stays blocked
+	Goblin->GetAttributeSet()->SetHealth(40.f);
+	for (int32 t = 0; t < 50; ++t)
+	{
+		Goblin->GetAttributeSet()->SetHealth(40.f);
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(TEXT("Leg-severed Goblin NEVER recovers from downed ragdoll after 2.5s"), Goblin->IsKnockedDown());
+
+	// 4c. Head sever -> instant kill, OnEnemyDefeated fires strictly once, Monster Core auto-collected, lootable corpse stays on ground!
+	UAshenInventoryComponent* Inv = Knight->GetInventoryComponent();
+	TestNotNull(TEXT("Player has UAshenInventoryComponent"), Inv);
+	const int32 CoresBeforeKill = Inv ? Inv->GetMonsterCores() : 0;
+	TestTrue(TEXT("TrySeverZone(Head) succeeds"), Goblin->TrySeverZone(HeadFallbackIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 103));
+	TestTrue(TEXT("Head sever instantly defeats Goblin"), Goblin->IsDefeated());
+	TestEqual(TEXT("OnEnemyDefeated fires strictly once"), DefeatedBroadcasts, 1);
+	TestTrue(TEXT("Monster Core auto-collected into player inventory on kill"), Inv && Inv->GetMonsterCores() > CoresBeforeKill);
+	TestFalse(TEXT("Corpse with physical loot stays on ground until opened & closed"), Goblin->IsDissolvingIntoAsh());
+	TestTrue(TEXT("UpperArmR stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestTrue(TEXT("Head stays hidden after lethal ragdoll transition"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("head"))));
+	TestEqual(TEXT("Dead ragdoll mesh blocks ECC_Visibility for [X]/[C] loot traces"),
+		Goblin->GetMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Block);
+
+	// 4d. Player [X] physical weapon pickup
+	if (DroppedCleaver && Inv)
+	{
+		const int32 ItemsBeforeWeapon = Inv->GetTotalItemCount();
+		DroppedCleaver->SetActorLocation(Knight->GetActorLocation() + FVector(100.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Knight->ServerTryPickupDroppedWeapon(DroppedCleaver);
+		TestEqual(TEXT("Player picked up dropped Goblin Cleaver into inventory"), Inv->GetTotalItemCount(), ItemsBeforeWeapon + 1);
+	}
+
+	// 4e. [Z] Quick-Loot currencies ONLY (leaves non-currency trophies/scraps on corpse!)
+	// Walk Knight up to the fallen goblin's corpse (disarmed goblin sprints rapidly away during the 0.5s bleed tick!)
+	if (LootComp && Inv)
+	{
+		const FVector CorpseLootPos = (Goblin->GetMesh() && Goblin->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+			? Goblin->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+			: Goblin->GetActorLocation();
+		Knight->SetActorLocation(CorpseLootPos + FVector(-110.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+		const int32 TotalBefore = LootComp->GetLootItems().Num();
+		Knight->ServerQuickLootCorpseCurrencies(Goblin);
+		TestTrue(TEXT("[Z] Quick-loot collected Coins/Cores/Crystals"), (Inv->GetCoins() + Inv->GetMonsterCores() + Inv->GetCrystals()) > 0);
+		TestFalse(TEXT("Corpse has no remaining quick-loot currencies after [Z]"), LootComp->HasQuickLootCurrencies());
+		TestTrue(TEXT("Non-currency trophies/materials remain on corpse after [Z]"), LootComp->HasAnyLoot() && LootComp->GetLootItems().Num() < TotalBefore);
+
+		// 4f. Skyrim Loot Menu [X] -> EntryId atomic single click Take + stale EntryId rejection + [R] Take All -> [EMPTY]
+		TestTrue(TEXT("OpenCorpseLootMenu succeeds on defeated Goblin"), Knight->OpenCorpseLootMenu(Goblin));
+		TestTrue(TEXT("Loot menu reports open"), Knight->IsLootMenuOpen());
+		const int32 RemainingBeforeSingle = LootComp->GetLootItems().Num();
+		const int32 FirstEntryId = LootComp->GetLootItems()[0].EntryId;
+		TestTrue(TEXT("Loot item has stable positive EntryId"), FirstEntryId > 0);
+		Knight->ServerTakeCorpseLootItem(Goblin, FirstEntryId);
+		TestEqual(TEXT("Clicking row EntryId atomically takes 1 item"), LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
+		// Stale co-op click on the already-taken EntryId must NOT take the shifted next item!
+		Knight->ServerTakeCorpseLootItem(Goblin, FirstEntryId);
+		TestEqual(TEXT("Stale co-op click on already-taken EntryId leaves remaining items untouched"),
+			LootComp->GetLootItems().Num(), RemainingBeforeSingle - 1);
+		Knight->ServerTakeAllCorpseLoot(Goblin);
+		TestFalse(TEXT("[R] Take All empties corpse ([EMPTY])"), LootComp->HasAnyLoot());
+		FAshenLootItem DupOut;
+		TestFalse(TEXT("Atomic co-op take on empty corpse returns false"), LootComp->TakeItemByEntryId(FirstEntryId, DupOut));
+		Knight->CloseCorpseLootMenu();
+		TestFalse(TEXT("CloseCorpseLootMenu closes menu cleanly"), Knight->IsLootMenuOpen());
+		TestTrue(TEXT("Closing loot menu triggers corpse ash-dissolve"), Goblin->IsDissolvingIntoAsh());
+		for (int32 t = 0; t < 30; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		TestTrue(TEXT("Looted corpse finishes dissolving into ash cleanly"), Goblin->HasDissolvedIntoAsh());
+	}
+
+	// 4g. RespawnForNewDuel cleanly restores limbs, removes stumps, clears disarm & ash-dissolve, and repopulates loot
+	Goblin->RespawnForNewDuel();
+	TestFalse(TEXT("Respawned Goblin is alive"), Goblin->IsDefeated());
+	TestFalse(TEXT("Respawned Goblin cleared ash-dissolve state"), Goblin->IsDissolvingIntoAsh() || Goblin->HasDissolvedIntoAsh());
+	TestEqual(TEXT("Respawned Goblin cleared SeveredZoneMask"), static_cast<int32>(Goblin->GetSeveredZoneMask()), 0);
+	TestEqual(TEXT("Respawned Goblin removed all stump components"), Goblin->GetAttachedStumpCount(), 0);
+	TestFalse(TEXT("Respawned Goblin unhid upperarm_r"), Goblin->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestFalse(TEXT("Respawned Goblin cleared disarmed flag"), Goblin->GetCombatComponent()->IsDisarmed());
+	TestFalse(TEXT("Respawned Goblin cleared WeaponDropped flag"), Goblin->HasDroppedWeapon());
+	TestTrue(TEXT("Respawned Goblin repopulated corpse loot state"), LootComp && LootComp->IsLootPopulated());
+
+	// 4h. Empty-loot Goblin (only a Monster Core, zero physical corpse drops) auto-collects core & automatically dissolves into ash!
+	if (LootComp && Inv)
+	{
+		LootComp->ClearAllLoot();
+		FAshenLootItem CoreOnly;
+		CoreOnly.ItemId = TEXT("Goblin_MinorCore");
+		CoreOnly.DisplayName = FText::FromString(TEXT("Dim Goblin Core"));
+		CoreOnly.Category = EAshenLootCategory::MonsterCore;
+		CoreOnly.Quantity = 1;
+		CoreOnly.ValueCoin = 12;
+		LootComp->AddLootItemDirect(CoreOnly);
+		const int32 CoresBeforeEmptyKill = Inv->GetMonsterCores();
+		TestTrue(TEXT("Empty-loot Goblin decapitation succeeds"),
+			Goblin->TrySeverZone(HeadFallbackIdx, Goblin->GetActorLocation(), FVector(1.f, 0.f, 0.f), 104));
+		TestEqual(TEXT("Empty-loot Goblin auto-collected Monster Core on death"), Inv->GetMonsterCores(), CoresBeforeEmptyKill + 1);
+		TestTrue(TEXT("Empty-loot Goblin automatically begins ash-dissolve without opening menu"), Goblin->IsDissolvingIntoAsh());
+		for (int32 t = 0; t < 60; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		TestTrue(TEXT("Empty-loot Goblin finishes dissolving into ash after ragdoll settle"), Goblin->HasDissolvedIntoAsh());
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoblinPackMoraleRoarStallAndLootTest,
+	"AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Parameters)
+{
+	// 1. Sole-source on-disk LootTable DataAssets + Archetype pack policy & Lv1-player speed checks
+	const TCHAR* TablePaths[] = {
+		UAshenLootTableDataAsset::GoblinFloor1Path,
+		UAshenLootTableDataAsset::RivalClimberPath,
+		UAshenLootTableDataAsset::Floor1BeastPath
+	};
+	for (const TCHAR* Path : TablePaths)
+	{
+		UAshenLootTableDataAsset* Table = LoadObject<UAshenLootTableDataAsset>(nullptr, Path);
+		TestNotNull(FString::Printf(TEXT("LootTable '%s' loads"), Path), Table);
+		if (Table)
+		{
+			FString Err;
+			const bool bValid = Table->Validate(Err);
+			TestTrue(FString::Printf(TEXT("LootTable '%s' passes Validate(): %s"), Path, *Err), bValid);
+		}
+	}
+
+	UAshenEnemyArchetype* GoblinArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinSwarmerPath);
+	UAshenEnemyArchetype* FrontArch  = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FrontlinerPath);
+	UAshenEnemyArchetype* HoundArch  = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::PackSwarmerPath);
+	UAshenEnemyVisualProfile* GoblinVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinFloor1Path);
+	TestNotNull(TEXT("DA_Archetype_GoblinSwarmer loads"), GoblinArch);
+	TestNotNull(TEXT("DA_Archetype_Frontliner loads"), FrontArch);
+	TestNotNull(TEXT("DA_Archetype_PackSwarmer loads"), HoundArch);
+	TestNotNull(TEXT("VP_Ashen_Goblin_Floor1 loads"), GoblinVP);
+	if (!GoblinArch || !FrontArch || !HoundArch || !GoblinVP)
+	{
+		return false;
+	}
+
+	// Speed faster than Lv1 player (430 walk / 660 sprint), high aggression, 0 block even under flinch pressure
+	TestTrue(TEXT("Goblin WalkSpeed > Lv1 player 430 cm/s"), GoblinArch->WalkSpeed > 430.f);
+	TestTrue(TEXT("Goblin ChaseSpeed > Lv1 player 660 cm/s"), GoblinArch->ChaseSpeed > 660.f);
+	TestTrue(TEXT("Goblin Aggression >= 0.90"), GoblinArch->Aggression >= 0.90f);
+	TestEqual(TEXT("Goblin Defense == 0.0"), GoblinArch->Defense, 0.f);
+	TestEqual(TEXT("Goblin BlockWeight == 0.0"), GoblinArch->BlockWeight, 0.f);
+	FAshenArchetypeStatContext PressureCtx;
+	PressureCtx.RecentFlinches = 4;
+	TestEqual(TEXT("Goblin never reactive-blocks even under flinch pressure"),
+		GoblinArch->EvaluateTemperament(PressureCtx).ReactiveBlockChance, 0.f);
+	TestFalse(TEXT("Goblin disables human English squad barks"), GoblinArch->bUsesHumanSquadBarks);
+	TestFalse(TEXT("Goblin disables Skirmisher wide wall-orbit"), GoblinArch->bUseWideFlankOrbit);
+	TestTrue(TEXT("Goblin enables Front-slot fallback"), GoblinArch->bCanUseFrontSlotsAsFallback);
+	TestTrue(TEXT("Goblin enables feral pack roar"), GoblinArch->bUsesFeralPackRoar);
+	TestTrue(TEXT("Goblin enables pack morale break"), GoblinArch->bChecksPackMorale);
+	TestTrue(TEXT("Rival Frontliner keeps human squad barks enabled"), FrontArch->bUsesHumanSquadBarks);
+	TestFalse(TEXT("Ash Hound disables human English squad barks"), HoundArch->bUsesHumanSquadBarks);
+	TestEqual(TEXT("GoblinSwarmer links DA_LootTable_Goblin_Floor1"),
+		GoblinArch->LootTable.LoadSynchronous(),
+		LoadObject<UAshenLootTableDataAsset>(nullptr, UAshenLootTableDataAsset::GoblinFloor1Path));
+
+	// Extra 1H swing + leap montage variants and Shiv alternate weapon bound on VP_Ashen_Goblin_Floor1
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds AlternateWeaponMeshes (Shiv)"), GoblinVP->AlternateWeaponMeshes.Num() >= 1);
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds FeralRoarSFX"), !GoblinVP->FeralRoarSFX.IsNull());
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashRight variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashRight));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashLeft variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashLeft));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Overhead variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Overhead));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Thrust ShivStab variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Thrust));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds DashAttack LeapAttack + BeastPounce variants"),
+		GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack)
+		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 2);
+	TestNotNull(TEXT("Retargeted A_Goblin_LegCrawl clip exists on disk"),
+		LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Goblin/A_Goblin_LegCrawl.A_Goblin_LegCrawl")));
+
+	// 2. Deterministic seeded 50/50 morale flip: identical inputs identical, non-degenerate across 100 seeds
+	const FName FlipSquad(TEXT("MoraleFlipProbe"));
+	TestEqual(TEXT("Morale flip deterministic for identical seed"),
+		UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(FlipSquad, 1337),
+		UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(FlipSquad, 1337));
+	int32 RegroupFlips = 0;
+	int32 FleeSeed = -1;
+	int32 RegroupSeed = -1;
+	for (int32 s = 1000; s < 1100; ++s)
+	{
+		const bool bRegroup = UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(FName(TEXT("TestRoom_GoblinPack8")), s);
+		if (bRegroup)
+		{
+			RegroupFlips++;
+			if (RegroupSeed < 0) { RegroupSeed = s; }
+		}
+		else if (FleeSeed < 0)
+		{
+			FleeSeed = s;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Seeded 50/50 morale flip non-degenerate across 100 seeds (got %d/100 regroup)"), RegroupFlips),
+		RegroupFlips >= 35 && RegroupFlips <= 65);
+	TestTrue(TEXT("Found both a Flee seed and a Regroup seed"), FleeSeed >= 0 && RegroupSeed >= 0);
+
+	// 3. Live 8-goblin pack test: Cleaver/Shiv mix, Front+Flank slot filling, single initial roar bounded <=1.2s,
+	//    disarmed flee, FleePermanently inside HomeArea, RegroupWithReinforcements synchronous spawn + no re-roll,
+	//    and Co-op shared encounter cap (2 solo / 3 duo)!
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Create test world for Goblin Pack AI"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Player1 = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>(AAshenTestRoomGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	if (!Player1 || !TestGM || !Director)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 3a. Spawn 8-goblin pack with FleeSeed
+	TestTrue(TEXT("StartLiveGoblinPack(8, FleeSeed) succeeds"), TestGM->StartLiveGoblinPack(8, FleeSeed));
+	TestEqual(TEXT("TestRoom arena mode is GoblinPack8"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::GoblinPack8);
+	TestEqual(TEXT("StartLiveGoblinPack spawns 8 goblins"), TestGM->GetSpawnedArenaEnemyCount(), 8);
+
+	TArray<AAshenEnemyCharacter*> PackGoblins;
+	int32 CleaverCount = 0;
+	int32 ShivCount = 0;
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+		{
+			PackGoblins.Add(*It);
+			const FString WName = (It->GetWeaponMeshComp() && It->GetWeaponMeshComp()->GetStaticMesh())
+				? It->GetWeaponMeshComp()->GetStaticMesh()->GetName() : TEXT("None");
+			if (WName == TEXT("SM_Weapon_GoblinCleaver_01")) { CleaverCount++; }
+			else if (WName == TEXT("SM_Weapon_GoblinShiv_01")) { ShivCount++; }
+		}
+	}
+	TestEqual(TEXT("Collected 8 live pack goblins"), PackGoblins.Num(), 8);
+	TestTrue(FString::Printf(TEXT("8-goblin pack mixes Cleavers (%d) and Shivs (%d)"), CleaverCount, ShivCount),
+		CleaverCount >= 2 && ShivCount >= 2);
+	if (PackGoblins.Num() > 0)
+	{
+		TestTrue(TEXT("Goblin loads >=2 SlashRight attack montage variants"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::SlashRight) >= 2);
+		TestTrue(TEXT("Goblin loads >=2 Thrust/ShivStab attack montage variants"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::Thrust) >= 2);
+		TestTrue(TEXT("Goblin loads >=3 DashAttack/LeapAttack/BeastPounce montage variants"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 3);
+	}
+
+	// Tick 1.4s: record starting positions, verify exactly ONE goblin plays initial detect roar and exits FeralRoar cleanly,
+	// Front+Flank slots both fill, and every non-roaring goblin genuinely moves >=80 cm toward the player (anti-stall measurement).
+	TArray<FVector> StartLocations;
+	for (AAshenEnemyCharacter* G : PackGoblins) { StartLocations.Add(G->GetActorLocation()); }
+	for (int32 t = 0; t < 28; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	int32 TotalRoars = 0;
+	int32 StillRoaring = 0;
+	int32 FrontSlots = 0;
+	int32 FlankSlots = 0;
+	int32 MovingGoblins = 0;
+	for (int32 idx = 0; idx < PackGoblins.Num(); ++idx)
+	{
+		AAshenEnemyCharacter* G = PackGoblins[idx];
+		const float DistMoved2D = FVector::Dist2D(StartLocations[idx], G->GetActorLocation());
+		if (DistMoved2D >= 80.f) { MovingGoblins++; }
+		if (const AAshenAIController* AI = Cast<AAshenAIController>(G->GetController()))
+		{
+			TotalRoars += AI->GetBrainTelemetry().FeralRoarsPlayed;
+			if (AI->GetCombatContext().ActiveTask == EAshenAIBrainTask::FeralRoar) { StillRoaring++; }
+			if (AI->GetCombatContext().SlotKind == EAshenSlotKind::Front) { FrontSlots++; }
+			if (AI->GetCombatContext().SlotKind == EAshenSlotKind::Flank) { FlankSlots++; }
+		}
+	}
+	TestEqual(TEXT("Exactly 1 goblin in pack plays initial detection roar"), TotalRoars, 1);
+	TestEqual(TEXT("Roaring goblin exits FeralRoar cleanly within 1.4s (never stuck for 3.6s)"), StillRoaring, 0);
+	TestTrue(FString::Printf(TEXT("8-goblin pack fills BOTH Front (%d) and Flank (%d) strike slots (stall fix)"), FrontSlots, FlankSlots),
+		FrontSlots >= 2 && FlankSlots >= 2);
+	TestTrue(FString::Printf(TEXT("Anti-stall measurement: at least 7/8 goblins moved >=80 cm in 1.4s (got %d/8)"), MovingGoblins),
+		MovingGoblins >= 7);
+
+	// 3a-push: Verify Block-Push physically shoves a goblin backward (>=100 cm radially away, never cancelled by StaggeredWait HaltMovement!)
+	if (PackGoblins.Num() > 1)
+	{
+		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
+		const FVector P1Loc = Player1->GetActorLocation();
+		const FVector AwayFromP1(1.f, 0.f, 0.f);
+		// Position PushTarget cleanly 150 cm in front of Player1 and clear any other pack goblin from the shove lane
+		// so capsule-on-capsule blocking behind PushTarget doesn't make the radial knockback measurement flaky.
+		PushTarget->SetActorLocation(P1Loc + AwayFromP1 * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+		for (AAshenEnemyCharacter* OtherGob : PackGoblins)
+		{
+			if (OtherGob && OtherGob != PushTarget)
+			{
+				const FVector Delta = OtherGob->GetActorLocation() - P1Loc;
+				if (Delta.X > 60.f && Delta.X < 460.f && FMath::Abs(Delta.Y) < 110.f)
+				{
+					OtherGob->SetActorLocation(OtherGob->GetActorLocation() + FVector(0.f, 240.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}
+		}
+		const FVector PrePushLoc = PushTarget->GetActorLocation();
+		FAshenMeleeHitInfo PushHit;
+		PushHit.Attacker = Player1;
+		PushHit.AttackerCombat = Player1->GetCombatComponent();
+		PushHit.AttackVector = EAshenAttackVector::Push;
+		PushHit.BaseDamage = 0.f;
+		PushHit.PostureDamage = 45.f;
+		PushHit.StaggerImpulse = 320.f;
+		PushHit.bBreaksGuard = true;
+		PushHit.SwingDirection = FVector::CrossProduct(FVector::UpVector, AwayFromP1); // deliberately sideways to verify radial override!
+		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
+		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm, phase=%d)"),
+			RadialPushDist, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
+			RadialPushDist >= 100.f);
+	}
+
+	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
+	if (PackGoblins.Num() > 0 && PackGoblins[0]->GetGoreProfile())
+	{
+		bool bFb = false;
+		const int32 ArmIdx = PackGoblins[0]->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+		TestTrue(TEXT("Severing UpperArmR on pack goblin succeeds"),
+			PackGoblins[0]->TrySeverZone(ArmIdx, PackGoblins[0]->GetActorLocation(), FVector(1.f, 0.f, 0.f), 501));
+		if (const AAshenAIController* DisarmAI = Cast<AAshenAIController>(PackGoblins[0]->GetController()))
+		{
+			TestFalse(TEXT("Disarmed goblin CanMeleeAttack is false"), AshenAIBrain::CanMeleeAttack(DisarmAI));
+			for (int32 t = 0; t < 30; ++t) { WorldWrapper.TickTestWorld(0.05f); } // allow 0.65s arm-sever stagger + StateTree transition + >=5 FleeOrRegroup ticks
+			const UAshenCombatComponent* DC = PackGoblins[0]->GetCombatComponent();
+			const UAshenEnemyArchetype* DA = DisarmAI->GetArchetype();
+			const FString Diag = FString::Printf(TEXT("Def=%d KD=%d Dead=%d Stag=%d Phase=%d El=%.2f/%.2f Disarm=%d Task=%d Brain=%d Tgt=%d P1Dead=%d FleeTicks=%d"),
+				PackGoblins[0]->IsDefeated() ? 1 : 0,
+				PackGoblins[0]->IsKnockedDown() ? 1 : 0,
+				(DC && DC->IsDead()) ? 1 : 0,
+				(DC && DC->IsStaggered()) ? 1 : 0,
+				DC ? static_cast<int32>(DC->GetPhase()) : -1,
+				DC ? DC->GetPhaseElapsed() : -1.f,
+				DC ? DC->GetPhaseDuration() : -1.f,
+				(DC && DC->IsDisarmed()) ? 1 : 0,
+				static_cast<int32>(DisarmAI->GetCombatContext().ActiveTask),
+				DisarmAI->IsBrainRunning() ? 1 : 0,
+				DisarmAI->GetCombatContext().Target.IsValid() ? 1 : 0,
+				(Player1 && Player1->GetCombatComponent() && Player1->GetCombatComponent()->IsDead()) ? 1 : 0,
+				DisarmAI->GetBrainTelemetry().FleeTicks);
+			TestTrue(FString::Printf(TEXT("Disarmed goblin enters ShouldFleeOrRegroup after arm-sever stagger (%s)"), *Diag), AshenAIBrain::ShouldFleeOrRegroup(DisarmAI));
+			TestTrue(FString::Printf(TEXT("Disarmed goblin executes FleeOrRegroup ticks (%s)"), *Diag), DisarmAI->GetBrainTelemetry().FleeTicks > 0);
+		}
+	}
+
+	// 3c. Kill 4 of 8 goblins under FleeSeed -> morale breaks to FleePermanently and survivors flee inside HomeArea
+	FAshenMeleeHitInfo LethalHit;
+	LethalHit.Attacker = Player1;
+	LethalHit.AttackerCombat = Player1->GetCombatComponent();
+	LethalHit.BaseDamage = 9999.f;
+	LethalHit.bUnblockable = true;
+	LethalHit.bIsMagical = true; // bypass blade-clash so mid-swing goblins still die reliably in test
+	for (int32 i = 0; i < 4 && i < PackGoblins.Num(); ++i)
+	{
+		PackGoblins[i]->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+		TestTrue(FString::Printf(TEXT("PackGoblin[%d] defeated by lethal hit"), i), PackGoblins[i]->IsDefeated());
+	}
+	TestEqual(TEXT("FleeSeed resolves pack morale to FleePermanently at 50% casualties"),
+		Director->GetSquadMoraleState(FName(TEXT("TestRoom_GoblinPack8"))), EAshenSquadMoraleState::FleePermanently);
+	for (int32 t = 0; t < 20; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	int32 FleeingSurvivors = 0;
+	bool bAllWithinHome = true;
+	for (int32 i = 4; i < PackGoblins.Num(); ++i)
+	{
+		if (const AAshenAIController* AI = Cast<AAshenAIController>(PackGoblins[i]->GetController()))
+		{
+			if (AI->GetBrainTelemetry().FleeTicks > 0) { FleeingSurvivors++; }
+		}
+		if (PackGoblins[i]->GetActorLocation().Size2D() > 1180.f) { bAllWithinHome = false; }
+	}
+	TestEqual(TEXT("All 4 surviving goblins entered Flee state"), FleeingSurvivors, 4);
+	TestTrue(TEXT("Fleeing goblins stay clamped inside arena home bounds"), bAllWithinHome);
+
+	// 3d. Respawn 8-goblin pack with RegroupSeed -> killing 4 spawns 2-3 reinforcements synchronously, transitions Regrouping -> Regrouped, and never re-rolls!
+	TestTrue(TEXT("StartLiveGoblinPack(8, RegroupSeed) succeeds"), TestGM->StartLiveGoblinPack(8, RegroupSeed));
+	TArray<AAshenEnemyCharacter*> RegroupPack;
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+		{
+			RegroupPack.Add(*It);
+		}
+	}
+	for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	for (int32 i = 0; i < 4 && i < RegroupPack.Num(); ++i)
+	{
+		RegroupPack[i]->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+	}
+	TestEqual(TEXT("RegroupSeed resolves morale to Regrouping at 50% casualties"),
+		Director->GetSquadMoraleState(FName(TEXT("TestRoom_GoblinPack8"))), EAshenSquadMoraleState::Regrouping);
+	const int32 SpawnedWithReinforce = TestGM->GetSpawnedArenaEnemyCount();
+	TestTrue(FString::Printf(TEXT("RegroupWithReinforcements synchronously spawned 2-3 reinforcements (total=%d)"), SpawnedWithReinforce),
+		SpawnedWithReinforce >= 10 && SpawnedWithReinforce <= 11);
+	for (int32 t = 0; t < 46; ++t) { WorldWrapper.TickTestWorld(0.05f); } // 2.3s > 2.0s regroup timer
+	TestEqual(TEXT("Pack transitions from Regrouping to Regrouped after 2.0s"),
+		Director->GetSquadMoraleState(FName(TEXT("TestRoom_GoblinPack8"))), EAshenSquadMoraleState::Regrouped);
+	// Kill 2 more survivors: morale is locked (never re-rolls or spawns infinite reinforcements)
+	for (int32 i = 4; i < 6 && i < RegroupPack.Num(); ++i)
+	{
+		if (!RegroupPack[i]->IsDefeated())
+		{
+			RegroupPack[i]->GetCombatComponent()->ReceiveMeleeHit(LethalHit);
+		}
+	}
+	TestEqual(TEXT("Regrouped pack never spawns a second reinforcement wave"),
+		TestGM->GetSpawnedArenaEnemyCount(), SpawnedWithReinforce);
+
+	// Sever an arm on a surviving RegroupPack goblin right before clearing so the gib + dropped-weapon sweep test can genuinely fail (S1)!
+	for (AAshenEnemyCharacter* RG : RegroupPack)
+	{
+		if (RG && !RG->IsDefeated() && RG->GetGoreProfile())
+		{
+			bool bFb2 = false;
+			const int32 ArmIdx2 = RG->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb2);
+			TestTrue(TEXT("Severing UpperArmR on RegroupPack survivor spawns gib + dropped weapon before sweep"),
+				RG->TrySeverZone(ArmIdx2, RG->GetActorLocation(), FVector(1.f, 0.f, 0.f), 777));
+			break;
+		}
+	}
+	int32 PreSweepGibs = 0;
+	int32 PreSweepDrops = 0;
+	for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It) { PreSweepGibs++; }
+	for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It) { PreSweepDrops++; }
+	TestTrue(TEXT("At least 1 floor gib exists before ClearLiveArenaEnemies sweep"), PreSweepGibs >= 1);
+	TestTrue(TEXT("At least 1 dropped weapon exists before ClearLiveArenaEnemies sweep"), PreSweepDrops >= 1);
+
+	// Clear surviving RegroupPack goblins -> verify floor gibs & dropped weapons are swept cleanly, and test 1v12 Goblin Horde spawn!
+	TestGM->ClearLiveArenaEnemies();
+	int32 RemainingGibs = 0;
+	int32 RemainingDrops = 0;
+	for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It) { RemainingGibs++; }
+	for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It) { RemainingDrops++; }
+	TestEqual(TEXT("ClearLiveArenaEnemies sweeps severed floor gibs"), RemainingGibs, 0);
+	TestEqual(TEXT("ClearLiveArenaEnemies sweeps dropped floor weapons"), RemainingDrops, 0);
+
+	TestTrue(TEXT("StartLiveGoblinPack(12, 1341) spawns 12-goblin TestRoom horde"), TestGM->StartLiveGoblinPack(12, 1341));
+	TestEqual(TEXT("TestRoom arena mode is GoblinPack12"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::GoblinPack12);
+	TestEqual(TEXT("StartLiveGoblinPack(12) spawns 12 goblins"), TestGM->GetSpawnedArenaEnemyCount(), 12);
+	TestGM->ClearLiveArenaEnemies();
+	for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+
+	// 3e. Co-op shared encounter budget check (S3/S4/S6):
+	//     1) Solo K=2 when only Player1 is engaged (even when an unrelated squad engages Player2!)
+	//     2) Duo K=3 once THIS squad engages both Player1 and Player2 (4th denied PoolEmpty)
+	//     3) ResetSquad releases active leases cleanly (InUse == 0) so respawns never under-count tokens
+	{
+		const FName CoopSquad(TEXT("CoopBudgetProbe"));
+		const FName UnrelatedSquad(TEXT("OtherRivalSquad"));
+		FAshenSquadConfig CoopCfg;
+		CoopCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+		CoopCfg.SharedEncounterCapSolo = 2;
+		CoopCfg.SharedEncounterCapCoop = 3;
+		Director->RegisterSquad(CoopSquad, CoopCfg);
+		Director->RegisterSquad(UnrelatedSquad, FAshenSquadConfig{});
+
+		AAshenCharacter* Player2 = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(1200.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+		auto MakeDummyAgent = [&](const FVector& Pos, FName SquadName) -> AActor*
+		{
+			AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), Pos, FRotator::ZeroRotator, Params);
+			USceneComponent* Root = NewObject<USceneComponent>(A);
+			A->SetRootComponent(Root);
+			Root->RegisterComponent();
+			A->SetActorLocation(Pos);
+			Director->RegisterAgent(A, GoblinArch, SquadName);
+			return A;
+		};
+		TArray<AActor*> DummyAgents;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			DummyAgents.Add(MakeDummyAgent(FVector((i < 2) ? 140.f : 1340.f, i * 20.f, 96.f), CoopSquad));
+		}
+		AActor* UnrelatedRival = MakeDummyAgent(FVector(1360.f, -80.f, 96.f), UnrelatedSquad);
+
+		// Solo check: CoopSquad engages ONLY Player1, while UnrelatedSquad engages Player2 -> CoopSquad MUST stay at solo cap K=2!
+		Director->RequestSlot(DummyAgents[0], Player1);
+		Director->RequestSlot(UnrelatedRival, Player2);
+		EAshenTokenDenial Den = EAshenTokenDenial::None;
+		const uint32 S1 = Director->RequestToken(DummyAgents[0], Player1, EAshenTokenKind::Light, true, Den);
+		for (int32 t = 0; t < 9; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		const uint32 S2 = Director->RequestToken(DummyAgents[1], Player1, EAshenTokenKind::Light, true, Den);
+		const uint32 S3 = Director->RequestToken(DummyAgents[2], Player2, EAshenTokenKind::Light, true, Den);
+		TestTrue(TEXT("Solo shared budget grants 2 tokens"), S1 != 0 && S2 != 0);
+		TestEqual(TEXT("Unrelated squad on Player2 does NOT inflate CoopSquad solo cap beyond K=2"), S3, 0u);
+		TestEqual(TEXT("3rd solo token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
+
+		// Now CoopSquad engages Player2 too -> duo cap K=3 opens for the 3rd token, 4th denied PoolEmpty!
+		Director->RequestSlot(DummyAgents[2], Player2);
+		const uint32 D3 = Director->RequestToken(DummyAgents[2], Player2, EAshenTokenKind::Light, true, Den);
+		for (int32 t = 0; t < 9; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		const uint32 D4 = Director->RequestToken(DummyAgents[3], Player2, EAshenTokenKind::Light, true, Den);
+		TestTrue(TEXT("Co-op shared budget grants 3rd token once THIS squad engages both players"), D3 != 0);
+		TestEqual(TEXT("Co-op shared budget denies 4th simultaneous token (cap=3 for duo)"), D4, 0u);
+		TestEqual(TEXT("4th duo token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
+
+		// ResetSquad must purge active leases & target-ring InUse so stale handles cannot later decrement a new pack's budget (S4)
+		Director->ResetSquad(CoopSquad);
+		TestEqual(TEXT("ResetSquad releases all active token leases for the squad"), Director->GetActiveTokenCountForSquad(CoopSquad), 0);
+		TestEqual(TEXT("ResetSquad clears Player1 ring InUse leases held by the reset squad"), Director->GetActiveTokenCountForTarget(Player1), 0);
+		TestEqual(TEXT("ResetSquad clears Player2 ring InUse leases held by the reset squad"), Director->GetActiveTokenCountForTarget(Player2), 0);
+		TestFalse(TEXT("ResetSquad purges stale lease handle S1 from ActiveLeases"), Director->ReleaseToken(S1));
+		TestFalse(TEXT("ResetSquad purges stale lease handle D3 from ActiveLeases"), Director->ReleaseToken(D3));
 	}
 
 	WorldWrapper.EndPlayInTestWorld();

@@ -148,6 +148,30 @@ struct ASHENCOMBAT_API FAshenDirectorTuning
 	float FairnessLeadSec = 0.50f;
 };
 
+/** Squad-level morale state (server-authoritative, resolved once per pack via deterministic seeded 50/50 coin flip). */
+UENUM(BlueprintType)
+enum class EAshenSquadMoraleState : uint8
+{
+	Steady          UMETA(DisplayName = "Steady"),
+	FleePermanently UMETA(DisplayName = "Flee Permanently"),
+	Regrouping      UMETA(DisplayName = "Regrouping With Reinforcements"),
+	Regrouped       UMETA(DisplayName = "Regrouped (Morale Locked)")
+};
+
+/** Broadcast synchronously on the server when a broken pack rolls RegroupWithReinforcements (handled by level spawner). */
+DECLARE_MULTICAST_DELEGATE_FourParams(
+	FAshenSquadReinforcementsRequestedEvent,
+	FName /*SquadId*/,
+	const FVector& /*RallyLocation*/,
+	int32 /*RequestedCount*/,
+	int32 /*EncounterSeed*/);
+
+/** Broadcast synchronously on the server when a broken pack rolls FleePermanently so dungeon builders can route survivors to another room or exit. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(
+	FAshenSquadFleeStartedEvent,
+	FName /*SquadId*/,
+	const FVector& /*ThreatLocation*/);
+
 /** Squad configuration (Goblin Pack vs Rival Climber Squad). */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenSquadConfig
@@ -166,6 +190,17 @@ struct ASHENCOMBAT_API FAshenSquadConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
 	int32 MaxConcurrentSpecial = 1;
+
+	/** Optional co-op shared encounter budget (DECISIONS.md: solo K=2, 2+ players K=3; 0 = disabled). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 SharedEncounterCapSolo = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 SharedEncounterCapCoop = 0;
+
+	/** Deterministic encounter seed driving the 50/50 morale break coin flip (server-only). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad")
+	int32 EncounterSeed = 1337;
 };
 
 /** Snapshot telemetry emitted by UAshenCombatDirectorSubsystem for soak tests and debugging. */
@@ -205,8 +240,43 @@ public:
 
 	/** Registers or updates a squad policy (Goblin Pack vs Rival Squad). */
 	bool RegisterSquad(FName SquadId, const FAshenSquadConfig& Config);
+	/** Clears transient morale, roar, bark, active leases/slots, and peak counters when an arena/room squad is respawned. */
+	void ResetSquad(FName SquadId);
+	bool GetSquadConfig(FName SquadId, FAshenSquadConfig& OutConfig) const;
 	bool IsSquadRegistered(FName SquadId) const { return Squads.Contains(SquadId); }
 	bool IsAgentRegistered(const AActor* Agent) const;
+
+	// --- Feral pack roar & seeded 50/50 morale break (A3 Branch 3) ---
+	bool TryClaimInitialDetectRoar(FName SquadId);
+	void NotifySquadMeleeEngagement(FName SquadId);
+	bool TryClaimChaseRallyRoar(FName SquadId, float CooldownSec = 12.f);
+	bool TryClaimWaitTaunt(FName SquadId, float CooldownSec = 4.5f);
+	bool IsFarthestLivingSquadMember(FName SquadId, const AActor* Agent, const AActor* Target) const;
+	/** Evaluates deterministic seeded 50/50 morale break once a pack loses >=50% of its members. */
+	EAshenSquadMoraleState EvaluateSquadMoraleOnCasualty(FName SquadId, AActor* ThreatActor, const FVector& CasualtyLoc);
+	EAshenSquadMoraleState GetSquadMoraleState(FName SquadId) const;
+	FVector GetSquadRallyLocation(FName SquadId) const;
+	bool HasSquadMoraleResolved(FName SquadId) const;
+	/** Sets an optional map-wide refuge destination (another uncleared room's beasts or dungeon exit) plus choke-point ambush anchor for escaping/regrouping squad survivors. */
+	void SetSquadFleeDestination(
+		FName SquadId,
+		const FVector& Destination,
+		FName JoinSquadId = NAME_None,
+		const FVector& ChokePointLocation = FVector::ZeroVector,
+		const FVector& ChokeInwardDir = FVector::ZeroVector);
+	bool GetSquadFleeDestination(
+		FName SquadId,
+		FVector& OutDestination,
+		FName& OutJoinSquadId,
+		FVector* OutChokePoint = nullptr,
+		FVector* OutChokeInwardDir = nullptr) const;
+	static bool ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed);
+
+	/** Broadcast synchronously when a pack rolls RegroupWithReinforcements so the level spawner spawns reinforcements immediately. */
+	FAshenSquadReinforcementsRequestedEvent OnSquadReinforcementsRequested;
+
+	/** Broadcast synchronously when a pack rolls FleePermanently so dungeon builders can route fleeing survivors to another room or the exit. */
+	FAshenSquadFleeStartedEvent OnSquadFleeStarted;
 
 	/** Newest unexpired squad event of Kind (any target). Returns false when none is active. */
 	bool GetActiveSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor*& OutSubject, AActor*& OutTarget) const;
@@ -300,6 +370,7 @@ private:
 
 	struct FSquadState
 	{
+		FName SquadId = NAME_None;
 		FAshenSquadConfig Config;
 		int32 InUse[3] = { 0, 0, 0 };
 		TArray<FSquadEvent> Events;
@@ -307,6 +378,22 @@ private:
 		double LastGapCloserTime = -1000.0;
 		int32 BarkPickCursor = 0;
 		int32 PeakMemberCount = 0;
+
+		// Feral pack roar & seeded 50/50 morale break state
+		bool bInitialDetectRoarClaimed = false;
+		bool bSquadWasInCloseMelee = false;
+		double LastChaseRallyRoarTime = -1000.0;
+		double LastWaitTauntTime = -1000.0;
+		EAshenSquadMoraleState MoraleState = EAshenSquadMoraleState::Steady;
+		bool bMoraleResolved = false;
+		bool bReinforcementsSpawned = false;
+		double RegroupEndTime = 0.0;
+		FVector RegroupRallyLocation = FVector::ZeroVector;
+		bool bHasFleeDestination = false;
+		FVector FleeDestination = FVector::ZeroVector;
+		FName FleeJoinSquadId = NAME_None;
+		FVector FleeChokePoint = FVector::ZeroVector;
+		FVector FleeChokeInwardDir = FVector::ZeroVector;
 	};
 
 	struct FTokenLease

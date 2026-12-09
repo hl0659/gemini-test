@@ -7,6 +7,7 @@
 #include "AshenEnemyCharacter.h"
 #include "Components/StateTreeAIComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/CrowdFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -217,6 +218,79 @@ void AAshenAIController::SetSquad(FName InSquadId, const FAshenSquadConfig& Conf
 	}
 }
 
+void AAshenAIController::JoinExistingSquad(FName InSquadId)
+{
+	SquadId = InSquadId.IsNone() ? DefaultSquadId : InSquadId;
+	CombatContext.bAlertedRefugeSquad = false;
+	CombatContext.bReachedFleeRefuge = false;
+	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
+	if (UAshenCombatDirectorSubsystem* Director = GetDirector())
+	{
+		if (!Director->IsSquadRegistered(SquadId))
+		{
+			Director->RegisterSquad(SquadId, FAshenSquadConfig{});
+		}
+		if (APawn* MyPawn = GetPawn())
+		{
+			if (Director->IsAgentRegistered(MyPawn))
+			{
+				CombatContext.bRegisteredWithDirector = Director->RegisterAgent(MyPawn, GetArchetype(), SquadId);
+			}
+		}
+	}
+}
+
+void AAshenAIController::SetHomeArea(const FVector& InCenter, float InRadiusCm)
+{
+	HomeAreaCenter = InCenter;
+	HomeAreaRadiusCm = FMath::Max(0.f, InRadiusCm);
+}
+
+FVector AAshenAIController::ClampPointToHomeArea(const FVector& Point) const
+{
+	if (HomeAreaRadiusCm <= 10.f)
+	{
+		return Point;
+	}
+	const FVector Delta = Point - HomeAreaCenter;
+	const float Dist2D = Delta.Size2D();
+	if (Dist2D <= HomeAreaRadiusCm)
+	{
+		return Point;
+	}
+	const FVector Clamped2D = HomeAreaCenter + Delta.GetSafeNormal2D() * HomeAreaRadiusCm;
+	return FVector(Clamped2D.X, Clamped2D.Y, Point.Z);
+}
+
+bool AAshenAIController::AreAllPlayersFartherThan(float MinDistCm) const
+{
+	const APawn* MyPawn = GetPawn();
+	UWorld* World = GetWorld();
+	if (!MyPawn || !World)
+	{
+		return false;
+	}
+	const FVector MyLoc = MyPawn->GetActorLocation();
+	const float MinDistSq = FMath::Square(FMath::Max(0.f, MinDistCm));
+	bool bSawAnyLivingPlayer = false;
+	for (TActorIterator<AAshenCharacter> It(World); It; ++It)
+	{
+		const AAshenCharacter* Player = *It;
+		const UAshenCombatComponent* PlayerCombat = Player ? Player->GetCombatComponent() : nullptr;
+		if (!Player || !PlayerCombat || PlayerCombat->IsDead())
+		{
+			continue;
+		}
+		bSawAnyLivingPlayer = true;
+		if (FVector::DistSquared2D(MyLoc, Player->GetActorLocation()) <= MinDistSq)
+		{
+			return false;
+		}
+	}
+	return bSawAnyLivingPlayer;
+}
+
 void AAshenAIController::ResetBrain()
 {
 	ReleaseHeldToken(true);
@@ -243,10 +317,16 @@ void AAshenAIController::ResetBrain()
 	}
 }
 
-void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator)
+void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator, bool bFromDamage)
 {
 	bHasAggroed = true;
-	if (Cast<AAshenCharacter>(InInstigator))
+	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
+	if (AAshenEnemyCharacter* MyEnemy = GetEnemyPawn())
+	{
+		MyEnemy->ClearPreAggroAmbientPose(0.20f);
+	}
+	if (bFromDamage && Cast<AAshenCharacter>(InInstigator))
 	{
 		LastInstigator = InInstigator;
 	}
@@ -263,14 +343,46 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator)
 		{
 			continue;
 		}
-		if (FVector::DistSquared(Ally->GetActorLocation(), MyLoc) <= FMath::Square(680.f))
+		if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
 		{
-			if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+			const float DistSq = FVector::DistSquared(Ally->GetActorLocation(), MyLoc);
+			const bool bSameSquad = !SquadId.IsNone() && AllyAI->GetSquadId() == SquadId;
+			// Alert every same-room squadmate in direct LOS within 1800 cm (covers large halls without waking cross-map DefaultSquad)
+			// OR within 680 cm earshot, plus any adjacent-squad witness within 480 cm with clear LOS.
+			const bool bShouldAlert = bSameSquad
+				? (DistSq <= FMath::Square(680.f) || (DistSq <= FMath::Square(1800.f) && AllyAI->HasLineOfSightTo(GetPawn())))
+				: (DistSq <= FMath::Square(480.f) && AllyAI->HasLineOfSightTo(GetPawn()));
+			if (bShouldAlert && (!AllyAI->HasAggroed() || AllyAI->GetCombatContext().bInChokeAmbush))
 			{
-				if (!AllyAI->HasAggroed())
-				{
-					AllyAI->AlertAggro(false, InInstigator);
-				}
+				AllyAI->AlertAggro(false, InInstigator, false);
+			}
+		}
+	}
+}
+
+void AAshenAIController::SpringChokeAmbush(bool bIncludeSquad, AActor* InInstigator)
+{
+	CombatContext.bInChokeAmbush = false;
+	CombatContext.bIsDoorwayFlanker = false;
+	AlertAggro(false, InInstigator);
+	if (!bIncludeSquad || SquadId.IsNone() || !GetWorld())
+	{
+		return;
+	}
+	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		AAshenEnemyCharacter* Ally = *It;
+		if (!Ally || Ally == GetPawn() || Ally->IsDefeated() || Ally->IsTrainingDummy())
+		{
+			continue;
+		}
+		if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+		{
+			if (AllyAI->GetSquadId() == SquadId)
+			{
+				AllyAI->GetCombatContext().bInChokeAmbush = false;
+				AllyAI->GetCombatContext().bIsDoorwayFlanker = false;
+				AllyAI->AlertAggro(false, InInstigator);
 			}
 		}
 	}
@@ -344,11 +456,16 @@ bool AAshenAIController::HasLineOfSightTo(const AActor* Other) const
 		return false;
 	}
 	FHitResult Hit;
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenAISight), false, MyPawn);
 	Params.AddIgnoredActor(Other);
 	const FVector Eye = MyPawn->GetActorLocation() + FVector(0.f, 0.f, 62.f);
 	const FVector Goal = Other->GetActorLocation() + FVector(0.f, 0.f, 62.f);
-	return !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Goal, ECC_Visibility, Params);
+	// Query ONLY world geometry (walls, pillars, floors, doors) so other goblins/corpses never block vision
+	// AND never prematurely terminate a visibility trace in front of a solid wall!
+	return !GetWorld()->LineTraceSingleByObjectType(Hit, Eye, Goal, ObjParams, Params);
 }
 
 AAshenCharacter* AAshenAIController::SelectBestTarget()
@@ -375,6 +492,7 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 		}
 	}
 
+	const bool bWasAggroed = bHasAggroed;
 	// World-iterator fallback: perception has not produced anything yet (NullRHI tests / first frames), or we are
 	// already aggroed and must keep tracking every live player in range (co-op: never assume Player 0).
 	if (Candidates.Num() == 0 || bHasAggroed)
@@ -383,7 +501,13 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 		{
 			AAshenCharacter* Player = *It;
 			const float Dist = FVector::Dist(MyLoc, Player->GetActorLocation());
-			if (Dist > (bHasAggroed ? LoseAggroRadiusCm : AggroRadiusCm))
+			const bool bCrossRoomTracking = CombatContext.bInChokeAmbush
+				|| CombatContext.SquadMoraleState == EAshenSquadMoraleState::FleePermanently
+				|| CombatContext.SquadMoraleState == EAshenSquadMoraleState::Regrouping;
+			const float MaxRange = bHasAggroed
+				? (bCrossRoomTracking ? AmbushAlertTrackingRadiusCm : LoseAggroRadiusCm)
+				: AggroRadiusCm;
+			if (Dist > MaxRange)
 			{
 				continue;
 			}
@@ -428,7 +552,16 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 
 	if (Best)
 	{
-		bHasAggroed = true;
+		if (!bWasAggroed)
+		{
+			// First visual/proximity contact alerts all living room squadmates in LOS (or earshot) immediately
+			// without applying a fake damage-threat bias to passive sight!
+			AlertAggro(true, Best, /*bFromDamage=*/false);
+		}
+		else
+		{
+			bHasAggroed = true;
+		}
 	}
 	return Best;
 }
@@ -492,7 +625,26 @@ void AAshenAIController::SetDesiredMoveSpeed(float SpeedCmPerSec) const
 
 void AAshenAIController::HaltMovement()
 {
-	StopMovement();
+	// Preserve active Push/Kick knockback launch velocity so entering StaggeredWait never cancels a shove on the next frame!
+	bool bPreserveKnockback = false;
+	if (const ACharacter* CharPawn = Cast<ACharacter>(GetPawn()))
+	{
+		if (const UCharacterMovementComponent* CMC = CharPawn->GetCharacterMovement())
+		{
+			bPreserveKnockback = (!CMC->IsMovingOnGround()) || (CMC->Velocity.Size2D() > 140.f && GetEnemyCombat() && GetEnemyCombat()->IsStaggered());
+		}
+	}
+	if (bPreserveKnockback)
+	{
+		if (UPathFollowingComponent* PFC = GetPathFollowingComponent())
+		{
+			PFC->AbortMove(*this, FPathFollowingResultFlags::ForcedScript, FAIRequestID::CurrentRequest, EPathFollowingVelocityMode::Keep);
+		}
+	}
+	else
+	{
+		StopMovement();
+	}
 	bDirectMoveActive = false;
 	LastCrowdGoal = FVector(TNumericLimits<float>::Max());
 }
@@ -513,15 +665,62 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 	{
 		bDirectMoveActive = false;
 		const double Now = World->GetTimeSeconds();
-		const bool bGoalMoved = FVector::DistSquared2D(Goal, LastCrowdGoal) > FMath::Square(60.f);
+
+		// Project Goal onto NavMesh with a wide search extent so ring/orbit/flee goals near walls never stall the AI.
+		FVector EffectiveGoal = Goal;
+		FNavLocation Projected;
+		bool bGoalOnNav = NavSys->ProjectPointToNavigation(Goal, Projected, FVector(220.f, 220.f, 260.f));
+		if (bGoalOnNav)
+		{
+			EffectiveGoal = Projected.Location;
+		}
+		else
+		{
+			// Midpoint recovery toward pawn (keeps agent moving along walkable floor instead of freezing in Idle)
+			const FVector MidGoal = FMath::Lerp(MyPawn->GetActorLocation(), Goal, 0.5f);
+			if (NavSys->ProjectPointToNavigation(MidGoal, Projected, FVector(260.f, 260.f, 260.f)))
+			{
+				EffectiveGoal = Projected.Location;
+				bGoalOnNav = true;
+				Telemetry.MoveRecoveryFallbacks++;
+			}
+		}
+
+		const bool bGoalMoved = FVector::DistSquared2D(EffectiveGoal, LastCrowdGoal) > FMath::Square(60.f);
 		const bool bStale = (Now - LastCrowdRequestTime) > 0.5;
 		if (bGoalMoved || bStale || GetMoveStatus() == EPathFollowingStatus::Idle)
 		{
-			// Detour Crowd (UCrowdFollowingComponent) path following on the NavMesh; strafing keeps us facing the target.
-			MoveToLocation(Goal, AcceptanceRadiusCm, true, true, true, true, nullptr, true);
-			LastCrowdGoal = Goal;
-			LastCrowdRequestTime = Now;
-			Telemetry.CrowdMoveRequests++;
+			const EPathFollowingRequestResult::Type ReqResult = MoveToLocation(EffectiveGoal, AcceptanceRadiusCm, true, true, true, true, nullptr, true);
+			if (ReqResult != EPathFollowingRequestResult::Failed)
+			{
+				LastCrowdGoal = EffectiveGoal;
+				LastCrowdRequestTime = Now;
+				Telemetry.CrowdMoveRequests++;
+				return;
+			}
+
+			// Request failed (e.g. disconnected island or tight crowd collision): try projecting toward Target, else nudge directly.
+			Telemetry.MoveRecoveryFallbacks++;
+			if (const AActor* TargetActor = CombatContext.Target.Get())
+			{
+				FNavLocation TargetProj;
+				if (NavSys->ProjectPointToNavigation(TargetActor->GetActorLocation(), TargetProj, FVector(220.f, 220.f, 260.f)))
+				{
+					const EPathFollowingRequestResult::Type RetryRes = MoveToLocation(TargetProj.Location, AcceptanceRadiusCm, true, true, true, true, nullptr, true);
+					if (RetryRes != EPathFollowingRequestResult::Failed)
+					{
+						LastCrowdGoal = TargetProj.Location;
+						LastCrowdRequestTime = Now;
+						Telemetry.CrowdMoveRequests++;
+						return;
+					}
+				}
+			}
+			const FVector DirectDelta = EffectiveGoal - MyPawn->GetActorLocation();
+			if (DirectDelta.Size2D() > AcceptanceRadiusCm)
+			{
+				MyPawn->AddMovementInput(DirectDelta.GetSafeNormal2D(), 1.0f);
+			}
 		}
 		return;
 	}
@@ -553,13 +752,23 @@ void AAshenAIController::FaceActorSmoothly(const AActor* Target, float DeltaTime
 	{
 		return;
 	}
-	FVector ToTarget = Target->GetActorLocation() - MyPawn->GetActorLocation();
-	ToTarget.Z = 0.f;
-	if (ToTarget.IsNearlyZero())
+	FaceDirectionSmoothly(Target->GetActorLocation() - MyPawn->GetActorLocation(), DeltaTime, InterpSpeed);
+}
+
+void AAshenAIController::FaceDirectionSmoothly(const FVector& WorldDir2D, float DeltaTime, float InterpSpeed)
+{
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn)
 	{
 		return;
 	}
-	const FRotator NewRot = FMath::RInterpTo(MyPawn->GetActorRotation(), FRotator(0.f, ToTarget.Rotation().Yaw, 0.f), DeltaTime, InterpSpeed);
+	FVector Dir = WorldDir2D;
+	Dir.Z = 0.f;
+	if (Dir.IsNearlyZero())
+	{
+		return;
+	}
+	const FRotator NewRot = FMath::RInterpTo(MyPawn->GetActorRotation(), FRotator(0.f, Dir.Rotation().Yaw, 0.f), DeltaTime, InterpSpeed);
 	MyPawn->SetActorRotation(NewRot);
 	SetControlRotation(NewRot);
 }

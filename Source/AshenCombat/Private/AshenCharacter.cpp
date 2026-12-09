@@ -14,18 +14,22 @@
 #include "AshenEnemyCharacter.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenSkillComponent.h"
+#include "SAshenLootMenuWidget.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -145,6 +149,7 @@ AAshenCharacter::AAshenCharacter()
 	CombatComponent = CreateDefaultSubobject<UAshenCombatComponent>(TEXT("CombatComponent"));
 	SkillComponent = CreateDefaultSubobject<UAshenSkillComponent>(TEXT("SkillComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UAshenEquipmentComponent>(TEXT("EquipmentComponent"));
+	InventoryComponent = CreateDefaultSubobject<UAshenInventoryComponent>(TEXT("InventoryComponent"));
 
 	// Stage 1 Greybox Sword-Tip Flame Gather Visuals (visible only during R Blade Fireball windup)
 	FireballGatherMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FireballGatherMesh"));
@@ -244,6 +249,12 @@ void AAshenCharacter::BeginPlay()
 	}
 }
 
+void AAshenCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CloseCorpseLootMenu();
+	Super::EndPlay(EndPlayReason);
+}
+
 void AAshenCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -253,6 +264,7 @@ void AAshenCharacter::PossessedBy(AController* NewController)
 
 void AAshenCharacter::UnPossessed()
 {
+	CloseCorpseLootMenu();
 	Super::UnPossessed();
 	SyncArms1PEquipmentBinding();
 	UpdateFirstPersonBodyState(0.f, true);
@@ -740,6 +752,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	IA_Attack        = MakeAction(TEXT("IA_Ashen_Attack"),        EInputActionValueType::Boolean);
 	IA_Block         = MakeAction(TEXT("IA_Ashen_Block"),         EInputActionValueType::Boolean);
 	IA_Push          = MakeAction(TEXT("IA_Ashen_Push"),          EInputActionValueType::Boolean);
+	IA_QuickLoot     = MakeAction(TEXT("IA_Ashen_QuickLoot"),     EInputActionValueType::Boolean);
 	IA_Dodge         = MakeAction(TEXT("IA_Ashen_Dodge"),         EInputActionValueType::Boolean);
 	IA_Skill1        = MakeAction(TEXT("IA_Ashen_Skill1"),        EInputActionValueType::Boolean);
 	IA_Skill2        = MakeAction(TEXT("IA_Ashen_Skill2"),        EInputActionValueType::Boolean);
@@ -784,6 +797,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	DefaultMappingContext->MapKey(IA_Attack, EKeys::LeftMouseButton);
 	DefaultMappingContext->MapKey(IA_Block, EKeys::RightMouseButton);
 	DefaultMappingContext->MapKey(IA_Push, EKeys::C); // Secondary quick-push shortcut (primary is RMB+LMB)
+	DefaultMappingContext->MapKey(IA_QuickLoot, EKeys::Z); // Quick-loot currencies (Coin / Cores / Crystals) without opening menu
 	// 4-Slot GAS Active Skill Loadout (Q/E Main, R Subclass, F Combo)
 	DefaultMappingContext->MapKey(IA_Skill1, EKeys::Q);
 	DefaultMappingContext->MapKey(IA_Skill2, EKeys::E);
@@ -827,6 +841,7 @@ void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		EIC->BindAction(IA_Block, ETriggerEvent::Completed, this, &AAshenCharacter::OnBlockReleased);
 
 		EIC->BindAction(IA_Push, ETriggerEvent::Started, this, &AAshenCharacter::OnPushPressed);
+		EIC->BindAction(IA_QuickLoot, ETriggerEvent::Started, this, &AAshenCharacter::OnQuickLootPressed);
 		EIC->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AAshenCharacter::OnDodgePressed);
 
 		EIC->BindAction(IA_Skill1, ETriggerEvent::Started,   this, &AAshenCharacter::OnSkill1Pressed);
@@ -996,6 +1011,32 @@ void AAshenCharacter::Tick(float DeltaTime)
 	}
 
 	UpdateCameraAndFootsteps(DeltaTime);
+
+	LastLootToastAge += DeltaTime;
+	if (IsLocallyOwnedCharacter())
+	{
+		UpdateLootAndPickupFocus();
+	}
+
+	// Auto-close Skyrim loot menu if corpse becomes invalid or player walks out of reach (> 300 cm)
+	if (bLootMenuOpen)
+	{
+		AAshenEnemyCharacter* Corpse = ActiveLootCorpse.Get();
+		if (!Corpse || !Corpse->IsDefeated() || (CombatComponent && CombatComponent->IsDead()))
+		{
+			CloseCorpseLootMenu();
+		}
+		else
+		{
+			const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+				? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+				: Corpse->GetActorLocation();
+			if (FVector::Dist(GetActorLocation(), CorpsePos) > 300.f)
+			{
+				CloseCorpseLootMenu();
+			}
+		}
+	}
 }
 
 void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
@@ -1275,6 +1316,10 @@ void AAshenCharacter::HandleHitImpact(AActor* HitActor, const FHitResult& HitRes
 
 void AAshenCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome)
 {
+	if (bLootMenuOpen)
+	{
+		CloseCorpseLootMenu();
+	}
 	UnsheatheWeaponForCombat();
 	if (Outcome == EAshenHitOutcome::Parried)
 	{
@@ -1394,6 +1439,23 @@ void AAshenCharacter::RestoreVitalsForShrineRest()
 
 void AAshenCharacter::OnShrineInteractPressed()
 {
+	// Unified [X] Interact: close open loot menu -> pick up physical dropped weapon -> open Skyrim corpse loot menu -> shrine/arena interact.
+	if (bLootMenuOpen)
+	{
+		CloseCorpseLootMenu();
+		return;
+	}
+	UpdateLootAndPickupFocus();
+	if (AAshenDroppedWeaponPickup* WeaponPickup = FocusedWeaponPickup.Get())
+	{
+		ServerTryPickupDroppedWeapon(WeaponPickup);
+		return;
+	}
+	if (AAshenEnemyCharacter* Corpse = FocusedLootCorpse.Get())
+	{
+		OpenCorpseLootMenu(Corpse);
+		return;
+	}
 	OnDungeonInputAction.Broadcast(EAshenDungeonInputAction::ShrineInteract);
 }
 
@@ -2149,6 +2211,10 @@ void AAshenCharacter::OnMove(const FInputActionValue& Value)
 
 void AAshenCharacter::OnLook(const FInputActionValue& Value)
 {
+	if (bLootMenuOpen)
+	{
+		return;
+	}
 	const FVector2D LookAxis = Value.Get<FVector2D>();
 	if (Controller)
 	{
@@ -2180,6 +2246,10 @@ void AAshenCharacter::OnSprintCompleted() { bIsSprinting = false; }
 
 void AAshenCharacter::OnAttackPressed()
 {
+	if (bLootMenuOpen)
+	{
+		return;
+	}
 	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (CombatComponent && CombatComponent->IsDead())
@@ -2210,6 +2280,10 @@ void AAshenCharacter::OnAttackReleased()
 
 void AAshenCharacter::OnBlockPressed()
 {
+	if (bLootMenuOpen)
+	{
+		return;
+	}
 	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (SkillComponent && SkillComponent->IsAnyBlockingSkillActive())
@@ -2236,6 +2310,10 @@ void AAshenCharacter::OnBlockReleased()
 
 void AAshenCharacter::OnPushPressed()
 {
+	if (bLootMenuOpen)
+	{
+		return;
+	}
 	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (SkillComponent && SkillComponent->IsAnyBlockingSkillActive())
@@ -2248,13 +2326,37 @@ void AAshenCharacter::OnPushPressed()
 	}
 }
 
-void AAshenCharacter::OnSkill1Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill1); } }
+void AAshenCharacter::OnQuickLootPressed()
+{
+	// [Z] Quick-Loot currencies (Coin, Monster Cores, Crystals) when loot menu is open or aiming at a lootable corpse.
+	if (bLootMenuOpen)
+	{
+		if (AAshenEnemyCharacter* Corpse = ActiveLootCorpse.Get())
+		{
+			ServerQuickLootCorpseCurrencies(Corpse);
+		}
+		return;
+	}
+	UpdateLootAndPickupFocus();
+	if (AAshenEnemyCharacter* Corpse = FocusedLootCorpse.Get())
+	{
+		if (const UAshenLootComponent* LootComp = Corpse->GetLootComponent())
+		{
+			if (LootComp->HasQuickLootCurrencies())
+			{
+				ServerQuickLootCorpseCurrencies(Corpse);
+			}
+		}
+	}
+}
+
+void AAshenCharacter::OnSkill1Pressed()  { if (bLootMenuOpen) { return; } UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill1); } }
 void AAshenCharacter::OnSkill1Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::MainSkill1); } }
-void AAshenCharacter::OnSkill2Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill2); } }
+void AAshenCharacter::OnSkill2Pressed()  { if (bLootMenuOpen) { return; } UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::MainSkill2); } }
 void AAshenCharacter::OnSkill2Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::MainSkill2); } }
-void AAshenCharacter::OnSkill3Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::SubclassSkill); } }
+void AAshenCharacter::OnSkill3Pressed()  { if (bLootMenuOpen) { return; } UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::SubclassSkill); } }
 void AAshenCharacter::OnSkill3Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::SubclassSkill); } }
-void AAshenCharacter::OnSkill4Pressed()  { UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::ComboSkill); } }
+void AAshenCharacter::OnSkill4Pressed()  { if (bLootMenuOpen) { return; } UnsheatheWeaponForCombat(); CancelInspectOrFidget(0.05f); if (SkillComponent) { SkillComponent->HandleSkillPressed(EAshenSkillSlot::ComboSkill); } }
 void AAshenCharacter::OnSkill4Released() { if (SkillComponent) { SkillComponent->HandleSkillReleased(EAshenSkillSlot::ComboSkill); } }
 
 void AAshenCharacter::OnDodgePressed()
@@ -2279,5 +2381,387 @@ void AAshenCharacter::OnDodgePressed()
 		{
 			AudioSub->PlayAttachedCombatSound(nullptr, EAshenCombatSoundEvent::DodgeWhoosh, GetRootComponent(), 0.72f, 0.94f, 1.08f, 0, true);
 		}
+	}
+}
+
+// --- A3 Branch 2: Physical Weapon Pickups, Skyrim-Style Corpse Loot Menu ([X]), and [C] Quick-Loot ---
+
+void AAshenCharacter::UpdateLootAndPickupFocus()
+{
+	FocusedWeaponPickup.Reset();
+	FocusedLootCorpse.Reset();
+
+	UWorld* World = GetWorld();
+	if (!World || (CombatComponent && CombatComponent->IsDead()))
+	{
+		return;
+	}
+
+	FVector EyeLoc;
+	FRotator EyeRot;
+	GetActorEyesViewPoint(EyeLoc, EyeRot);
+	const FVector ViewDir = EyeRot.Vector().GetSafeNormal();
+
+	// 1. Direct crosshair visibility trace (255 cm reach) hits physical dropped weapons and ragdoll corpses first.
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenLootFocusTrace), false, this);
+	if (World->LineTraceSingleByChannel(Hit, EyeLoc, EyeLoc + ViewDir * 255.f, ECC_Visibility, Params))
+	{
+		if (AAshenDroppedWeaponPickup* WeaponPickup = Cast<AAshenDroppedWeaponPickup>(Hit.GetActor()))
+		{
+			if (FVector::Dist(GetActorLocation(), WeaponPickup->GetActorLocation()) <= 260.f)
+			{
+				FocusedWeaponPickup = WeaponPickup;
+				return;
+			}
+		}
+		if (AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(Hit.GetActor()))
+		{
+			if (Enemy->IsDefeated() && !Enemy->IsTrainingDummy() && Enemy->GetLootComponent())
+			{
+				FocusedLootCorpse = Enemy;
+				return;
+			}
+		}
+	}
+
+	// 2. Generous cone fallback (dot >= 0.80, <= 245 cm) so thin weapons & slumped goblin ragdolls on the floor stay effortless to target.
+	float BestWeaponScore = -1.f;
+	for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It)
+	{
+		AAshenDroppedWeaponPickup* Pickup = *It;
+		if (!Pickup || Pickup->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		const FVector Loc = Pickup->GetActorLocation();
+		const float Dist = FVector::Dist(GetActorLocation(), Loc);
+		if (Dist > 245.f)
+		{
+			continue;
+		}
+		const float Dot = FVector::DotProduct(ViewDir, (Loc - EyeLoc).GetSafeNormal());
+		if (Dot >= 0.80f)
+		{
+			const float Score = Dot - (Dist / 1000.f);
+			if (Score > BestWeaponScore)
+			{
+				BestWeaponScore = Score;
+				FocusedWeaponPickup = Pickup;
+			}
+		}
+	}
+	if (FocusedWeaponPickup.IsValid())
+	{
+		return;
+	}
+
+	float BestCorpseScore = -1.f;
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		AAshenEnemyCharacter* Enemy = *It;
+		if (!Enemy || !Enemy->IsDefeated() || Enemy->IsTrainingDummy() || !Enemy->GetLootComponent()
+			|| Enemy->IsDissolvingIntoAsh() || Enemy->HasDissolvedIntoAsh())
+		{
+			continue;
+		}
+		const FVector CorpsePos = (Enemy->GetMesh() && Enemy->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+			? Enemy->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+			: Enemy->GetActorLocation();
+		const float Dist = FVector::Dist(GetActorLocation(), CorpsePos);
+		if (Dist > 250.f)
+		{
+			continue;
+		}
+		const float Dot = FVector::DotProduct(ViewDir, (CorpsePos - EyeLoc).GetSafeNormal());
+		if (Dot >= 0.78f)
+		{
+			const float Score = Dot - (Dist / 1000.f);
+			if (Score > BestCorpseScore)
+			{
+				BestCorpseScore = Score;
+				FocusedLootCorpse = Enemy;
+			}
+		}
+	}
+}
+
+bool AAshenCharacter::OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse)
+{
+	if (!Corpse || !Corpse->IsDefeated() || Corpse->IsTrainingDummy() || !Corpse->GetLootComponent()
+		|| Corpse->IsDissolvingIntoAsh() || Corpse->HasDissolvedIntoAsh())
+	{
+		return false;
+	}
+
+	CloseCorpseLootMenu();
+
+	ActiveLootCorpse = Corpse;
+	bLootMenuOpen = true;
+	ServerNotifyCorpseLootMenuState(Corpse, true);
+
+	UAshenLootComponent* LootComp = Corpse->GetLootComponent();
+	ActiveLootChangedHandle = LootComp->OnLootChanged.AddWeakLambda(this, [this]()
+	{
+		if (LootMenuWidget.IsValid())
+		{
+			LootMenuWidget->RefreshItems();
+		}
+	});
+
+	if (GEngine && GEngine->GameViewport && IsLocallyOwnedCharacter())
+	{
+		TWeakObjectPtr<AAshenCharacter> WeakSelf(this);
+		TWeakObjectPtr<AAshenEnemyCharacter> WeakCorpse(Corpse);
+
+		LootMenuWidget = SNew(SAshenLootMenuWidget)
+			.CorpseName(FText::FromString(Corpse->EnemyDisplayName))
+			.LootComponent(LootComp)
+			.OnTakeItem_Lambda([WeakSelf, WeakCorpse](int32 EntryId)
+			{
+				if (AAshenCharacter* Self = WeakSelf.Get())
+				{
+					if (AAshenEnemyCharacter* C = WeakCorpse.Get())
+					{
+						Self->ServerTakeCorpseLootItem(C, EntryId);
+					}
+				}
+			})
+			.OnTakeAll_Lambda([WeakSelf, WeakCorpse]()
+			{
+				if (AAshenCharacter* Self = WeakSelf.Get())
+				{
+					if (AAshenEnemyCharacter* C = WeakCorpse.Get())
+					{
+						Self->ServerTakeAllCorpseLoot(C);
+						Self->CloseCorpseLootMenu();
+					}
+				}
+			})
+			.OnTakeCurrencies_Lambda([WeakSelf, WeakCorpse]()
+			{
+				if (AAshenCharacter* Self = WeakSelf.Get())
+				{
+					if (AAshenEnemyCharacter* C = WeakCorpse.Get())
+					{
+						Self->ServerQuickLootCorpseCurrencies(C);
+					}
+				}
+			})
+			.OnCloseRequested_Lambda([WeakSelf]()
+			{
+				if (AAshenCharacter* Self = WeakSelf.Get())
+				{
+					Self->CloseCorpseLootMenu();
+				}
+			});
+
+		GEngine->GameViewport->AddViewportWidgetContent(LootMenuWidget.ToSharedRef(), 40);
+
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetWidgetToFocus(LootMenuWidget);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			Mode.SetHideCursorDuringCapture(false);
+			PC->SetInputMode(Mode);
+			PC->SetShowMouseCursor(true);
+		}
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(LootMenuWidget, EFocusCause::SetDirectly);
+		}
+	}
+
+	return true;
+}
+
+void AAshenCharacter::CloseCorpseLootMenu()
+{
+	AAshenEnemyCharacter* OldCorpse = ActiveLootCorpse.Get();
+	if (OldCorpse)
+	{
+		if (UAshenLootComponent* LootComp = OldCorpse->GetLootComponent())
+		{
+			if (ActiveLootChangedHandle.IsValid())
+			{
+				LootComp->OnLootChanged.Remove(ActiveLootChangedHandle);
+			}
+		}
+	}
+	ActiveLootChangedHandle.Reset();
+	ActiveLootCorpse.Reset();
+	if (OldCorpse)
+	{
+		ServerNotifyCorpseLootMenuState(OldCorpse, false);
+	}
+
+	if (LootMenuWidget.IsValid())
+	{
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->RemoveViewportWidgetContent(LootMenuWidget.ToSharedRef());
+		}
+		LootMenuWidget.Reset();
+	}
+
+	if (bLootMenuOpen)
+	{
+		bLootMenuOpen = false;
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (PC->IsLocalPlayerController())
+			{
+				FInputModeGameOnly GameMode;
+				PC->SetInputMode(GameMode);
+				PC->SetShowMouseCursor(false);
+			}
+		}
+	}
+}
+
+void AAshenCharacter::ServerTryPickupDroppedWeapon_Implementation(AAshenDroppedWeaponPickup* Pickup)
+{
+	if (!HasAuthority() || !Pickup || Pickup->IsActorBeingDestroyed() || !InventoryComponent)
+	{
+		return;
+	}
+	if (CombatComponent && CombatComponent->IsDead())
+	{
+		return;
+	}
+	if (FVector::Dist(GetActorLocation(), Pickup->GetActorLocation()) > 340.f)
+	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO PICK UP"));
+		return;
+	}
+
+	const FAshenLootItem WeaponItem = Pickup->MakeLootItem();
+	InventoryComponent->AddLootItem(WeaponItem);
+	const FString Toast = FString::Printf(TEXT("PICKED UP: %s"), *WeaponItem.DisplayName.ToString());
+	Pickup->Destroy();
+	ClientNotifyLootToast(Toast);
+}
+
+void AAshenCharacter::ServerTakeCorpseLootItem_Implementation(AAshenEnemyCharacter* Corpse, int32 EntryId)
+{
+	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated() || !InventoryComponent)
+	{
+		return;
+	}
+	UAshenLootComponent* LootComp = Corpse->GetLootComponent();
+	if (!LootComp)
+	{
+		return;
+	}
+	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+		: Corpse->GetActorLocation();
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
+	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
+		return;
+	}
+
+	FAshenLootItem Taken;
+	if (LootComp->TakeItemByEntryId(EntryId, Taken))
+	{
+		InventoryComponent->AddLootItem(Taken);
+		TArray<FAshenLootItem> Single;
+		Single.Add(Taken);
+		ClientNotifyLootToast(InventoryComponent->FormatPickupSummary(Single));
+	}
+}
+
+void AAshenCharacter::ServerTakeAllCorpseLoot_Implementation(AAshenEnemyCharacter* Corpse)
+{
+	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated() || !InventoryComponent)
+	{
+		return;
+	}
+	UAshenLootComponent* LootComp = Corpse->GetLootComponent();
+	if (!LootComp)
+	{
+		return;
+	}
+	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+		: Corpse->GetActorLocation();
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
+	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
+		return;
+	}
+
+	TArray<FAshenLootItem> Taken;
+	if (LootComp->TakeAll(Taken) > 0)
+	{
+		InventoryComponent->AddLootItems(Taken);
+		ClientNotifyLootToast(InventoryComponent->FormatPickupSummary(Taken));
+	}
+}
+
+void AAshenCharacter::ServerQuickLootCorpseCurrencies_Implementation(AAshenEnemyCharacter* Corpse)
+{
+	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated() || !InventoryComponent)
+	{
+		return;
+	}
+	UAshenLootComponent* LootComp = Corpse->GetLootComponent();
+	if (!LootComp)
+	{
+		return;
+	}
+	const FVector CorpsePos = (Corpse->GetMesh() && Corpse->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+		? Corpse->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+		: Corpse->GetActorLocation();
+	const float DistToCorpse = FMath::Min(FVector::Dist(GetActorLocation(), CorpsePos), FVector::Dist(GetActorLocation(), Corpse->GetActorLocation()));
+	if (DistToCorpse > 360.f)
+	{
+		ClientNotifyLootToast(TEXT("TOO FAR TO LOOT"));
+		return;
+	}
+
+	TArray<FAshenLootItem> Taken;
+	if (LootComp->TakeCurrenciesOnly(Taken) > 0)
+	{
+		InventoryComponent->AddLootItems(Taken);
+		ClientNotifyLootToast(FString::Printf(TEXT("QUICK-LOOT: %s"), *InventoryComponent->FormatPickupSummary(Taken)));
+		if (!LootComp->HasAnyLoot() && ActiveLootCorpse.Get() != Corpse)
+		{
+			Corpse->BeginAshDissolve(0.25f);
+		}
+	}
+}
+
+void AAshenCharacter::ServerNotifyCorpseLootMenuState_Implementation(AAshenEnemyCharacter* Corpse, bool bOpened)
+{
+	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated())
+	{
+		return;
+	}
+	if (bOpened)
+	{
+		Corpse->NotifyLootMenuOpened();
+	}
+	else
+	{
+		Corpse->NotifyLootMenuClosed();
+	}
+}
+
+void AAshenCharacter::ClientNotifyLootToast_Implementation(const FString& ToastText)
+{
+	if (ToastText.IsEmpty())
+	{
+		return;
+	}
+	LastLootToastText = ToastText;
+	LastLootToastAge = 0.f;
+	if (CombatComponent)
+	{
+		CombatComponent->RecordCombatEvent(ToastText);
 	}
 }

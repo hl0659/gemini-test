@@ -3,10 +3,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "AshenAIController.h"
 #include "AshenAttributeSet.h"
 #include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenEquipmentComponent.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInterface.h"
@@ -383,19 +385,35 @@ bool FAshenDungeonCampSoulAndThresholdTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// 4. Conquer Boss Vault -> Crystal Threshold awakens -> stepping through ([X]) transitions via Underway to a fresh seed!
+	// 4. Conquer Boss Vault (now a 12-goblin pack that may spawn 2-3 reinforcements mid-clear) -> Crystal Threshold awakens!
 	const int32 BossRoomIdx = Builder->GetLayout().BossRoomIndex;
-	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	for (int32 WavePass = 0; WavePass < 4 && !Builder->IsBossDefeated(); ++WavePass)
 	{
-		if (AAshenEnemyCharacter* E = EPtr.Get())
+		TArray<AAshenEnemyCharacter*> BossRoomSnapshot;
+		for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 		{
-			if (!E->IsDefeated() && E->GetAssignedRoomIndex() == BossRoomIdx)
+			if (AAshenEnemyCharacter* E = EPtr.Get())
+			{
+				if (!E->IsDefeated() && E->GetAssignedRoomIndex() == BossRoomIdx)
+				{
+					BossRoomSnapshot.Add(E);
+				}
+			}
+		}
+		if (BossRoomSnapshot.Num() == 0)
+		{
+			break;
+		}
+		for (AAshenEnemyCharacter* E : BossRoomSnapshot)
+		{
+			if (E && !E->IsDefeated())
 			{
 				FAshenMeleeHitInfo BossFinisher;
 				BossFinisher.Attacker = Knight;
 				BossFinisher.AttackerCombat = Knight->GetCombatComponent();
 				BossFinisher.BaseDamage = 9999.f;
 				BossFinisher.bUnblockable = true;
+				BossFinisher.bIsMagical = true;
 				E->GetCombatComponent()->ReceiveMeleeHit(BossFinisher);
 			}
 		}
@@ -445,19 +463,27 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	}
 
 	AAshenDungeonBuilder* Builder = DGM->GetDungeonBuilder();
-	AAshenEnemyCharacter* NativeHound = nullptr;
-	AAshenEnemyCharacter* RivalPyro = nullptr;
+	AAshenEnemyCharacter* NativeMonster = nullptr;
 	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 	{
 		if (AAshenEnemyCharacter* E = EPtr.Get())
 		{
-			if (!NativeHound && E->GetEnemyRole() == EAshenEnemyRole::PackSwarmer) { NativeHound = E; }
-			if (!RivalPyro && E->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer) { RivalPyro = E; }
+			if (!NativeMonster && !E->IsRivalClimber()) { NativeMonster = E; break; }
 		}
 	}
-	TestNotNull(TEXT("Dungeon spawned Floor 1 Ash Hound"), NativeHound);
-	TestNotNull(TEXT("Dungeon spawned Rival Pyromancer"), RivalPyro);
-	if (!NativeHound || !RivalPyro)
+	TestNotNull(TEXT("Dungeon spawned Floor 1 native monster (Goblin)"), NativeMonster);
+	// Spawn a Rival Pyromancer tracked by Builder so Pillar 3 Class Soul-Shard absorption stays verified while L_MiniDungeon is pure Goblin for A3.5
+	const FTransform PyroTM(FRotator(0.f, 180.f, 0.f), FVector(320.f, 0.f, 96.f));
+	AAshenEnemyCharacter* RivalPyro = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), PyroTM, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (RivalPyro)
+	{
+		RivalPyro->ApplyEnemyRole(EAshenEnemyRole::RivalPyromancer, 0, false);
+		RivalPyro->FinishSpawning(PyroTM);
+		Builder->RegisterExternalEnemyForDefeatTracking(RivalPyro);
+	}
+	TestNotNull(TEXT("Spawned Rival Pyromancer for Class Soul-Shard absorption check"), RivalPyro);
+	if (!NativeMonster || !RivalPyro)
 	{
 		WorldWrapper.EndPlayInTestWorld();
 		WorldWrapper.DestroyTestWorld(true);
@@ -470,8 +496,9 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 	Finisher.AttackerCombat = Knight->GetCombatComponent();
 	Finisher.BaseDamage = 9999.f;
 	Finisher.bUnblockable = true;
-	NativeHound->GetCombatComponent()->ReceiveMeleeHit(Finisher);
-	TestEqual(TEXT("Slaying native Ash Hound spawns 0 Class Soul-Shards"), Builder->GetActiveClassSoulShards().Num(), 0);
+	Finisher.bIsMagical = true;
+	NativeMonster->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+	TestEqual(TEXT("Slaying native Floor 1 monster spawns 0 Class Soul-Shards"), Builder->GetActiveClassSoulShards().Num(), 0);
 
 	// 2. Slaying a Rival Pyromancer spawns a glowing Class Soul-Shard for [X] Multi-Class Relic absorption!
 	RivalPyro->GetCombatComponent()->ReceiveMeleeHit(Finisher);
@@ -486,6 +513,362 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 		TestTrue(TEXT("Pressing [X] absorbs Rival Pyromancer Class Soul-Shard"), DGM->InteractWithShrine());
 		TestTrue(TEXT("Multi-Class Relic now holds Pyromancer shard"), DGM->HasAbsorbedClassShard(FName(TEXT("Pyromancer"))));
 		TestEqual(TEXT("Absorbed shard removed cleanly from dungeon"), Builder->GetActiveClassSoulShards().Num(), 0);
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenDungeonGoblinPackRoomsAndReinforcementsTest,
+	"AshenWorld.DungeonLoop.GoblinPackRoomsAndReinforcements",
+	AshenWorldTestHelpers::TestFlags)
+
+bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+
+	// Find a deterministic dungeon seed whose Deep Crypt Goblin room rolls RegroupWithReinforcements!
+	int32 ChosenSeed = 1337;
+	int32 DeepGoblinRoomIdx = INDEX_NONE;
+	for (int32 TrySeed = 1337; TrySeed < 1380; ++TrySeed)
+	{
+		const FAshenDungeonLayout ProbeLayout = FAshenDungeonLayoutGenerator::GenerateLayout(TrySeed);
+		for (const FAshenPlacedRoomNode& Room : ProbeLayout.Rooms)
+		{
+			int32 Gobs = 0;
+			for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns)
+			{
+				if (S.Role == EAshenEnemyRole::Goblin) { Gobs++; }
+			}
+			if (Gobs >= 12)
+			{
+				const FName RoomSquad(*FString::Printf(TEXT("Dungeon_Room_%d"), Room.RoomIndex));
+				if (UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(RoomSquad, TrySeed ^ (Room.RoomIndex * 7919)))
+				{
+					ChosenSeed = TrySeed;
+					DeepGoblinRoomIdx = Room.RoomIndex;
+					break;
+				}
+			}
+		}
+		if (DeepGoblinRoomIdx != INDEX_NONE) { break; }
+	}
+	TestTrue(TEXT("Found deterministic dungeon seed with 12-goblin room rolling Regroup"), DeepGoblinRoomIdx != INDEX_NONE);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(70.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
+	AAshenDungeonBuilder* Builder = World->SpawnActor<AAshenDungeonBuilder>(AAshenDungeonBuilder::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	if (!Knight || !Builder || !Director)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	TestTrue(TEXT("BuildDungeon(ChosenSeed) succeeds"), Builder->BuildDungeon(ChosenSeed));
+
+	int32 DeepRoomClearCount = 0;
+	Builder->OnDungeonRoomCleared.AddLambda([&](int32 RoomIdx, const FString&, int32, bool)
+	{
+		if (RoomIdx == DeepGoblinRoomIdx) { DeepRoomClearCount++; }
+	});
+
+	TArray<AAshenEnemyCharacter*> RoomGoblins;
+	TSet<FName> DistinctSquadIds;
+	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	{
+		AAshenEnemyCharacter* E = EPtr.Get();
+		if (!E) { continue; }
+		if (const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController()))
+		{
+			DistinctSquadIds.Add(AI->GetSquadId());
+			TestTrue(TEXT("Dungeon enemy uses room-scoped squad ID (never AshenEncounter_Default)"),
+				AI->GetSquadId() != AAshenAIController::DefaultSquadId && !AI->GetSquadId().IsNone());
+		}
+		if (E->GetAssignedRoomIndex() == DeepGoblinRoomIdx && E->GetEnemyRole() == EAshenEnemyRole::Goblin)
+		{
+			RoomGoblins.Add(E);
+			const bool bMutOnGoblin = E->GetEquipmentComponent() && E->GetEquipmentComponent()->IsUsingMutableRuntime();
+			TestFalse(TEXT("Dungeon Goblin tears down Mutable runtime"), bMutOnGoblin);
+		}
+	}
+	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
+	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
+
+	// Tick briefly so StateTree registers all room goblins with Director, then slay 6 of 12 goblins:
+	// At 50% casualties, RegroupWithReinforcements in L_MiniDungeon MUST NOT pop new goblins out of thin air —
+	// instead it routes survivors to join the real living goblins in the next uncleared room with a doorway choke-point!
+	for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	FAshenMeleeHitInfo Finisher;
+	Finisher.Attacker = Knight;
+	Finisher.AttackerCombat = Knight->GetCombatComponent();
+	Finisher.BaseDamage = 9999.f;
+	Finisher.bUnblockable = true;
+	Finisher.bIsMagical = true;
+	const int32 TotalBefore = Builder->GetSpawnedEnemies().Num();
+	for (int32 i = 0; i < 6 && i < RoomGoblins.Num(); ++i)
+	{
+		RoomGoblins[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+	}
+	TestEqual(TEXT("Dungeon RegroupWithReinforcements spawns ZERO pop-in goblins mid-room"),
+		Builder->GetSpawnedEnemies().Num(), TotalBefore);
+	const FName RegroupSquadId(*FString::Printf(TEXT("Dungeon_Room_%d"), DeepGoblinRoomIdx));
+	FVector RegroupDest = FVector::ZeroVector;
+	FName RegroupJoinSquad = NAME_None;
+	FVector RegroupChoke = FVector::ZeroVector;
+	FVector RegroupInward = FVector::ZeroVector;
+	TestTrue(TEXT("Regrouping dungeon goblins route to another uncleared room with doorway choke-point"),
+		Director->GetSquadFleeDestination(RegroupSquadId, RegroupDest, RegroupJoinSquad, &RegroupChoke, &RegroupInward)
+		&& !RegroupJoinSquad.IsNone() && !RegroupChoke.IsNearlyZero());
+
+	// S1 regression check: RegroupChoke must match an ACTUAL connected FAshenDoorSocketDef on the destination room (<10 cm)!
+	{
+		bool bMatchedRealDoorSocket = false;
+		for (const FAshenPlacedRoomNode& RN : Builder->GetLayout().Rooms)
+		{
+			if (FName(*FString::Printf(TEXT("Dungeon_Room_%d"), RN.RoomIndex)) == RegroupJoinSquad)
+			{
+				const FAshenRoomArchetypeSpec Spec = FAshenDungeonLayoutGenerator::GetArchetypeSpec(RN.Archetype);
+				for (int32 SIdx : RN.ConnectedSocketIndices)
+				{
+					if (Spec.Sockets.IsValidIndex(SIdx))
+					{
+						const FVector DoorPos = RN.WorldTransform.TransformPosition(Spec.Sockets[SIdx].LocalPosition) + FVector(0.f, 0.f, 75.f);
+						if (FVector::Dist2D(DoorPos, RegroupChoke) < 10.f)
+						{
+							bMatchedRealDoorSocket = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+		TestTrue(TEXT("ChokePoint resolves to an actual connected FAshenDoorSocketDef doorway"), bMatchedRealDoorSocket);
+	}
+
+	// S4 regression check: exercise StateTree bDungeonRefugeRegroup arrival -> joins destination squad & enters choke-point ambush!
+	if (RoomGoblins.Num() > 6)
+	{
+		AAshenEnemyCharacter* RegroupSurv = RoomGoblins[6];
+		if (AAshenAIController* RegroupAI = Cast<AAshenAIController>(RegroupSurv->GetController()))
+		{
+			Knight->SetActorLocation(RegroupChoke - RegroupInward * 1400.f + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
+			RegroupAI->AlertAggro(false, Knight);
+			RegroupSurv->SetActorLocation(RegroupDest + FVector(160.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			for (int32 t = 0; t < 16; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+			TestEqual(TEXT("Regrouping goblin reaching next room joins its squad"), RegroupAI->GetSquadId(), RegroupJoinSquad);
+			TestTrue(TEXT("Regrouping goblin enters choke-point ambush stance while player is far away"),
+				RegroupAI->GetCombatContext().bInChokeAmbush);
+		}
+	}
+	TestEqual(TEXT("Room does NOT clear while remaining 6 regrouping goblins live"), DeepRoomClearCount, 0);
+
+	// Slay remaining 6 -> room clears cleanly once!
+	for (int32 i = 6; i < RoomGoblins.Num(); ++i)
+	{
+		RoomGoblins[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+	}
+	TestEqual(TEXT("Slaying all 12 room goblins cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
+
+	// Also verify B1 (wall behind goblin blocks LOS), S5 (unaggroed >680 cm room ally wakes via LOS),
+	// and dungeon-wide FleePermanently routing + choke-point ambush stance & whole-squad spring!
+	int32 FleeSeed = 1337;
+	int32 FleeGobRoomIdx = INDEX_NONE;
+	for (int32 TrySeed = 1337; TrySeed < 1390; ++TrySeed)
+	{
+		const FAshenDungeonLayout Probe = FAshenDungeonLayoutGenerator::GenerateLayout(TrySeed);
+		for (const FAshenPlacedRoomNode& Room : Probe.Rooms)
+		{
+			int32 Gobs = 0;
+			for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns) { if (S.Role == EAshenEnemyRole::Goblin) { Gobs++; } }
+			if (Gobs >= 8)
+			{
+				const FName RSquad(*FString::Printf(TEXT("Dungeon_Room_%d"), Room.RoomIndex));
+				if (!UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(RSquad, TrySeed ^ (Room.RoomIndex * 7919)))
+				{
+					FleeSeed = TrySeed;
+					FleeGobRoomIdx = Room.RoomIndex;
+					break;
+				}
+			}
+		}
+		if (FleeGobRoomIdx != INDEX_NONE) { break; }
+	}
+	if (TestTrue(TEXT("Found deterministic dungeon seed with goblin room rolling Flee"), FleeGobRoomIdx != INDEX_NONE))
+	{
+		TestTrue(TEXT("Rebuild dungeon with FleeSeed succeeds"), Builder->BuildDungeon(FleeSeed));
+		TArray<AAshenEnemyCharacter*> FleeRoomGobs;
+		for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+		{
+			if (AAshenEnemyCharacter* E = EPtr.Get())
+			{
+				if (E->GetAssignedRoomIndex() == FleeGobRoomIdx && E->GetEnemyRole() == EAshenEnemyRole::Goblin)
+				{
+					FleeRoomGobs.Add(E);
+				}
+			}
+		}
+		// Keep Knight safely away at Camp Entrance so room goblins start genuinely unaggroed!
+		Knight->SetActorLocation(Builder->GetShrinePlayerSpawnTransform().GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+		for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+
+		// B1 regression check: a WorldStatic wall behind a front-row goblin MUST still block HasLineOfSightTo!
+		if (FleeRoomGobs.Num() >= 2)
+		{
+			AAshenEnemyCharacter* GobViewer = FleeRoomGobs[0];
+			AAshenEnemyCharacter* GobBlocker = FleeRoomGobs[1];
+			const FAshenPlacedRoomNode& FleeNodeB1 = Builder->GetLayout().Rooms[FleeGobRoomIdx];
+			const FVector OrigViewerLoc = GobViewer->GetActorLocation();
+			const FVector OrigBlockerLoc = GobBlocker->GetActorLocation();
+			const FVector OrigKnightLoc = Knight->GetActorLocation();
+			const FVector BaseLoc(FleeNodeB1.WorldBounds.GetCenter().X - 200.f, FleeNodeB1.WorldBounds.GetCenter().Y, FleeNodeB1.WorldTransform.GetLocation().Z + 75.f);
+			if (const AAshenAIController* ViewerAI = Cast<AAshenAIController>(GobViewer->GetController()))
+			{
+				// Place Viewer at -200, Blocker at -50, WorldStatic wall at +80, and Knight at +200 (all safely inside open room center!)
+				GobViewer->SetActorLocation(BaseLoc, false, nullptr, ETeleportType::TeleportPhysics);
+				GobBlocker->SetActorLocation(BaseLoc + FVector(150.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Knight->SetActorLocation(BaseLoc + FVector(400.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				AStaticMeshActor* WallActor = World->SpawnActor<AStaticMeshActor>(
+					AStaticMeshActor::StaticClass(), BaseLoc + FVector(280.f, 0.f, 40.f), FRotator::ZeroRotator);
+				if (WallActor && WallActor->GetStaticMeshComponent())
+				{
+					WallActor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+					if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+					{
+						WallActor->GetStaticMeshComponent()->SetStaticMesh(Cube);
+					}
+					WallActor->GetStaticMeshComponent()->SetWorldScale3D(FVector(0.6f, 4.0f, 3.0f));
+					WallActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+					WallActor->GetStaticMeshComponent()->SetCollisionObjectType(ECC_WorldStatic);
+					WallActor->GetStaticMeshComponent()->SetCollisionResponseToAllChannels(ECR_Block);
+					WallActor->GetStaticMeshComponent()->UpdateBounds();
+				}
+				TestFalse(TEXT("B1 guard: WorldStatic wall behind a front-row goblin still blocks HasLineOfSightTo"),
+					ViewerAI->HasLineOfSightTo(Knight));
+				if (WallActor) { WallActor->Destroy(); }
+				TestTrue(TEXT("Front-row goblin alone (no wall) does NOT block HasLineOfSightTo"),
+					ViewerAI->HasLineOfSightTo(Knight));
+			}
+			GobViewer->SetActorLocation(OrigViewerLoc, false, nullptr, ETeleportType::TeleportPhysics);
+			GobBlocker->SetActorLocation(OrigBlockerLoc, false, nullptr, ETeleportType::TeleportPhysics);
+			Knight->SetActorLocation(OrigKnightLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+
+		// S5 regression check: place one unaggroed same-room goblin >680 cm away (outside earshot, inside clear LOS)
+		// and verify AlertAggro wakes it via LOS!
+		if (FleeRoomGobs.Num() >= 8)
+		{
+			AAshenEnemyCharacter* FirstGob = FleeRoomGobs[0];
+			AAshenEnemyCharacter* FarGob = FleeRoomGobs.Last();
+			const FAshenPlacedRoomNode& FleeNode = Builder->GetLayout().Rooms[FleeGobRoomIdx];
+			const FVector RoomCenter = FleeNode.WorldBounds.GetCenter();
+			const float RoomZ = FleeNode.WorldTransform.GetLocation().Z + 75.f;
+			FirstGob->SetActorLocation(FVector(RoomCenter.X - 380.f, RoomCenter.Y, RoomZ), false, nullptr, ETeleportType::TeleportPhysics);
+			FarGob->SetActorLocation(FVector(RoomCenter.X + 380.f, RoomCenter.Y, RoomZ), false, nullptr, ETeleportType::TeleportPhysics);
+			const float SepDist = FVector::Dist2D(FirstGob->GetActorLocation(), FarGob->GetActorLocation());
+			TestTrue(FString::Printf(TEXT("S5 setup: far room goblin is >680 cm from alerting goblin (got %.1f cm)"), SepDist),
+				SepDist > 680.f);
+			if (AAshenAIController* FarAI = Cast<AAshenAIController>(FarGob->GetController()))
+			{
+				TestFalse(TEXT("S5 setup: far room goblin starts unaggroed"), FarAI->HasAggroed());
+			}
+			if (AAshenAIController* FirstAI = Cast<AAshenAIController>(FirstGob->GetController()))
+			{
+				FirstAI->AlertAggro(true, Knight);
+			}
+			if (const AAshenAIController* FarAI = Cast<AAshenAIController>(FarGob->GetController()))
+			{
+				TestTrue(TEXT("S5 check: AlertAggro wakes far (>680 cm) same-room goblin via LOS"), FarAI->HasAggroed());
+				TestFalse(TEXT("Alerted goblin clears pre-aggro ambient pose immediately (never stuck crouched/idle)"),
+					FarGob->HasActiveAmbientPose());
+			}
+		}
+
+		const int32 HalfKill = (FleeRoomGobs.Num() + 1) / 2;
+		for (int32 i = 0; i < HalfKill; ++i)
+		{
+			FleeRoomGobs[i]->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+		}
+		const FName FleeSquadId(*FString::Printf(TEXT("Dungeon_Room_%d"), FleeGobRoomIdx));
+		FVector RefugeDest = FVector::ZeroVector;
+		FName JoinSquad = NAME_None;
+		FVector ChokePoint = FVector::ZeroVector;
+		FVector ChokeInward = FVector::ZeroVector;
+		TestTrue(TEXT("Dungeon builder assigns refuge FleeDestination + ChokePoint on FleePermanently"),
+			Director->GetSquadFleeDestination(FleeSquadId, RefugeDest, JoinSquad, &ChokePoint, &ChokeInward)
+			&& !ChokePoint.IsNearlyZero());
+		TestFalse(TEXT("Fleeing dungeon goblins route to another uncleared room's squad"), JoinSquad.IsNone());
+		if (FleeRoomGobs.Num() > HalfKill + 1)
+		{
+			AAshenEnemyCharacter* ArmedSurv = FleeRoomGobs.Last();
+			AAshenEnemyCharacter* DisarmedSurv = FleeRoomGobs[HalfKill];
+			AAshenAIController* ArmedAI = Cast<AAshenAIController>(ArmedSurv->GetController());
+			AAshenAIController* DisarmedAI = Cast<AAshenAIController>(DisarmedSurv->GetController());
+			TestTrue(TEXT("Fleeing dungeon goblin releases old room HomeArea clamp so it can run down hallways"),
+				ArmedAI && !ArmedAI->HasHomeArea());
+
+			// Exercise StateTree flee arrival while Knight is still far down the hall -> armed survivor alerts room,
+			// joins destination squad, and tucks into choke-point ambush stance until Knight approaches!
+			if (ArmedAI && DisarmedAI)
+			{
+				Knight->SetActorLocation(ChokePoint - ChokeInward * 1400.f + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
+				ArmedAI->AlertAggro(false, Knight);
+				ArmedSurv->SetActorLocation(RefugeDest + FVector(180.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+				DisarmedSurv->GetCombatComponent()->SetDisarmed(true);
+				DisarmedAI->AlertAggro(false, Knight);
+				DisarmedSurv->SetActorLocation(RefugeDest + FVector(90.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+				for (int32 t = 0; t < 16; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+
+				TestEqual(TEXT("Armed fleeing goblin reaching refuge joins destination room squad"),
+					ArmedAI->GetSquadId(), JoinSquad);
+				TestTrue(TEXT("Armed fleeing goblin tucks into choke-point ambush stance while player is down the hall"),
+					ArmedAI->GetCombatContext().bInChokeAmbush);
+				AAshenAIController* DestOriginalAllyAI = nullptr;
+				for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+				{
+					if (AAshenEnemyCharacter* Ally = EPtr.Get())
+					{
+						if (Ally != ArmedSurv && !Ally->IsDefeated())
+						{
+							if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+							{
+								if (AllyAI->GetSquadId() == JoinSquad && AllyAI->HasAggroed())
+								{
+									DestOriginalAllyAI = AllyAI;
+									break;
+								}
+							}
+						}
+					}
+				}
+				TestNotNull(TEXT("Fleeing goblin alerted destination room's squad on arrival"), DestOriginalAllyAI);
+				TestEqual(TEXT("Disarmed fleeing goblin stays in original fleeing squad (does not rejoin melee)"),
+					DisarmedAI->GetSquadId(), FleeSquadId);
+				TestTrue(TEXT("Disarmed fleeing goblin latches refuge arrival and clamps HomeArea to prevent oscillation"),
+					DisarmedAI->GetCombatContext().bReachedFleeRefuge && DisarmedAI->HasHomeArea());
+
+				// Walk Knight up to the choke point -> ambush springs across BOTH the escaping goblin AND destination room allies (N1)!
+				Knight->SetActorLocation(ChokePoint + ChokeInward * 60.f, false, nullptr, ETeleportType::TeleportPhysics);
+				for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+				TestFalse(TEXT("Approaching choke point springs ambush on escaping goblin"),
+					ArmedAI->GetCombatContext().bInChokeAmbush);
+				if (DestOriginalAllyAI)
+				{
+					TestFalse(TEXT("Approaching choke point springs ambush across destination room allies"),
+						DestOriginalAllyAI->GetCombatContext().bInChokeAmbush);
+				}
+			}
+		}
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
@@ -4078,12 +4461,12 @@ namespace AshenPIETestInternal
 			UAshenAnimInstance* ArmsAnim = ArmsM ? Cast<UAshenAnimInstance>(ArmsM->GetAnimInstance()) : nullptr;
 			UAshenAnimInstance* BodyAnim = Char->GetMesh() ? Cast<UAshenAnimInstance>(Char->GetMesh()->GetAnimInstance()) : nullptr;
 
-			auto SnapShot = [&](const TCHAR* FileName)
+			auto SnapShot = [&](const TCHAR* FileName, bool bShowUI = false)
 			{
 				const FString FullPath = FPaths::Combine(ShotDir, FileName);
 				ExpectedShots.Add(FullPath);
 				PendingShotPath = FullPath;
-				FScreenshotRequest::RequestScreenshot(FullPath, false, false);
+				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false);
 				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
 				{
 					if (GVC->Viewport)
@@ -4491,6 +4874,131 @@ namespace AshenPIETestInternal
 				}
 				++StepTicks;
 				return false;
+			}
+			if (Step == 9)
+			{
+				// 10: Real DX12 PIE live dismemberment (UpperArmR + Head sever), physical dropped cleaver, arterial blood pool,
+				//     and Skyrim-style Slate corpse loot menu open on screen!
+				UWorld* LiveWorld = Char->GetWorld();
+				if (StepTicks == 0)
+				{
+					AAshenEnemyCharacter* LiveGoblin = nullptr;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+						{
+							LiveGoblin = *It;
+							break;
+						}
+					}
+					if (!LiveGoblin || !LiveGoblin->GetGoreProfile())
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Goblin or GoreProfile for Step 9 dismemberment capture"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					if (UAshenLootComponent* ShowcaseLoot = LiveGoblin->GetLootComponent())
+					{
+						// Guarantee physical corpse loot on this showcase goblin so Step 9 always captures a lootable corpse + Skyrim menu!
+						FAshenLootItem ShowcaseCoin; ShowcaseCoin.ItemId = TEXT("Floor1_Coin"); ShowcaseCoin.DisplayName = FText::FromString(TEXT("Floor 1 Coin")); ShowcaseCoin.Category = EAshenLootCategory::Coin; ShowcaseCoin.Quantity = 5; ShowcaseCoin.ValueCoin = 1;
+						FAshenLootItem ShowcaseEar;  ShowcaseEar.ItemId  = TEXT("Goblin_Ear");  ShowcaseEar.DisplayName  = FText::FromString(TEXT("Nocturnal Goblin Ear")); ShowcaseEar.Category = EAshenLootCategory::Trophy; ShowcaseEar.Quantity = 1; ShowcaseEar.ValueCoin = 4;
+						ShowcaseLoot->AddLootItemDirect(ShowcaseCoin);
+						ShowcaseLoot->AddLootItemDirect(ShowcaseEar);
+					}
+					bool bFb = false;
+					const int32 ArmIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+					const int32 HeadIdx = LiveGoblin->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("head")), false, bFb);
+					const FVector Dir = (LiveGoblin->GetActorLocation() - Char->GetActorLocation()).GetSafeNormal2D();
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin UpperArmR sever succeeded"),
+						LiveGoblin->TrySeverZone(ArmIdx, LiveGoblin->GetActorLocation(), Dir, 701));
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin dropped physical cleaver"),
+						LiveGoblin->HasDroppedWeapon() && LiveGoblin->GetLastDroppedWeaponPickup() != nullptr);
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin Head sever succeeded"),
+						LiveGoblin->TrySeverZone(HeadIdx, LiveGoblin->GetActorLocation(), Dir, 702));
+					Test->TestTrue(TEXT("Live DX12 PIE Goblin entered defeated state with 2 stumps"),
+						LiveGoblin->IsDefeated() && LiveGoblin->GetAttachedStumpCount() == 2);
+				}
+				if (StepTicks == 24)
+				{
+					AAshenEnemyCharacter* DeadGoblin = nullptr;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin && It->IsDefeated())
+						{
+							DeadGoblin = *It;
+							break;
+						}
+					}
+					if (DeadGoblin)
+					{
+						const FVector Pelvis = (DeadGoblin->GetMesh() && DeadGoblin->GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+							? DeadGoblin->GetMesh()->GetBoneLocation(TEXT("pelvis"))
+							: DeadGoblin->GetActorLocation();
+						// Step close (~165 cm) so corpse, stumps, fallen gibs, dropped cleaver, and Skyrim loot menu frame cleanly!
+						const FVector ViewLoc(Pelvis.X - 165.f, Pelvis.Y - 40.f, 96.f);
+						Char->SetActorLocation(ViewLoc, false, nullptr, ETeleportType::TeleportPhysics);
+						const FVector LookDir = (Pelvis - (ViewLoc + FVector(0.f, 0.f, 68.f))).GetSafeNormal();
+						PC->SetControlRotation(LookDir.Rotation());
+						Test->TestTrue(TEXT("Live DX12 PIE opened Skyrim corpse loot menu"), Char->OpenCorpseLootMenu(DeadGoblin));
+					}
+					else
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: No defeated Goblin found for Step 9 Skyrim loot menu capture"));
+					}
+				}
+				if (StepTicks == 28)
+				{
+					SnapShot(TEXT("10_TestRoom_GoblinDismemberAndLoot.png"), /*bShowUI=*/true);
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 10)
+			{
+				// 11: Real DX12 PIE full 8-goblin nocturnal pack (Cleaver + Shiv mix, Director tokens, zero Mutable overwrite)!
+				UWorld* LiveWorld = Char->GetWorld();
+				if (StepTicks == 0)
+				{
+					if (Char->IsLootMenuOpen()) { Char->CloseCorpseLootMenu(); }
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveGoblinPack(8, 1337))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveGoblinPack(8) failed in live PIE"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					Char->SetActorLocation(FVector(120.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
+				}
+				if (StepTicks == 35)
+				{
+					int32 LiveGoblins = 0;
+					int32 ValidSkm = 0;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin && !It->IsDefeated())
+						{
+							LiveGoblins++;
+							if (It->GetMesh() && It->GetMesh()->GetSkeletalMeshAsset()
+								&& It->GetMesh()->GetSkeletalMeshAsset()->GetName() == TEXT("SKM_Monster_Goblin_Floor1"))
+							{
+								ValidSkm++;
+							}
+						}
+					}
+					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack keeps all 8 goblins on SKM_Monster_Goblin_Floor1"), ValidSkm, 8);
+					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack alive count is 8"), LiveGoblins, 8);
+					SnapShot(TEXT("11_TestRoom_GoblinPack8.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Char->IsLootMenuOpen())
+			{
+				Char->CloseCorpseLootMenu();
 			}
 
 			// Verify all 6 screenshots were written to disk (fail-closed)

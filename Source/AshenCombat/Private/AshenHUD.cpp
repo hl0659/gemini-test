@@ -173,8 +173,8 @@ void AAshenHUD::DrawHUD()
 	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Shift: Sprint  |  L-Alt: Dodge-Step  |  C: Quick Push  |  H: Inspect"),
-		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.92f);
+	DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [Z]: Quick-Loot | [C]: Push | [H]: Inspect"),
+		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.90f);
 	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, 170.f, GEngine->GetSmallFont(), 0.90f);
@@ -193,10 +193,26 @@ void AAshenHUD::DrawHUD()
 		{
 			continue;
 		}
-		// Keep distant dungeon rooms cleanly unclutterd until the player nears them
+		// Keep distant dungeon rooms cleanly uncluttered until the player nears them,
+		// and don't spoil enemies hidden behind solid walls/doorway cheeks with floating healthbars!
 		if (FVector::DistSquared(Knight->GetActorLocation(), Enemy->GetActorLocation()) > FMath::Square(2100.f))
 		{
 			continue;
+		}
+		{
+			FVector EyeLoc;
+			FRotator EyeRot;
+			Knight->GetActorEyesViewPoint(EyeLoc, EyeRot);
+			FHitResult VisHit;
+			FCollisionObjectQueryParams ObjParams;
+			ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+			ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+			FCollisionQueryParams VisParams(SCENE_QUERY_STAT(AshenHUDEnemyLOS), false, Knight);
+			VisParams.AddIgnoredActor(Enemy);
+			if (GetWorld()->LineTraceSingleByObjectType(VisHit, EyeLoc, Enemy->GetActorLocation() + FVector(0.f, 0.f, 55.f), ObjParams, VisParams))
+			{
+				continue;
+			}
 		}
 
 		const FVector HeadWorld = Enemy->GetActorLocation() + FVector(0.f, 0.f, 124.f * Enemy->GetActorScale3D().Z);
@@ -245,9 +261,10 @@ void AAshenHUD::DrawHUD()
 		}
 	}
 
-	// 6. Squad bark subtitles (bottom-center stack above 4-slot skill bar) & Test Room arena prompt
+	// 6. Squad bark subtitles, Test Room arena prompt, and Corpse Loot / Weapon Pickup HUD
 	DrawSquadBarkSubtitles();
 	DrawTestRoomArenaPrompt(Knight);
+	DrawLootPromptsAndPouch(Knight);
 }
 
 void AAshenHUD::PushSquadBarkSubtitle(const FString& Speaker, const FText& Text, float DurationSec)
@@ -492,9 +509,11 @@ void AAshenHUD::DrawTestRoomArenaPrompt(AAshenCharacter* Knight)
 	{
 		float W = 0.f, H = 0.f;
 		GetTextSize(HeaderLine, W, H, Font, 0.94f);
-		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.74f), 20.f, 18.f, W + 22.f, H + 12.f);
-		DrawRect(FLinearColor(0.84f, 0.66f, 0.28f, 0.85f), 20.f, 18.f, 3.f, H + 12.f);
-		DrawText(HeaderLine, FLinearColor(0.96f, 0.92f, 0.82f, 0.96f), 31.f, 24.f, Font, 0.94f);
+		// Position cleanly below the 22..218 controls legend box so the arena status banner never overlaps legend line 1.
+		const float BannerY = 226.f;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.78f), 24.f, BannerY, W + 22.f, H + 12.f);
+		DrawRect(FLinearColor(0.84f, 0.66f, 0.28f, 0.90f), 24.f, BannerY, 3.f, H + 12.f);
+		DrawText(HeaderLine, FLinearColor(0.96f, 0.92f, 0.82f, 0.96f), 35.f, BannerY + 6.f, Font, 0.94f);
 	}
 
 	if (!PadPrompt.IsEmpty())
@@ -618,5 +637,87 @@ void AAshenHUD::DrawSkillSlotCard(float X, float Y, float W, float H, const FAsh
 	else if (bReady)
 	{
 		DrawText(TEXT("READY"), FLinearColor(0.65f, 0.92f, 0.65f, 0.88f), X + W - 44.f, Y + 46.f, GEngine->GetSmallFont(), 0.82f);
+	}
+}
+
+void AAshenHUD::DrawLootPromptsAndPouch(AAshenCharacter* Knight)
+{
+	if (!Canvas || !Knight)
+	{
+		return;
+	}
+	const float CX = Canvas->ClipX * 0.5f;
+	const float CY = Canvas->ClipY * 0.5f;
+
+	// Compact top-right loot pouch readout (Coin / Cores / Crystals / Scavenged items)
+	if (const UAshenInventoryComponent* Inv = Knight->GetInventoryComponent())
+	{
+		const float PW = 300.f;
+		const float PX = Canvas->ClipX - PW - 24.f;
+		const float PY = 22.f;
+		DrawRect(FLinearColor(0.03f, 0.03f, 0.038f, 0.62f), PX, PY, PW, 32.f);
+		DrawRect(FLinearColor(0.74f, 0.58f, 0.28f, 0.50f), PX, PY, PW, 2.f);
+		const FString PouchLine = FString::Printf(
+			TEXT("COIN %d   |   CORES %d   |   CRYSTALS %d   |   PACK %d"),
+			Inv->GetCoins(), Inv->GetMonsterCores(), Inv->GetCrystals(), Inv->GetTotalItemCount());
+		DrawText(PouchLine, FLinearColor(0.95f, 0.86f, 0.56f, 0.96f), PX + 10.f, PY + 8.f, GEngine->GetSmallFont(), 0.86f);
+	}
+
+	// Context-sensitive reticle interact prompt when not already inside the Skyrim loot menu
+	if (!Knight->IsLootMenuOpen())
+	{
+		FString PromptText;
+		FLinearColor PromptCol(0.96f, 0.84f, 0.48f, 0.98f);
+
+		if (const AAshenDroppedWeaponPickup* WeaponPickup = Knight->GetFocusedWeaponPickup())
+		{
+			PromptText = FString::Printf(TEXT("[X] Pick Up %s"), *WeaponPickup->GetWeaponDisplayName().ToString());
+			PromptCol = FLinearColor(0.95f, 0.78f, 0.42f, 0.98f);
+		}
+		else if (const AAshenEnemyCharacter* Corpse = Knight->GetFocusedLootCorpse())
+		{
+			const UAshenLootComponent* LootComp = Corpse->GetLootComponent();
+			if (LootComp && LootComp->HasQuickLootCurrencies())
+			{
+				PromptText = FString::Printf(TEXT("[X] Loot %s   |   [Z] Quick-Loot Coin / Cores"), *Corpse->EnemyDisplayName);
+			}
+			else if (LootComp && LootComp->HasAnyLoot())
+			{
+				PromptText = FString::Printf(TEXT("[X] Loot %s"), *Corpse->EnemyDisplayName);
+			}
+			else
+			{
+				PromptText = FString::Printf(TEXT("[X] Search %s  [EMPTY]"), *Corpse->EnemyDisplayName);
+				PromptCol = FLinearColor(0.66f, 0.64f, 0.60f, 0.88f);
+			}
+		}
+
+		if (!PromptText.IsEmpty())
+		{
+			float TW = 0.f;
+			float TH = 0.f;
+			GetTextSize(PromptText, TW, TH, GEngine->GetSmallFont(), 1.02f);
+			const float BoxW = TW + 28.f;
+			const float BoxH = 30.f;
+			const float BX = CX - BoxW * 0.5f;
+			const float BY = CY + 62.f;
+			DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.82f), BX, BY, BoxW, BoxH);
+			DrawRect(FLinearColor(0.74f, 0.58f, 0.28f, 0.75f), BX, BY, BoxW, 2.f);
+			DrawText(PromptText, PromptCol, BX + 14.f, BY + 7.f, GEngine->GetSmallFont(), 1.02f);
+		}
+	}
+
+	// Brief gold toast banner above the skill bar when picking up items or quick-looting
+	if (Knight->GetLastLootToastAge() < 2.6f && !Knight->GetLastLootToastText().IsEmpty())
+	{
+		const float Fade = FMath::Clamp(1.0f - FMath::Max(0.f, Knight->GetLastLootToastAge() - 1.6f), 0.f, 1.f);
+		const FString& Toast = Knight->GetLastLootToastText();
+		float TW = 0.f;
+		float TH = 0.f;
+		GetTextSize(Toast, TW, TH, GEngine->GetSmallFont(), 0.96f);
+		const float BX = CX - (TW + 24.f) * 0.5f;
+		const float BY = Canvas->ClipY - 134.f;
+		DrawRect(FLinearColor(0.04f, 0.04f, 0.05f, 0.78f * Fade), BX, BY, TW + 24.f, 26.f);
+		DrawText(Toast, FLinearColor(0.98f, 0.86f, 0.44f, 0.98f * Fade), BX + 12.f, BY + 5.f, GEngine->GetSmallFont(), 0.96f);
 	}
 }

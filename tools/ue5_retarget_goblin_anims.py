@@ -38,6 +38,12 @@ SOER_MESH = f"{SOER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
 KNIGHT_ROOT = "/Game/" + "KnightAnimation"
 KNIGHT_MESH = f"{KNIGHT_ROOT}/Demo/DemoCharacters/Rig_Knight_Base.Rig_Knight_Base"
 
+FREE_IDLE_ROOT = "/Game/" + "Free_Idle_Animation_Pack_anim"
+FREE_IDLE_MESH = f"{FREE_IDLE_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
+
+MOTIFECT_FANTASY_ROOT = "/Game/" + "Fab/Motifect_Fantasy___Magic_Motion_Pack"
+MOTIFECT_INJURED_ROOT = "/Game/" + "Fab/Motifect_Injured___Exhausted_Motion_Pack"
+
 TEMP_RIG_PKG = f"{MONSTER_ROOT}/_TempGoblinRigs"
 OUT_PKG = "/Game/Art/Animations/Goblin"
 REPORT_PATH = str(repo_path("Saved", "QA", "Goblin", "goblin_retarget_report.json"))
@@ -72,15 +78,50 @@ JOHN_CLIPS = [
     (f"{JOHN_LOCO}/A_John_Neutral_Run_Loop_B",          "A_Goblin_Run_B",    False),
     (f"{JOHN_LOCO}/A_John_Neutral_Run_Loop_BL",         "A_Goblin_Run_BL",   False),
     (f"{JOHN_LOCO}/A_John_Neutral_Run_Loop_BR",         "A_Goblin_Run_BR",   False),
+    (f"{JOHN_LOCO}/A_John_Neutral_Crouch_Idle_Loop",    "A_Goblin_Ambient_Crouch",     False),
+    (f"{JOHN_LOCO}/A_John_Neutral_Stand_Idle_Break_v01","A_Goblin_Ambient_StandBreak", False),
 ]
 
 MONSTER_CLIPS = [
-    (f"{MONSTER_ROOT}/Animations/AS_Scream",                       "A_Goblin_Shout",      False),
-    (f"{MONSTER_ROOT}/Animations/InPlace/AS_Frightened_MonsterPL", "A_Goblin_Flee",       False),
+    (f"{MONSTER_ROOT}/Animations/AS_Scream",                       "A_Goblin_Shout",              False),
+    (f"{MONSTER_ROOT}/Animations/InPlace/AS_Frightened_MonsterPL", "A_Goblin_Flee",               False),
+    (f"{MONSTER_ROOT}/Animations/AS_LoiokAround",                  "A_Goblin_Ambient_LookAround", False),
+    (f"{MONSTER_ROOT}/Animations/AS_MonstrRest",                   "A_Goblin_Ambient_Rest",       False),
 ]
 
+FREE_IDLE_CLIPS = [
+    (f"{FREE_IDLE_ROOT}/Animation/A_Looter_idle_look_around",      "A_Goblin_Ambient_Looter",     False),
+    (f"{FREE_IDLE_ROOT}/Animation/A_Thief_suspicious_idle",        "A_Goblin_Ambient_Thief",      False),
+    (f"{FREE_IDLE_ROOT}/Animation/A_Dagger_holding_idle",          "A_Goblin_Ambient_Dagger",     False),
+    (f"{FREE_IDLE_ROOT}/Animation/A_Old_man_idle",                 "A_Goblin_Ambient_Hunched",    False),
+]
+
+AMBIENT_CLIP_NAMES = {
+    "A_Goblin_Ambient_Crouch",
+    "A_Goblin_Ambient_StandBreak",
+    "A_Goblin_Ambient_LookAround",
+    "A_Goblin_Ambient_Rest",
+    "A_Goblin_Ambient_Looter",
+    "A_Goblin_Ambient_Thief",
+    "A_Goblin_Ambient_Dagger",
+    "A_Goblin_Ambient_Hunched",
+}
+
 SOER_CLIPS = [
-    (f"{SOER_ROOT}/Animations/AS_LungeForward",                    "A_Goblin_Thrust",     True),
+    (f"{SOER_ROOT}/Animations/AS_LungeForward",                    "A_Goblin_Thrust",         True),
+    (f"{SOER_ROOT}/Animations/AS_KnifeStrike",                     "A_Goblin_ShivStab",       True),
+    (f"{SOER_ROOT}/Animations/AS_LightAttack",                     "A_Goblin_SlashRight_Alt", False),
+    (f"{SOER_ROOT}/Animations/AS_HitFromInside",                   "A_Goblin_SlashLeft_Alt",  False),
+    (f"{SOER_ROOT}/Animations/AS_Heavyttack",                      "A_Goblin_Overhead_Alt",   False),
+    (f"{SOER_ROOT}/Animations/AS_AttackInJump",                    "A_Goblin_LeapAttack",     True),
+]
+
+# Motifect clips carry their own per-clip SkeletalMesh + Skeleton + AnimSequence
+MOTIFECT_CLIPS = [
+    (f"{MOTIFECT_FANTASY_ROOT}/beast_pounce.beast_pounce",
+     f"{MOTIFECT_FANTASY_ROOT}/beast_pounce_Anim",                 "A_Goblin_BeastPounce",    True),
+    (f"{MOTIFECT_INJURED_ROOT}/drag_self_forward.drag_self_forward",
+     f"{MOTIFECT_INJURED_ROOT}/drag_self_forward_Anim",            "A_Goblin_LegCrawl",       False),
 ]
 
 KNIGHT_CLIPS = [
@@ -99,7 +140,11 @@ KNIGHT_CLIPS = [
 JAW_PROFILES = {
     "A_Goblin_Shout":        (0.14, 0.78, -14.0),
     "A_Goblin_Overhead":     (0.18, 0.62, -10.0),
+    "A_Goblin_Overhead_Alt": (0.16, 0.60, -11.0),
+    "A_Goblin_ShivStab":     (0.14, 0.55,  -9.0),
     "A_Goblin_DashAttack":   (0.12, 0.58, -11.0),
+    "A_Goblin_LeapAttack":   (0.10, 0.62, -12.0),
+    "A_Goblin_BeastPounce":  (0.08, 0.65, -14.0),
     "A_Goblin_Hit_Front":    (0.05, 0.45,  -9.0),
     "A_Goblin_Groggy_Start": (0.10, 0.65, -10.0),
 }
@@ -109,14 +154,35 @@ ATTACK_NAMES = {
     "A_Goblin_SlashLeft",
     "A_Goblin_Overhead",
     "A_Goblin_Thrust",
+    "A_Goblin_ShivStab",
     "A_Goblin_DashAttack",
+    "A_Goblin_SlashRight_Alt",
+    "A_Goblin_SlashLeft_Alt",
+    "A_Goblin_Overhead_Alt",
+    "A_Goblin_LeapAttack",
+    "A_Goblin_BeastPounce",
 }
 
 CROUCHED_OR_KNEEL_CLIPS = {
     "A_Goblin_Groggy_Start",
     "A_Goblin_Groggy_Loop",
+    "A_Goblin_ShivStab",
     "A_Goblin_DashAttack",
+    "A_Goblin_LeapAttack",
+    "A_Goblin_BeastPounce",
     "A_Goblin_Flee",
+    "A_Goblin_Ambient_Crouch",
+    "A_Goblin_Ambient_Thief",
+    "A_Goblin_Ambient_Rest",
+    "A_Goblin_Ambient_Looter",
+}
+
+PRONE_CRAWL_CLIPS = {
+    "A_Goblin_LegCrawl",
+}
+
+SEATED_FLOOR_CLIPS = {
+    "A_Goblin_Ambient_Rest",
 }
 
 eal = unreal.EditorAssetLibrary
@@ -132,9 +198,15 @@ def _ensure_auto_ikrig(name: str, pkg_dir: str, skm) -> unreal.IKRigDefinition:
     ctrl = unreal.IKRigController.get_controller(rig)
     ctrl.set_skeletal_mesh(skm)
     ok = ctrl.apply_auto_generated_retarget_definition()
-    # Explicitly guarantee pelvis (never root) is retarget root
-    if str(ctrl.get_retarget_root()).lower() != "pelvis":
-        ctrl.set_retarget_root("pelvis")
+    # Guarantee a non-root pelvis/hips retarget root (preserve auto-detected Hips on Motifect; fix root->pelvis on UE5 rigs)
+    cur_root = str(ctrl.get_retarget_root()).lower()
+    if cur_root in ("", "none", "root"):
+        for cand in ("pelvis", "hips", "mixamorig:hips"):
+            if ctrl.set_retarget_root(cand):
+                break
+    final_root = str(ctrl.get_retarget_root()).lower()
+    if final_root in ("", "none", "root"):
+        raise RuntimeError(f"[GOBLIN_IKRIG] {name}: failed to assign pelvis/hips retarget root (got '{final_root}')")
     chains = [str(c.chain_name) for c in ctrl.get_retarget_chains()]
     unreal.log(f"[GOBLIN_IKRIG] {name}: auto={ok} root={ctrl.get_retarget_root()} chains={chains}")
     return rig
@@ -269,7 +341,7 @@ def _bake_combat_hand_grip(clips: dict, gob_skm) -> None:
         actor_sub.destroy_actor(actor)
 
     for cname, seq in clips.items():
-        if cname == "A_Goblin_Flee":
+        if cname in ("A_Goblin_Flee", "A_Goblin_LegCrawl"):
             continue
         n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
         if n_keys < 2:
@@ -343,6 +415,50 @@ def _bake_jaw_opening(seq: unreal.AnimSequence, gob_skm, t0_frac: float, t1_frac
         ctrl.close_bracket()
     eal.save_loaded_asset(seq, only_if_is_dirty=False)
     unreal.log(f"[GOBLIN_JAW] Baked jaw track onto {seq.get_name()}: keys={n_keys} peak_roll={max_open_roll_deg:+.1f}deg [{t0_frac:.2f}..{t1_frac:.2f}]")
+
+
+def _stabilize_idle_head_gaze(seq: unreal.AnimSequence, gob_skm) -> None:
+    """Lock neck_01 & head in A_Goblin_Idle to its forward-facing ref pose (with hunched upward gaze) so goblins never
+    look around left/right during combat."""
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    locked_rel = {}
+    try:
+        comp = actor.skeletal_mesh_component
+        comp.set_skeletal_mesh_asset(gob_skm)
+        # Sample frame 0 of A_Goblin_Run_F (verified straight-ahead gaze: yaw=[0.7..8.0], pitch=[-8.5..10.7])
+        run_seq = unreal.load_asset(f"{OUT_PKG}/A_Goblin_Run_F.A_Goblin_Run_F")
+        if isinstance(run_seq, unreal.AnimSequence):
+            unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(comp, run_seq, 0.0)
+        for bn in ("neck_01", "head"):
+            pbn = comp.get_parent_bone(bn)
+            tb = comp.get_socket_transform(bn, unreal.RelativeTransformSpace.RTS_COMPONENT)
+            tp = comp.get_socket_transform(pbn, unreal.RelativeTransformSpace.RTS_COMPONENT)
+            locked_rel[bn] = unreal.MathLibrary.make_relative_transform(tb, tp)
+    finally:
+        actor_sub.destroy_actor(actor)
+
+    n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
+    if n_keys < 2:
+        return
+    ctrl = seq.controller
+    ctrl.open_bracket("StabilizeGoblinIdleGaze")
+    try:
+        for bn, t_rel in locked_rel.items():
+            if hasattr(ctrl, "add_bone_curve"):
+                ctrl.add_bone_curve(bn)
+            elif hasattr(ctrl, "add_bone_track"):
+                ctrl.add_bone_track(bn)
+            ctrl.set_bone_track_keys(
+                bn,
+                [t_rel.translation] * n_keys,
+                [t_rel.rotation] * n_keys,
+                [unreal.Vector(1.0, 1.0, 1.0)] * n_keys,
+            )
+    finally:
+        ctrl.close_bracket()
+    eal.save_loaded_asset(seq, only_if_is_dirty=False)
+    unreal.log(f"[GOBLIN_GAZE] Stabilized neck_01/head gaze on {seq.get_name()} (keys={n_keys})")
 
 
 def _measure_and_audit(clips: dict, gob_skm) -> dict:
@@ -492,7 +608,19 @@ def _measure_and_audit(clips: dict, gob_skm) -> dict:
                     prev_fl = fl
                 entry["planted_foot_max_step_cm"] = round(max_slide, 2)
 
-            if name in CROUCHED_OR_KNEEL_CLIPS:
+            if name in PRONE_CRAWL_CLIPS:
+                if pz < 4.0 or hz < 10.0 or min(flz, frz) < -20.0:
+                    raise RuntimeError(
+                        f"GOBLIN_GROUNDED_FAIL prone {name}: pelvis={pz} head={hz} feet=({flz},{frz}) "
+                        f"(expected multi-frame min pelvis>=4, head>=10, feet>=-20)"
+                    )
+            elif name in SEATED_FLOOR_CLIPS:
+                if pz < 6.0 or hz < 40.0 or min(flz, frz) < -15.0:
+                    raise RuntimeError(
+                        f"GOBLIN_GROUNDED_FAIL seated {name}: pelvis={pz} head={hz} feet=({flz},{frz}) "
+                        f"(expected multi-frame min pelvis>=6, head>=40, feet>=-15)"
+                    )
+            elif name in CROUCHED_OR_KNEEL_CLIPS:
                 if pz < 22.0 or hz < 38.0 or min(flz, frz) < -15.0:
                     raise RuntimeError(
                         f"GOBLIN_GROUNDED_FAIL crouched {name}: pelvis={pz} head={hz} feet=({flz},{frz}) "
@@ -539,11 +667,17 @@ def _write_timings_json(report: dict) -> None:
         }
 
     montages = [
-        atk_entry("AM_Goblin_SlashRight",  "A_Goblin_SlashRight",  False),
-        atk_entry("AM_Goblin_SlashLeft",   "A_Goblin_SlashLeft",   False),
-        atk_entry("AM_Goblin_Overhead",    "A_Goblin_Overhead",    False),
-        atk_entry("AM_Goblin_Thrust",      "A_Goblin_Thrust",      True),
-        atk_entry("AM_Goblin_DashAttack",  "A_Goblin_DashAttack",  True),
+        atk_entry("AM_Goblin_SlashRight",     "A_Goblin_SlashRight",     False),
+        atk_entry("AM_Goblin_SlashRight_Alt", "A_Goblin_SlashRight_Alt", False),
+        atk_entry("AM_Goblin_SlashLeft",      "A_Goblin_SlashLeft",      False),
+        atk_entry("AM_Goblin_SlashLeft_Alt",  "A_Goblin_SlashLeft_Alt",  False),
+        atk_entry("AM_Goblin_Overhead",       "A_Goblin_Overhead",       False),
+        atk_entry("AM_Goblin_Overhead_Alt",   "A_Goblin_Overhead_Alt",   False),
+        atk_entry("AM_Goblin_Thrust",         "A_Goblin_Thrust",         True),
+        atk_entry("AM_Goblin_ShivStab",       "A_Goblin_ShivStab",       True),
+        atk_entry("AM_Goblin_DashAttack",     "A_Goblin_DashAttack",     True),
+        atk_entry("AM_Goblin_LeapAttack",     "A_Goblin_LeapAttack",     True),
+        atk_entry("AM_Goblin_BeastPounce",    "A_Goblin_BeastPounce",    True),
         react_entry("AM_Goblin_Hit_Front",    "A_Goblin_Hit_Front",    0.06, 0.16),
         react_entry("AM_Goblin_Hit_Back",     "A_Goblin_Hit_Back",     0.06, 0.16),
         react_entry("AM_Goblin_Hit_Left",     "A_Goblin_Hit_Left",     0.06, 0.16),
@@ -571,10 +705,58 @@ def main() -> None:
         raise RuntimeError(f"Missing Goblin SkeletalMesh/Skeleton: {GOBLIN_MESH_PATH}")
     gob_skel = gob_skm.skeleton
 
+    ambient_audit_only = os.environ.get("ASHEN_GOBLIN_AMBIENT_AUDIT_ONLY", "0") == "1"
+    ambient_only = os.environ.get("ASHEN_GOBLIN_AMBIENT_ONLY", "0") == "1"
     post_only = os.environ.get("ASHEN_GOBLIN_POST_ONLY", "0") == "1"
     clips = {}
-    if post_only:
-        all_names = [out_name for _, out_name, _ in (JOHN_CLIPS + MONSTER_CLIPS + SOER_CLIPS + KNIGHT_CLIPS)]
+    if ambient_audit_only:
+        for out_name in sorted(AMBIENT_CLIP_NAMES):
+            seq = unreal.load_asset(f"{OUT_PKG}/{out_name}.{out_name}")
+            if not isinstance(seq, unreal.AnimSequence):
+                raise RuntimeError(f"AMBIENT_AUDIT missing clip: {OUT_PKG}/{out_name}")
+            clips[out_name] = seq
+        report = _measure_and_audit(clips, gob_skm)
+        for cname, info in report.items():
+            unreal.log(f"[GOBLIN_AMBIENT_AUDIT] {cname:28s} dur={info['duration_s']:.2f}s min_z={info['pose_min_z_cm']} hunch={info['hunch_cm']}")
+        unreal.log(f"GOBLIN_AMBIENT_AUDIT_OK clips={len(clips)}")
+        return
+    elif ambient_only:
+        john_skm = unreal.load_asset(JOHN_MESH)
+        monster_skm = unreal.load_asset(MONSTER_MESH)
+        free_idle_skm = unreal.load_asset(FREE_IDLE_MESH)
+        if not john_skm or not monster_skm or not free_idle_skm:
+            raise RuntimeError(f"Missing ambient source mesh(es): john={john_skm} monster={monster_skm} free_idle={free_idle_skm}")
+
+        gob_rig = _ensure_auto_ikrig("IK_Goblin_Floor1", TEMP_RIG_PKG, gob_skm)
+        john_rig = _ensure_auto_ikrig("IK_John_Src", TEMP_RIG_PKG, john_skm)
+        monster_rig = _ensure_auto_ikrig("IK_MonsterAnims_Src", TEMP_RIG_PKG, monster_skm)
+        free_idle_rig = _ensure_auto_ikrig("IK_FreeIdle_Src", TEMP_RIG_PKG, free_idle_skm)
+
+        rtg_john = _ensure_retargeter("RTG_John_To_Goblin", TEMP_RIG_PKG, john_rig, gob_rig)
+        rtg_monster = _ensure_retargeter("RTG_Monster_To_Goblin", TEMP_RIG_PKG, monster_rig, gob_rig)
+        rtg_free_idle = _ensure_retargeter("RTG_FreeIdle_To_Goblin", TEMP_RIG_PKG, free_idle_rig, gob_rig)
+
+        eal.make_directory(OUT_PKG)
+        for src_pkg, out_name, want_rm in JOHN_CLIPS:
+            if out_name in AMBIENT_CLIP_NAMES:
+                clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, john_skm, gob_skm, gob_skel, rtg_john)
+        for src_pkg, out_name, want_rm in MONSTER_CLIPS:
+            if out_name in AMBIENT_CLIP_NAMES:
+                clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, monster_skm, gob_skm, gob_skel, rtg_monster)
+        for src_pkg, out_name, want_rm in FREE_IDLE_CLIPS:
+            clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, free_idle_skm, gob_skm, gob_skel, rtg_free_idle)
+
+        _bake_combat_hand_grip(clips, gob_skm)
+        report = _measure_and_audit(clips, gob_skm)
+        for cname, info in report.items():
+            unreal.log(f"[GOBLIN_AMBIENT_AUDIT] {cname:28s} dur={info['duration_s']:.2f}s min_z={info['pose_min_z_cm']} hunch={info['hunch_cm']}")
+        if eal.does_directory_exist(TEMP_RIG_PKG):
+            eal.delete_directory(TEMP_RIG_PKG)
+        unreal.log(f"GOBLIN_AMBIENT_RETARGET_OK clips={len(clips)}")
+        return
+    elif post_only:
+        all_names = [out_name for _, out_name, _ in (JOHN_CLIPS + MONSTER_CLIPS + FREE_IDLE_CLIPS + SOER_CLIPS + KNIGHT_CLIPS)]
+        all_names += [out_name for _, _, out_name, _ in MOTIFECT_CLIPS]
         for out_name in all_names:
             seq = unreal.load_asset(f"{OUT_PKG}/{out_name}.{out_name}")
             if not isinstance(seq, unreal.AnimSequence):
@@ -583,19 +765,22 @@ def main() -> None:
     else:
         john_skm = unreal.load_asset(JOHN_MESH)
         monster_skm = unreal.load_asset(MONSTER_MESH)
+        free_idle_skm = unreal.load_asset(FREE_IDLE_MESH)
         soer_skm = unreal.load_asset(SOER_MESH)
         knight_skm = unreal.load_asset(KNIGHT_MESH)
-        if not john_skm or not monster_skm or not soer_skm or not knight_skm:
-            raise RuntimeError(f"Missing source mesh(es): john={john_skm} monster={monster_skm} soer={soer_skm} knight={knight_skm}")
+        if not john_skm or not monster_skm or not free_idle_skm or not soer_skm or not knight_skm:
+            raise RuntimeError(f"Missing source mesh(es): john={john_skm} monster={monster_skm} free_idle={free_idle_skm} soer={soer_skm} knight={knight_skm}")
 
         gob_rig = _ensure_auto_ikrig("IK_Goblin_Floor1", TEMP_RIG_PKG, gob_skm)
         john_rig = _ensure_auto_ikrig("IK_John_Src", TEMP_RIG_PKG, john_skm)
         monster_rig = _ensure_auto_ikrig("IK_MonsterAnims_Src", TEMP_RIG_PKG, monster_skm)
+        free_idle_rig = _ensure_auto_ikrig("IK_FreeIdle_Src", TEMP_RIG_PKG, free_idle_skm)
         soer_rig = _ensure_auto_ikrig("IK_SoerSword_Src", TEMP_RIG_PKG, soer_skm)
         knight_rig = _ensure_auto_ikrig("IK_Knight_Src", TEMP_RIG_PKG, knight_skm)
 
         rtg_john = _ensure_retargeter("RTG_John_To_Goblin", TEMP_RIG_PKG, john_rig, gob_rig)
         rtg_monster = _ensure_retargeter("RTG_Monster_To_Goblin", TEMP_RIG_PKG, monster_rig, gob_rig)
+        rtg_free_idle = _ensure_retargeter("RTG_FreeIdle_To_Goblin", TEMP_RIG_PKG, free_idle_rig, gob_rig)
         rtg_soer = _ensure_retargeter("RTG_Soer_To_Goblin", TEMP_RIG_PKG, soer_rig, gob_rig)
         rtg_knight = _ensure_retargeter("RTG_Knight_To_Goblin", TEMP_RIG_PKG, knight_rig, gob_rig)
 
@@ -604,24 +789,56 @@ def main() -> None:
             clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, john_skm, gob_skm, gob_skel, rtg_john)
         for src_pkg, out_name, want_rm in MONSTER_CLIPS:
             clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, monster_skm, gob_skm, gob_skel, rtg_monster)
+        for src_pkg, out_name, want_rm in FREE_IDLE_CLIPS:
+            clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, free_idle_skm, gob_skm, gob_skel, rtg_free_idle)
         for src_pkg, out_name, want_rm in SOER_CLIPS:
             clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, soer_skm, gob_skm, gob_skel, rtg_soer)
         for src_pkg, out_name, want_rm in KNIGHT_CLIPS:
             clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, knight_skm, gob_skm, gob_skel, rtg_knight)
+        for idx, (m_mesh_path, src_pkg, out_name, want_rm) in enumerate(MOTIFECT_CLIPS):
+            m_skm = unreal.load_asset(m_mesh_path)
+            if not m_skm:
+                raise RuntimeError(f"Missing Motifect source mesh: {m_mesh_path}")
+            m_rig = _ensure_auto_ikrig(f"IK_Motifect_{idx}_Src", TEMP_RIG_PKG, m_skm)
+            rtg_m = _ensure_retargeter(f"RTG_Motifect_{idx}_To_Goblin", TEMP_RIG_PKG, m_rig, gob_rig)
+            clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, m_skm, gob_skm, gob_skel, rtg_m)
+
+    # Trim multi-move / long-lead-in vault takes to their crisp strike windows so ComputeSyncedPlayRate stays well within 0.25x..3.0x!
+    if float(clips["A_Goblin_ShivStab"].get_play_length()) > 2.2:
+        if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(clips["A_Goblin_ShivStab"], 4.95, 6.45):
+            raise RuntimeError("Failed trimming A_Goblin_ShivStab strike window")
+    if float(clips["A_Goblin_BeastPounce"].get_play_length()) > 2.4:
+        if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(clips["A_Goblin_BeastPounce"], 1.35, 3.15):
+            raise RuntimeError("Failed trimming A_Goblin_BeastPounce strike window")
+    if float(clips["A_Goblin_LegCrawl"].get_play_length()) > 4.0:
+        if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(clips["A_Goblin_LegCrawl"], 0.50, 3.50):
+            raise RuntimeError("Failed trimming A_Goblin_LegCrawl loop window")
+        if not unreal.AshenEnemyAnimBuilder.offset_bone_track_z(clips["A_Goblin_LegCrawl"], "pelvis", -40.0):
+            raise RuntimeError("Failed grounding A_Goblin_LegCrawl pelvis Z")
 
     # Bake clenched cleaver fist + feral claw fingers onto all combat/loco clips
     _bake_combat_hand_grip(clips, gob_skm)
+
+    # Stabilize A_Goblin_Idle neck_01/head so goblins stay eyes-locked forward in combat instead of looking around
+    if "A_Goblin_Idle" in clips:
+        _stabilize_idle_head_gaze(clips["A_Goblin_Idle"], gob_skm)
 
     # Animate `jaw` bone open on Shout, heavy attacks, and stagger/hit clips (stays closed fierce scowl on idle/loco!)
     for cname, (f0, f1, peak_deg) in JAW_PROFILES.items():
         if cname in clips:
             _bake_jaw_opening(clips[cname], gob_skm, f0, f1, peak_deg)
 
-    # Bake smooth 95cm Windup-only lunge onto A_Goblin_Thrust and 160cm Windup-only leap onto A_Goblin_DashAttack!
+    # Bake smooth Windup-only lunges/leaps onto Thrust, ShivStab, DashAttack, LeapAttack & BeastPounce!
     if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_Thrust"], 0.08, 0.56, 95.0):
         raise RuntimeError("Failed baking Windup root-motion lunge onto A_Goblin_Thrust")
+    if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_ShivStab"], 0.08, 0.54, 85.0):
+        raise RuntimeError("Failed baking Windup root-motion lunge onto A_Goblin_ShivStab")
     if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_DashAttack"], 0.08, 0.58, 160.0):
         raise RuntimeError("Failed baking Windup root-motion leap onto A_Goblin_DashAttack")
+    if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_LeapAttack"], 0.08, 0.58, 165.0):
+        raise RuntimeError("Failed baking Windup root-motion leap onto A_Goblin_LeapAttack")
+    if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_BeastPounce"], 0.08, 0.58, 175.0):
+        raise RuntimeError("Failed baking Windup root-motion leap onto A_Goblin_BeastPounce")
 
     report = _measure_and_audit(clips, gob_skm)
     _write_timings_json(report)

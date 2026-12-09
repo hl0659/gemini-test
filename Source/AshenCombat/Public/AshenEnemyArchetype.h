@@ -254,6 +254,31 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Morale", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Courage = 0.7f;
 
+	// --- Species / Pack Behavior Policy ---
+	/** True ONLY for human Rival Climbers that speak English squad barks from DT_AshenSquadBarks (default false for monsters/goblins). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	bool bUsesHumanSquadBarks = false;
+
+	/** True for Rival Skirmishers that run wide peripheral flanking orbits around Frontliners (false for melee goblin packs). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	bool bUseWideFlankOrbit = false;
+
+	/** True for pack swarmers (Goblins / Ash Hounds) that can claim open Front slots when Flank slots are full instead of parking on Wait. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	bool bCanUseFrontSlotsAsFallback = false;
+
+	/** True for feral pack creatures that emit an initial detection roar and chase-rally roar (AM_Goblin_Shout + feral vocal cue). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	bool bUsesFeralPackRoar = false;
+
+	/** True for cowardly packs that run the deterministic seeded 50/50 morale break (flee vs regroup+reinforcements) at <=50% survivors. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	bool bChecksPackMorale = false;
+
+	/** Data-driven corpse loot table for this archetype (sole source of truth; authored under /Game/Data/AI/DA_LootTable_*). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
+	TSoftObjectPtr<class UAshenLootTableDataAsset> LootTable;
+
 	// --- Honest timing & poise ---
 	/** Seconds between the parry tell and the strike becoming Active (fixed lead, not a windup fraction). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = "0.0"))
