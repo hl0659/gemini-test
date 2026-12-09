@@ -218,6 +218,22 @@ def analyze_push(telemetry: dict) -> dict:
     }
 
 
+def _euler_deg_to_quat(pitch_deg: float, yaw_deg: float, roll_deg: float) -> Tuple[float, float, float, float]:
+    """Convert UE FRotator (Pitch, Yaw, Roll in deg) to unit quaternion (x, y, z, w) for apples-to-apples geodesic comparison."""
+    hp = math.radians(pitch_deg) * 0.5
+    hy = math.radians(yaw_deg) * 0.5
+    hr = math.radians(roll_deg) * 0.5
+    sp, cp = math.sin(hp), math.cos(hp)
+    sy, cy = math.sin(hy), math.cos(hy)
+    sr, cr = math.sin(hr), math.cos(hr)
+    x = cr * sp * sy - sr * cp * cy
+    y = -cr * sp * cy - sr * cp * sy
+    z = cr * cp * sy - sr * sp * cy
+    w = cr * cp * cy + sr * sp * sy
+    norm = math.sqrt(x * x + y * y + z * z + w * w) or 1.0
+    return (x / norm, y / norm, z / norm, w / norm)
+
+
 def _quat_angle_deg(q1: Sequence[float], q2: Sequence[float]) -> float:
     dot = abs(q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3])
     dot = min(1.0, max(0.0, dot))
@@ -264,14 +280,9 @@ def analyze_goblin(telemetry: dict) -> dict:
         for bname, rot in bones.items():
             if bname in prev_bones:
                 p = prev_bones[bname]
-                if len(rot) == 4 and len(p) == 4:
-                    ang = _quat_angle_deg(p, rot)
-                else:
-                    ang = math.sqrt(
-                        _angle_diff_deg(p[0], rot[0]) ** 2
-                        + _angle_diff_deg(p[1], rot[1]) ** 2
-                        + _angle_diff_deg(p[2], rot[2]) ** 2
-                    )
+                q1 = p if len(p) == 4 else _euler_deg_to_quat(p[0], p[1], p[2])
+                q2 = rot if len(rot) == 4 else _euler_deg_to_quat(rot[0], rot[1], rot[2])
+                ang = _quat_angle_deg(q1, q2)
                 if ang > max_bone_pop:
                     max_bone_pop = ang
                     max_bone_pop_info = f"f{fnum}:{bname}={ang:.1f}deg"

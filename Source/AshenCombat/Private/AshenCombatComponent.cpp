@@ -1358,30 +1358,39 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 			if (!PushDir.IsNearlyZero())
 			{
+				const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar);
 				float MassScale = 1.0f;
-				if (const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar))
+				if (EnemyOwner && (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks()))
 				{
-					if (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks())
-					{
-						MassScale = HeavyTargetShoveScale;
-					}
+					MassScale = HeavyTargetShoveScale;
 				}
-				if (bIsShove)
+				if (bIsShove && EnemyOwner)
 				{
 					// Grounded VT2-style stagger slide (Z=0, MOVE_Walking via CMC RootMotionSource_ConstantForce with IgnoreZAccumulate).
 					// Never kills montages at 0.0s or launches enemies airborne; MulticastPlayHitReaction crossfades cleanly into directional recoil.
 					const bool bIsKick = (HitInfo.AttackVector == EAshenAttackVector::Kick);
 					const float BasePeakSpeed = bIsKick ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
+					const float ImpulsePeak = (HitInfo.StaggerImpulse > 320.f) ? (BasePeakSpeed * (HitInfo.StaggerImpulse / 320.f)) : BasePeakSpeed;
 					const float SlideDuration = (bIsKick ? KickStaggerSlideDurationSec : PushStaggerSlideDurationSec) * FMath::Lerp(0.78f, 1.0f, MassScale);
-					const float PeakSpeed = BasePeakSpeed * MassScale;
+					const float PeakSpeed = FMath::Min(ImpulsePeak, 920.f) * MassScale;
 					ApplyGroundedStaggerSlide(OwnerChar, PushDir, PeakSpeed, SlideDuration);
 				}
 				else
 				{
-					// Grounded micro-recoil for light/heavy blade hits (stays MOVE_Walking on feet)
-					const float RecoilPeak = (HitInfo.bIsHeavy ? 250.f : 135.f) * MassScale;
-					const float RecoilDur = HitInfo.bIsHeavy ? 0.16f : 0.11f;
-					ApplyGroundedStaggerSlide(OwnerChar, PushDir, RecoilPeak, RecoilDur);
+					// Preserve configured StaggerImpulse (Fireball AoE falloff, Cleave, combo-node & STR scaling) and avoid
+					// server-only Override RMS movement lock on client-controlled players (co-op rubber-band safety).
+					const float Impulse = (HitInfo.StaggerImpulse > 0.f)
+						? HitInfo.StaggerImpulse
+						: (HitInfo.bIsHeavy ? 260.f : 145.f);
+					if (EnemyOwner && Impulse >= 180.f)
+					{
+						const float RecoilDur = FMath::Clamp(0.14f + (Impulse - 180.f) / 1800.f, 0.14f, 0.34f);
+						ApplyGroundedStaggerSlide(OwnerChar, PushDir, Impulse * 1.45f * MassScale, RecoilDur);
+					}
+					else
+					{
+						OwnerChar->LaunchCharacter(PushDir * (Impulse * MassScale), false, false);
+					}
 				}
 			}
 		}

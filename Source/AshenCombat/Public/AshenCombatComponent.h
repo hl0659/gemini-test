@@ -331,12 +331,6 @@ public:
 	float KickStaggerSlideDurationSec = 0.42f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float PushShoveLiftZCmPerSec = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float KickShoveLiftZCmPerSec = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
 	float HeavyTargetShoveScale = 0.42f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")

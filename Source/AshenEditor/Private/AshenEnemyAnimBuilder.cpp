@@ -816,27 +816,27 @@ namespace AshenEnemyAnimBuilderInternal
 		{
 			if (!BlendNode) { return false; }
 			UScriptStruct* BaseStruct = FAnimNode_BlendListBase::StaticStruct();
-			if (FProperty* TransProp = BaseStruct->FindPropertyByName(TEXT("TransitionType")))
+			FProperty* TransProp = BaseStruct->FindPropertyByName(TEXT("TransitionType"));
+			FProperty* OptProp   = BaseStruct->FindPropertyByName(TEXT("BlendType"));
+			FProperty* TimeProp  = BaseStruct->FindPropertyByName(TEXT("BlendTime"));
+			if (!TransProp || !OptProp || !TimeProp)
 			{
-				EBlendListTransitionType* Val = TransProp->ContainerPtrToValuePtr<EBlendListTransitionType>(&BlendNode->Node);
-				if (Val) { *Val = EBlendListTransitionType::Inertialization; }
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("ConfigureInertialBlendList: missing reflected FAnimNode_BlendListBase property (Trans=%d Opt=%d Time=%d)"),
+					TransProp != nullptr, OptProp != nullptr, TimeProp != nullptr);
+				return false;
 			}
-			if (FProperty* OptProp = BaseStruct->FindPropertyByName(TEXT("BlendType")))
-			{
-				EAlphaBlendOption* Val = OptProp->ContainerPtrToValuePtr<EAlphaBlendOption>(&BlendNode->Node);
-				if (Val) { *Val = EAlphaBlendOption::HermiteCubic; }
-			}
-			if (FProperty* TimeProp = BaseStruct->FindPropertyByName(TEXT("BlendTime")))
-			{
-				TArray<float>* Times = TimeProp->ContainerPtrToValuePtr<TArray<float>>(&BlendNode->Node);
-				if (Times)
-				{
-					Times->SetNum(2);
-					(*Times)[0] = TrueTime;
-					(*Times)[1] = FalseTime;
-				}
-			}
-			return BlendNode->Node.GetTransitionType() == EBlendListTransitionType::Inertialization;
+			*TransProp->ContainerPtrToValuePtr<EBlendListTransitionType>(&BlendNode->Node) = EBlendListTransitionType::Inertialization;
+			*OptProp->ContainerPtrToValuePtr<EAlphaBlendOption>(&BlendNode->Node) = EAlphaBlendOption::HermiteCubic;
+			TArray<float>* Times = TimeProp->ContainerPtrToValuePtr<TArray<float>>(&BlendNode->Node);
+			Times->SetNum(2);
+			(*Times)[0] = TrueTime;
+			(*Times)[1] = FalseTime;
+			const TArray<float>& ReadTimes = BlendNode->Node.GetBlendTimes();
+			return BlendNode->Node.GetTransitionType() == EBlendListTransitionType::Inertialization
+				&& BlendNode->Node.GetBlendType() == EAlphaBlendOption::HermiteCubic
+				&& ReadTimes.Num() == 2
+				&& FMath::IsNearlyEqual(ReadTimes[0], TrueTime, 0.001f)
+				&& FMath::IsNearlyEqual(ReadTimes[1], FalseTime, 0.001f);
 		};
 
 		// 4. BlendListByBool #1: bIsBlocking ? GuardLoop : LocomotionBS (Inertialized!)
