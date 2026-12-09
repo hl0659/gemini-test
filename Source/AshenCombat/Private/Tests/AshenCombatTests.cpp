@@ -4536,9 +4536,9 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 	{
 		const int32 TotalBefore = LootComp->GetLootItems().Num();
 		Knight->ServerQuickLootCorpseCurrencies(Goblin);
-		TestTrue(TEXT("[C] Quick-loot collected Coins/Cores/Crystals"), (Inv->GetCoins() + Inv->GetMonsterCores() + Inv->GetCrystals()) > 0);
-		TestFalse(TEXT("Corpse has no remaining quick-loot currencies after [C]"), LootComp->HasQuickLootCurrencies());
-		TestTrue(TEXT("Non-currency trophies/materials remain on corpse after [C]"), LootComp->HasAnyLoot() && LootComp->GetLootItems().Num() < TotalBefore);
+		TestTrue(TEXT("[Z] Quick-loot collected Coins/Cores/Crystals"), (Inv->GetCoins() + Inv->GetMonsterCores() + Inv->GetCrystals()) > 0);
+		TestFalse(TEXT("Corpse has no remaining quick-loot currencies after [Z]"), LootComp->HasQuickLootCurrencies());
+		TestTrue(TEXT("Non-currency trophies/materials remain on corpse after [Z]"), LootComp->HasAnyLoot() && LootComp->GetLootItems().Num() < TotalBefore);
 
 		// 4f. Skyrim Loot Menu [X] -> EntryId atomic single click Take + stale EntryId rejection + [R] Take All -> [EMPTY]
 		TestTrue(TEXT("OpenCorpseLootMenu succeeds on defeated Goblin"), Knight->OpenCorpseLootMenu(Goblin));
@@ -4640,7 +4640,12 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashRight variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashRight));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashLeft variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashLeft));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Overhead variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Overhead));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds DashAttack LeapAttack variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Thrust ShivStab variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Thrust));
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds DashAttack LeapAttack + BeastPounce variants"),
+		GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack)
+		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 2);
+	TestNotNull(TEXT("Retargeted A_Goblin_LegCrawl clip exists on disk"),
+		LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Goblin/A_Goblin_LegCrawl.A_Goblin_LegCrawl")));
 
 	// 2. Deterministic seeded 50/50 morale flip: identical inputs identical, non-degenerate across 100 seeds
 	const FName FlipSquad(TEXT("MoraleFlipProbe"));
@@ -4715,8 +4720,10 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	{
 		TestTrue(TEXT("Goblin loads >=2 SlashRight attack montage variants"),
 			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::SlashRight) >= 2);
-		TestTrue(TEXT("Goblin loads >=2 DashAttack/LeapAttack montage variants"),
-			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 2);
+		TestTrue(TEXT("Goblin loads >=2 Thrust/ShivStab attack montage variants"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::Thrust) >= 2);
+		TestTrue(TEXT("Goblin loads >=3 DashAttack/LeapAttack/BeastPounce montage variants"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 3);
 	}
 
 	// Tick 1.4s: record starting positions, verify exactly ONE goblin plays initial detect roar and exits FeralRoar cleanly,
@@ -4843,7 +4850,18 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Regrouped pack never spawns a second reinforcement wave"),
 		TestGM->GetSpawnedArenaEnemyCount(), SpawnedWithReinforce);
 
-	// Clear surviving RegroupPack goblins before probing clean Co-op shared encounter budget
+	// Clear surviving RegroupPack goblins -> verify floor gibs & dropped weapons are swept cleanly, and test 1v12 Goblin Horde spawn!
+	TestGM->ClearLiveArenaEnemies();
+	int32 RemainingGibs = 0;
+	int32 RemainingDrops = 0;
+	for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It) { RemainingGibs++; }
+	for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It) { RemainingDrops++; }
+	TestEqual(TEXT("ClearLiveArenaEnemies sweeps severed floor gibs"), RemainingGibs, 0);
+	TestEqual(TEXT("ClearLiveArenaEnemies sweeps dropped floor weapons"), RemainingDrops, 0);
+
+	TestTrue(TEXT("StartLiveGoblinPack(12, 1341) spawns 12-goblin TestRoom horde"), TestGM->StartLiveGoblinPack(12, 1341));
+	TestEqual(TEXT("TestRoom arena mode is GoblinPack12"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::GoblinPack12);
+	TestEqual(TEXT("StartLiveGoblinPack(12) spawns 12 goblins"), TestGM->GetSpawnedArenaEnemyCount(), 12);
 	TestGM->ClearLiveArenaEnemies();
 	for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 

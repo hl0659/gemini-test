@@ -520,7 +520,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			{
 				if (S.Role == EAshenEnemyRole::Goblin) { Gobs++; }
 			}
-			if (Gobs >= 8)
+			if (Gobs >= 12)
 			{
 				const FName RoomSquad(*FString::Printf(TEXT("Dungeon_Room_%d"), Room.RoomIndex));
 				if (UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(RoomSquad, TrySeed ^ (Room.RoomIndex * 7919)))
@@ -533,7 +533,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		}
 		if (DeepGoblinRoomIdx != INDEX_NONE) { break; }
 	}
-	TestTrue(TEXT("Found deterministic dungeon seed with 8-goblin room rolling Regroup"), DeepGoblinRoomIdx != INDEX_NONE);
+	TestTrue(TEXT("Found deterministic dungeon seed with 12-goblin room rolling Regroup"), DeepGoblinRoomIdx != INDEX_NONE);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -575,7 +575,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			TestFalse(TEXT("Dungeon Goblin tears down Mutable runtime"), bMutOnGoblin);
 		}
 	}
-	TestEqual(TEXT("Deep Crypt Chamber spawned 8 Floor 1 Goblins"), RoomGoblins.Num(), 8);
+	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
 	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
 
 	// Tick briefly so StateTree registers all room goblins with Director, then slay all 8 original goblins:
