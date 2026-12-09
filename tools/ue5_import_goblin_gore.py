@@ -185,6 +185,7 @@ def _ensure_dropped_weapon_collision():
     weapon_paths = [
         "/Game/Art/Meshes/Weapons/SM_Weapon_GoblinCleaver_01",
         "/Game/Art/Meshes/Weapons/SM_Weapon_GoblinShiv_01",
+        "/Game/Art/Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01",
         "/Game/Art/Meshes/Weapons/SM_Weapon_KnightLongsword_01",
         "/Game/Art/Meshes/Weapons/SM_Weapon_PyroFocusBlade_01",
         "/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01",

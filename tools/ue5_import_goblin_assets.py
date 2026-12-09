@@ -182,7 +182,8 @@ def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather, mi_wood=
     opts.import_textures = False
     opts.mesh_type_to_import = unreal.FBXImportType.FBXIT_STATIC_MESH
     opts.static_mesh_import_data.set_editor_property("combine_meshes", True)
-    opts.static_mesh_import_data.set_editor_property("auto_generate_collision", False)
+    opts.static_mesh_import_data.set_editor_property("auto_generate_collision", True)
+    opts.static_mesh_import_data.set_editor_property("one_convex_hull_per_ucx", True)
     opts.static_mesh_import_data.set_editor_property("build_nanite", False)
     opts.static_mesh_import_data.set_editor_property("normal_import_method", unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
     opts.static_mesh_import_data.set_editor_property("convert_scene", True)
@@ -213,9 +214,15 @@ def _import_weapon(fbx_path: str, asset_name: str, mi_iron, mi_leather, mi_wood=
             sm.set_material(idx, mi_leather)
         else:
             sm.set_material(idx, mi_iron)
+    sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    if sm_sub.get_simple_collision_count(sm) == 0:
+        sm_sub.add_simple_collisions(sm, unreal.ScriptCollisionShapeType.BOX)
+    col_cnt = int(sm_sub.get_simple_collision_count(sm))
+    if col_cnt <= 0:
+        raise RuntimeError(f"WEAPON_COLLISION_FAIL: {asset_name} has 0 simple collision bodies (would fall through floor on drop)")
     eal.save_loaded_asset(sm, only_if_is_dirty=False)
     b = sm.get_bounds()
-    unreal.log(f"[GOBLIN_WEAPON] {asset_name}: dims=({b.box_extent.x*2:.1f}x{b.box_extent.y*2:.1f}x{b.box_extent.z*2:.1f})cm mats={len(mats)}")
+    unreal.log(f"[GOBLIN_WEAPON] {asset_name}: dims=({b.box_extent.x*2:.1f}x{b.box_extent.y*2:.1f}x{b.box_extent.z*2:.1f})cm mats={len(mats)} simple_col={col_cnt}")
     return sm
 
 
