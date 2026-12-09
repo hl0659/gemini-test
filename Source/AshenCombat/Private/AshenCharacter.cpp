@@ -1271,20 +1271,59 @@ void AAshenCharacter::UpdateCameraAndFootsteps(float DeltaTime)
 	const bool bIsActiveSwordSwing = CombatComponent
 		&& (CombatComponent->GetPhase() == EAshenCombatPhase::Active)
 		&& (CombatComponent->GetCurrentAttack() != EAshenAttackVector::Kick);
-	ActivePivotMotionScale = FMath::FInterpTo(ActivePivotMotionScale, bIsActiveSwordSwing ? 0.f : 1.f, ClampedDt, 25.f);
+	ActivePivotMotionScale = FMath::FInterpTo(ActivePivotMotionScale, bIsActiveSwordSwing ? 0.f : 1.f, ClampedDt, 34.f);
 
 	// Drive camera-attached Split-Rig Arms1PRigPivot with critically-damped sway, stride bob, landing dip & guard height override
 	if (Arms1PRigPivot)
 	{
+		// Local-only phase-enveloped framing clearance for cross-body backhands (L2/PushAttack/H2 keep open Arms1P shoulder cuff below/behind lens)
+		// and H1 heavy sweep (raises horizontal cleave into the VT2 lower-middle combat band). Strictly zero at Idle/Block/L1/L3/Push!
+		FVector TargetSwingFrameCm = FVector::ZeroVector;
+		if (CombatComponent)
+		{
+			const EAshenCombatPhase CPhase = CombatComponent->GetPhase();
+			const float CAlpha = CombatComponent->GetPhaseAlpha();
+			const FName NodeId = CombatComponent->GetCurrentComboNodeId();
+			const bool bBackhandLight = (NodeId == FName(TEXT("L2")) || NodeId == FName(TEXT("PushAttack")));
+			const bool bBackhandHeavy = (NodeId == FName(TEXT("H2")));
+			const bool bSweepHeavyRL  = (NodeId == FName(TEXT("H1")));
+			if (bBackhandLight || bBackhandHeavy || bSweepHeavyRL)
+			{
+				float Env = 0.f;
+				if (CPhase == EAshenCombatPhase::Windup)
+				{
+					Env = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(CAlpha * 1.25f, 0.f, 1.f), 1.8f);
+				}
+				else if (CPhase == EAshenCombatPhase::Active)
+				{
+					Env = bSweepHeavyRL
+						? 1.0f
+						: FMath::Clamp(1.0f - CAlpha * 1.35f, 0.f, 1.f);
+				}
+				else if (CPhase == EAshenCombatPhase::Recovery && bSweepHeavyRL)
+				{
+					Env = FMath::Clamp(1.0f - CAlpha * 2.2f, 0.f, 1.f);
+				}
+				if (bBackhandLight)      { TargetSwingFrameCm = FVector(-12.0f, 6.5f, -18.0f) * Env; }
+				else if (bBackhandHeavy) { TargetSwingFrameCm = FVector(-7.5f, 1.0f, -6.5f) * Env; }
+				else if (bSweepHeavyRL)  { TargetSwingFrameCm = FVector(-4.5f, -4.5f, 2.5f) * Env; }
+			}
+		}
+		SmoothedSwingFramingOffsetCm = FMath::VInterpTo(SmoothedSwingFramingOffsetCm, TargetSwingFrameCm, ClampedDt, 24.f);
+		if (SmoothedSwingFramingOffsetCm.SizeSquared() < 0.0004f && TargetSwingFrameCm.IsZero())
+		{
+			SmoothedSwingFramingOffsetCm = FVector::ZeroVector;
+		}
+
 		const float P = ActivePivotMotionScale;
 		const float HeightOverrideCm = bHas1PGuardHeightOverride ? Override1PGuardHeightCm : 0.f;
 		const float RattleZ = (HitConfirmRattleAlpha > KINDA_SMALL_NUMBER)
 			? (FMath::Sin(GetWorld() ? GetWorld()->GetTimeSeconds() * 95.f : 0.f) * HitConfirmRattleAlpha * 0.9f)
 			: 0.f;
 		const FVector PivotLoc(
-			BashPunchAlpha * 3.8f - (SprintTuckAlpha * 2.5f * P),
-			((-SwayPos.X * 1.15f) + BobY + BreathY) * P,
-			(((-SwayPos.Y * 0.90f) + BobZ + BreathZ + LandingDipZ * 0.85f + AirborneLiftZ * 0.65f - SprintTuckAlpha * 2.8f) * P) + RattleZ + HeightOverrideCm
+			BashPunchAlpha * 3.8f - (SprintTuckAlpha * 2.5f * P) + SmoothedSwingFramingOffsetCm.X,
+			((-SwayPos.X * 1.15f) + BobY + BreathY) * P + SmoothedSwingFramingOffsetCm.Y,
+			(((-SwayPos.Y * 0.90f) + BobZ + BreathZ + LandingDipZ * 0.85f + AirborneLiftZ * 0.65f - SprintTuckAlpha * 2.8f) * P) + RattleZ + HeightOverrideCm + SmoothedSwingFramingOffsetCm.Z
 		);
 		const FRotator PivotRot(
 			(BreathPitch + (-SwayPos.Y * 1.10f) + (LandingDipZ * 0.55f) - (SprintTuckAlpha * 4.5f)) * P,
