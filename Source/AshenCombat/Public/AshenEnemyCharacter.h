@@ -132,7 +132,7 @@ public:
 	void EnterAmbushCrouchPose();
 	/** Blends out any active pre-aggro or ambush ambient pose loop when waking into combat. */
 	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f);
-	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage.IsValid(); }
+	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage != nullptr; }
 	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
@@ -291,7 +291,8 @@ protected:
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
-	TWeakObjectPtr<UAnimMontage> ActiveAmbientLoopMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveAmbientLoopMontage;
 	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
 	FVector WindupStartLocation = FVector::ZeroVector;
 	float BasePhaseMontageRate = 1.f;

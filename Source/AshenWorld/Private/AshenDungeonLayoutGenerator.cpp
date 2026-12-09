@@ -381,9 +381,12 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 	}
 
 	// Organic huddle-cluster scatter: break up rigid grid formations into natural 2-3 goblin huddles + varied facing angles
-	// while staying strictly inside the room's safe floor bounds and preserving each spawn's floor elevation Z.
+	// while staying strictly inside the room's safe interior (135 cm wall/pillar clearance) and preserving floor Z.
 	if (Room.EncounterSpawns.Num() >= 3)
 	{
+		const FAshenRoomArchetypeSpec RoomSpec = GetArchetypeSpec(Room.Archetype);
+		const float WallClearY = 135.f;
+		const float SafeHalfY = FMath::Max(60.f, RoomSpec.Dimensions.Y * 0.5f - WallClearY);
 		float MinX = FLT_MAX, MaxX = -FLT_MAX, MinY = FLT_MAX, MaxY = -FLT_MAX;
 		for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns)
 		{
@@ -392,22 +395,18 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 			MinY = FMath::Min(MinY, S.LocalOffset.Y);
 			MaxY = FMath::Max(MaxY, S.LocalOffset.Y);
 		}
-		// Keep a generous organic footprint without exceeding the room's safe interior margins
-		const float PadX = FMath::Max(70.f, (MaxX - MinX) * 0.12f);
-		const float PadY = FMath::Max(55.f, (MaxY - MinY) * 0.10f);
-		MinX -= PadX * 0.5f;
-		MaxX += PadX * 0.5f;
-		MinY -= PadY * 0.5f;
-		MaxY += PadY * 0.5f;
+		MinY = FMath::Clamp(MinY, -SafeHalfY, SafeHalfY);
+		MaxY = FMath::Clamp(MaxY, -SafeHalfY, SafeHalfY);
 
 		const int32 NumClusters = (Room.EncounterSpawns.Num() >= 8) ? 3 : 2;
+		const bool bNarrowRoom = (SafeHalfY <= 115.f);
 		TArray<FVector2D> ClusterCenters;
 		ClusterCenters.Reserve(NumClusters);
 		for (int32 c = 0; c < NumClusters; ++c)
 		{
 			const float T = (NumClusters > 1) ? (static_cast<float>(c) / static_cast<float>(NumClusters - 1)) : 0.5f;
-			const float CX = FMath::Clamp(FMath::Lerp(MinX + 40.f, MaxX - 40.f, Rng.FRandRange(0.15f, 0.85f)), MinX, MaxX);
-			const float CY = FMath::Clamp(FMath::Lerp(MinY + 50.f, MaxY - 50.f, FMath::Clamp(T + Rng.FRandRange(-0.18f, 0.18f), 0.08f, 0.92f)), MinY, MaxY);
+			const float CX = FMath::Clamp(FMath::Lerp(MinX + 20.f, MaxX - 20.f, Rng.FRandRange(0.15f, 0.85f)), MinX, MaxX);
+			const float CY = FMath::Clamp(FMath::Lerp(MinY, MaxY, FMath::Clamp(T + Rng.FRandRange(-0.18f, 0.18f), 0.10f, 0.90f)), -SafeHalfY, SafeHalfY);
 			ClusterCenters.Add(FVector2D(CX, CY));
 		}
 
@@ -418,7 +417,7 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 			FAshenEncounterSpawnSpec& Spec = Room.EncounterSpawns[i];
 			const bool bIsScout = (i == 0 && Room.EncounterSpawns.Num() >= 5);
 			const FVector2D Hub = ClusterCenters[i % NumClusters];
-			FVector2D BestPos(Spec.LocalOffset.X, Spec.LocalOffset.Y);
+			FVector2D BestPos(Spec.LocalOffset.X, FMath::Clamp(Spec.LocalOffset.Y, -SafeHalfY, SafeHalfY));
 			bool bFound = false;
 
 			for (int32 Attempt = 0; Attempt < 16; ++Attempt)
@@ -431,10 +430,10 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 				else
 				{
 					const float Ang = Rng.FRandRange(0.f, UE_TWO_PI);
-					const float Rad = Rng.FRandRange(65.f, 185.f);
+					const float Rad = bNarrowRoom ? Rng.FRandRange(45.f, 90.f) : Rng.FRandRange(65.f, 175.f);
 					Cand = FVector2D(
 						FMath::Clamp(Hub.X + FMath::Cos(Ang) * Rad, MinX, MaxX),
-						FMath::Clamp(Hub.Y + FMath::Sin(Ang) * Rad, MinY, MaxY));
+						FMath::Clamp(Hub.Y + FMath::Sin(Ang) * Rad, -SafeHalfY, SafeHalfY));
 				}
 				bool bClear = true;
 				for (const FVector2D& Other : Placed)
@@ -452,7 +451,7 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 					break;
 				}
 			}
-			Placed.Add(bFound ? BestPos : FVector2D(Spec.LocalOffset.X, Spec.LocalOffset.Y));
+			Placed.Add(bFound ? BestPos : FVector2D(Spec.LocalOffset.X, FMath::Clamp(Spec.LocalOffset.Y, -SafeHalfY, SafeHalfY)));
 			Spec.LocalOffset.X = Placed.Last().X;
 			Spec.LocalOffset.Y = Placed.Last().Y;
 

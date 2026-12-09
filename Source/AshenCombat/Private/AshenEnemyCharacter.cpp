@@ -1158,8 +1158,16 @@ void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
 	{
 		return;
 	}
+	// Never start an ambient idle/crouch loop if this goblin already aggroed during FinishSpawning/BeginPlay!
+	if (const AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
+	{
+		if (AI->HasAggroed())
+		{
+			return;
+		}
+	}
 	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
-	if (!EnemyAnim)
+	if (!EnemyAnim || EnemyAnim->IsAnyMontagePlaying())
 	{
 		return;
 	}
@@ -1193,7 +1201,7 @@ void AAshenEnemyCharacter::ApplyPreAggroAmbientPose(int32 PoseSeed)
 
 void AAshenEnemyCharacter::EnterAmbushCrouchPose()
 {
-	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin || ActiveAmbientLoopMontage.IsValid())
+	if (!bUseEnemyAnimBP || bIsDefeated || EnemyRole != EAshenEnemyRole::Goblin || ActiveAmbientLoopMontage != nullptr)
 	{
 		return;
 	}
@@ -1224,7 +1232,7 @@ void AAshenEnemyCharacter::ClearPreAggroAmbientPose(float BlendOutSec)
 			}
 		}
 	}
-	ActiveAmbientLoopMontage.Reset();
+	ActiveAmbientLoopMontage = nullptr;
 }
 
 int32 AAshenEnemyCharacter::GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const
@@ -1627,6 +1635,19 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	{
 		TickKnockdownRagdoll(DeltaTime);
 		return;
+	}
+
+	// Self-healing guard: never let a pre-aggro/ambush ambient loop override live combat locomotion!
+	if (ActiveAmbientLoopMontage != nullptr)
+	{
+		const AAshenAIController* AI = Cast<AAshenAIController>(GetController());
+		const bool bHoldingAmbush = AI && AI->GetCombatContext().bInChokeAmbush;
+		const bool bMoving = GetVelocity().Size2D() > 15.f;
+		const bool bAggroedNotAmbushing = AI && AI->HasAggroed() && !bHoldingAmbush;
+		if (bMoving || bAggroedNotAmbushing)
+		{
+			ClearPreAggroAmbientPose(0.16f);
+		}
 	}
 
 	// Freeze skeletal animation frames during Hitstop impact!
