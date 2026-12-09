@@ -787,6 +787,8 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			if (const AAshenAIController* FarAI = Cast<AAshenAIController>(FarGob->GetController()))
 			{
 				TestTrue(TEXT("S5 check: AlertAggro wakes far (>680 cm) same-room goblin via LOS"), FarAI->HasAggroed());
+				TestFalse(TEXT("Alerted goblin clears pre-aggro ambient pose immediately (never stuck crouched/idle)"),
+					FarGob->HasActiveAmbientPose());
 			}
 		}
 
