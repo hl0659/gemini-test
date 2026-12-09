@@ -121,7 +121,7 @@ def reimport_skm(fbx_path, dest_dir, asset_name, john_skel, mi_paths):
 def reimport_clip_hulls():
     hull_dir = os.path.join(REPO_ROOT, "ArtSource", "Mutable", "ClipHulls")
     dest_dir = "/Game/Art/Gear/Mutable/ClipHulls"
-    for name in ("SM_ClipHull_Chest", "SM_ClipHull_Pants", "SM_ClipHull_Boots", "SM_ClipHull_Gloves", "SM_ClipHull_1PBodyMask"):
+    for name in ("SM_ClipHull_Chest", "SM_ClipHull_Pants", "SM_ClipHull_Boots", "SM_ClipHull_Gloves", "SM_ClipHull_1PBodyMask", "SM_ClipHull_1PUpperBodyMask"):
         fbx = os.path.join(hull_dir, f"{name}.fbx")
         if not os.path.exists(fbx):
             continue

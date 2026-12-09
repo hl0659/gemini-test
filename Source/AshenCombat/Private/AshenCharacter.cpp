@@ -108,10 +108,10 @@ AAshenCharacter::AAshenCharacter()
 	FirstPersonBladeTrail = CreateDefaultSubobject<UAshenBladeTrailComponent>(TEXT("FirstPersonBladeTrail"));
 	FirstPersonBladeTrail->SetupAttachment(Arms1PRigPivot);
 
-	// Canonical 3P Full-Body Mesh (John AshenSpire MetaHuman Body + live Mutable "Body" gear; hides head + arms for local 1P look-down)
+	// Canonical 3P Full-Body Mesh (John AshenSpire MetaHuman Body + live Mutable "Body" gear; intact for shadows/co-op/external, OwnerNoSee in local 1P)
 	if (GetMesh())
 	{
-		GetMesh()->SetRelativeLocation(FVector(-7.f, 0.f, -96.f));
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -96.f));
 		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		GetMesh()->SetCastShadow(true);
@@ -119,6 +119,20 @@ AAshenCharacter::AAshenCharacter()
 		GetMesh()->bReceivesDecals = false;
 		GetMesh()->SetOwnerNoSee(false);
 	}
+
+	// Owner-only Split-Rig 1P lower body + clipped torso ("Body1P" component on CO_Ashen_Hero_Base; LeaderPose follower of GetMesh())
+	FirstPersonBodyMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonBodyMesh"));
+	FirstPersonBodyMesh->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
+	FirstPersonBodyMesh->SetRelativeLocation(FVector::ZeroVector);
+	FirstPersonBodyMesh->SetRelativeRotation(FRotator::ZeroRotator);
+	FirstPersonBodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonBodyMesh->SetCastShadow(false);
+	FirstPersonBodyMesh->SetOnlyOwnerSee(true);
+	FirstPersonBodyMesh->SetOwnerNoSee(false);
+	FirstPersonBodyMesh->bReceivesDecals = false;
+	FirstPersonBodyMesh->SetDisablePostProcessBlueprint(true);
+	FirstPersonBodyMesh->SetVisibility(false);
+	FirstPersonBodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 
 	FullBodyHeadMeshComp = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FullBodyHeadMeshComp"));
 	FullBodyHeadMeshComp->SetupAttachment(GetMesh() ? static_cast<USceneComponent*>(GetMesh()) : static_cast<USceneComponent*>(GetCapsuleComponent()));
@@ -264,6 +278,17 @@ void AAshenCharacter::PossessedBy(AController* NewController)
 
 void AAshenCharacter::UnPossessed()
 {
+	if (bAppliedLocal1PViewPitchMin)
+	{
+		if (APlayerController* PrevPC = Cast<APlayerController>(GetController()))
+		{
+			if (PrevPC->PlayerCameraManager)
+			{
+				PrevPC->PlayerCameraManager->ViewPitchMin = SavedNon1PViewPitchMin;
+			}
+		}
+		bAppliedLocal1PViewPitchMin = false;
+	}
 	CloseCorpseLootMenu();
 	Super::UnPossessed();
 	SyncArms1PEquipmentBinding();
@@ -283,7 +308,9 @@ void AAshenCharacter::SyncArms1PEquipmentBinding()
 	{
 		return;
 	}
-	EquipmentComponent->RegisterFirstPersonArmsMesh(IsLocallyOwnedCharacter() ? FirstPersonArmsMesh.Get() : nullptr);
+	const bool bLocalOwner = IsLocallyOwnedCharacter();
+	EquipmentComponent->RegisterFirstPersonArmsMesh(bLocalOwner ? FirstPersonArmsMesh.Get() : nullptr);
+	EquipmentComponent->RegisterFirstPersonBodyMesh(bLocalOwner ? FirstPersonBodyMesh.Get() : nullptr);
 }
 
 namespace AshenCharacterInternal
@@ -1506,7 +1533,7 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 	}
 
 	BodyMesh->SetSkeletalMeshAsset(CanonicalMesh);
-	BodyMesh->SetRelativeLocation(FVector(-7.f, 0.f, -96.f));
+	BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, -96.f));
 	BodyMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BodyMesh->SetOwnerNoSee(false);
@@ -1514,6 +1541,18 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 	BodyMesh->bCastHiddenShadow = true;
 	BodyMesh->SetAnimInstanceClass(UAshenAnimInstance::StaticClass());
 	bHasFullBodyMesh = true;
+
+	// Owner-only clipped 1P look-down body follows GetMesh() via LeaderPose (zero extra AnimInstance cost;
+	// leave SkeletalMeshAsset null until Mutable "Body1P" finishes so unclipped head/arms never flash on frame 0).
+	if (FirstPersonBodyMesh)
+	{
+		FirstPersonBodyMesh->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		FirstPersonBodyMesh->SetRelativeLocation(FVector::ZeroVector);
+		FirstPersonBodyMesh->SetRelativeRotation(FRotator::ZeroRotator);
+		FirstPersonBodyMesh->SetDisablePostProcessBlueprint(true);
+		FirstPersonBodyMesh->SetLeaderPoseComponent(BodyMesh, true);
+		FirstPersonBodyMesh->SetVisibility(false);
+	}
 
 	// Attach synchronized MetaHuman Head mesh via SetLeaderPoseComponent (seamless neck, real irises, hidden to owner in 1P!)
 	if (FullBodyHeadMeshComp)
@@ -1646,9 +1685,14 @@ void AAshenCharacter::SetupCanonicalFullBodyMesh()
 		StarterLoadout.bShoulders = false;
 		StarterLoadout.bCloak = false;
 		StarterLoadout.bHipScabbard = true;
-		// Only bind the second Mutable "Arms1P" component when locally owned (remote co-op proxies and server
-		// copies never display FirstPersonArmsMesh; PossessedBy/OnRep_Controller re-sync if ownership changes).
-		EquipmentComponent->InitializeForBodyMesh(BodyMesh, StarterLoadout, IsLocallyOwnedCharacter() ? FirstPersonArmsMesh.Get() : nullptr);
+		// Only bind the local-owner Mutable "Arms1P" + "Body1P" components when locally owned (remote co-op proxies
+		// and listen-server copies never render local 1P meshes; PossessedBy/OnRep_Controller re-sync on ownership change).
+		const bool bLocalOwner = IsLocallyOwnedCharacter();
+		EquipmentComponent->InitializeForBodyMesh(
+			BodyMesh,
+			StarterLoadout,
+			bLocalOwner ? FirstPersonArmsMesh.Get() : nullptr,
+			bLocalOwner ? FirstPersonBodyMesh.Get() : nullptr);
 	}
 }
 
@@ -1903,41 +1947,62 @@ void AAshenCharacter::UpdateFirstPersonBodyState(float DeltaTime, bool bForceImm
 	{
 		if (bHasFullBodyMesh)
 		{
-			// Split-Rig local 1P owner ONLY: hide head + both arm chains (upperarm_l/r) on the 3P body and set
-			// OwnerNoSee on the split MetaHuman head (so its unclipped collarbone/chest skin cape cannot poke through
-			// Gambeson on look-down, while bCastHiddenShadow keeps the head shadow). Remote co-op teammates,
-			// listen-server copies of remote clients, and external inspection cameras keep all 3P bones unhidden.
-			const bool bWantLocal1PBodyHidden = bLocal1PViewerNow;
-			BodyMesh->SetRelativeLocation(FVector(bWantLocal1PBodyHidden ? -7.f : 0.f, 0.f, -96.f));
+			// Split-Rig 3-component Mutable local 1P owner ONLY:
+			// Hide intact 3P BodyMesh + Split Head from local owner via OwnerNoSee (preserving bCastHiddenShadow=true
+			// for a full armed world shadow, zero HideBoneByName shoulder spikes), and show the cleanly clipped
+			// owner-only FirstPersonBodyMesh ("Body1P", LeaderPose follower of BodyMesh) for look-down & 3P Kick.
+			// Remote co-op teammates, listen-server copies, and external inspection cameras see intact GetMesh().
+			const bool bWantLocal1PBody = bLocal1PViewerNow;
+			BodyMesh->SetOwnerNoSee(bWantLocal1PBody);
+			if (bWantLocal1PBody)
+			{
+				if (!bSavedBodyAnimTickOption)
+				{
+					SavedBodyAnimTickOption = BodyMesh->VisibilityBasedAnimTickOption;
+					bSavedBodyAnimTickOption = true;
+				}
+				BodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			}
+			else if (bSavedBodyAnimTickOption)
+			{
+				BodyMesh->VisibilityBasedAnimTickOption = SavedBodyAnimTickOption;
+				bSavedBodyAnimTickOption = false;
+			}
 			if (FullBodyHeadMeshComp && bUsingSplitBodyHead)
 			{
-				FullBodyHeadMeshComp->SetOwnerNoSee(bWantLocal1PBodyHidden);
+				FullBodyHeadMeshComp->SetOwnerNoSee(bWantLocal1PBody);
 			}
-			if (bForceImmediate || (bWantLocal1PBodyHidden != bFirstPersonHeadHidden))
+			if (FirstPersonBodyMesh)
 			{
-				auto SetBoneHiddenSafe = [](USkeletalMeshComponent* Comp, const FName BoneName, bool bHide)
+				FirstPersonBodyMesh->SetVisibility(bWantLocal1PBody, false);
+				if (bWantLocal1PBody && FirstPersonBodyMesh->LeaderPoseComponent.Get() != BodyMesh)
 				{
-					if (Comp && Comp->GetBoneIndex(BoneName) != INDEX_NONE)
+					FirstPersonBodyMesh->SetLeaderPoseComponent(BodyMesh, true);
+				}
+			}
+			if (EquipmentComponent)
+			{
+				EquipmentComponent->SetBodyFallbackOwnerNoSee(bWantLocal1PBody);
+			}
+			if (APlayerController* LocalPC = Cast<APlayerController>(GetController()))
+			{
+				if (LocalPC->IsLocalPlayerController() && LocalPC->PlayerCameraManager)
+				{
+					if (bWantLocal1PBody)
 					{
-						if (bHide)
+						if (!bAppliedLocal1PViewPitchMin)
 						{
-							Comp->HideBoneByName(BoneName, PBO_None);
+							SavedNon1PViewPitchMin = LocalPC->PlayerCameraManager->ViewPitchMin;
+							bAppliedLocal1PViewPitchMin = true;
 						}
-						else
-						{
-							Comp->UnHideBoneByName(BoneName);
-						}
+						LocalPC->PlayerCameraManager->ViewPitchMin = LookDownMinPitchDeg;
 					}
-				};
-
-				SetBoneHiddenSafe(BodyMesh, TEXT("head"), bWantLocal1PBodyHidden);
-				SetBoneHiddenSafe(FullBodyHeadMeshComp, TEXT("head"), bWantLocal1PBodyHidden);
-				SetBoneHiddenSafe(BodyMesh, TEXT("neck_01"), false);
-				SetBoneHiddenSafe(BodyMesh, TEXT("clavicle_l"), false);
-				SetBoneHiddenSafe(BodyMesh, TEXT("clavicle_r"), false);
-				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_l"), bWantLocal1PBodyHidden);
-				SetBoneHiddenSafe(BodyMesh, TEXT("upperarm_r"), bWantLocal1PBodyHidden);
-				bFirstPersonHeadHidden = bWantLocal1PBodyHidden;
+					else if (bAppliedLocal1PViewPitchMin)
+					{
+						LocalPC->PlayerCameraManager->ViewPitchMin = SavedNon1PViewPitchMin;
+						bAppliedLocal1PViewPitchMin = false;
+					}
+				}
 			}
 
 			// Agility-scaled grounded turn weight & 1P Turn-In-Place footwork

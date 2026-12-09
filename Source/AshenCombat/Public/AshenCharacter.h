@@ -51,12 +51,14 @@ struct ASHENCOMBAT_API FAshenOffScreenThreatIndicator
 
 /**
  * First-Person Knight character using a Split-Rig backed by John AshenSpire's
- * two-component UE 5.9 Mutable CO_Ashen_Hero_Base:
+ * three-component UE 5.9 Mutable CO_Ashen_Hero_Base:
  *   - FirstPersonArmsMesh ("Arms1P"): owner-only camera-attached arms/sleeves/gauntlets/weapon
  *     rendered with UE 5.9 native EFirstPersonPrimitiveType::FirstPerson (dedicated 1P FOV & scale).
- *   - GetMesh() ("Body"): canonical full 3P MetaHuman body hiding head + upperarm_l/r for the local
- *     owner so looking down shows real Mutable torso/belt/legs/boots and the 3P Kick leg; unhides
- *     completely for co-op teammates and external inspection cameras.
+ *   - FirstPersonBodyMesh ("Body1P"): owner-only LeaderPose follower of GetMesh() cleanly clipped
+ *     below collar/neck/shoulders/arms via SM_ClipHull_1PUpperBodyMask for look-down & 3P Kick.
+ *   - GetMesh() ("Body"): canonical intact full 3P MetaHuman body (OwnerNoSee with bCastHiddenShadow
+ *     for local 1P -> full armed shadow, zero HideBoneByName artifacts; fully visible to co-op
+ *     teammates and external inspection cameras).
  */
 UCLASS()
 class ASHENCOMBAT_API AAshenCharacter : public ACharacter, public IAbilitySystemInterface
@@ -89,6 +91,7 @@ public:
 	void UnsheatheWeaponForCombat();
 
 	USkeletalMeshComponent* GetFirstPersonArmsMesh() const { return FirstPersonArmsMesh; }
+	USkeletalMeshComponent* GetFirstPersonBodyMesh() const { return FirstPersonBodyMesh; }
 	USceneComponent* GetFirstPersonArmsPivot() const { return Arms1PRigPivot; }
 	UStaticMeshComponent* GetFirstPersonWeaponMeshComp() const { return FirstPersonWeaponMeshComp; }
 	USkeletalMeshComponent* GetFullBodyHeadMeshComp() const { return FullBodyHeadMeshComp; }
@@ -220,6 +223,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
 	TObjectPtr<USkeletalMeshComponent> FirstPersonArmsMesh;
 
+	/** Owner-only Split-Rig 1P lower body + clipped torso driven by Mutable "Body1P" (LeaderPose follower of GetMesh(); zero collar/shoulder artifacts). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<USkeletalMeshComponent> FirstPersonBodyMesh;
+
 	/** Owner-only Split-Rig 1P weapon mesh attached to FirstPersonArmsMesh's weapon_r_socket (EFirstPersonPrimitiveType::FirstPerson). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
 	TObjectPtr<UStaticMeshComponent> FirstPersonWeaponMeshComp;
@@ -303,11 +310,15 @@ protected:
 	float LookDownStartPitchDeg = 22.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float LookDownFullPitchDeg = 52.f;
+	float LookDownFullPitchDeg = 58.f;
 
 	/** Eye point = head bone + this offset in control-yaw space (forward, right, up), cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	FVector LookDownEyeOffsetCm = FVector(17.f, 0.f, 9.f);
+	FVector LookDownEyeOffsetCm = FVector(28.f, 0.f, 2.f);
+
+	/** Minimum downward view pitch (deg) applied to local PlayerCameraManager so Body1P's open chest cut rim stays strictly off-screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	float LookDownMinPitchDeg = -80.f;
 
 	// --- Movement Foley SFX ---
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
@@ -370,7 +381,10 @@ protected:
 
 	bool bHasFullBodyMesh = false;
 	bool bUsingSplitBodyHead = false;
-	bool bFirstPersonHeadHidden = false;
+	bool bAppliedLocal1PViewPitchMin = false;
+	float SavedNon1PViewPitchMin = -89.9f;
+	EVisibilityBasedAnimTickOption SavedBodyAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	bool bSavedBodyAnimTickOption = false;
 	FVector SmoothedFirstPersonCameraCm = FVector(10.f, 0.f, 82.f);
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> FullBodyIdleAnim;

@@ -298,6 +298,13 @@ bool UAshenPillar2AssetBuilder::BuildHeroMutableObject()
 		return false;
 	}
 
+	UStaticMesh* UpperBodyMask1PHullSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PUpperBodyMask.SM_ClipHull_1PUpperBodyMask"));
+	if (!UpperBodyMask1PHullSM)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[AshenMutableBuilder] Missing /Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PUpperBodyMask. Run tools/blender/build_mutable_clip_hulls.py and reimport ClipHulls first."));
+		return false;
+	}
+
 	if (UEditorAssetLibrary::DoesAssetExist(FullPath))
 	{
 		UEditorAssetLibrary::DeleteAsset(FullPath);
@@ -535,6 +542,71 @@ bool UAshenPillar2AssetBuilder::BuildHeroMutableObject()
 		BodyMaskModOut->MakeLinkTo(RootModIn);
 	}
 
+	// 1c. Third UE 5.9 V2 Component ("Body1P") for Split-Rig local-1P look-down torso/belt/legs/boots.
+	// Uses isolated "_B1P" + "Body1P_Mask" tags so SM_ClipHull_1PUpperBodyMask cleanly clips head/neck/
+	// throat-notch/raised-collar/clavicles/shoulders/arms off Body1P ONLY, leaving canonical full-body "Body"
+	// untouched (restoring full armed shadows and removing HideBoneByName shoulder spikes).
+	UEdGraphNode* Body1PCompNode = SpawnMutableNode(SourceGraph, TEXT("CONodeComponentSkeletalMesh"), -420, -1120);
+	SetNameProp(Body1PCompNode, TEXT("ComponentName"), TEXT("Body1P"));
+	SetNameProp(Body1PCompNode, TEXT("Name"), TEXT("Body1P"));
+	SetObjectOrSoftObjectProp(Body1PCompNode, TEXT("ReferenceSkeletalMesh"), BaseBodySKM);
+	Body1PCompNode->ReconstructNode();
+	if (UEdGraphPin* Body1PNamePin = FindPinByDirAndCategory(Body1PCompNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String))
+	{
+		Body1PNamePin->DefaultValue = TEXT("Body1P");
+	}
+	if (UEdGraphPin* Body1PCompOut = FindPinByDirAndCategory(Body1PCompNode, EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component))
+	{
+		if (UEdGraphPin* RootCompIn = FindPinByDirAndCategory(RootObjNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Component))
+		{
+			Body1PCompOut->MakeLinkTo(RootCompIn);
+		}
+	}
+
+	UEdGraphNode* Body1PObjMakeNode = SpawnMutableNode(SourceGraph, TEXT("CONodeSkeletalMeshObjectMake"), -560, -1120);
+	SetStringProp(Body1PObjMakeNode, TEXT("SkeletalMeshName"), TEXT("Body1P"));
+	Body1PObjMakeNode->ReconstructNode();
+	if (UEdGraphPin* Body1PObjNamePin = FindPinByDirAndCategory(Body1PObjMakeNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String))
+	{
+		Body1PObjNamePin->DefaultValue = TEXT("Body1P");
+	}
+	UEdGraphPin* Body1PObjSkmIn = FindPinByDirAndCategory(Body1PObjMakeNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+	WireSkeletalMeshV2(BaseBodySKM, { TEXT("BaseSkin_B1P"), TEXT("Body1P_Mask") }, Body1PObjSkmIn, -720, -1120);
+
+	UEdGraphPin* Body1PObjOut = FindPinByDirAndCategory(Body1PObjMakeNode, EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	if (!Body1PObjOut) Body1PObjOut = FindFirstPinByDir(Body1PObjMakeNode, EGPD_Output);
+	UEdGraphPin* Body1PCompSkmIn = FindPinByDirAndCategory(Body1PCompNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	if (!Body1PCompSkmIn) Body1PCompSkmIn = FindFirstPinByDir(Body1PCompNode, EGPD_Input, TEXT("Skeletal Mesh"));
+	if (Body1PObjOut && Body1PCompSkmIn)
+	{
+		Body1PObjOut->MakeLinkTo(Body1PCompSkmIn);
+	}
+
+	// Always-active ClipWithMesh on RootObjNode: strips upper chest/collar/head/neck/arms off EVERY "Body1P_Mask"-tagged section.
+	UEdGraphNode* UpperMaskSmNode = SpawnMutableNode(SourceGraph, TEXT("CustomizableObjectNodeStaticMesh"), -1080, -1340);
+	UEdGraphNode* UpperMaskClipMod = SpawnMutableNode(SourceGraph, TEXT("CustomizableObjectNodeModifierClipWithMesh"), -720, -1340);
+	if (!UpperMaskSmNode || !UpperMaskClipMod || !RootModIn)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[AshenMutableBuilder] Failed to wire RootObjNode Body1P_Mask ClipWithMesh (sm=%d mod=%d pin=%d)."),
+			UpperMaskSmNode ? 1 : 0, UpperMaskClipMod ? 1 : 0, RootModIn ? 1 : 0);
+		return false;
+	}
+	SetObjectOrSoftObjectProp(UpperMaskSmNode, TEXT("StaticMesh"), UpperBodyMask1PHullSM);
+	UpperMaskSmNode->ReconstructNode();
+	SetStringArrayProp(UpperMaskClipMod, TEXT("RequiredTags"), { TEXT("Body1P_Mask") });
+	UpperMaskClipMod->ReconstructNode();
+	UEdGraphPin* UpperMaskSmOut = FindPinByDirAndCategory(UpperMaskSmNode, EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	if (!UpperMaskSmOut) UpperMaskSmOut = FindFirstPinByDir(UpperMaskSmNode, EGPD_Output);
+	UEdGraphPin* UpperMaskModMeshIn = FindPinByDirAndCategory(UpperMaskClipMod, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	if (UpperMaskSmOut && UpperMaskModMeshIn)
+	{
+		UpperMaskSmOut->MakeLinkTo(UpperMaskModMeshIn);
+	}
+	if (UEdGraphPin* UpperMaskModOut = FindFirstPinByDir(UpperMaskClipMod, EGPD_Output))
+	{
+		UpperMaskModOut->MakeLinkTo(RootModIn);
+	}
+
 	// 2. Helper to build a Granular RPG Slot Group (ONE_OR_NONE) dynamically from DT_AshenGear!
 	UEdGraphPin* RootChildrenIn = FindPinByDirAndCategory(RootObjNode, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Object);
 	if (!RootChildrenIn)
@@ -729,8 +801,74 @@ bool UAshenPillar2AssetBuilder::BuildHeroMutableObject()
 						}
 					}
 				}
+
+				// Mirror look-down body groups (Chest, Legs, Feet, Waist) into the "Body1P" component with isolated "_B1P" tags
+				// + "Body1P_Mask" (so SM_ClipHull_1PUpperBodyMask strips upper collar/neck/shoulders/arms cleanly while preserving
+				// Gambeson torso/skirt, Belt, Trousers, Boots, and full gear-vs-skin/boots-vs-trousers culling).
+				const bool bIncludeInBody1P = (GroupName == TEXT("Chest") || GroupName == TEXT("Legs") || GroupName == TEXT("Feet") || GroupName == TEXT("Waist"));
+				if (bIncludeInBody1P)
+				{
+					UEdGraphNode* MergeModB1P = SpawnMutableNode(SourceGraph, TEXT("CONodeModifierMutableSkeletalMeshMerge"), -1080, OptY + 120);
+					if (MergeModB1P)
+					{
+						SetNameProp(MergeModB1P, TEXT("ParentSkeletalMeshName"), TEXT("Body1P"));
+						MergeModB1P->ReconstructNode();
+						if (UEdGraphPin* ParentNamePinB1P = FindPinByDirAndCategory(MergeModB1P, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String))
+						{
+							ParentNamePinB1P->DefaultValue = TEXT("Body1P");
+						}
+						if (UEdGraphPin* MergeOutB1P = FindFirstPinByDir(MergeModB1P, EGPD_Output))
+						{
+							UEdGraphPin* ChildTargetInB1P = FindPinByDirAndCategory(ChildObj, EGPD_Input, MergeOutB1P->PinType.PinCategory);
+							if (!ChildTargetInB1P)
+							{
+								ChildTargetInB1P = FindPinByDirAndCategory(ChildObj, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Modifier);
+							}
+							if (ChildTargetInB1P)
+							{
+								MergeOutB1P->MakeLinkTo(ChildTargetInB1P);
+							}
+						}
+
+						TArray<FString> Body1POwnTags;
+						Body1POwnTags.Add(TEXT("Body1P_Mask"));
+						for (const FString& OwnTag : Opt.OwnTags)
+						{
+							Body1POwnTags.Add(OwnTag + TEXT("_B1P"));
+						}
+						UEdGraphPin* MergeSkmInB1P = FindPinByDirAndCategory(MergeModB1P, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+						WireSkeletalMeshV2(Opt.Mesh, Body1POwnTags, MergeSkmInB1P, -2520, OptY + 120);
+
+						if (SharedClipSmOut && Opt.ClipTargetTags.Num() > 0)
+						{
+							int32 B1PTagIdx = 0;
+							for (const FString& Tag : Opt.ClipTargetTags)
+							{
+								UEdGraphNode* ClipModB1P = SpawnMutableNode(SourceGraph, TEXT("CustomizableObjectNodeModifierClipWithMesh"), -1780, OptY + 230 + B1PTagIdx * 90);
+								if (ClipModB1P)
+								{
+									SetStringArrayProp(ClipModB1P, TEXT("RequiredTags"), { Tag + TEXT("_B1P") });
+									ClipModB1P->ReconstructNode();
+									UEdGraphPin* ClipMeshInB1P = FindPinByDirAndCategory(ClipModB1P, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+									if (ClipMeshInB1P)
+									{
+										SharedClipSmOut->MakeLinkTo(ClipMeshInB1P);
+									}
+									if (UEdGraphPin* ModOutB1P = FindFirstPinByDir(ClipModB1P, EGPD_Output))
+									{
+										if (UEdGraphPin* ChildModInB1P = FindPinByDirAndCategory(ChildObj, EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Modifier))
+										{
+											ModOutB1P->MakeLinkTo(ChildModInB1P);
+										}
+									}
+								}
+								++B1PTagIdx;
+							}
+						}
+					}
+				}
 			}
-			OptY += 320;
+			OptY += 380;
 		}
 		GroupY = OptY + 120;
 	};
