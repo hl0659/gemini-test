@@ -4900,9 +4900,13 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		TestEqual(TEXT("Co-op shared budget denies 4th simultaneous token (cap=3 for duo)"), D4, 0u);
 		TestEqual(TEXT("4th duo token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
 
-		// ResetSquad must release active leases for CoopSquad so respawned packs never suffer InUse under-counting (S4)
+		// ResetSquad must purge active leases & target-ring InUse so stale handles cannot later decrement a new pack's budget (S4)
 		Director->ResetSquad(CoopSquad);
 		TestEqual(TEXT("ResetSquad releases all active token leases for the squad"), Director->GetActiveTokenCountForSquad(CoopSquad), 0);
+		TestEqual(TEXT("ResetSquad clears Player1 ring InUse leases held by the reset squad"), Director->GetActiveTokenCountForTarget(Player1), 0);
+		TestEqual(TEXT("ResetSquad clears Player2 ring InUse leases held by the reset squad"), Director->GetActiveTokenCountForTarget(Player2), 0);
+		TestFalse(TEXT("ResetSquad purges stale lease handle S1 from ActiveLeases"), Director->ReleaseToken(S1));
+		TestFalse(TEXT("ResetSquad purges stale lease handle D3 from ActiveLeases"), Director->ReleaseToken(D3));
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
