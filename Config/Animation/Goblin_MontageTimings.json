@@ -198,6 +198,28 @@
       "recovery_end_s": 0.0,
       "blend_in_s": 0.12,
       "blend_out_s": 0.24
+    },
+    {
+      "name": "AM_Goblin_CastFireball",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_CastFireball",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.22
+    },
+    {
+      "name": "AM_Goblin_ShamanRally",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_ShamanRally",
+      "is_attack": false,
+      "motion_warp_windup": false,
+      "windup_end_s": 0.0,
+      "active_end_s": 0.0,
+      "recovery_end_s": 0.0,
+      "blend_in_s": 0.14,
+      "blend_out_s": 0.26
     }
   ]
 }

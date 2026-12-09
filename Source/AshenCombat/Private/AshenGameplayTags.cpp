@@ -27,6 +27,7 @@ namespace AshenGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Elementalist_Fireball,   "Skill.Elementalist.Fireball");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Elementalist_FireBolt,   "Skill.Elementalist.FireBolt");
 	UE_DEFINE_GAMEPLAY_TAG(Skill_Combo_FrostAura,         "Skill.Combo.FrostAura");
+	UE_DEFINE_GAMEPLAY_TAG(Skill_Goblin_ShamanRally,      "Skill.Goblin.ShamanRally");
 
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_Main1,          "Cooldown.Skill.Main1");
 	UE_DEFINE_GAMEPLAY_TAG(Cooldown_Skill_Main2,          "Cooldown.Skill.Main2");

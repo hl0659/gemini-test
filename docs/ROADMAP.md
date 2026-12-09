@@ -127,7 +127,11 @@ slice (A3.5).
 - [x] **A3.5 — First real playtest (goblin slice) (Hayden-approved 2026-12-08):** Hayden played the goblin slice in PIE — combat feel is solid ("definitely doesn't feel bad at all... would be a blast" with a progression/roguelike loop; looting value waits for Milestone B; SFX/VFX polish parked for later). Sword grip approved; look-down rebuilt & closed under **A0**.
 - [ ] **A4 — Floor 1 roster v1 (ACTIVE):** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
       Hound), troll (early elite, reuse Highland Troll), one Rival Climber squad (`SquadBudget` sequencing tuned in PIE,
-      Hayden 2026-12-07). Each gets distinct behaviour, not a reskin.
+      Hayden 2026-12-07). Each gets distinct behaviour, not a reskin:
+      - [x] **Branch 1 (`a4/goblin-shaman`, Hayden-approved & merged to `main` 2026-12-09):** Reckless Goblin Shaman (`DA_Archetype_GoblinShaman`, `VP_Ashen_Goblin_Shaman`, `MI_Ashen_Goblin_Shaman`, Hayden's Hyper3D glowing violet crystal staff `SM_Weapon_GoblinShamanStaff_01` + `UCX_`/simple drop collision, grounded Motifect `AM_Goblin_CastFireball` & `AM_Goblin_ShamanRally`, reckless `bRespectsFriendlyFire=false` Cinderballs with `3.8°` seeded spread, cooldown-gated Pack Frenzy Rally `+22%` move / `+18%` attack speed, right-arm staff drop + flee), wired in TestRoom `[B]`, `L_DungeonGym`, & `L_MiniDungeon`, plus 4-monster Test Room Color-Validation Wall (Ash Hound & Highland Troll colors Hayden-validated; `[RULE-5 REVIEW]` `20890f2` & `7eeeb07` approved).
+      - [ ] **Branch 2 (`a4/ash-hound`, NEXT):** Ash Hound modern VisualProfile + AnimBP + pack-flanker behavior + plane-cut gore.
+      - [ ] **Branch 3 (`a4/highland-troll`):** Highland Troll modern VisualProfile + AnimBP + heavy brute / hyper-armor behavior + plane-cut gore.
+      - [ ] **Branch 4 (`a4/rival-climber-squad`):** Rival Climber squad polish (`SquadBudget` sequencing tuned in PIE).
 - [ ] **A5 — Pacing:** encounter mixing/director so 10 minutes has rhythm (research phase 5).
 - [ ] **A6 — Milestone A playtest → fun? yes/no + notes.**
 

@@ -316,6 +316,72 @@ def main() -> None:
         )
         crate.set_actor_label(f"StationC_ChaosCrate_{ci + 1}")
 
+    # 7b. Floor 1 Monster Color-Validation Wall along bright West wall (Y = -980, facing +Y toward center hall):
+    # Plain ASkeletalMeshActor display models with NoCollision & bCanEverAffectNavigation=false so they NEVER
+    # interfere with TActorIterator<AAshenEnemyCharacter>, Fireball detonation, or NavMesh arena paths.
+    display_specs = [
+        ("ColorWall_GoblinSwarmer",   "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+         None, None, (-240.0, -980.0, 0.0), 0.0),
+        ("ColorWall_GoblinShaman",    "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+         "/Game/Art/Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman",
+         "/Game/Art/Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01", (-60.0, -980.0, 0.0), 0.0),
+        ("ColorWall_AshHound",        "/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound",
+         None, None, (150.0, -980.0, 0.0), 0.0),
+        ("ColorWall_HighlandTroll",   "/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll",
+         None, None, (410.0, -980.0, 0.0), 0.0),
+    ]
+    # Neutral matte backing strip & dedicated 6500K front-fill RectLight on the Monster Color Wall
+    _spawn_box(actor_sub, cube, mi_trim, "ColorWall_PlinthStrip", (85.0, -980.0, 0.5), (9.2, 2.2, 0.01), collision=False)
+    cw_light_pos = unreal.Vector(85.0, -640.0, 220.0)
+    cw_light_rot = unreal.MathLibrary.find_look_at_rotation(cw_light_pos, unreal.Vector(85.0, -980.0, 110.0))
+    cw_light = actor_sub.spawn_actor_from_class(unreal.RectLight, cw_light_pos, cw_light_rot)
+    cw_light.set_actor_label("ColorWall_FrontFillLight")
+    cw_lc = cw_light.rect_light_component
+    cw_lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    cw_lc.set_intensity_units(unreal.LightUnits.CANDELAS)
+    cw_lc.set_intensity(55.0)
+    cw_lc.set_attenuation_radius(1400.0)
+    cw_lc.set_source_width(680.0)
+    cw_lc.set_source_height(220.0)
+    cw_lc.set_editor_property("use_temperature", True)
+    cw_lc.set_editor_property("temperature", 6500.0)
+    cw_lc.set_editor_property("cast_shadows", False)
+
+    for label, skm_path, mat_override_path, weapon_sm_path, loc, yaw_deg in display_specs:
+        skm = EAL.load_asset(skm_path)
+        if not isinstance(skm, unreal.SkeletalMesh):
+            raise RuntimeError(f"ColorWall missing required SkeletalMesh: {skm_path}")
+        disp = actor_sub.spawn_actor_from_class(
+            unreal.SkeletalMeshActor,
+            unreal.Vector(*loc),
+            unreal.Rotator(0.0, 0.0, yaw_deg),
+        )
+        disp.set_actor_label(label)
+        smc = disp.skeletal_mesh_component
+        smc.set_skeletal_mesh_asset(skm)
+        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        smc.set_editor_property("can_ever_affect_navigation", False)
+        smc.set_editor_property("receives_decals", False)
+        if mat_override_path:
+            mi_ov = EAL.load_asset(mat_override_path)
+            if not mi_ov:
+                raise RuntimeError(f"ColorWall missing required MaterialOverride: {mat_override_path}")
+            for mi_idx in range(smc.get_num_materials()):
+                smc.set_material(mi_idx, mi_ov)
+        if weapon_sm_path:
+            w_sm = EAL.load_asset(weapon_sm_path)
+            if not w_sm:
+                raise RuntimeError(f"ColorWall missing required weapon StaticMesh: {weapon_sm_path}")
+            w_act = actor_sub.spawn_actor_from_class(
+                unreal.StaticMeshActor,
+                unreal.Vector(loc[0] + 54.0, loc[1] + 22.0, 62.5),
+                unreal.Rotator(0.0, 0.0, yaw_deg),
+            )
+            w_act.set_actor_label(f"{label}_StaffDisplay")
+            w_act.static_mesh_component.set_static_mesh(w_sm)
+            w_act.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            w_act.static_mesh_component.set_editor_property("can_ever_affect_navigation", False)
+
     # 8. Fail-closed full-room BSP NavMeshBoundsVolume + real NavMesh build + ProjectPointToNavigation verification
     verify_pts = [
         unreal.Vector(0.0, 0.0, 50.0),

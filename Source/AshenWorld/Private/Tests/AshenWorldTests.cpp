@@ -19,7 +19,9 @@
 #include "AshenDungeonGameMode.h"
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
+#include "Animation/SkeletalMeshActor.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenGameplayTags.h"
 #include "AshenTestRoomGameMode.h"
 #include "AshenTrainingDummy.h"
 #include "AshenLookDevRig.h"
@@ -5188,6 +5190,90 @@ namespace AshenPIETestInternal
 					Test->TestTrue(FString::Printf(TEXT("Body1P LookDown (%.0f deg): audited non-empty cut rim (verts=%d)"), TargetPitchDeg, RimVertCount), RimVertCount > 0);
 					Test->TestEqual(FString::Printf(TEXT("Body1P LookDown (%.0f deg): zero open cut-rim vertices visible on screen (min_y=%.1f/%d)"), TargetPitchDeg, MinScreenY, VY), RimOnScreen, 0);
 					SnapShot(ShotName);
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 13)
+			{
+				// 14: Floor 1 Monster Color-Validation Wall (Goblin Swarmer, Goblin Shaman + Staff, Ash Hound, Highland Troll)
+				if (StepTicks == 0)
+				{
+					UWorld* LiveWorld = Char->GetWorld();
+					if (AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr)
+					{
+						TestGM->ClearLiveArenaEnemies();
+					}
+					Char->SetActorLocation(FVector(85.f, -260.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-4.f, -90.f, 0.f));
+				}
+				if (StepTicks == 14)
+				{
+					int32 ColorWallCount = 0;
+					if (UWorld* LiveWorld = Char->GetWorld())
+					{
+						for (TActorIterator<ASkeletalMeshActor> It(LiveWorld); It; ++It)
+						{
+							if (*It && It->GetActorLabel().StartsWith(TEXT("ColorWall_")))
+							{
+								ColorWallCount++;
+								Test->TestEqual(
+									FString::Printf(TEXT("ColorWall display '%s' has NoCollision"), *It->GetActorLabel()),
+									It->GetSkeletalMeshComponent()->GetCollisionEnabled(),
+									ECollisionEnabled::NoCollision);
+							}
+						}
+					}
+					Test->TestEqual(TEXT("TestRoom Monster Color Wall has all 4 Floor 1 display meshes"), ColorWallCount, 4);
+					SnapShot(TEXT("14_TestRoom_MonsterColorWall.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 14)
+			{
+				// 15: Live DX12 PIE Goblin Shaman + 2 Swarmers pack (war-paint MI, Totem Staff, glowing ember tip, active rally/cast!)
+				if (StepTicks == 0)
+				{
+					UWorld* LiveWorld = Char->GetWorld();
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveGoblinPreview(/*bPackOfThree=*/true))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveGoblinPreview(true) failed for Shaman pack"));
+					}
+					Char->SetActorLocation(FVector(380.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-5.f, 0.f, 0.f));
+				}
+				if (StepTicks == 14)
+				{
+					int32 ShamanCount = 0;
+					int32 SwarmerCount = 0;
+					if (UWorld* LiveWorld = Char->GetWorld())
+					{
+						for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+						{
+							if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin && !It->IsDefeated())
+							{
+								if (It->GetArchetype() && It->GetArchetype()->bIsRangedCaster)
+								{
+									ShamanCount++;
+									It->TriggerRivalEmberCast(Char, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally);
+								}
+								else
+								{
+									SwarmerCount++;
+								}
+							}
+						}
+					}
+					Test->TestEqual(TEXT("Live DX12 PIE 1v3 Goblin pack spawns 1 Shaman"), ShamanCount, 1);
+					Test->TestEqual(TEXT("Live DX12 PIE 1v3 Goblin pack spawns 2 Swarmers"), SwarmerCount, 2);
+				}
+				if (StepTicks == 24)
+				{
+					SnapShot(TEXT("15_TestRoom_GoblinShamanPack.png"));
 				}
 				++StepTicks;
 				return false;

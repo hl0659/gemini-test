@@ -358,6 +358,45 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster"))
 	bool bRespectsFriendlyFire = true;
 
+	/** Deterministic seeded aim jitter (degrees) for sloppy/reckless casters (0 = precise Rival Pyromancer). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0", ClampMax = "15.0"))
+	float RangedSpreadDeg = 0.f;
+
+	/** AoE spell base damage (HP) for fireball/cinderball blasts. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
+	float RangedSplashDamage = 18.f;
+
+	/** AoE spell posture damage for fireball/cinderball blasts. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
+	float RangedSplashPostureDamage = 20.f;
+
+	/** AoE spell detonation radius (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
+	float RangedSplashRadiusCm = 165.f;
+
+	/** AoE spell knockdown impulse (tuned lower on Goblin Shaman so allies get scorched/staggered without perma-flattening packs). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
+	float RangedSplashKnockdownForce = 210.f;
+
+	// --- Support Pack Frenzy Rally (Goblin Shaman) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support")
+	bool bHasPackRallyBuff = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support", meta = (EditCondition = "bHasPackRallyBuff", ClampMin = "1.0"))
+	float RallyCooldownSec = 9.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support", meta = (EditCondition = "bHasPackRallyBuff", ClampMin = "100.0"))
+	float RallyRadiusCm = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support", meta = (EditCondition = "bHasPackRallyBuff", ClampMin = "1.0"))
+	float RallyDurationSec = 6.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support", meta = (EditCondition = "bHasPackRallyBuff", ClampMin = "1.0", ClampMax = "2.0"))
+	float RallyMoveSpeedMultiplier = 1.22f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support", meta = (EditCondition = "bHasPackRallyBuff", ClampMin = "1.0", ClampMax = "2.0"))
+	float RallyAttackSpeedMultiplier = 1.18f;
+
 	// --- Visual distinction ---
 	/** Optional data-driven visual/rig/montage profile (used by Goblin and future A4 creature upgrades; null = legacy role path). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
@@ -409,6 +448,7 @@ public:
 	static const TCHAR* HeavyBrutePath;
 	static const TCHAR* DungeonMiniBossPath;
 	static const TCHAR* GoblinSwarmerPath;
+	static const TCHAR* GoblinShamanPath;
 
 	/** Default on-disk archetype path for a legacy EAshenEnemyRole (RivalSwordsman -> Frontliner, RivalPyromancer -> FireballMage). */
 	static const TCHAR* GetDefaultPathForRole(EAshenEnemyRole Role);

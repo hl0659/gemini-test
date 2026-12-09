@@ -10,6 +10,7 @@
 class UAnimInstance;
 class UAnimMontage;
 class UAshenGoreProfile;
+class UMaterialInterface;
 class USkeletalMesh;
 class USoundBase;
 class UStaticMesh;
@@ -42,6 +43,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	TSoftClassPtr<UAnimInstance> AnimBlueprintClass;
+
+	/** Optional material override applied across all skeletal mesh slots (e.g. ritual war-paint variant on Goblin Shaman). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	TSoftObjectPtr<UMaterialInterface> MaterialOverride;
 
 	// --- Capsule & Mesh Placement ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement", meta = (ClampMin = "15.0"))
@@ -131,6 +136,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
 	TSoftObjectPtr<UAnimMontage> MontageShout;
 
+	/** Optional ranged spell cast montage (e.g. AM_Goblin_CastFireball on Goblin Shaman). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageCastSpell;
+
+	/** Optional pack-buff rally chant montage (e.g. AM_Goblin_ShamanRally on Goblin Shaman). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TSoftObjectPtr<UAnimMontage> MontageRally;
+
+	/** True when this visual profile carries an ember-tipped staff (attaches PyroCastLight & muzzle to WeaponMeshComp +Z). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Caster")
+	bool bHasStaffTipEmberLight = false;
+
+	/** Local +Z offset along WeaponMeshComp where the staff's glowing cinder crystal sits (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Caster", meta = (ClampMin = "10.0"))
+	float StaffTipOffsetCm = 86.5f;
+
+	/** Total duration of a ranged spell cast on this profile (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Caster", meta = (ClampMin = "0.4"))
+	float CastDurationSec = 1.30f;
+
+	/** Elapsed time into the cast when the projectile launches from the staff tip (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Caster", meta = (ClampMin = "0.15"))
+	float CastReleaseTimeSec = 0.68f;
+
 	// --- Species-specific Feral Vocal Cue (routed via UAshenAudioSubsystem 3D attenuation) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> FeralRoarSFX;
@@ -145,4 +174,5 @@ public:
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 
 	static const TCHAR* GoblinFloor1Path;
+	static const TCHAR* GoblinShamanPath;
 };

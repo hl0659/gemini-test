@@ -2,6 +2,7 @@
 
 #include "AshenEnemyArchetype.h"
 #include "AshenCombatModule.h"
+#include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
 
 #if WITH_EDITOR
@@ -15,6 +16,7 @@ const TCHAR* UAshenEnemyArchetype::PackSwarmerPath     = TEXT("/Game/Data/AI/DA_
 const TCHAR* UAshenEnemyArchetype::HeavyBrutePath      = TEXT("/Game/Data/AI/DA_Archetype_HeavyBrute.DA_Archetype_HeavyBrute");
 const TCHAR* UAshenEnemyArchetype::DungeonMiniBossPath = TEXT("/Game/Data/AI/DA_Archetype_DungeonMiniBoss.DA_Archetype_DungeonMiniBoss");
 const TCHAR* UAshenEnemyArchetype::GoblinSwarmerPath   = TEXT("/Game/Data/AI/DA_Archetype_GoblinSwarmer.DA_Archetype_GoblinSwarmer");
+const TCHAR* UAshenEnemyArchetype::GoblinShamanPath    = TEXT("/Game/Data/AI/DA_Archetype_GoblinShaman.DA_Archetype_GoblinShaman");
 
 namespace
 {
@@ -182,16 +184,45 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 
 	if (bIsRangedCaster)
 	{
-		if (EnemyRole != EAshenEnemyRole::RivalPyromancer || PreferredSlot != EAshenSlotKind::Ranged)
+		const bool bAllowedCasterRole = (EnemyRole == EAshenEnemyRole::RivalPyromancer)
+			|| (EnemyRole == EAshenEnemyRole::Goblin && !VisualProfile.IsNull());
+		if (!bAllowedCasterRole || PreferredSlot != EAshenSlotKind::Ranged)
 		{
-			OutError = TEXT("bIsRangedCaster requires EnemyRole=RivalPyromancer (owns the Ember/Fireball cast) and PreferredSlot=Ranged");
+			OutError = TEXT("bIsRangedCaster requires RivalPyromancer or VisualProfile-backed Goblin and PreferredSlot=Ranged");
 			return false;
 		}
-		if (RangedCastMinCm <= RushDistanceCm * 0.5f || RangedCastMaxCm <= RangedCastMinCm
-			|| RangedCastCooldownMinSec <= 0.f || RangedCastCooldownMaxSec < RangedCastCooldownMinSec)
+		if (EnemyRole == EAshenEnemyRole::Goblin)
 		{
-			OutError = FString::Printf(TEXT("Invalid ranged band (Min %.1f, Max %.1f, Rush %.1f, Cooldown [%.2f, %.2f])"),
-				RangedCastMinCm, RangedCastMaxCm, RushDistanceCm, RangedCastCooldownMinSec, RangedCastCooldownMaxSec);
+			const UAshenEnemyVisualProfile* VP = VisualProfile.LoadSynchronous();
+			if (!VP || !VP->bHasStaffTipEmberLight || VP->MontageCastSpell.IsNull())
+			{
+				OutError = TEXT("Goblin ranged caster VisualProfile must enable bHasStaffTipEmberLight and bind MontageCastSpell");
+				return false;
+			}
+			if (bHasPackRallyBuff && VP->MontageRally.IsNull())
+			{
+				OutError = TEXT("Goblin caster with bHasPackRallyBuff=true must bind MontageRally on its VisualProfile");
+				return false;
+			}
+		}
+		if (RangedCastMinCm <= RushDistanceCm * 0.5f || RangedCastMaxCm <= RangedCastMinCm
+			|| RangedCastCooldownMinSec <= 0.f || RangedCastCooldownMaxSec < RangedCastCooldownMinSec
+			|| RangedSpreadDeg < 0.f || RangedSplashDamage < 0.f || RangedSplashPostureDamage < 0.f
+			|| RangedSplashRadiusCm < 0.f || RangedSplashKnockdownForce < 0.f)
+		{
+			OutError = FString::Printf(TEXT("Invalid ranged band (Min %.1f, Max %.1f, Rush %.1f, Cooldown [%.2f, %.2f], Spread %.1f)"),
+				RangedCastMinCm, RangedCastMaxCm, RushDistanceCm, RangedCastCooldownMinSec, RangedCastCooldownMaxSec, RangedSpreadDeg);
+			return false;
+		}
+	}
+
+	if (bHasPackRallyBuff)
+	{
+		if (RallyCooldownSec <= 0.f || RallyRadiusCm < 100.f || RallyDurationSec <= 0.f
+			|| RallyMoveSpeedMultiplier < 1.f || RallyAttackSpeedMultiplier < 1.f)
+		{
+			OutError = FString::Printf(TEXT("Invalid PackRally config (Cooldown %.2f, Radius %.1f, Dur %.2f, Mults %.2f/%.2f)"),
+				RallyCooldownSec, RallyRadiusCm, RallyDurationSec, RallyMoveSpeedMultiplier, RallyAttackSpeedMultiplier);
 			return false;
 		}
 	}
