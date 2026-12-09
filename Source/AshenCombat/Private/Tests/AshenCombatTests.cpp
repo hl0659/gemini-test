@@ -2552,14 +2552,21 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 		if (InputSettings) { InputSettings->bEnableMotionControls = bSavedMotionControls; }
 		ULocalPlayer* FakeLocalPlayer = NewObject<ULocalPlayer>(GEngine ? static_cast<UObject*>(GEngine) : static_cast<UObject*>(World));
 		TestNotNull(TEXT("Spawned local test PlayerController"), LocalPC);
+		const EVisibilityBasedAnimTickOption PrePossessBodyTickOpt = BodyMesh->VisibilityBasedAnimTickOption;
 		if (LocalPC && FakeLocalPlayer)
 		{
 			LocalPC->bEnableMotionControls = false;
 			LocalPC->Player = FakeLocalPlayer;
+			LocalPC->SpawnPlayerCameraManager();
+			const float PrePossessPitchMin = LocalPC->PlayerCameraManager ? LocalPC->PlayerCameraManager->ViewPitchMin : -89.9f;
 			LocalPC->Possess(John);
 			WorldWrapper.TickTestWorld(0.016f);
 
 			TestTrue(TEXT("Locally possessed John IS local 1P viewer"), John->IsLocalFirstPersonViewer());
+			if (LocalPC->PlayerCameraManager)
+			{
+				TestEqual(TEXT("Local 1P John clamps ViewPitchMin to -80 deg"), LocalPC->PlayerCameraManager->ViewPitchMin, -80.f);
+			}
 			if (UAshenEquipmentComponent* Equip = John->GetEquipmentComponent())
 			{
 				TestEqual(TEXT("S4: Locally possessed John registers FirstPersonArmsMesh on EquipmentComponent"), Equip->GetArms1PMeshComp(), Arms1P);
@@ -2666,6 +2673,13 @@ bool FAshenJohnAshenSpireDualMeshTest::RunTest(const FString& Parameters)
 				WorldWrapper.TickTestWorld(0.016f);
 				TestFalse(TEXT("External view is NOT local 1P viewer"), John->IsLocalFirstPersonViewer());
 				TestFalse(TEXT("External view shows 3P BodyMesh (bOwnerNoSee=false)"), BodyMesh->bOwnerNoSee);
+				TestEqual(TEXT("External view restores BodyMesh VisibilityBasedAnimTickOption (review S3)"),
+					BodyMesh->VisibilityBasedAnimTickOption, PrePossessBodyTickOpt);
+				if (LocalPC->PlayerCameraManager)
+				{
+					TestEqual(TEXT("External view restores PlayerCameraManager ViewPitchMin (review S3)"),
+						LocalPC->PlayerCameraManager->ViewPitchMin, PrePossessPitchMin);
+				}
 				TestFalse(TEXT("External view keeps 3P head bone unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("head")));
 				TestFalse(TEXT("External view keeps 3P upperarm_l unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_l")));
 				TestFalse(TEXT("External view keeps 3P upperarm_r unhidden"), BodyMesh->IsBoneHiddenByName(TEXT("upperarm_r")));

@@ -4157,7 +4157,8 @@ namespace AshenPIETestInternal
 				int32 TorsoCoreLeaks = 0;
 				int32 LowLegLeaks = 0;
 				int32 HighHeadLeaks = 0;
-				int32 Body1PCollarLeaks = 0;
+				int32 Body1PCollarLeaksArmored = 0;
+				int32 Body1PCollarLeaksBare = 0;
 				int32 Body1PFarArmLeaks = 0;
 				float MinX = 9999.f, MaxX = -9999.f;
 				float MinAbsX = 9999.f;
@@ -4196,8 +4197,11 @@ namespace AshenPIETestInternal
 					if (P.Z < 75.f) { ++Out.LowLegLeaks; }
 					if (P.Z > 165.f) { ++Out.HighHeadLeaks; }
 					if (FMath::Abs(P.X) < 25.0f && P.Z < 165.f) { ++Out.TorsoCoreLeaks; }
-					// Body1P audit bounds (SM_ClipHull_1PUpperBodyMask: z_cut=145.5 cm, inverted-U arm clip >= 21.5..31 cm):
-					if (P.Z > 153.5f) { ++Out.Body1PCollarLeaks; }
+					// Body1P audit bounds (SM_ClipHull_1PUpperBodyMask: z_cut=138.0 cm, inverted-U arm clip >= 19.5..31 cm):
+					// - Fine MetaHuman skin (Bare) stays within +4.0 cm of z_cut (Z <= 142.0 cm).
+					// - Coarse Meshy Gambeson straddle triangles stay within +14.5 cm of z_cut (Z <= 152.5 cm, strictly below 155..168 cm collar).
+					if (P.Z > 152.5f) { ++Out.Body1PCollarLeaksArmored; }
+					if (P.Z > 142.0f) { ++Out.Body1PCollarLeaksBare; }
 					if (FMath::Abs(P.X) > 30.0f && P.Z > 75.f) { ++Out.Body1PFarArmLeaks; }
 				}
 				return true;
@@ -4262,7 +4266,7 @@ namespace AshenPIETestInternal
 					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Armored): strictly fewer verts than Body (%d < %d) and > 5000"),
 						Body1PAud.VertCount, BodyAud.VertCount),
 						Body1PAud.VertCount > 5000 && Body1PAud.VertCount < BodyAud.VertCount);
-					Test->TestEqual(TEXT("MutableBody1P (Armored): zero head/neck/collar vertex leaks (Z > 153.5 cm)"), Body1PAud.Body1PCollarLeaks, 0);
+					Test->TestEqual(TEXT("MutableBody1P (Armored): zero collar leaks above z_cut+14.5cm coarse straddle (Z > 152.5 cm)"), Body1PAud.Body1PCollarLeaksArmored, 0);
 					Test->TestEqual(TEXT("MutableBody1P (Armored): zero arm/sleeve/hand vertex leaks (|X| > 30.0 cm, Z > 75 cm)"), Body1PAud.Body1PFarArmLeaks, 0);
 					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Armored): boots/feet intact (min_z=%.1f < 5.0 cm)"), Body1PAud.MinZ), Body1PAud.MinZ < 5.0f);
 					Test->TestTrue(TEXT("MutableBody1P: PostProcessAnimBP stays disabled after async swap"), Body1PComp && Body1PComp->GetDisablePostProcessBlueprint());
@@ -4280,7 +4284,7 @@ namespace AshenPIETestInternal
 						ArmsAud.TorsoCoreLeaks, ArmsAud.LowLegLeaks, ArmsAud.HighHeadLeaks, bArmsPP ? 1 : 0,
 						*GetNameSafe(CurBody1P), Body1PAud.VertCount, Body1PAud.MatCount,
 						Body1PAud.MinX, Body1PAud.MaxX, Body1PAud.MinZ, Body1PAud.MaxZ,
-						Body1PAud.Body1PCollarLeaks, Body1PAud.Body1PFarArmLeaks);
+						Body1PAud.Body1PCollarLeaksArmored, Body1PAud.Body1PFarArmLeaks);
 
 					Phase = 1;
 					PhaseTicks = 0;
@@ -4335,7 +4339,7 @@ namespace AshenPIETestInternal
 					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Bare): vertex count updated (%d != armored %d) and > 5000"),
 						BareBody1PAud.VertCount, ArmoredBody1PVerts),
 						BareBody1PAud.VertCount > 5000 && BareBody1PAud.VertCount != ArmoredBody1PVerts);
-					Test->TestEqual(TEXT("MutableBody1P (Bare): zero head/neck/collar vertex leaks (Z > 153.5 cm)"), BareBody1PAud.Body1PCollarLeaks, 0);
+					Test->TestEqual(TEXT("MutableBody1P (Bare): zero upper-torso leaks above z_cut+4.0cm fine straddle (Z > 142.0 cm)"), BareBody1PAud.Body1PCollarLeaksBare, 0);
 					Test->TestEqual(TEXT("MutableBody1P (Bare): zero arm/hand vertex leaks (|X| > 30.0 cm, Z > 75 cm)"), BareBody1PAud.Body1PFarArmLeaks, 0);
 					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Bare): bare feet intact (min_z=%.1f < 5.0 cm)"), BareBody1PAud.MinZ), BareBody1PAud.MinZ < 5.0f);
 					Test->TestEqual(TEXT("MutableBody1P (Bare): LeaderPoseComponent stays synced after gear swap"),
@@ -4356,7 +4360,7 @@ namespace AshenPIETestInternal
 						BareAud.TorsoCoreLeaks, BareAud.LowLegLeaks, BareAud.HighHeadLeaks,
 						*GetNameSafe(CurBody1P), BareBody1PAud.VertCount, BareBody1PAud.MatCount,
 						BareBody1PAud.MinX, BareBody1PAud.MaxX, BareBody1PAud.MinZ, BareBody1PAud.MaxZ,
-						BareBody1PAud.Body1PCollarLeaks, BareBody1PAud.Body1PFarArmLeaks);
+						BareBody1PAud.Body1PCollarLeaksBare, BareBody1PAud.Body1PFarArmLeaks);
 
 					Phase = 3;
 					PhaseTicks = 0;
@@ -5079,7 +5083,51 @@ namespace AshenPIETestInternal
 						const FSkeletalMeshLODRenderData& LOD = Body1P->GetSkeletalMeshRenderData()->LODRenderData[0];
 						const FPositionVertexBuffer& PosBuf = LOD.StaticVertexBuffers.PositionVertexBuffer;
 						const FSkinWeightVertexBuffer* SkinBuf = LOD.GetSkinWeightVertexBuffer();
+						const FRawStaticIndexBuffer16or32Interface* IdxBuf = LOD.MultiSizeIndexContainer.GetIndexBuffer();
 						const uint32 NumV = PosBuf.GetNumVertices();
+
+						// Review S2: detect TRUE open-edge boundary vertices from LOD0 triangle topology (quantized to 0.1 cm
+						// so UV-split seam verts merge), covering BOTH the upper chest cut rim (Z >= 134 cm) AND both
+						// left/right armhole cut seams (|X| >= 18 cm, Z >= 106 cm).
+						auto QuantKey = [](const FVector3f& P) -> FIntVector
+						{
+							return FIntVector(FMath::RoundToInt(P.X * 10.f), FMath::RoundToInt(P.Y * 10.f), FMath::RoundToInt(P.Z * 10.f));
+						};
+						auto MakeEdgeKey = [](const FIntVector& A, const FIntVector& B) -> TPair<FIntVector, FIntVector>
+						{
+							const bool bALess = (A.X != B.X) ? (A.X < B.X) : ((A.Y != B.Y) ? (A.Y < B.Y) : (A.Z < B.Z));
+							return bALess ? TPair<FIntVector, FIntVector>(A, B) : TPair<FIntVector, FIntVector>(B, A);
+						};
+						TMap<TPair<FIntVector, FIntVector>, int32> EdgeCounts;
+						if (IdxBuf)
+						{
+							const int32 NumIdx = IdxBuf->Num();
+							EdgeCounts.Reserve(NumIdx);
+							for (int32 i = 0; i + 2 < NumIdx; i += 3)
+							{
+								const uint32 i0 = IdxBuf->Get(i);
+								const uint32 i1 = IdxBuf->Get(i + 1);
+								const uint32 i2 = IdxBuf->Get(i + 2);
+								if (i0 < NumV && i1 < NumV && i2 < NumV)
+								{
+									const FIntVector q0 = QuantKey(PosBuf.VertexPosition(i0));
+									const FIntVector q1 = QuantKey(PosBuf.VertexPosition(i1));
+									const FIntVector q2 = QuantKey(PosBuf.VertexPosition(i2));
+									if (q0 != q1) { ++EdgeCounts.FindOrAdd(MakeEdgeKey(q0, q1)); }
+									if (q1 != q2) { ++EdgeCounts.FindOrAdd(MakeEdgeKey(q1, q2)); }
+									if (q2 != q0) { ++EdgeCounts.FindOrAdd(MakeEdgeKey(q2, q0)); }
+								}
+							}
+						}
+						TSet<FIntVector> OpenBoundaryPositions;
+						for (const TPair<TPair<FIntVector, FIntVector>, int32>& KV : EdgeCounts)
+						{
+							if (KV.Value == 1)
+							{
+								OpenBoundaryPositions.Add(KV.Key.Key);
+								OpenBoundaryPositions.Add(KV.Key.Value);
+							}
+						}
 						for (uint32 v = 0; v < NumV; ++v)
 						{
 							MaxRimZ = FMath::Max(MaxRimZ, static_cast<float>(PosBuf.VertexPosition(v).Z));
@@ -5087,7 +5135,6 @@ namespace AshenPIETestInternal
 						TArray<FMatrix44f> RefToLocals;
 						Body1P->CacheRefToLocalMatrices(RefToLocals);
 						const FTransform CompToWorld = Body1P->GetComponentTransform();
-						const float RimThreshZ = MaxRimZ - 6.0f;
 						for (const FSkelMeshRenderSection& Sec : LOD.RenderSections)
 						{
 							const uint32 StartV = Sec.BaseVertexIndex;
@@ -5095,7 +5142,11 @@ namespace AshenPIETestInternal
 							for (uint32 v = StartV; v < EndV; ++v)
 							{
 								const FVector3f BaseP = PosBuf.VertexPosition(v);
-								if (BaseP.Z < RimThreshZ) { continue; }
+								const bool bInClipBand = (BaseP.Z >= 134.0f) || (FMath::Abs(BaseP.X) >= 18.0f && BaseP.Z >= 106.0f);
+								if (!bInClipBand || !OpenBoundaryPositions.Contains(QuantKey(BaseP)))
+								{
+									continue;
+								}
 								++RimVertCount;
 								FVector3f Skinned = BaseP;
 								if (SkinBuf && RefToLocals.Num() > 0)
