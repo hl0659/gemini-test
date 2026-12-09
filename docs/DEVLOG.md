@@ -26,10 +26,10 @@ Known problems / still broken:
 - Role-based corpse loot items and dropped-weapon labels are still C++ defaults (DataAsset loot table deferred to Branch 3 / Milestone B); `[C]` quick-loot fires before Quick Push when aiming directly at a currency-bearing corpse while not blocking (confirm with Hayden).
 
 Needs from Hayden:
-- Live PIE sign-off on `a3/live-dismemberment-and-drops` (`L_CombatTestRoom` `[B]`) + Rule-5 test commit sign-off + confirm `[C]` quick-loot priority vs Quick Push near corpses.
+- Parked open while Hayden is away from PC: live PIE sign-off on `a3/live-dismemberment-and-drops` (`L_CombatTestRoom` `[B]`) + Rule-5 test commits (`5729598`, `cca1b8d`) + `[C]` quick-loot vs Quick Push priority near corpses.
 
 Next step:
-- Merge `a3/live-dismemberment-and-drops` after Hayden sign-off, then start Branch 3 (`a3/goblin-pack-ai-and-slice`).
+- In a new chat, branch `a3/goblin-pack-ai-and-slice` (A3 Branch 3) off `a3/live-dismemberment-and-drops` so Branch 2 + Branch 3 can be live-PIE tested together when Hayden is back at his PC.
 
 ---
 
