@@ -10,6 +10,8 @@
 #include "AshenShrineActor.h"
 #include "Engine/World.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogAshenDungeonBuilder, Log, All);
+
 AAshenDungeonBuilder::AAshenDungeonBuilder()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -292,8 +294,10 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 						}
 						else
 						{
-							UE_LOG(LogTemp, Error, TEXT("AshenDungeonBuilder: Missing ArchetypePath '%s' in room %d (Rule 6: no silent fallback)."),
+							UE_LOG(LogAshenDungeonBuilder, Error, TEXT("AshenDungeonBuilder: Missing ArchetypePath '%s' in room %d — aborting broken spawn (Rule 6)."),
 								*EnemySpec.ArchetypePath, Node.RoomIndex);
+							Enemy->Destroy();
+							continue;
 						}
 					}
 					else

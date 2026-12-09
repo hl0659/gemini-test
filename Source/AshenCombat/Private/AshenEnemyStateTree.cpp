@@ -509,10 +509,6 @@ bool AshenAIBrain::ShouldFleeOrRegroup(const AAshenAIController* AI)
 	{
 		return true;
 	}
-	if (Arch->bIsRangedCaster && !Arch->bChecksPackMorale)
-	{
-		return false;
-	}
 	if (!Arch->bChecksPackMorale)
 	{
 		return false;
@@ -1902,42 +1898,23 @@ EStateTreeRunStatus FAshenST_RangedCast::Tick(FStateTreeExecutionContext& Contex
 
 	// Periodic Pack Frenzy Rally (Goblin Shaman): buff >=2 nearby non-frenzied allies before lobbing cinderballs.
 	if (Arch->bHasPackRallyBuff && Ctx.RallyCooldownRemaining <= 0.f && Ctx.RangedCastCooldownRemaining <= 0.f
-		&& Combat->GetPhase() == EAshenCombatPhase::Idle && !bIsRushed)
+		&& Combat->GetPhase() == EAshenCombatPhase::Idle && !bIsRushed
+		&& Enemy->HasRallyableAlliesInRadius(Arch->RallyRadiusCm, 2))
 	{
-		int32 UnbuffedNearbyAllies = 0;
-		const float RallyRadSq = FMath::Square(Arch->RallyRadiusCm);
-		if (UWorld* World = Enemy->GetWorld())
+		// Support buff chant (does not attack the player): governed by RallyCooldownSec so Shamans can rally packs mid-brawl!
+		AI->HaltMovement();
+		if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
 		{
-			for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
-			{
-				const AAshenEnemyCharacter* Ally = *It;
-				if (!Ally || Ally == Enemy || Ally->IsDefeated() || Ally->IsTrainingDummy() || Ally->IsFrenzied())
-				{
-					continue;
-				}
-				if (Ally->GetEnemyRole() == Enemy->GetEnemyRole() && FVector::DistSquared(MyLoc, Ally->GetActorLocation()) <= RallyRadSq)
-				{
-					UnbuffedNearbyAllies++;
-				}
-			}
+			Move->StopMovementImmediately();
 		}
-		if (UnbuffedNearbyAllies >= 2)
+		if (Enemy->TriggerRivalEmberCast(Target, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally))
 		{
-			// Support buff chant (does not attack the player): governed by RallyCooldownSec so Shamans can rally packs mid-brawl!
-			AI->HaltMovement();
-			if (UCharacterMovementComponent* Move = Enemy->GetCharacterMovement())
-			{
-				Move->StopMovementImmediately();
-			}
-			if (Enemy->TriggerRivalEmberCast(Target, 0.f, AshenGameplayTags::Skill_Goblin_ShamanRally))
-			{
-				Inst.bCasting = true;
-				Inst.bHasVantageGoal = false;
-				Inst.CastElapsed = 0.f;
-				Ctx.RallyCooldownRemaining = Arch->RallyCooldownSec;
-				Telemetry.PackRalliesCast++;
-				return EStateTreeRunStatus::Running;
-			}
+			Inst.bCasting = true;
+			Inst.bHasVantageGoal = false;
+			Inst.CastElapsed = 0.f;
+			Ctx.RallyCooldownRemaining = Arch->RallyCooldownSec;
+			Telemetry.PackRalliesCast++;
+			return EStateTreeRunStatus::Running;
 		}
 	}
 

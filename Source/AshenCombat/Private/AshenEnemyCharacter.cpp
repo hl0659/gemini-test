@@ -119,6 +119,8 @@ void AAshenEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(AAshenEnemyCharacter, LastSeverEvent);
 	DOREPLIFETIME(AAshenEnemyCharacter, WeaponVariantIndex);
 	DOREPLIFETIME(AAshenEnemyCharacter, bIsFrenzied);
+	DOREPLIFETIME(AAshenEnemyCharacter, FrenzyMoveSpeedMult);
+	DOREPLIFETIME(AAshenEnemyCharacter, FrenzyAttackSpeedMult);
 }
 
 void AAshenEnemyCharacter::OnConstruction(const FTransform& Transform)
@@ -1850,11 +1852,15 @@ void AAshenEnemyCharacter::RefreshStaffEmberLight()
 		PyroCastLight->SetVisibility(bStaffLit);
 		PyroCastLight->SetIntensity(bStaffLit ? 14.f : 0.f);
 	}
-	else if (GetMesh())
+	else if (GetMesh() && GetMesh()->DoesSocketExist(TEXT("hand_l")))
 	{
-		const FName AttachSock = GetMesh()->DoesSocketExist(TEXT("hand_l")) ? FName(TEXT("hand_l")) : NAME_None;
-		PyroCastLight->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, AttachSock);
+		PyroCastLight->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_l"));
 		PyroCastLight->SetRelativeLocation(FVector::ZeroVector);
+		PyroCastLight->SetVisibility(false);
+		PyroCastLight->SetIntensity(0.f);
+	}
+	else
+	{
 		PyroCastLight->SetVisibility(false);
 		PyroCastLight->SetIntensity(0.f);
 	}
@@ -1862,18 +1868,50 @@ void AAshenEnemyCharacter::RefreshStaffEmberLight()
 
 void AAshenEnemyCharacter::OnRep_IsFrenzied()
 {
-	// Subtle warm ember sheen pulse on frenzied Goblin allies (does not overwrite MaterialOverride).
+	// Subtle warm ember sheen pulse on frenzied Goblin allies; restores archetype tint cleanly on expiry.
 	if (GetMesh() && EnemyRole == EAshenEnemyRole::Goblin && !bIsDefeated)
 	{
 		if (bIsFrenzied)
 		{
 			ApplyMaterialTintToMesh(GetMesh(), FLinearColor(1.18f, 0.72f, 0.56f, 1.f), FLinearColor(1.15f, 0.65f, 0.45f, 1.f), true);
 		}
+		else if (ActiveArchetype && ActiveArchetype->bUseArmorTint)
+		{
+			ApplyMaterialTintToMesh(GetMesh(), ActiveArchetype->ArmorTint, ActiveArchetype->TrimTint, true);
+		}
 		else
 		{
 			ApplyMaterialTintToMesh(GetMesh(), FLinearColor::White, FLinearColor::White, false);
 		}
 	}
+}
+
+bool AAshenEnemyCharacter::HasRallyableAlliesInRadius(float RadiusCm, int32 MinCount) const
+{
+	UWorld* World = GetWorld();
+	if (!World || MinCount <= 0)
+	{
+		return false;
+	}
+	int32 Found = 0;
+	const float RadiusSq = FMath::Square(FMath::Max(100.f, RadiusCm));
+	const FVector MyLoc = GetActorLocation();
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		const AAshenEnemyCharacter* Ally = *It;
+		if (!Ally || Ally == this || Ally->IsDefeated() || Ally->IsTrainingDummy() || Ally->IsFrenzied())
+		{
+			continue;
+		}
+		if (Ally->GetEnemyRole() == EnemyRole && FVector::DistSquared(MyLoc, Ally->GetActorLocation()) <= RadiusSq)
+		{
+			if (++Found >= MinCount)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void AAshenEnemyCharacter::ApplyPackFrenzyBuff(float DurationSec, float MoveSpeedMult, float AttackSpeedMult)
@@ -1977,7 +2015,9 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 	{
 		if (ChosenMontage)
 		{
-			EnemyAnim->PlayEnemyMontage(ChosenMontage, bIsRally ? 1.35f : 1.25f, 0.f);
+			// Preserve Rival Pyromancer's exact 1.0x AM_Enemy3P_Cast_Ember timing; only VisualProfile casters use brisker play-rates.
+			const float CastPlayRate = ActiveVisualProfile ? (bIsRally ? 1.35f : 1.25f) : 1.0f;
+			EnemyAnim->PlayEnemyMontage(ChosenMontage, CastPlayRate, 0.f);
 		}
 	}
 	if (bIsRally && HasAuthority())

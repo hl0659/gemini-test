@@ -2,6 +2,7 @@
 
 #include "AshenEnemyArchetype.h"
 #include "AshenCombatModule.h"
+#include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
 
 #if WITH_EDITOR
@@ -189,6 +190,20 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		{
 			OutError = TEXT("bIsRangedCaster requires RivalPyromancer or VisualProfile-backed Goblin and PreferredSlot=Ranged");
 			return false;
+		}
+		if (EnemyRole == EAshenEnemyRole::Goblin)
+		{
+			const UAshenEnemyVisualProfile* VP = VisualProfile.LoadSynchronous();
+			if (!VP || !VP->bHasStaffTipEmberLight || VP->MontageCastSpell.IsNull())
+			{
+				OutError = TEXT("Goblin ranged caster VisualProfile must enable bHasStaffTipEmberLight and bind MontageCastSpell");
+				return false;
+			}
+			if (bHasPackRallyBuff && VP->MontageRally.IsNull())
+			{
+				OutError = TEXT("Goblin caster with bHasPackRallyBuff=true must bind MontageRally on its VisualProfile");
+				return false;
+			}
 		}
 		if (RangedCastMinCm <= RushDistanceCm * 0.5f || RangedCastMaxCm <= RangedCastMinCm
 			|| RangedCastCooldownMinSec <= 0.f || RangedCastCooldownMaxSec < RangedCastCooldownMinSec

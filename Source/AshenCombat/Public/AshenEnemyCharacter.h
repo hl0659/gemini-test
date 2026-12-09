@@ -155,6 +155,7 @@ public:
 	float GetFrenzyAttackSpeedMultiplier() const { return bIsFrenzied ? FrenzyAttackSpeedMult : 1.f; }
 	void ApplyPackFrenzyBuff(float DurationSec, float MoveSpeedMult, float AttackSpeedMult);
 	int32 TriggerPackRallyBuff(float RadiusCm, float DurationSec, float MoveSpeedMult, float AttackSpeedMult);
+	bool HasRallyableAlliesInRadius(float RadiusCm, int32 MinCount = 2) const;
 
 	/** A2 Enemy 3P AnimBP + Montage + MotionWarping queries. */
 	bool IsUsingEnemyAnimBP() const { return bUseEnemyAnimBP; }
@@ -414,7 +415,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_IsFrenzied)
 	bool bIsFrenzied = false;
 	float FrenzyRemainingSec = 0.f;
+	UPROPERTY(Replicated)
 	float FrenzyMoveSpeedMult = 1.f;
+	UPROPERTY(Replicated)
 	float FrenzyAttackSpeedMult = 1.f;
 
 	EAshenKnockdownState KnockdownState = EAshenKnockdownState::Standing;
