@@ -686,11 +686,54 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		TestTrue(TEXT("Dungeon builder assigns refuge FleeDestination on FleePermanently"),
 			Director->GetSquadFleeDestination(FleeSquadId, RefugeDest, JoinSquad));
 		TestFalse(TEXT("Fleeing dungeon goblins route to another uncleared room's squad"), JoinSquad.IsNone());
-		if (FleeRoomGobs.Num() > HalfKill)
+		if (FleeRoomGobs.Num() > HalfKill + 1)
 		{
-			const AAshenAIController* SurvAI = Cast<AAshenAIController>(FleeRoomGobs.Last()->GetController());
+			AAshenEnemyCharacter* ArmedSurv = FleeRoomGobs.Last();
+			AAshenEnemyCharacter* DisarmedSurv = FleeRoomGobs[HalfKill];
+			AAshenAIController* ArmedAI = Cast<AAshenAIController>(ArmedSurv->GetController());
+			AAshenAIController* DisarmedAI = Cast<AAshenAIController>(DisarmedSurv->GetController());
 			TestTrue(TEXT("Fleeing dungeon goblin releases old room HomeArea clamp so it can run down hallways"),
-				SurvAI && !SurvAI->HasHomeArea());
+				ArmedAI && !ArmedAI->HasHomeArea());
+
+			// Exercise StateTree flee arrival: place armed survivor near RefugeDest, tick, verify destination room alerted & squad joined!
+			if (ArmedAI && DisarmedAI)
+			{
+				ArmedAI->AlertAggro(false, Knight);
+				ArmedSurv->SetActorLocation(RefugeDest + FVector(180.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+				// Disarm the second survivor and place it inside the refuge pocket -> must latch bReachedFleeRefuge & clamp HomeArea (no oscillation!)
+				DisarmedSurv->GetCombatComponent()->SetDisarmed(true);
+				DisarmedAI->AlertAggro(false, Knight);
+				DisarmedSurv->SetActorLocation(RefugeDest + FVector(90.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+				for (int32 t = 0; t < 16; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+
+				TestEqual(TEXT("Armed fleeing goblin reaching refuge joins destination room squad"),
+					ArmedAI->GetSquadId(), JoinSquad);
+				bool bDestinationSquadAlerted = false;
+				for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+				{
+					if (AAshenEnemyCharacter* Ally = EPtr.Get())
+					{
+						if (Ally != ArmedSurv && !Ally->IsDefeated())
+						{
+							if (const AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+							{
+								if (AllyAI->GetSquadId() == JoinSquad && AllyAI->HasAggroed())
+								{
+									bDestinationSquadAlerted = true;
+									break;
+								}
+							}
+						}
+					}
+				}
+				TestTrue(TEXT("Fleeing goblin alerted destination room's squad on arrival"), bDestinationSquadAlerted);
+				TestEqual(TEXT("Disarmed fleeing goblin stays in original fleeing squad (does not rejoin melee)"),
+					DisarmedAI->GetSquadId(), FleeSquadId);
+				TestTrue(TEXT("Disarmed fleeing goblin latches refuge arrival and clamps HomeArea to prevent oscillation"),
+					DisarmedAI->GetCombatContext().bReachedFleeRefuge && DisarmedAI->HasHomeArea());
+			}
 		}
 	}
 

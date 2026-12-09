@@ -4761,7 +4761,7 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestTrue(FString::Printf(TEXT("Anti-stall measurement: at least 7/8 goblins moved >=80 cm in 1.4s (got %d/8)"), MovingGoblins),
 		MovingGoblins >= 7);
 
-	// 3a-push: Verify Block-Push physically shoves a goblin backward (>=60 cm radially away, never cancelled by StaggeredWait HaltMovement!)
+	// 3a-push: Verify Block-Push physically shoves a goblin backward (>=100 cm radially away, never cancelled by StaggeredWait HaltMovement!)
 	if (PackGoblins.Num() > 1)
 	{
 		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
@@ -4779,8 +4779,8 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
 		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
-		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=60 cm (got %.1f cm)"), RadialPushDist),
-			RadialPushDist >= 60.f);
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm)"), RadialPushDist),
+			RadialPushDist >= 100.f);
 	}
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
