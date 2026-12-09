@@ -3357,15 +3357,18 @@ namespace AshenPIETestInternal
 				PC->GetPlayerViewPoint(CamLoc, CamRot);
 				const float FovDeg = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
 
+				const bool bIs1PPreset = Cur.CameraMode.Equals(TEXT("1p"), ESearchCase::IgnoreCase);
+				USkeletalMeshComponent* ClearMeasureMesh = (bIs1PPreset && PlayerChar->GetFirstPersonBodyMesh() && PlayerChar->GetFirstPersonBodyMesh()->GetSkeletalMeshAsset())
+					? PlayerChar->GetFirstPersonBodyMesh()
+					: BodyM;
 				float SignedClearanceCm = 999.f;
 				int32 InsideRays = 0;
-				if (!ComputeSignedCameraMeshClearance(BodyM, CamLoc, SignedClearanceCm, InsideRays))
+				if (!ComputeSignedCameraMeshClearance(ClearMeasureMesh, CamLoc, SignedClearanceCm, InsideRays))
 				{
 					Test->AddError(FString::Printf(TEXT("VisualHarnessTier1: Failed to compute skinned mesh clearance on preset %s"), *Cur.Id));
 					return true;
 				}
 
-				const bool bIs1PPreset = Cur.CameraMode.Equals(TEXT("1p"), ESearchCase::IgnoreCase);
 				USkeletalMeshComponent* ArmMeasureMesh = bIs1PPreset ? PlayerChar->GetFirstPersonArmsMesh() : BodyM;
 				if (!ArmMeasureMesh)
 				{
@@ -4154,6 +4157,8 @@ namespace AshenPIETestInternal
 				int32 TorsoCoreLeaks = 0;
 				int32 LowLegLeaks = 0;
 				int32 HighHeadLeaks = 0;
+				int32 Body1PCollarLeaks = 0;
+				int32 Body1PFarArmLeaks = 0;
 				float MinX = 9999.f, MaxX = -9999.f;
 				float MinAbsX = 9999.f;
 				float MinZ = 9999.f, MaxZ = -9999.f;
@@ -4187,12 +4192,13 @@ namespace AshenPIETestInternal
 					Out.MinAbsX = FMath::Min(Out.MinAbsX, FMath::Abs(P.X));
 					Out.MinZ = FMath::Min(Out.MinZ, P.Z);
 					Out.MaxZ = FMath::Max(Out.MaxZ, P.Z);
-					// Mutable ClipWithMesh only culls triangles when ALL 3 verts lie inside SM_ClipHull_1PBodyMask (|X| <= 31.2 cm).
-					// Coarse Gambeson seam triangles (~5.7 cm edge) legitimately straddle down to |X| = 25.5 cm (still lateral of
-					// the 23.7 cm shoulder joint); anything inside |X| < 25.0 cm is a true torso/chest/collar leak.
+					// Arms1P audit bounds (SM_ClipHull_1PBodyMask):
 					if (P.Z < 75.f) { ++Out.LowLegLeaks; }
 					if (P.Z > 165.f) { ++Out.HighHeadLeaks; }
 					if (FMath::Abs(P.X) < 25.0f && P.Z < 165.f) { ++Out.TorsoCoreLeaks; }
+					// Body1P audit bounds (SM_ClipHull_1PUpperBodyMask: z_cut=145.5 cm, inverted-U arm clip >= 21.5..31 cm):
+					if (P.Z > 153.5f) { ++Out.Body1PCollarLeaks; }
+					if (FMath::Abs(P.X) > 30.0f && P.Z > 75.f) { ++Out.Body1PFarArmLeaks; }
 				}
 				return true;
 			};
@@ -4216,23 +4222,29 @@ namespace AshenPIETestInternal
 				if (PreviewCam.IsValid()) { PreviewCam->Destroy(); }
 			};
 
-			// Phase 0: Wait for initial armored Mutable build of BOTH Body and Arms1P
+			// Phase 0: Wait for initial armored Mutable build of Body, Arms1P, AND Body1P
 			if (Phase == 0)
 			{
+				USkeletalMeshComponent* Body1PComp = PlayerChar->GetFirstPersonBodyMesh();
 				USkeletalMesh* CurBody = BodyMesh->GetSkeletalMeshAsset();
 				USkeletalMesh* CurArms = TestArmsComp->GetSkeletalMeshAsset();
-				if (Equip->IsUsingMutableRuntime() && IsMutableGenerated(CurBody) && IsMutableGenerated(CurArms) && CurBody != CurArms && PhaseTicks >= 12)
+				USkeletalMesh* CurBody1P = Body1PComp ? Body1PComp->GetSkeletalMeshAsset() : nullptr;
+				if (Equip->IsUsingMutableRuntime() && IsMutableGenerated(CurBody) && IsMutableGenerated(CurArms) && IsMutableGenerated(CurBody1P)
+					&& CurBody != CurArms && CurBody != CurBody1P && CurArms != CurBody1P && PhaseTicks >= 12)
 				{
 					ArmoredBodyMesh = CurBody;
 					ArmoredArmsMesh = CurArms;
-					FMeshAudit BodyAud, ArmsAud;
+					ArmoredBody1PMesh = CurBody1P;
+					FMeshAudit BodyAud, ArmsAud, Body1PAud;
 					const bool bBodyOk = AuditSkelMesh(BodyMesh, BodyAud);
 					const bool bArmsOk = AuditSkelMesh(TestArmsComp.Get(), ArmsAud);
+					const bool bBody1POk = AuditSkelMesh(Body1PComp, Body1PAud);
 					const bool bArmsPP = (TestArmsComp->GetPostProcessInstance() != nullptr);
 
 					Test->TestTrue(TEXT("MutableArms1P: Body mesh audited"), bBodyOk);
 					Test->TestTrue(TEXT("MutableArms1P: Arms1P mesh audited"), bArmsOk);
-					Test->TestTrue(TEXT("MutableArms1P: Body and Arms1P are distinct Mutable SkeletalMeshes"), CurBody != CurArms);
+					Test->TestTrue(TEXT("MutableBody1P: Body1P mesh audited"), bBody1POk);
+					Test->TestTrue(TEXT("MutableArms1P: Body, Arms1P, and Body1P are distinct Mutable SkeletalMeshes"), CurBody != CurArms && CurBody != CurBody1P && CurArms != CurBody1P);
 					Test->TestTrue(FString::Printf(TEXT("MutableArms1P: Body retains full height & torso (verts=%d z=[%.1f,%.1f] torso_core=%d)"),
 						BodyAud.VertCount, BodyAud.MinZ, BodyAud.MaxZ, BodyAud.TorsoCoreLeaks),
 						BodyAud.VertCount >= 10000 && BodyAud.MinZ < 10.f && BodyAud.MaxZ > 150.f && BodyAud.TorsoCoreLeaks > 1000);
@@ -4246,22 +4258,37 @@ namespace AshenPIETestInternal
 						ArmsAud.MinX, ArmsAud.MaxX), ArmsAud.MinX < -55.f && ArmsAud.MaxX > 55.f);
 					Test->TestTrue(TEXT("MutableArms1P: PostProcessAnimBP active on Arms1P"), bArmsPP);
 
+					// 3rd Mutable component "Body1P" assertions (armored):
+					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Armored): strictly fewer verts than Body (%d < %d) and > 5000"),
+						Body1PAud.VertCount, BodyAud.VertCount),
+						Body1PAud.VertCount > 5000 && Body1PAud.VertCount < BodyAud.VertCount);
+					Test->TestEqual(TEXT("MutableBody1P (Armored): zero head/neck/collar vertex leaks (Z > 153.5 cm)"), Body1PAud.Body1PCollarLeaks, 0);
+					Test->TestEqual(TEXT("MutableBody1P (Armored): zero arm/sleeve/hand vertex leaks (|X| > 30.0 cm, Z > 75 cm)"), Body1PAud.Body1PFarArmLeaks, 0);
+					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Armored): boots/feet intact (min_z=%.1f < 5.0 cm)"), Body1PAud.MinZ), Body1PAud.MinZ < 5.0f);
+					Test->TestTrue(TEXT("MutableBody1P: PostProcessAnimBP stays disabled after async swap"), Body1PComp && Body1PComp->GetDisablePostProcessBlueprint());
+					Test->TestEqual(TEXT("MutableBody1P: LeaderPoseComponent re-synced to BodyMesh after async swap"),
+						Body1PComp ? Body1PComp->LeaderPoseComponent.Get() : nullptr, static_cast<USkinnedMeshComponent*>(BodyMesh));
+
 					ArmoredArmsVerts = ArmsAud.VertCount;
+					ArmoredBody1PVerts = Body1PAud.VertCount;
 					ArmoredShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_armored.png"));
 					FScreenshotRequest::RequestScreenshot(ArmoredShotPath, false, false);
-					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] ARMORED body=%s(%d verts, %d mats) arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d, pp_abp=%d)"),
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] ARMORED body=%s(%d verts, %d mats) arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d, pp_abp=%d) body1p=%s(%d verts, %d mats, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d)"),
 						*GetNameSafe(CurBody), BodyAud.VertCount, BodyAud.MatCount,
 						*GetNameSafe(CurArms), ArmsAud.VertCount, ArmsAud.MatCount,
 						ArmsAud.MinAbsX, ArmsAud.MinX, ArmsAud.MaxX, ArmsAud.MinZ, ArmsAud.MaxZ,
-						ArmsAud.TorsoCoreLeaks, ArmsAud.LowLegLeaks, ArmsAud.HighHeadLeaks, bArmsPP ? 1 : 0);
+						ArmsAud.TorsoCoreLeaks, ArmsAud.LowLegLeaks, ArmsAud.HighHeadLeaks, bArmsPP ? 1 : 0,
+						*GetNameSafe(CurBody1P), Body1PAud.VertCount, Body1PAud.MatCount,
+						Body1PAud.MinX, Body1PAud.MaxX, Body1PAud.MinZ, Body1PAud.MaxZ,
+						Body1PAud.Body1PCollarLeaks, Body1PAud.Body1PFarArmLeaks);
 
 					Phase = 1;
 					PhaseTicks = 0;
 				}
 				else if (PhaseTicks > 90)
 				{
-					Test->AddError(FString::Printf(TEXT("MutableArms1PVerification: Timed out waiting for initial Mutable Body/Arms1P build (mutable=%d body=%s arms=%s)"),
-						Equip->IsUsingMutableRuntime() ? 1 : 0, *GetNameSafe(CurBody), *GetNameSafe(CurArms)));
+					Test->AddError(FString::Printf(TEXT("MutableArms1PVerification: Timed out waiting for initial Mutable Body/Arms1P/Body1P build (mutable=%d body=%s arms=%s body1p=%s)"),
+						Equip->IsUsingMutableRuntime() ? 1 : 0, *GetNameSafe(CurBody), *GetNameSafe(CurArms), *GetNameSafe(CurBody1P)));
 					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
 					RestoreAndCleanup();
 					return true;
@@ -4281,15 +4308,20 @@ namespace AshenPIETestInternal
 				return false;
 			}
 
-			// Phase 2: Wait for Mutable rebuild to Bare Arms and audit again
+			// Phase 2: Wait for Mutable rebuild to Bare Arms & Bare Body1P and audit again
 			if (Phase == 2)
 			{
+				USkeletalMeshComponent* Body1PComp = PlayerChar->GetFirstPersonBodyMesh();
 				USkeletalMesh* CurArms = TestArmsComp->GetSkeletalMeshAsset();
-				if (IsMutableGenerated(CurArms) && CurArms != ArmoredArmsMesh.Get() && PhaseTicks >= 10)
+				USkeletalMesh* CurBody1P = Body1PComp ? Body1PComp->GetSkeletalMeshAsset() : nullptr;
+				if (IsMutableGenerated(CurArms) && CurArms != ArmoredArmsMesh.Get()
+					&& IsMutableGenerated(CurBody1P) && CurBody1P != ArmoredBody1PMesh.Get() && PhaseTicks >= 10)
 				{
-					FMeshAudit BareAud;
+					FMeshAudit BareAud, BareBody1PAud;
 					const bool bBareOk = AuditSkelMesh(TestArmsComp.Get(), BareAud);
+					const bool bBareBody1POk = AuditSkelMesh(Body1PComp, BareBody1PAud);
 					Test->TestTrue(TEXT("MutableArms1P (Bare): mesh audited after ToggleFullStarterSet"), bBareOk);
+					Test->TestTrue(TEXT("MutableBody1P (Bare): mesh audited after ToggleFullStarterSet"), bBareBody1POk);
 					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): vertex count updated (%d != armored %d) and > 5000"),
 						BareAud.VertCount, ArmoredArmsVerts),
 						BareAud.VertCount > 5000 && BareAud.VertCount != ArmoredArmsVerts);
@@ -4300,6 +4332,15 @@ namespace AshenPIETestInternal
 					Test->TestTrue(FString::Printf(TEXT("MutableArms1P (Bare): both bare hands intact (x=[%.1f,%.1f] cm)"),
 						BareAud.MinX, BareAud.MaxX), BareAud.MinX < -55.f && BareAud.MaxX > 55.f);
 
+					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Bare): vertex count updated (%d != armored %d) and > 5000"),
+						BareBody1PAud.VertCount, ArmoredBody1PVerts),
+						BareBody1PAud.VertCount > 5000 && BareBody1PAud.VertCount != ArmoredBody1PVerts);
+					Test->TestEqual(TEXT("MutableBody1P (Bare): zero head/neck/collar vertex leaks (Z > 153.5 cm)"), BareBody1PAud.Body1PCollarLeaks, 0);
+					Test->TestEqual(TEXT("MutableBody1P (Bare): zero arm/hand vertex leaks (|X| > 30.0 cm, Z > 75 cm)"), BareBody1PAud.Body1PFarArmLeaks, 0);
+					Test->TestTrue(FString::Printf(TEXT("MutableBody1P (Bare): bare feet intact (min_z=%.1f < 5.0 cm)"), BareBody1PAud.MinZ), BareBody1PAud.MinZ < 5.0f);
+					Test->TestEqual(TEXT("MutableBody1P (Bare): LeaderPoseComponent stays synced after gear swap"),
+						Body1PComp ? Body1PComp->LeaderPoseComponent.Get() : nullptr, static_cast<USkinnedMeshComponent*>(BodyMesh));
+
 					if (APlayerController* CurPC = PIEWorld->GetFirstPlayerController())
 					{
 						if (PreviewCam.IsValid())
@@ -4309,17 +4350,20 @@ namespace AshenPIETestInternal
 					}
 					BareShotPath = FPaths::Combine(ShotDir, TEXT("arms1p_bare.png"));
 					FScreenshotRequest::RequestScreenshot(BareShotPath, false, false);
-					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] BARE arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d)"),
+					UE_LOG(LogTemp, Display, TEXT("[MUTABLE_ARMS1P_AUDIT] BARE arms1p=%s(%d verts, %d mats, min_abs_x=%.1f, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d/%d) body1p=%s(%d verts, %d mats, x=[%.1f,%.1f], z=[%.1f,%.1f], leaks=%d/%d)"),
 						*GetNameSafe(CurArms), BareAud.VertCount, BareAud.MatCount,
 						BareAud.MinAbsX, BareAud.MinX, BareAud.MaxX, BareAud.MinZ, BareAud.MaxZ,
-						BareAud.TorsoCoreLeaks, BareAud.LowLegLeaks, BareAud.HighHeadLeaks);
+						BareAud.TorsoCoreLeaks, BareAud.LowLegLeaks, BareAud.HighHeadLeaks,
+						*GetNameSafe(CurBody1P), BareBody1PAud.VertCount, BareBody1PAud.MatCount,
+						BareBody1PAud.MinX, BareBody1PAud.MaxX, BareBody1PAud.MinZ, BareBody1PAud.MaxZ,
+						BareBody1PAud.Body1PCollarLeaks, BareBody1PAud.Body1PFarArmLeaks);
 
 					Phase = 3;
 					PhaseTicks = 0;
 				}
 				else if (PhaseTicks > 90)
 				{
-					Test->AddError(TEXT("MutableArms1PVerification: Timed out waiting for Bare Arms1P Mutable swap"));
+					Test->AddError(TEXT("MutableArms1PVerification: Timed out waiting for Bare Arms1P/Body1P Mutable swap"));
 					Equip->ToggleFullStarterSet();
 					Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
 					RestoreAndCleanup();
@@ -4337,6 +4381,10 @@ namespace AshenPIETestInternal
 				// S5: Re-register PlayerChar's canonical FirstPersonArmsMesh and confirm a fresh MutableArms1PComp binds cleanly
 				Equip->RegisterFirstPersonArmsMesh(PlayerChar->GetFirstPersonArmsMesh());
 				Test->TestNotNull(TEXT("MutableArms1P: S5 re-registering canonical FirstPersonArmsMesh creates fresh MutableArms1PComp"), Equip->GetMutableArms1PComp());
+				Equip->RegisterFirstPersonBodyMesh(nullptr);
+				Test->TestNull(TEXT("MutableBody1P: RegisterFirstPersonBodyMesh(nullptr) destroys MutableBody1PComp"), Equip->GetMutableBody1PComp());
+				Equip->RegisterFirstPersonBodyMesh(PlayerChar->GetFirstPersonBodyMesh());
+				Test->TestNotNull(TEXT("MutableBody1P: S5 re-registering canonical FirstPersonBodyMesh creates fresh MutableBody1PComp"), Equip->GetMutableBody1PComp());
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_armored.png written"), IFileManager::Get().FileExists(*ArmoredShotPath));
 				Test->TestTrue(TEXT("MutableArms1P: arms1p_bare.png written"), IFileManager::Get().FileExists(*BareShotPath));
 				RestoreAndCleanup();
@@ -4353,6 +4401,7 @@ namespace AshenPIETestInternal
 		int32 Phase = 0;
 		int32 PhaseTicks = 0;
 		int32 ArmoredArmsVerts = 0;
+		int32 ArmoredBody1PVerts = 0;
 		FString ShotDir;
 		FString ArmoredShotPath;
 		FString BareShotPath;
@@ -4363,6 +4412,7 @@ namespace AshenPIETestInternal
 		TWeakObjectPtr<USkeletalMesh> BaseStaticMesh;
 		TWeakObjectPtr<USkeletalMesh> ArmoredBodyMesh;
 		TWeakObjectPtr<USkeletalMesh> ArmoredArmsMesh;
+		TWeakObjectPtr<USkeletalMesh> ArmoredBody1PMesh;
 	};
 	class FAshenCombatTestRoomShowcaseCommand : public IAutomationLatentCommand
 	{
@@ -4992,6 +5042,101 @@ namespace AshenPIETestInternal
 					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack keeps all 8 goblins on SKM_Monster_Goblin_Floor1"), ValidSkm, 8);
 					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack alive count is 8"), LiveGoblins, 8);
 					SnapShot(TEXT("11_TestRoom_GoblinPack8.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 11 || Step == 12)
+			{
+				// 12 & 13: Well-lit 1.0x exposure real-1P Look-Down at -60 deg and -80 deg (max ViewPitchMin) on Mutable Body1P,
+				// with fail-closed screen-projection check verifying ZERO top cut-rim vertices land inside the viewport!
+				const float TargetPitchDeg = (Step == 11) ? -60.f : -80.f;
+				const TCHAR* ShotName = (Step == 11) ? TEXT("12_TestRoom_LookDown60_Body1P.png") : TEXT("13_TestRoom_LookDown80_Body1P.png");
+				if (StepTicks == 0)
+				{
+					UWorld* LiveWorld = Char->GetWorld();
+					if (AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr)
+					{
+						TestGM->ClearLiveArenaEnemies();
+					}
+					if (BodyAnim) { BodyAnim->UnlockPrimaryActionTime(); BodyAnim->ReturnToLocomotion(0.f); }
+					if (ArmsAnim) { ArmsAnim->UnlockPrimaryActionTime(); ArmsAnim->ReturnToLocomotion(0.f); }
+					Char->SetActorLocation(FVector(0.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(TargetPitchDeg, 0.f, 0.f));
+				}
+				if (StepTicks == 16)
+				{
+					USkeletalMeshComponent* Body1P = Char->GetFirstPersonBodyMesh();
+					int32 RimVertCount = 0;
+					int32 RimOnScreen = 0;
+					float MaxRimZ = -9999.f;
+					float MinScreenY = 99999.f;
+					int32 VX = 0, VY = 0;
+					PC->GetViewportSize(VX, VY);
+					if (Body1P && Body1P->GetSkeletalMeshRenderData() && Body1P->GetSkeletalMeshRenderData()->LODRenderData.Num() > 0)
+					{
+						const FSkeletalMeshLODRenderData& LOD = Body1P->GetSkeletalMeshRenderData()->LODRenderData[0];
+						const FPositionVertexBuffer& PosBuf = LOD.StaticVertexBuffers.PositionVertexBuffer;
+						const FSkinWeightVertexBuffer* SkinBuf = LOD.GetSkinWeightVertexBuffer();
+						const uint32 NumV = PosBuf.GetNumVertices();
+						for (uint32 v = 0; v < NumV; ++v)
+						{
+							MaxRimZ = FMath::Max(MaxRimZ, static_cast<float>(PosBuf.VertexPosition(v).Z));
+						}
+						TArray<FMatrix44f> RefToLocals;
+						Body1P->CacheRefToLocalMatrices(RefToLocals);
+						const FTransform CompToWorld = Body1P->GetComponentTransform();
+						const float RimThreshZ = MaxRimZ - 6.0f;
+						for (const FSkelMeshRenderSection& Sec : LOD.RenderSections)
+						{
+							const uint32 StartV = Sec.BaseVertexIndex;
+							const uint32 EndV = FMath::Min(StartV + Sec.NumVertices, NumV);
+							for (uint32 v = StartV; v < EndV; ++v)
+							{
+								const FVector3f BaseP = PosBuf.VertexPosition(v);
+								if (BaseP.Z < RimThreshZ) { continue; }
+								++RimVertCount;
+								FVector3f Skinned = BaseP;
+								if (SkinBuf && RefToLocals.Num() > 0)
+								{
+									FVector3f Acc = FVector3f::ZeroVector;
+									float WSum = 0.f;
+									const uint32 MaxInf = SkinBuf->GetMaxBoneInfluences();
+									for (uint32 Inf = 0; Inf < MaxInf; ++Inf)
+									{
+										const uint16 RawW = SkinBuf->GetBoneWeight(v, Inf);
+										if (RawW == 0) { continue; }
+										const float W = static_cast<float>(RawW) / 65535.f;
+										const uint32 LocalB = SkinBuf->GetBoneIndex(v, Inf);
+										if (Sec.BoneMap.IsValidIndex(LocalB))
+										{
+											const int32 RefB = Sec.BoneMap[LocalB];
+											if (RefToLocals.IsValidIndex(RefB))
+											{
+												Acc += RefToLocals[RefB].TransformPosition(BaseP) * W;
+												WSum += W;
+											}
+										}
+									}
+									if (WSum > KINDA_SMALL_NUMBER) { Skinned = Acc / WSum; }
+								}
+								const FVector WorldP = CompToWorld.TransformPosition(FVector(Skinned));
+								FVector2D Scr;
+								const bool bFront = PC->ProjectWorldLocationToScreen(WorldP, Scr, true);
+								if (bFront && Scr.X >= 0.f && Scr.X <= VX && Scr.Y >= 0.f && Scr.Y <= VY)
+								{
+									++RimOnScreen;
+									MinScreenY = FMath::Min(MinScreenY, static_cast<float>(Scr.Y));
+								}
+							}
+						}
+					}
+					UE_LOG(LogTemp, Display, TEXT("[BODY1P_LOOKDOWN_GATE] pitch=%.1f max_z=%.1f rim_verts=%d on_screen=%d min_scr_y=%.1f vh=%d"),
+						TargetPitchDeg, MaxRimZ, RimVertCount, RimOnScreen, MinScreenY, VY);
+					Test->TestTrue(FString::Printf(TEXT("Body1P LookDown (%.0f deg): audited non-empty cut rim (verts=%d)"), TargetPitchDeg, RimVertCount), RimVertCount > 0);
+					Test->TestEqual(FString::Printf(TEXT("Body1P LookDown (%.0f deg): zero open cut-rim vertices visible on screen (min_y=%.1f/%d)"), TargetPitchDeg, MinScreenY, VY), RimOnScreen, 0);
+					SnapShot(ShotName);
 				}
 				++StepTicks;
 				return false;
