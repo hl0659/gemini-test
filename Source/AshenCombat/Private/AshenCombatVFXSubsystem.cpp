@@ -546,14 +546,14 @@ void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, con
 	}
 	if (Cue.bIsParry)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksParry, Cue.Location, Cue.SparkNormal, 0.22f, 0.f, 0.92f);
-		SpawnImpactFlashLight(Cue.Location, 14.f, 210.f, 0.038f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksParry, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 14.f, 210.f, 0.042f);
 		return;
 	}
 	if (Cue.bIsBlocked)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.20f, 0.f, 0.85f);
-		SpawnImpactFlashLight(Cue.Location, 8.f, 165.f, 0.033f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 8.f, 165.f, 0.035f);
 		return;
 	}
 	if (Cue.bIsGuardBreak)
@@ -588,8 +588,8 @@ void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, con
 	}
 	if (Cue.SoundEvent == EAshenCombatSoundEvent::HitArmor)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.22f, 0.f, 0.85f);
-		SpawnImpactFlashLight(Cue.Location, 7.f, 160.f, 0.033f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 7.f, 160.f, 0.034f);
 	}
 
 	// Blood sprays OUTWARD along Cue.SprayDirection (+SwingDirection, away from the struck body!), scaled by heavy/lethal power!
