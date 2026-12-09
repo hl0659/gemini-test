@@ -550,10 +550,10 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 
 	TestTrue(TEXT("BuildDungeon(ChosenSeed) succeeds"), Builder->BuildDungeon(ChosenSeed));
 
-	bool bGoblinRoomClearedPrematurely = false;
+	int32 DeepRoomClearCount = 0;
 	Builder->OnDungeonRoomCleared.AddLambda([&](int32 RoomIdx, const FString&, int32, bool)
 	{
-		if (RoomIdx == DeepGoblinRoomIdx) { bGoblinRoomClearedPrematurely = true; }
+		if (RoomIdx == DeepGoblinRoomIdx) { DeepRoomClearCount++; }
 	});
 
 	TArray<AAshenEnemyCharacter*> RoomGoblins;
@@ -587,6 +587,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	Finisher.AttackerCombat = Knight->GetCombatComponent();
 	Finisher.BaseDamage = 9999.f;
 	Finisher.bUnblockable = true;
+	Finisher.bIsMagical = true;
 	const int32 TotalBefore = Builder->GetSpawnedEnemies().Num();
 	for (AAshenEnemyCharacter* G : RoomGoblins)
 	{
@@ -594,10 +595,10 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	}
 	TestTrue(TEXT("Dungeon Goblin room synchronously spawned 2-3 reinforcements"),
 		Builder->GetSpawnedEnemies().Num() >= TotalBefore + 2);
-	TestFalse(TEXT("Killing original 8 goblins did NOT prematurely clear room while reinforcements live"),
-		bGoblinRoomClearedPrematurely);
+	TestEqual(TEXT("Killing original 8 goblins did NOT prematurely clear room while reinforcements live"),
+		DeepRoomClearCount, 0);
 
-	// Now slay the reinforcements -> room clears cleanly!
+	// Now slay the reinforcements -> room clears cleanly once!
 	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 	{
 		if (AAshenEnemyCharacter* E = EPtr.Get())
@@ -608,7 +609,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			}
 		}
 	}
-	TestTrue(TEXT("Slaying reinforcements cleanly clears the Goblin room"), bGoblinRoomClearedPrematurely);
+	TestEqual(TEXT("Slaying reinforcements cleanly clears the Goblin room exactly once"), DeepRoomClearCount, 1);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

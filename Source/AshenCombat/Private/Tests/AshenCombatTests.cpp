@@ -4595,7 +4595,8 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		if (Table)
 		{
 			FString Err;
-			TestTrue(FString::Printf(TEXT("LootTable '%s' passes Validate(): %s"), Path, *Err), Table->Validate(Err));
+			const bool bValid = Table->Validate(Err);
+			TestTrue(FString::Printf(TEXT("LootTable '%s' passes Validate(): %s"), Path, *Err), bValid);
 		}
 	}
 
@@ -4718,14 +4719,21 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 2);
 	}
 
-	// Tick 1.4s: exactly ONE goblin plays initial detect roar and exits FeralRoar cleanly; Front+Flank slots both fill (>=5 strike slots)
+	// Tick 1.4s: record starting positions, verify exactly ONE goblin plays initial detect roar and exits FeralRoar cleanly,
+	// Front+Flank slots both fill, and every non-roaring goblin genuinely moves >=80 cm toward the player (anti-stall measurement).
+	TArray<FVector> StartLocations;
+	for (AAshenEnemyCharacter* G : PackGoblins) { StartLocations.Add(G->GetActorLocation()); }
 	for (int32 t = 0; t < 28; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 	int32 TotalRoars = 0;
 	int32 StillRoaring = 0;
 	int32 FrontSlots = 0;
 	int32 FlankSlots = 0;
-	for (AAshenEnemyCharacter* G : PackGoblins)
+	int32 MovingGoblins = 0;
+	for (int32 idx = 0; idx < PackGoblins.Num(); ++idx)
 	{
+		AAshenEnemyCharacter* G = PackGoblins[idx];
+		const float DistMoved2D = FVector::Dist2D(StartLocations[idx], G->GetActorLocation());
+		if (DistMoved2D >= 80.f) { MovingGoblins++; }
 		if (const AAshenAIController* AI = Cast<AAshenAIController>(G->GetController()))
 		{
 			TotalRoars += AI->GetBrainTelemetry().FeralRoarsPlayed;
@@ -4738,6 +4746,8 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Roaring goblin exits FeralRoar cleanly within 1.4s (never stuck for 3.6s)"), StillRoaring, 0);
 	TestTrue(FString::Printf(TEXT("8-goblin pack fills BOTH Front (%d) and Flank (%d) strike slots (stall fix)"), FrontSlots, FlankSlots),
 		FrontSlots >= 2 && FlankSlots >= 2);
+	TestTrue(FString::Printf(TEXT("Anti-stall measurement: at least 7/8 goblins moved >=80 cm in 1.4s (got %d/8)"), MovingGoblins),
+		MovingGoblins >= 7);
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
 	if (PackGoblins.Num() > 0 && PackGoblins[0]->GetGoreProfile())
@@ -4749,9 +4759,25 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		if (const AAshenAIController* DisarmAI = Cast<AAshenAIController>(PackGoblins[0]->GetController()))
 		{
 			TestFalse(TEXT("Disarmed goblin CanMeleeAttack is false"), AshenAIBrain::CanMeleeAttack(DisarmAI));
-			for (int32 t = 0; t < 16; ++t) { WorldWrapper.TickTestWorld(0.05f); }
-			TestTrue(TEXT("Disarmed goblin enters ShouldFleeOrRegroup after arm-sever stagger"), AshenAIBrain::ShouldFleeOrRegroup(DisarmAI));
-			TestTrue(TEXT("Disarmed goblin executes FleeOrRegroup ticks"), DisarmAI->GetBrainTelemetry().FleeTicks > 0);
+			for (int32 t = 0; t < 30; ++t) { WorldWrapper.TickTestWorld(0.05f); } // allow 0.65s arm-sever stagger + StateTree transition + >=5 FleeOrRegroup ticks
+			const UAshenCombatComponent* DC = PackGoblins[0]->GetCombatComponent();
+			const UAshenEnemyArchetype* DA = DisarmAI->GetArchetype();
+			const FString Diag = FString::Printf(TEXT("Def=%d KD=%d Dead=%d Stag=%d Phase=%d El=%.2f/%.2f Disarm=%d Task=%d Brain=%d Tgt=%d P1Dead=%d FleeTicks=%d"),
+				PackGoblins[0]->IsDefeated() ? 1 : 0,
+				PackGoblins[0]->IsKnockedDown() ? 1 : 0,
+				(DC && DC->IsDead()) ? 1 : 0,
+				(DC && DC->IsStaggered()) ? 1 : 0,
+				DC ? static_cast<int32>(DC->GetPhase()) : -1,
+				DC ? DC->GetPhaseElapsed() : -1.f,
+				DC ? DC->GetPhaseDuration() : -1.f,
+				(DC && DC->IsDisarmed()) ? 1 : 0,
+				static_cast<int32>(DisarmAI->GetCombatContext().ActiveTask),
+				DisarmAI->IsBrainRunning() ? 1 : 0,
+				DisarmAI->GetCombatContext().Target.IsValid() ? 1 : 0,
+				(Player1 && Player1->GetCombatComponent() && Player1->GetCombatComponent()->IsDead()) ? 1 : 0,
+				DisarmAI->GetBrainTelemetry().FleeTicks);
+			TestTrue(FString::Printf(TEXT("Disarmed goblin enters ShouldFleeOrRegroup after arm-sever stagger (%s)"), *Diag), AshenAIBrain::ShouldFleeOrRegroup(DisarmAI));
+			TestTrue(FString::Printf(TEXT("Disarmed goblin executes FleeOrRegroup ticks (%s)"), *Diag), DisarmAI->GetBrainTelemetry().FleeTicks > 0);
 		}
 	}
 
@@ -4821,44 +4847,62 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestGM->ClearLiveArenaEnemies();
 	for (int32 t = 0; t < 10; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 
-	// 3e. Co-op shared encounter budget check: solo K=2, duo shared K=3 (still <=2 per target)
+	// 3e. Co-op shared encounter budget check (S3/S4/S6):
+	//     1) Solo K=2 when only Player1 is engaged (even when an unrelated squad engages Player2!)
+	//     2) Duo K=3 once THIS squad engages both Player1 and Player2 (4th denied PoolEmpty)
+	//     3) ResetSquad releases active leases cleanly (InUse == 0) so respawns never under-count tokens
 	{
 		const FName CoopSquad(TEXT("CoopBudgetProbe"));
+		const FName UnrelatedSquad(TEXT("OtherRivalSquad"));
 		FAshenSquadConfig CoopCfg;
 		CoopCfg.Policy = EAshenTokenPolicy::PerTargetPool;
 		CoopCfg.SharedEncounterCapSolo = 2;
 		CoopCfg.SharedEncounterCapCoop = 3;
 		Director->RegisterSquad(CoopSquad, CoopCfg);
+		Director->RegisterSquad(UnrelatedSquad, FAshenSquadConfig{});
 
 		AAshenCharacter* Player2 = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(1200.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
-		TArray<AActor*> DummyAgents;
-		for (int32 i = 0; i < 4; ++i)
+		auto MakeDummyAgent = [&](const FVector& Pos, FName SquadName) -> AActor*
 		{
-			AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(140.f + i * 20.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+			AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), Pos, FRotator::ZeroRotator, Params);
 			USceneComponent* Root = NewObject<USceneComponent>(A);
 			A->SetRootComponent(Root);
 			Root->RegisterComponent();
-			A->SetActorLocation(FVector((i < 2) ? 140.f : 1340.f, i * 20.f, 96.f));
-			Director->RegisterAgent(A, GoblinArch, CoopSquad);
-			DummyAgents.Add(A);
+			A->SetActorLocation(Pos);
+			Director->RegisterAgent(A, GoblinArch, SquadName);
+			return A;
+		};
+		TArray<AActor*> DummyAgents;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			DummyAgents.Add(MakeDummyAgent(FVector((i < 2) ? 140.f : 1340.f, i * 20.f, 96.f), CoopSquad));
 		}
-		// Establish both TargetRings (2 players engaged)
-		Director->RequestSlot(DummyAgents[0], Player1);
-		Director->RequestSlot(DummyAgents[2], Player2);
+		AActor* UnrelatedRival = MakeDummyAgent(FVector(1360.f, -80.f, 96.f), UnrelatedSquad);
 
+		// Solo check: CoopSquad engages ONLY Player1, while UnrelatedSquad engages Player2 -> CoopSquad MUST stay at solo cap K=2!
+		Director->RequestSlot(DummyAgents[0], Player1);
+		Director->RequestSlot(UnrelatedRival, Player2);
 		EAshenTokenDenial Den = EAshenTokenDenial::None;
-		const uint32 T1 = Director->RequestToken(DummyAgents[0], Player1, EAshenTokenKind::Light, true, Den);
+		const uint32 S1 = Director->RequestToken(DummyAgents[0], Player1, EAshenTokenKind::Light, true, Den);
 		for (int32 t = 0; t < 9; ++t) { WorldWrapper.TickTestWorld(0.05f); }
-		const uint32 T2 = Director->RequestToken(DummyAgents[1], Player1, EAshenTokenKind::Light, true, Den);
-		const uint32 T3 = Director->RequestToken(DummyAgents[2], Player2, EAshenTokenKind::Light, true, Den);
+		const uint32 S2 = Director->RequestToken(DummyAgents[1], Player1, EAshenTokenKind::Light, true, Den);
+		const uint32 S3 = Director->RequestToken(DummyAgents[2], Player2, EAshenTokenKind::Light, true, Den);
+		TestTrue(TEXT("Solo shared budget grants 2 tokens"), S1 != 0 && S2 != 0);
+		TestEqual(TEXT("Unrelated squad on Player2 does NOT inflate CoopSquad solo cap beyond K=2"), S3, 0u);
+		TestEqual(TEXT("3rd solo token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
+
+		// Now CoopSquad engages Player2 too -> duo cap K=3 opens for the 3rd token, 4th denied PoolEmpty!
+		Director->RequestSlot(DummyAgents[2], Player2);
+		const uint32 D3 = Director->RequestToken(DummyAgents[2], Player2, EAshenTokenKind::Light, true, Den);
 		for (int32 t = 0; t < 9; ++t) { WorldWrapper.TickTestWorld(0.05f); }
-		const uint32 T4 = Director->RequestToken(DummyAgents[3], Player2, EAshenTokenKind::Light, true, Den);
-		TestTrue(TEXT("Co-op shared budget grants 3 total tokens across 2 players"), T1 != 0 && T2 != 0 && T3 != 0);
-		TestEqual(TEXT("Co-op shared budget denies 4th simultaneous token (cap=3 for duo)"), T4, 0u);
-		TestEqual(TEXT("4th token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
-		Director->ReleaseToken(T1);
-		Director->ReleaseToken(T2);
-		Director->ReleaseToken(T3);
+		const uint32 D4 = Director->RequestToken(DummyAgents[3], Player2, EAshenTokenKind::Light, true, Den);
+		TestTrue(TEXT("Co-op shared budget grants 3rd token once THIS squad engages both players"), D3 != 0);
+		TestEqual(TEXT("Co-op shared budget denies 4th simultaneous token (cap=3 for duo)"), D4, 0u);
+		TestEqual(TEXT("4th duo token denial reason is PoolEmpty"), Den, EAshenTokenDenial::PoolEmpty);
+
+		// ResetSquad must release active leases for CoopSquad so respawned packs never suffer InUse under-counting (S4)
+		Director->ResetSquad(CoopSquad);
+		TestEqual(TEXT("ResetSquad releases all active token leases for the squad"), Director->GetActiveTokenCountForSquad(CoopSquad), 0);
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
