@@ -143,6 +143,8 @@ public:
 	void ServerTakeAllCorpseLoot(AAshenEnemyCharacter* Corpse);
 	UFUNCTION(Server, Reliable)
 	void ServerQuickLootCorpseCurrencies(AAshenEnemyCharacter* Corpse);
+	UFUNCTION(Server, Reliable)
+	void ServerNotifyCorpseLootMenuState(AAshenEnemyCharacter* Corpse, bool bOpened);
 	UFUNCTION(Client, Unreliable)
 	void ClientNotifyLootToast(const FString& ToastText);
 

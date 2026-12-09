@@ -202,11 +202,21 @@ public:
 	/** Atomic server-authoritative take of all remaining items on the corpse. */
 	int32 TakeAll(TArray<FAshenLootItem>& OutTaken);
 
-	/** Atomic server-authoritative [C] quick-loot of Coins, Monster Cores, and Crystals only. */
+	/** Atomic server-authoritative [Z] quick-loot of Coins, Monster Cores, and Crystals only. */
 	int32 TakeCurrenciesOnly(TArray<FAshenLootItem>& OutTaken);
+
+	/** Atomic server-authoritative extraction of Monster Cores only (auto-collected on enemy kill). */
+	int32 TakeMonsterCoresOnly(TArray<FAshenLootItem>& OutTaken);
+
+	/** Clears all remaining items on the corpse (server-authoritative). */
+	void ClearAllLoot();
+
+	/** Adds a single item directly (server-authoritative; used for deterministic test setup / special drops). */
+	void AddLootItemDirect(const FAshenLootItem& Item);
 
 	const TArray<FAshenLootItem>& GetLootItems() const { return LootItems; }
 	bool HasAnyLoot() const { return LootItems.Num() > 0; }
+	bool IsLootPopulated() const { return bLootPopulated; }
 	bool HasQuickLootCurrencies() const;
 
 	FAshenLootChangedEvent OnLootChanged;

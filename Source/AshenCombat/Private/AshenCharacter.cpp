@@ -2460,7 +2460,8 @@ void AAshenCharacter::UpdateLootAndPickupFocus()
 	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
 	{
 		AAshenEnemyCharacter* Enemy = *It;
-		if (!Enemy || !Enemy->IsDefeated() || Enemy->IsTrainingDummy() || !Enemy->GetLootComponent())
+		if (!Enemy || !Enemy->IsDefeated() || Enemy->IsTrainingDummy() || !Enemy->GetLootComponent()
+			|| Enemy->IsDissolvingIntoAsh() || Enemy->HasDissolvedIntoAsh())
 		{
 			continue;
 		}
@@ -2487,7 +2488,8 @@ void AAshenCharacter::UpdateLootAndPickupFocus()
 
 bool AAshenCharacter::OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse)
 {
-	if (!Corpse || !Corpse->IsDefeated() || Corpse->IsTrainingDummy() || !Corpse->GetLootComponent())
+	if (!Corpse || !Corpse->IsDefeated() || Corpse->IsTrainingDummy() || !Corpse->GetLootComponent()
+		|| Corpse->IsDissolvingIntoAsh() || Corpse->HasDissolvedIntoAsh())
 	{
 		return false;
 	}
@@ -2496,6 +2498,7 @@ bool AAshenCharacter::OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse)
 
 	ActiveLootCorpse = Corpse;
 	bLootMenuOpen = true;
+	ServerNotifyCorpseLootMenuState(Corpse, true);
 
 	UAshenLootComponent* LootComp = Corpse->GetLootComponent();
 	ActiveLootChangedHandle = LootComp->OnLootChanged.AddWeakLambda(this, [this]()
@@ -2575,7 +2578,8 @@ bool AAshenCharacter::OpenCorpseLootMenu(AAshenEnemyCharacter* Corpse)
 
 void AAshenCharacter::CloseCorpseLootMenu()
 {
-	if (AAshenEnemyCharacter* OldCorpse = ActiveLootCorpse.Get())
+	AAshenEnemyCharacter* OldCorpse = ActiveLootCorpse.Get();
+	if (OldCorpse)
 	{
 		if (UAshenLootComponent* LootComp = OldCorpse->GetLootComponent())
 		{
@@ -2587,6 +2591,10 @@ void AAshenCharacter::CloseCorpseLootMenu()
 	}
 	ActiveLootChangedHandle.Reset();
 	ActiveLootCorpse.Reset();
+	if (OldCorpse)
+	{
+		ServerNotifyCorpseLootMenuState(OldCorpse, false);
+	}
 
 	if (LootMenuWidget.IsValid())
 	{
@@ -2721,6 +2729,26 @@ void AAshenCharacter::ServerQuickLootCorpseCurrencies_Implementation(AAshenEnemy
 	{
 		InventoryComponent->AddLootItems(Taken);
 		ClientNotifyLootToast(FString::Printf(TEXT("QUICK-LOOT: %s"), *InventoryComponent->FormatPickupSummary(Taken)));
+		if (!LootComp->HasAnyLoot() && ActiveLootCorpse.Get() != Corpse)
+		{
+			Corpse->BeginAshDissolve(0.25f);
+		}
+	}
+}
+
+void AAshenCharacter::ServerNotifyCorpseLootMenuState_Implementation(AAshenEnemyCharacter* Corpse, bool bOpened)
+{
+	if (!HasAuthority() || !Corpse || !Corpse->IsDefeated())
+	{
+		return;
+	}
+	if (bOpened)
+	{
+		Corpse->NotifyLootMenuOpened();
+	}
+	else
+	{
+		Corpse->NotifyLootMenuClosed();
 	}
 }
 

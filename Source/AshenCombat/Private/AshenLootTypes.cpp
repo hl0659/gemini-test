@@ -326,6 +326,54 @@ int32 UAshenLootComponent::TakeCurrenciesOnly(TArray<FAshenLootItem>& OutTaken)
 	return OutTaken.Num();
 }
 
+int32 UAshenLootComponent::TakeMonsterCoresOnly(TArray<FAshenLootItem>& OutTaken)
+{
+	OutTaken.Reset();
+	if (GetOwner() && !GetOwner()->HasAuthority())
+	{
+		return 0;
+	}
+	for (int32 i = LootItems.Num() - 1; i >= 0; --i)
+	{
+		if (LootItems[i].Category == EAshenLootCategory::MonsterCore)
+		{
+			OutTaken.Add(LootItems[i]);
+			LootItems.RemoveAt(i);
+		}
+	}
+	if (OutTaken.Num() > 0)
+	{
+		OnLootChanged.Broadcast();
+	}
+	return OutTaken.Num();
+}
+
+void UAshenLootComponent::ClearAllLoot()
+{
+	if (GetOwner() && !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	if (LootItems.Num() > 0)
+	{
+		LootItems.Reset();
+		OnLootChanged.Broadcast();
+	}
+}
+
+void UAshenLootComponent::AddLootItemDirect(const FAshenLootItem& Item)
+{
+	if (GetOwner() && !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	FAshenLootItem Copy = Item;
+	Copy.EntryId = NextEntryId++;
+	LootItems.Add(Copy);
+	bLootPopulated = true;
+	OnLootChanged.Broadcast();
+}
+
 bool UAshenLootComponent::HasQuickLootCurrencies() const
 {
 	for (const FAshenLootItem& It : LootItems)

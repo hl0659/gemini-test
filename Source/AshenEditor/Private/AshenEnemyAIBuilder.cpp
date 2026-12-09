@@ -525,13 +525,15 @@ bool UAshenEnemyAIBuilder::BuildLootTables()
 		return true;
 	};
 
+	// Hayden (2026-12-08): Not every goblin drops physical loot (~45% drop nothing -> auto-collect core & dissolve to ash;
+	// ~55% drop physical coins/scraps/trophies and remain on the ground until opened & closed).
 	const bool bGoblin = SaveTable(TEXT("DA_LootTable_Goblin_Floor1"), {
-		MakeEntry(TEXT("Floor1_Coin"),        TEXT("Floor 1 Coin"),          EAshenLootCategory::Coin,        3, 8,  1, 1.00f),
-		MakeEntry(TEXT("Goblin_MinorCore"),   TEXT("Dim Goblin Core"),       EAshenLootCategory::MonsterCore, 1, 1, 12, 0.55f),
-		MakeEntry(TEXT("Spire_CrystalShard"), TEXT("Spire Crystal Shard"),   EAshenLootCategory::Crystal,     1, 1, 18, 0.25f),
-		MakeEntry(TEXT("Goblin_Ear"),         TEXT("Nocturnal Goblin Ear"),  EAshenLootCategory::Trophy,      1, 1,  4, 1.00f),
-		MakeEntry(TEXT("Ragged_HideScrap"),   TEXT("Ragged Hide Scraps"),    EAshenLootCategory::Material,    1, 2,  3, 0.65f),
-		MakeEntry(TEXT("Crude_BoneCharm"),    TEXT("Crude Bone Charm"),      EAshenLootCategory::Trophy,      1, 1,  7, 0.35f)
+		MakeEntry(TEXT("Goblin_MinorCore"),   TEXT("Dim Goblin Core"),       EAshenLootCategory::MonsterCore, 1, 1, 12, 0.70f),
+		MakeEntry(TEXT("Floor1_Coin"),        TEXT("Floor 1 Coin"),          EAshenLootCategory::Coin,        3, 8,  1, 0.24f),
+		MakeEntry(TEXT("Spire_CrystalShard"), TEXT("Spire Crystal Shard"),   EAshenLootCategory::Crystal,     1, 1, 18, 0.08f),
+		MakeEntry(TEXT("Goblin_Ear"),         TEXT("Nocturnal Goblin Ear"),  EAshenLootCategory::Trophy,      1, 1,  4, 0.18f),
+		MakeEntry(TEXT("Ragged_HideScrap"),   TEXT("Ragged Hide Scraps"),    EAshenLootCategory::Material,    1, 2,  3, 0.15f),
+		MakeEntry(TEXT("Crude_BoneCharm"),    TEXT("Crude Bone Charm"),      EAshenLootCategory::Trophy,      1, 1,  7, 0.08f)
 	});
 
 	const bool bRival = SaveTable(TEXT("DA_LootTable_RivalClimber"), {

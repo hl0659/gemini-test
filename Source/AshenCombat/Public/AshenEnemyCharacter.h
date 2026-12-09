@@ -165,6 +165,13 @@ public:
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;
 
+	/** Corpse ash-dissolve lifecycle (empty corpses dissolve automatically; lootable corpses dissolve after menu open+close). */
+	void BeginAshDissolve(float DelaySec = 0.10f);
+	void NotifyLootMenuOpened();
+	void NotifyLootMenuClosed();
+	bool IsDissolvingIntoAsh() const { return bAshDissolvePending || bAshDissolveStarted; }
+	bool HasDissolvedIntoAsh() const { return bAshDissolved; }
+
 	/** Cleanly resets/respawns this enemy at its original transform (re-applies its archetype). */
 	void RespawnForNewDuel();
 
@@ -206,10 +213,13 @@ protected:
 	UFUNCTION()
 	void OnRep_WeaponDropped();
 	void TickKnockdownRagdoll(float DeltaTime);
+	void TickDefeatedCorpse(float DeltaTime);
 	void BeginKnockdownRecovery();
 	void FinishKnockdownRecovery();
 	FVector GetRagdollPelvisLocation() const;
 	void TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo);
+	UFUNCTION()
+	void OnRep_AshDissolveStarted();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -329,6 +339,20 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_IsDefeated)
 	bool bIsDefeated = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_AshDissolveStarted)
+	bool bAshDissolveStarted = false;
+
+	bool bAshDissolvePending = false;
+	bool bAshDissolved = false;
+	bool bRagdollPutToSleep = false;
+	bool bWasLootMenuInspected = false;
+	int32 ActiveLootViewers = 0;
+	float DefeatedAgeSec = 0.f;
+	float AshDissolveDelayRemaining = 0.f;
+	float AshDissolveElapsed = 0.f;
+	FVector DissolveStartMeshScale = FVector::OneVector;
+	FVector DissolveStartMeshRelLoc = FVector::ZeroVector;
 
 	UPROPERTY(ReplicatedUsing = OnRep_SeveredZoneMask)
 	uint16 SeveredZoneMask = 0;

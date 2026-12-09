@@ -139,6 +139,10 @@ One one-handed sword, first person only, so the early gates test melee feel and 
       - `RegroupWithReinforcements` in `L_MiniDungeon` never spawns goblins out of thin air inside the active room — regrouping survivors sprint to join real living goblins in the next uncleared room (dedicated wall-burrow/hole spawners wait for future Goblin Hive dungeons).
       - Room aggro alerts all same-room squadmates with clear LOS (ignoring other goblins blocking vision) or within earshot; when escaping/regrouping goblins alert the next room while the player is back down the hall, they tuck beside the doorway choke point in an ambush stance until the player approaches or gains LOS.
       - Waiting goblins continuously prowl tangentially around the player and occasionally play non-attack feral snarls/taunts so they never freeze in idle stance mid-brawl (Hayden PIE feedback: "current danger level as a level 1 is good").
+    - **Corpse ash-dissolve, partial physical loot & auto-collected Monster Cores (Hayden live PIE, 2026-12-08):**
+      - Monster Cores are automatically collected into player inventory on kill (never cluttering corpse menus).
+      - Not every goblin drops physical corpse loot (`DA_LootTable_Goblin_Floor1` ~55% drop physical items, ~45% empty); empty corpses dissolve into ash after a brief ragdoll settle (`1.5 s` + `1.1 s` dissolve) so bodies never stack up and hurt performance.
+      - Corpses that DO have physical loot stay on the ground (rigid bodies sleep at `2.6 s` for zero idle physics cost) until looted — defined as opening and closing the corpse's loot menu (`[X]` open → close) or emptying it via `[Z]` quick-loot — then dissolve cleanly into ash.
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 
 ## Animation strategy

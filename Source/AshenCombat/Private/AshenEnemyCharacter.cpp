@@ -9,6 +9,7 @@
 #include "AshenAnimInstance.h"
 #include "AshenAttributeSet.h"
 #include "AshenAudioSubsystem.h"
+#include "AshenCharacter.h"
 #include "AshenCombatAudioConfig.h"
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
@@ -112,6 +113,7 @@ void AAshenEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AAshenEnemyCharacter, bIsDefeated);
+	DOREPLIFETIME(AAshenEnemyCharacter, bAshDissolveStarted);
 	DOREPLIFETIME(AAshenEnemyCharacter, SeveredZoneMask);
 	DOREPLIFETIME(AAshenEnemyCharacter, bWeaponDropped);
 	DOREPLIFETIME(AAshenEnemyCharacter, LastSeverEvent);
@@ -1620,7 +1622,12 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (bIsDefeated || !CombatComponent || !GetMesh())
+	if (bIsDefeated)
+	{
+		TickDefeatedCorpse(DeltaTime);
+		return;
+	}
+	if (!CombatComponent || !GetMesh())
 	{
 		return;
 	}
@@ -2471,6 +2478,45 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 
 	ApplyLethalRagdollPhysics(KillImpulseDir);
 
+	// Auto-collect Monster Cores on death (never cluttering the corpse menu!) and dissolve empty bodies into ash.
+	if (HasAuthority() && !IsTrainingDummy() && LootComponent)
+	{
+		TArray<FAshenLootItem> AutoCores;
+		if (LootComponent->TakeMonsterCoresOnly(AutoCores) > 0)
+		{
+			AAshenCharacter* Recipient = Cast<AAshenCharacter>(HitInfo.Attacker);
+			if (!Recipient && GetWorld())
+			{
+				float BestDistSq = FLT_MAX;
+				for (TActorIterator<AAshenCharacter> It(GetWorld()); It; ++It)
+				{
+					AAshenCharacter* P = *It;
+					if (P && P->GetCombatComponent() && !P->GetCombatComponent()->IsDead())
+					{
+						const float DistSq = FVector::DistSquared(P->GetActorLocation(), GetActorLocation());
+						if (DistSq < BestDistSq)
+						{
+							BestDistSq = DistSq;
+							Recipient = P;
+						}
+					}
+				}
+			}
+			if (Recipient && Recipient->GetInventoryComponent())
+			{
+				Recipient->GetInventoryComponent()->AddLootItems(AutoCores);
+				Recipient->ClientNotifyLootToast(FString::Printf(TEXT("AUTO-COLLECTED: %s"),
+					*Recipient->GetInventoryComponent()->FormatPickupSummary(AutoCores)));
+			}
+		}
+
+		// Empty corpses dissolve into ash after a brief ragdoll settle (1.5s); corpses with physical loot stay until opened & closed!
+		if (!LootComponent->HasAnyLoot())
+		{
+			BeginAshDissolve(1.50f);
+		}
+	}
+
 	// Evaluate pack morale & synchronous reinforcements BEFORE broadcasting OnEnemyDefeated so room-clear
 	// listeners always observe incremented reinforcement counts before testing RemainingEnemies == 0.
 	if (HasAuthority() && !IsTrainingDummy())
@@ -2535,9 +2581,152 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 	OnEnemyDefeated.Broadcast(this);
 }
 
+void AAshenEnemyCharacter::BeginAshDissolve(float DelaySec)
+{
+	if (!HasAuthority() || !bIsDefeated || bAshDissolveStarted || bAshDissolved)
+	{
+		return;
+	}
+	if (bAshDissolvePending && AshDissolveDelayRemaining <= FMath::Max(0.f, DelaySec))
+	{
+		return;
+	}
+	bAshDissolvePending = true;
+	AshDissolveDelayRemaining = FMath::Max(0.f, DelaySec);
+	SetActorTickEnabled(true);
+	if (AshDissolveDelayRemaining <= KINDA_SMALL_NUMBER)
+	{
+		bAshDissolvePending = false;
+		bAshDissolveStarted = true;
+		OnRep_AshDissolveStarted();
+	}
+}
+
+void AAshenEnemyCharacter::NotifyLootMenuOpened()
+{
+	if (!HasAuthority() || !bIsDefeated)
+	{
+		return;
+	}
+	ActiveLootViewers++;
+	bWasLootMenuInspected = true;
+}
+
+void AAshenEnemyCharacter::NotifyLootMenuClosed()
+{
+	if (!HasAuthority() || !bIsDefeated)
+	{
+		return;
+	}
+	ActiveLootViewers = FMath::Max(0, ActiveLootViewers - 1);
+	// Hayden (2026-12-08): A lootable corpse counts as looted once opened and closed -> dissolve into ash!
+	if (ActiveLootViewers == 0 && bWasLootMenuInspected)
+	{
+		BeginAshDissolve(0.15f);
+	}
+}
+
+void AAshenEnemyCharacter::OnRep_AshDissolveStarted()
+{
+	if (!bAshDissolveStarted || bAshDissolved)
+	{
+		return;
+	}
+	AshDissolveElapsed = 0.f;
+	SetActorTickEnabled(true);
+	ClearAllDismembermentVisuals();
+
+	if (GetMesh())
+	{
+		// Freeze ragdoll pose right where it landed and immediately turn off Chaos physics BEFORE disabling collision!
+		GetMesh()->bPauseAnims = true;
+		GetMesh()->SetAllBodiesSimulatePhysics(false);
+		GetMesh()->SetSimulatePhysics(false);
+		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DissolveStartMeshScale = GetMesh()->GetRelativeScale3D();
+		DissolveStartMeshRelLoc = GetMesh()->GetRelativeLocation();
+		// Darken body to charred ash with subtle dying ember trim as it dissolves
+		ApplyMaterialTintToMesh(GetMesh(), FLinearColor(0.05f, 0.048f, 0.045f, 1.f), FLinearColor(0.85f, 0.28f, 0.05f, 1.f), true);
+	}
+	if (WeaponMeshComp)
+	{
+		WeaponMeshComp->SetVisibility(false);
+	}
+	if (HeadAccessoryMeshComp)
+	{
+		HeadAccessoryMeshComp->SetVisibility(false);
+	}
+}
+
+void AAshenEnemyCharacter::TickDefeatedCorpse(float DeltaTime)
+{
+	if (bAshDissolved)
+	{
+		return;
+	}
+
+	DefeatedAgeSec += DeltaTime;
+
+	// Put waiting lootable ragdolls to sleep after settling (2.6s) so idle bodies cost ~0 physics CPU.
+	if (!bAshDissolveStarted && !bRagdollPutToSleep && DefeatedAgeSec >= 2.6f)
+	{
+		bRagdollPutToSleep = true;
+		if (GetMesh())
+		{
+			GetMesh()->PutAllRigidBodiesToSleep();
+		}
+	}
+
+	if (HasAuthority() && bAshDissolvePending && !bAshDissolveStarted)
+	{
+		AshDissolveDelayRemaining -= DeltaTime;
+		if (AshDissolveDelayRemaining <= 0.f)
+		{
+			bAshDissolvePending = false;
+			bAshDissolveStarted = true;
+			OnRep_AshDissolveStarted();
+		}
+		return;
+	}
+
+	if (bAshDissolveStarted)
+	{
+		static constexpr float DissolveDurationSec = 1.10f;
+		AshDissolveElapsed += DeltaTime;
+		const float Alpha = FMath::Clamp(AshDissolveElapsed / DissolveDurationSec, 0.f, 1.f);
+		if (GetMesh())
+		{
+			const float ScaleFactor = FMath::Lerp(1.0f, 0.04f, Alpha * Alpha);
+			GetMesh()->SetRelativeScale3D(DissolveStartMeshScale * ScaleFactor);
+			GetMesh()->AddWorldOffset(FVector(0.f, 0.f, -20.f * DeltaTime));
+		}
+		if (Alpha >= 1.0f)
+		{
+			bAshDissolved = true;
+			SetActorHiddenInGame(true);
+			SetActorTickEnabled(false);
+			if (HasAuthority() && AssignedRoomIndex != INDEX_NONE && !IsTrainingDummy())
+			{
+				Destroy();
+			}
+		}
+	}
+}
+
 void AAshenEnemyCharacter::RespawnForNewDuel()
 {
 	bIsDefeated = false;
+	bAshDissolvePending = false;
+	bAshDissolveStarted = false;
+	bAshDissolved = false;
+	bRagdollPutToSleep = false;
+	bWasLootMenuInspected = false;
+	ActiveLootViewers = 0;
+	DefeatedAgeSec = 0.f;
+	AshDissolveDelayRemaining = 0.f;
+	AshDissolveElapsed = 0.f;
+	SetActorHiddenInGame(false);
+	SetActorTickEnabled(true);
 	bPlayingLocomotionWalk = false;
 	KnockdownState = EAshenKnockdownState::Standing;
 	KnockdownElapsed = 0.f;
@@ -2573,7 +2762,9 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		GetMesh()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		GetMesh()->SetRelativeScale3D(FVector::OneVector);
 		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, RoleMeshBaseZ), FRotator(0.f, RoleMeshBaseYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		ApplyMaterialTintToMesh(GetMesh(), FLinearColor::White, FLinearColor::White, false);
 		GetMesh()->RecreatePhysicsState();
 		GetMesh()->ResetAnimInstanceDynamics(ETeleportType::ResetPhysics);
 	}
