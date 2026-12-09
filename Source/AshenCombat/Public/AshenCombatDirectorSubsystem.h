@@ -250,15 +250,26 @@ public:
 	bool TryClaimInitialDetectRoar(FName SquadId);
 	void NotifySquadMeleeEngagement(FName SquadId);
 	bool TryClaimChaseRallyRoar(FName SquadId, float CooldownSec = 12.f);
+	bool TryClaimWaitTaunt(FName SquadId, float CooldownSec = 4.5f);
 	bool IsFarthestLivingSquadMember(FName SquadId, const AActor* Agent, const AActor* Target) const;
 	/** Evaluates deterministic seeded 50/50 morale break once a pack loses >=50% of its members. */
 	EAshenSquadMoraleState EvaluateSquadMoraleOnCasualty(FName SquadId, AActor* ThreatActor, const FVector& CasualtyLoc);
 	EAshenSquadMoraleState GetSquadMoraleState(FName SquadId) const;
 	FVector GetSquadRallyLocation(FName SquadId) const;
 	bool HasSquadMoraleResolved(FName SquadId) const;
-	/** Sets an optional map-wide refuge destination (another uncleared room's beasts or dungeon exit) for fleeing squad survivors. */
-	void SetSquadFleeDestination(FName SquadId, const FVector& Destination, FName JoinSquadId = NAME_None);
-	bool GetSquadFleeDestination(FName SquadId, FVector& OutDestination, FName& OutJoinSquadId) const;
+	/** Sets an optional map-wide refuge destination (another uncleared room's beasts or dungeon exit) plus choke-point ambush anchor for escaping/regrouping squad survivors. */
+	void SetSquadFleeDestination(
+		FName SquadId,
+		const FVector& Destination,
+		FName JoinSquadId = NAME_None,
+		const FVector& ChokePointLocation = FVector::ZeroVector,
+		const FVector& ChokeInwardDir = FVector::ZeroVector);
+	bool GetSquadFleeDestination(
+		FName SquadId,
+		FVector& OutDestination,
+		FName& OutJoinSquadId,
+		FVector* OutChokePoint = nullptr,
+		FVector* OutChokeInwardDir = nullptr) const;
 	static bool ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed);
 
 	/** Broadcast synchronously when a pack rolls RegroupWithReinforcements so the level spawner spawns reinforcements immediately. */
@@ -372,6 +383,7 @@ private:
 		bool bInitialDetectRoarClaimed = false;
 		bool bSquadWasInCloseMelee = false;
 		double LastChaseRallyRoarTime = -1000.0;
+		double LastWaitTauntTime = -1000.0;
 		EAshenSquadMoraleState MoraleState = EAshenSquadMoraleState::Steady;
 		bool bMoraleResolved = false;
 		bool bReinforcementsSpawned = false;
@@ -380,6 +392,8 @@ private:
 		bool bHasFleeDestination = false;
 		FVector FleeDestination = FVector::ZeroVector;
 		FName FleeJoinSquadId = NAME_None;
+		FVector FleeChokePoint = FVector::ZeroVector;
+		FVector FleeChokeInwardDir = FVector::ZeroVector;
 	};
 
 	struct FTokenLease

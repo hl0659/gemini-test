@@ -223,6 +223,7 @@ void AAshenAIController::JoinExistingSquad(FName InSquadId)
 	SquadId = InSquadId.IsNone() ? DefaultSquadId : InSquadId;
 	CombatContext.bAlertedRefugeSquad = false;
 	CombatContext.bReachedFleeRefuge = false;
+	CombatContext.bInChokeAmbush = false;
 	if (UAshenCombatDirectorSubsystem* Director = GetDirector())
 	{
 		if (!Director->IsSquadRegistered(SquadId))
@@ -318,6 +319,7 @@ void AAshenAIController::ResetBrain()
 void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator)
 {
 	bHasAggroed = true;
+	CombatContext.bInChokeAmbush = false;
 	if (Cast<AAshenCharacter>(InInstigator))
 	{
 		LastInstigator = InInstigator;
@@ -335,14 +337,44 @@ void AAshenAIController::AlertAggro(bool bAlertAllies, AActor* InInstigator)
 		{
 			continue;
 		}
-		if (FVector::DistSquared(Ally->GetActorLocation(), MyLoc) <= FMath::Square(680.f))
+		if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
 		{
-			if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+			const float DistSq = FVector::DistSquared(Ally->GetActorLocation(), MyLoc);
+			const bool bSameSquad = !SquadId.IsNone() && AllyAI->GetSquadId() == SquadId;
+			// Alert every same-room squadmate in direct LOS (even across a 1600 cm hall) OR within 680 cm earshot,
+			// plus any adjacent-squad witness within 480 cm with clear LOS.
+			const bool bShouldAlert = bSameSquad
+				? (DistSq <= FMath::Square(680.f) || AllyAI->HasLineOfSightTo(GetPawn()))
+				: (DistSq <= FMath::Square(480.f) && AllyAI->HasLineOfSightTo(GetPawn()));
+			if (bShouldAlert && (!AllyAI->HasAggroed() || AllyAI->GetCombatContext().bInChokeAmbush))
 			{
-				if (!AllyAI->HasAggroed())
-				{
-					AllyAI->AlertAggro(false, InInstigator);
-				}
+				AllyAI->AlertAggro(false, InInstigator);
+			}
+		}
+	}
+}
+
+void AAshenAIController::SpringChokeAmbush(bool bIncludeSquad, AActor* InInstigator)
+{
+	CombatContext.bInChokeAmbush = false;
+	AlertAggro(false, InInstigator);
+	if (!bIncludeSquad || SquadId.IsNone() || !GetWorld())
+	{
+		return;
+	}
+	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		AAshenEnemyCharacter* Ally = *It;
+		if (!Ally || Ally == GetPawn() || Ally->IsDefeated() || Ally->IsTrainingDummy())
+		{
+			continue;
+		}
+		if (AAshenAIController* AllyAI = Cast<AAshenAIController>(Ally->GetController()))
+		{
+			if (AllyAI->GetSquadId() == SquadId)
+			{
+				AllyAI->GetCombatContext().bInChokeAmbush = false;
+				AllyAI->AlertAggro(false, InInstigator);
 			}
 		}
 	}
@@ -415,12 +447,22 @@ bool AAshenAIController::HasLineOfSightTo(const AActor* Other) const
 	{
 		return false;
 	}
-	FHitResult Hit;
+	TArray<FHitResult> Hits;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenAISight), false, MyPawn);
 	Params.AddIgnoredActor(Other);
 	const FVector Eye = MyPawn->GetActorLocation() + FVector(0.f, 0.f, 62.f);
 	const FVector Goal = Other->GetActorLocation() + FVector(0.f, 0.f, 62.f);
-	return !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Goal, ECC_Visibility, Params);
+	GetWorld()->LineTraceMultiByChannel(Hits, Eye, Goal, ECC_Visibility, Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* HitActor = Hit.GetActor();
+		// Other characters/goblins in the pack never block LOS; only walls, doors, pillars, and world props do!
+		if (HitActor && !HitActor->IsA<ACharacter>())
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 AAshenCharacter* AAshenAIController::SelectBestTarget()
@@ -447,6 +489,7 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 		}
 	}
 
+	const bool bWasAggroed = bHasAggroed;
 	// World-iterator fallback: perception has not produced anything yet (NullRHI tests / first frames), or we are
 	// already aggroed and must keep tracking every live player in range (co-op: never assume Player 0).
 	if (Candidates.Num() == 0 || bHasAggroed)
@@ -455,7 +498,10 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 		{
 			AAshenCharacter* Player = *It;
 			const float Dist = FVector::Dist(MyLoc, Player->GetActorLocation());
-			if (Dist > (bHasAggroed ? LoseAggroRadiusCm : AggroRadiusCm))
+			const float MaxRange = bHasAggroed
+				? ((Player == LastInstigator.Get() || CombatContext.bInChokeAmbush) ? 5200.f : LoseAggroRadiusCm)
+				: AggroRadiusCm;
+			if (Dist > MaxRange)
 			{
 				continue;
 			}
@@ -500,7 +546,15 @@ AAshenCharacter* AAshenAIController::SelectBestTarget()
 
 	if (Best)
 	{
-		bHasAggroed = true;
+		if (!bWasAggroed)
+		{
+			// First visual/proximity contact alerts all living room squadmates in LOS (or earshot) immediately!
+			AlertAggro(true, Best);
+		}
+		else
+		{
+			bHasAggroed = true;
+		}
 	}
 	return Best;
 }

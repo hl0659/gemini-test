@@ -178,6 +178,7 @@ bool UAshenCombatDirectorSubsystem::TryClaimInitialDetectRoar(FName SquadId)
 		return false;
 	}
 	Squad->bInitialDetectRoarClaimed = true;
+	Squad->LastWaitTauntTime = GetDirectorTimeSec();
 	return true;
 }
 
@@ -189,7 +190,11 @@ void UAshenCombatDirectorSubsystem::NotifySquadMeleeEngagement(FName SquadId)
 	}
 	if (FSquadState* Squad = Squads.Find(SquadId))
 	{
-		Squad->bSquadWasInCloseMelee = true;
+		if (!Squad->bSquadWasInCloseMelee)
+		{
+			Squad->bSquadWasInCloseMelee = true;
+			Squad->LastWaitTauntTime = GetDirectorTimeSec();
+		}
 	}
 }
 
@@ -210,6 +215,26 @@ bool UAshenCombatDirectorSubsystem::TryClaimChaseRallyRoar(FName SquadId, float 
 		return false;
 	}
 	Squad->LastChaseRallyRoarTime = Now;
+	return true;
+}
+
+bool UAshenCombatDirectorSubsystem::TryClaimWaitTaunt(FName SquadId, float CooldownSec)
+{
+	if (!EnsureServerAuthority(TEXT("TryClaimWaitTaunt")) || SquadId.IsNone())
+	{
+		return false;
+	}
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad || !Squad->bSquadWasInCloseMelee)
+	{
+		return false;
+	}
+	const double Now = GetDirectorTimeSec();
+	if ((Now - Squad->LastWaitTauntTime) < FMath::Max(1.0f, CooldownSec))
+	{
+		return false;
+	}
+	Squad->LastWaitTauntTime = Now;
 	return true;
 }
 
@@ -354,7 +379,12 @@ bool UAshenCombatDirectorSubsystem::HasSquadMoraleResolved(FName SquadId) const
 	return Squad ? Squad->bMoraleResolved : false;
 }
 
-void UAshenCombatDirectorSubsystem::SetSquadFleeDestination(FName SquadId, const FVector& Destination, FName JoinSquadId)
+void UAshenCombatDirectorSubsystem::SetSquadFleeDestination(
+	FName SquadId,
+	const FVector& Destination,
+	FName JoinSquadId,
+	const FVector& ChokePointLocation,
+	const FVector& ChokeInwardDir)
 {
 	if (!EnsureServerAuthority(TEXT("SetSquadFleeDestination")) || SquadId.IsNone())
 	{
@@ -365,19 +395,35 @@ void UAshenCombatDirectorSubsystem::SetSquadFleeDestination(FName SquadId, const
 		Squad->bHasFleeDestination = true;
 		Squad->FleeDestination = Destination;
 		Squad->FleeJoinSquadId = JoinSquadId;
+		Squad->FleeChokePoint = ChokePointLocation;
+		Squad->FleeChokeInwardDir = ChokeInwardDir.GetSafeNormal2D();
+		if (Squad->MoraleState == EAshenSquadMoraleState::Regrouping && !JoinSquadId.IsNone())
+		{
+			// Give dungeon regrouping survivors enough time to sprint down the corridor into the next room's ambush choke point.
+			Squad->RegroupEndTime = FMath::Max(Squad->RegroupEndTime, GetDirectorTimeSec() + 14.0);
+		}
 	}
 }
 
-bool UAshenCombatDirectorSubsystem::GetSquadFleeDestination(FName SquadId, FVector& OutDestination, FName& OutJoinSquadId) const
+bool UAshenCombatDirectorSubsystem::GetSquadFleeDestination(
+	FName SquadId,
+	FVector& OutDestination,
+	FName& OutJoinSquadId,
+	FVector* OutChokePoint,
+	FVector* OutChokeInwardDir) const
 {
 	OutDestination = FVector::ZeroVector;
 	OutJoinSquadId = NAME_None;
+	if (OutChokePoint) { *OutChokePoint = FVector::ZeroVector; }
+	if (OutChokeInwardDir) { *OutChokeInwardDir = FVector::ZeroVector; }
 	if (const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId))
 	{
 		if (Squad->bHasFleeDestination)
 		{
 			OutDestination = Squad->FleeDestination;
 			OutJoinSquadId = Squad->FleeJoinSquadId;
+			if (OutChokePoint) { *OutChokePoint = Squad->FleeChokePoint; }
+			if (OutChokeInwardDir) { *OutChokeInwardDir = Squad->FleeChokeInwardDir; }
 			return true;
 		}
 	}

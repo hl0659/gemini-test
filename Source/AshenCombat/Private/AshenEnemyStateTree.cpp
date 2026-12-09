@@ -526,7 +526,7 @@ bool AshenAIBrain::ShouldFeralRoar(const AAshenAIController* AI)
 	const FAshenAICombatContext& Ctx = AI->GetCombatContext();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
-	return Ctx.bPendingFeralRoar && Ctx.Target.IsValid() && Combat && Enemy
+	return !Ctx.bInChokeAmbush && Ctx.bPendingFeralRoar && Ctx.Target.IsValid() && Combat && Enemy
 		&& Combat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber();
 }
 
@@ -539,7 +539,7 @@ bool AshenAIBrain::ShouldGuard(const AAshenAIController* AI)
 	const FAshenAICombatContext& Ctx = AI->GetCombatContext();
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
-	if (!Ctx.Target.IsValid() || Combat->GetPhase() != EAshenCombatPhase::Idle || Enemy->IsCastingEmber())
+	if (Ctx.bInChokeAmbush || !Ctx.Target.IsValid() || Combat->GetPhase() != EAshenCombatPhase::Idle || Enemy->IsCastingEmber())
 	{
 		return false;
 	}
@@ -570,7 +570,7 @@ bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
 	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
-	if (!Arch || Arch->bIsRangedCaster || !Ctx.Target.IsValid() || !Ctx.bSameElevation
+	if (Ctx.bInChokeAmbush || !Arch || Arch->bIsRangedCaster || !Ctx.Target.IsValid() || !Ctx.bSameElevation
 		|| Combat->GetPhase() != EAshenCombatPhase::Idle || Combat->IsDisarmed() || Enemy->IsCastingEmber())
 	{
 		return false;
@@ -1063,29 +1063,47 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 	const bool bDisarmedOrFleeing = Combat->IsDisarmed() || Enemy->IsWeaponArmSevered()
 		|| Ctx.SquadMoraleState == EAshenSquadMoraleState::FleePermanently;
 
-	if (bDisarmedOrFleeing)
+	FVector RefugeDest = FVector::ZeroVector;
+	FName JoinSquadId = NAME_None;
+	FVector ChokePoint = FVector::ZeroVector;
+	FVector ChokeInwardDir = FVector::ZeroVector;
+	const UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
+	const bool bHasRefuge = Director && Director->GetSquadFleeDestination(
+		AI->GetSquadId(), RefugeDest, JoinSquadId, &ChokePoint, &ChokeInwardDir);
+	const bool bDungeonRefugeRegroup = (Ctx.SquadMoraleState == EAshenSquadMoraleState::Regrouping)
+		&& bHasRefuge && !JoinSquadId.IsNone();
+
+	if (bDisarmedOrFleeing || bDungeonRefugeRegroup)
 	{
-		AI->GetBrainTelemetry().FleeTicks++;
+		if (bDisarmedOrFleeing)
+		{
+			AI->GetBrainTelemetry().FleeTicks++;
+		}
+		else
+		{
+			AI->GetBrainTelemetry().RegroupTicks++;
+		}
 		if (!Ctx.bPlayedPanicScreech && Arch->bUsesFeralPackRoar)
 		{
 			Ctx.bPlayedPanicScreech = true;
 			Enemy->MulticastPlayFeralRoar(/*bPlayMontage=*/false, AI->GetAIRng().RandRange(1, 999999));
 		}
 
-		// Frantic full-speed sprint when running away (~610 cm/s: real sprint animation in BS_Goblin_CombatLocomotion,
-		// visibly bolting in terror while still catchable by Lv1 player 660 cm/s sprint!).
+		// Frantic full-speed sprint when bolting out of a broken room (~610 cm/s: real sprint anim, catchable by 660 cm/s player sprint).
 		const float FleeSprintSpeed = FMath::Min(Arch->ChaseSpeed, 610.f);
 
-		// Dungeon-wide refuge routing: sprint out of the room to join another uncleared room's beasts or bolt for the exit!
-		FVector RefugeDest = FVector::ZeroVector;
-		FName JoinSquadId = NAME_None;
-		const UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
-		if (Director && Director->GetSquadFleeDestination(AI->GetSquadId(), RefugeDest, JoinSquadId))
+		// Dungeon-wide refuge routing: sprint out of the room to alert another uncleared room & tuck into choke-point ambush (or bolt for exit).
+		if (bHasRefuge)
 		{
 			const float DistToRefuge = FVector::Dist2D(MyLoc, RefugeDest);
-			if (!JoinSquadId.IsNone() && DistToRefuge <= 420.f)
+			const bool bNearChokeOrRefuge = (!JoinSquadId.IsNone()) && (DistToRefuge <= 420.f
+				|| (!ChokePoint.IsNearlyZero() && FVector::Dist2D(MyLoc, ChokePoint) <= 360.f));
+			if (bNearChokeOrRefuge)
 			{
-				// Alert living beasts/allies in the destination room ONCE per fleeing goblin so they surge into the fight!
+				const bool bPlayerFarFromChoke = !Target
+					|| (!ChokePoint.IsNearlyZero() && FVector::Dist2D(Target->GetActorLocation(), ChokePoint) > 540.f);
+
+				// Alert living beasts/allies in the destination room ONCE per fleeing/regrouping goblin!
 				if (!Ctx.bAlertedRefugeSquad)
 				{
 					Ctx.bAlertedRefugeSquad = true;
@@ -1102,17 +1120,35 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 							{
 								if (AllyAI->GetSquadId() == JoinSquadId)
 								{
-									AllyAI->AlertAggro(true, Target);
+									AllyAI->AlertAggro(false, Target);
+									// If player hasn't arrived yet, alerted room allies poise in ambush facing the choke point instead of trickling out singly.
+									if (bPlayerFarFromChoke && !ChokePoint.IsNearlyZero() && (!Target || !AllyAI->HasLineOfSightTo(Target)))
+									{
+										FAshenAICombatContext& AllyCtx = AllyAI->GetCombatContext();
+										AllyCtx.bInChokeAmbush = true;
+										AllyCtx.AmbushSpot = Ally->GetActorLocation();
+										AllyCtx.AmbushFacingPoint = ChokePoint;
+									}
 								}
 							}
 						}
 					}
 				}
-				// Armed goblins rally into the destination beasts' squad and rejoin the brawl; disarmed goblins stay fleeing behind them.
+				// Armed goblins join the destination room's squad and tuck beside the doorway choke point in ambush stance (or surge immediately if player is right behind!).
 				if (!Combat->IsDisarmed() && !Enemy->IsWeaponArmSevered())
 				{
 					AI->JoinExistingSquad(JoinSquadId);
 					Ctx.SquadMoraleState = Director->GetSquadMoraleState(JoinSquadId);
+					if (bPlayerFarFromChoke && !ChokePoint.IsNearlyZero() && !ChokeInwardDir.IsNearlyZero())
+					{
+						const FVector Lateral = FVector::CrossProduct(FVector::UpVector, ChokeInwardDir).GetSafeNormal2D();
+						const float SideSign = (Ctx.StrafeSign >= 0.f) ? 1.f : -1.f;
+						Ctx.bInChokeAmbush = true;
+						Ctx.AmbushSpot = ChokePoint + ChokeInwardDir * 145.f + Lateral * (SideSign * 165.f);
+						Ctx.AmbushSpot.Z = MyLoc.Z;
+						Ctx.AmbushFacingPoint = ChokePoint - ChokeInwardDir * 120.f;
+						Ctx.AmbushFacingPoint.Z = MyLoc.Z;
+					}
 					return EStateTreeRunStatus::Succeeded;
 				}
 			}
@@ -1163,10 +1199,10 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 		return YieldStatus;
 	}
 
-	// Regrouping with reinforcements: pull back to rally point, emit one rally screech, then surge back when Director marks Regrouped.
+	// Regrouping with reinforcements (arena fallback): pull back to rally point, emit one rally screech, then surge back when Director marks Regrouped.
 	AI->GetBrainTelemetry().RegroupTicks++;
 	FVector RallyGoal = MyLoc;
-	if (const UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+	if (Director)
 	{
 		RallyGoal = AI->ClampPointToHomeArea(Director->GetSquadRallyLocation(AI->GetSquadId()));
 		RallyGoal.Z = MyLoc.Z;
@@ -1230,9 +1266,45 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		return YieldStatus;
 	}
 
+	const FVector MyLoc = MyPawn->GetActorLocation();
+
+	// Choke-point ambush stance: escaping/regrouped goblins hide beside the destination room's doorway
+	// until the player approaches or gains LOS, then spring the ambush across the entire room squad!
+	if (Ctx.bInChokeAmbush)
+	{
+		const float PlayerDistToAmbush = FVector::Dist2D(Target->GetActorLocation(), Ctx.AmbushSpot);
+		const bool bSpringAmbush = (PlayerDistToAmbush <= 500.f)
+			|| (Ctx.DistanceCm <= 620.f && AI->HasLineOfSightTo(Target));
+		if (bSpringAmbush)
+		{
+			AI->SpringChokeAmbush(true, Target);
+			if (Arch->bUsesFeralPackRoar)
+			{
+				if (UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+				{
+					if (Director->TryClaimWaitTaunt(AI->GetSquadId(), 3.0f))
+					{
+						Ctx.bPendingFeralRoar = true;
+					}
+				}
+			}
+			return EStateTreeRunStatus::Succeeded;
+		}
+		if (FVector::Dist2D(MyLoc, Ctx.AmbushSpot) > 55.f)
+		{
+			AI->FaceDirectionSmoothly(Ctx.AmbushSpot - MyLoc, DeltaTime, 12.f);
+			AI->MoveTowardLocation(Ctx.AmbushSpot, 45.f, Arch->ChaseSpeed);
+		}
+		else
+		{
+			AI->HaltMovement();
+			AI->FaceDirectionSmoothly(Ctx.AmbushFacingPoint - MyLoc, DeltaTime, 10.f);
+		}
+		return YieldStatus;
+	}
+
 	AI->FaceActorSmoothly(Target, DeltaTime);
 
-	const FVector MyLoc = MyPawn->GetActorLocation();
 	const FVector TargetLoc = Target->GetActorLocation();
 	const FVector ToSelf2D = (MyLoc - TargetLoc).GetSafeNormal2D();
 	const FVector TargetFwd2D = Target->GetActorForwardVector().GetSafeNormal2D();
@@ -1284,32 +1356,61 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		return YieldStatus;
 	}
 
-	// Ready to strike from a Front/Flank slot: step in along the slot's bearing to just inside melee reach (the Director's
-	// token still gates the actual attack). Wait-ring pack swarmers prowl tighter (~255 cm) so 8-goblin packs press aggressively.
+	// Ready to strike from a Front/Flank slot: step in along the slot's bearing to just inside melee reach.
+	// Once close enough (waiting on the Director's K=2 token cap) or prowling on the Wait ring, keep feet continuously
+	// circling tangentially relative to MyLoc so waiting goblins NEVER stop and drop into static A_Goblin_Idle!
 	const bool bStrikeSlot = Ctx.SlotIndex != INDEX_NONE && (Ctx.SlotKind == EAshenSlotKind::Front || Ctx.SlotKind == EAshenSlotKind::Flank);
+	bool bActiveProwl = false;
 	if (bStrikeSlot && Ctx.AttackCooldownRemaining <= 0.f && Ctx.bSameElevation)
 	{
+		const float StrikeRadius = FMath::Max(105.f, MeleeReachCm(Arch) - 18.f);
 		const FVector Bearing = (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D();
-		Goal = TargetLoc + Bearing * FMath::Max(90.f, MeleeReachCm(Arch) - 25.f);
-		Goal.Z = MyLoc.Z;
+		if (Arch->bCanUseFrontSlotsAsFallback && !ToSelf2D.IsNearlyZero() && FMath::Abs(Ctx.DistanceCm - StrikeRadius) <= 95.f)
+		{
+			// Already in strike range waiting for a token: stalk tangentially around the player instead of freezing!
+			const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
+			Goal = TargetLoc + ToSelf2D * StrikeRadius + Tangent * (Ctx.StrafeSign * 140.f);
+			Goal.Z = MyLoc.Z;
+			bActiveProwl = true;
+		}
+		else
+		{
+			Goal = TargetLoc + Bearing * StrikeRadius;
+			Goal.Z = MyLoc.Z;
+		}
 	}
 	else if (Arch->bCanUseFrontSlotsAsFallback && Ctx.SlotKind == EAshenSlotKind::Wait && !ToSelf2D.IsNearlyZero())
 	{
-		const FVector Bearing = (Ctx.SlotIndex != INDEX_NONE) ? (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D() : ToSelf2D;
-		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, Bearing).GetSafeNormal2D();
-		Goal = TargetLoc + Bearing * 255.f + Tangent * (Ctx.StrafeSign * 75.f);
+		// Wait-ring pack swarmers continuously circle around the player at ~245 cm (relative to MyLoc, never a static stop point!)
+		// and occasionally trigger a brief non-attack feral snarl/taunt so the pack looks alive & threatening without adding damage.
+		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
+		Goal = TargetLoc + ToSelf2D * 245.f + Tangent * (Ctx.StrafeSign * 150.f);
 		Goal.Z = MyLoc.Z;
+		bActiveProwl = true;
+
+		if (Arch->bUsesFeralPackRoar && Ctx.DistanceCm >= 230.f && Ctx.DistanceCm <= 440.f)
+		{
+			if (UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+			{
+				if (Director->TryClaimWaitTaunt(AI->GetSquadId(), 4.5f))
+				{
+					Ctx.bPendingFeralRoar = true;
+				}
+			}
+		}
 	}
-	// Readable footwork: once settled on the slot, side-step around it (direction flips every ~1.1-1.8 s).
-	else if (FVector::Dist2D(MyLoc, Goal) < 90.f)
+	// Readable footwork: once settled on the slot, continuously side-step tangentially around Target.
+	else if (FVector::Dist2D(MyLoc, Goal) < 90.f && !ToSelf2D.IsNearlyZero())
 	{
-		const FVector Radial = (Goal - TargetLoc).GetSafeNormal2D();
-		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, Radial).GetSafeNormal2D();
-		Goal += Tangent * (Ctx.StrafeSign * 85.f);
+		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
+		Goal = TargetLoc + ToSelf2D * FMath::Clamp(Ctx.DistanceCm, Arch->PreferredSpacingMinCm, Arch->PreferredSpacingMaxCm)
+			+ Tangent * (Ctx.StrafeSign * 135.f);
+		Goal.Z = MyLoc.Z;
+		bActiveProwl = true;
 	}
 
 	// Variable curved approach (prevents robotic straight-line marching toward the player from mid/long range)
-	if (Ctx.DistanceCm > MeleeReachCm(Arch) + 45.f && !ToSelf2D.IsNearlyZero())
+	if (!bActiveProwl && Ctx.DistanceCm > MeleeReachCm(Arch) + 45.f && !ToSelf2D.IsNearlyZero())
 	{
 		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
 		const float CurveCm = FMath::Clamp((Ctx.DistanceCm - MeleeReachCm(Arch)) * 0.42f, 45.f, 145.f);

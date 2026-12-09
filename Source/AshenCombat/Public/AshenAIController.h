@@ -87,6 +87,9 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	bool bPlayedRegroupRallyScreech = false;
 	bool bAlertedRefugeSquad = false;
 	bool bReachedFleeRefuge = false;
+	bool bInChokeAmbush = false;
+	FVector AmbushSpot = FVector::ZeroVector;
+	FVector AmbushFacingPoint = FVector::ZeroVector;
 	EAshenSquadMoraleState SquadMoraleState = EAshenSquadMoraleState::Steady;
 
 	// Timers & pending decisions
@@ -180,6 +183,8 @@ public:
 	/** Aggro this agent (and nearby allies) immediately, e.g. after being hit. */
 	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr);
 	bool HasAggroed() const { return bHasAggroed; }
+	/** Releases choke-point ambush hold on this enemy (and optionally all allies in the same room squad). */
+	void SpringChokeAmbush(bool bIncludeSquad = true, AActor* InInstigator = nullptr);
 	/** Called by AAshenEnemyCharacter when one of our blocks absorbed a hit (counter-attack opportunity). */
 	void NotifyBlockedHit();
 	/** Re-applies archetype, resets runtime context & RNG (after RespawnForNewDuel / ApplyArchetype). */

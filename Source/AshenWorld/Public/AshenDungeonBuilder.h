@@ -85,6 +85,7 @@ protected:
 	void HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy);
 	void HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed);
 	void HandleSquadFleeStarted(FName SquadId, const FVector& ThreatLocation);
+	void RouteSquadToRefugeRoom(FName SquadId, bool bAllowExitFallback);
 	FName MakeRoomSquadId(int32 RoomIndex) const;
 
 	FAshenDungeonLayout ActiveLayout;

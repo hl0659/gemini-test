@@ -329,67 +329,19 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 
 void AAshenDungeonBuilder::HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed)
 {
-	UWorld* World = GetWorld();
-	const int32* RoomIdxPtr = SquadIdToRoomIndex.Find(SquadId);
-	if (!World || !RoomIdxPtr || !ActiveLayout.Rooms.IsValidIndex(*RoomIdxPtr) || RequestedCount <= 0)
-	{
-		return;
-	}
-	const int32 RoomIdx = *RoomIdxPtr;
-	int32* RemainingPtr = RemainingEnemiesPerRoom.Find(RoomIdx);
-	if (!RemainingPtr || *RemainingPtr <= 0)
-	{
-		return; // Never spawn into an already-cleared room
-	}
-
-	const FAshenPlacedRoomNode& Node = ActiveLayout.Rooms[RoomIdx];
-	const FVector RoomCenter = Node.WorldBounds.GetCenter();
-	const FVector RoomExtent = Node.WorldBounds.GetExtent();
-	const float HomeRadius = FMath::Max(220.f, FMath::Min(RoomExtent.X, RoomExtent.Y) - 95.f);
-
-	const float FloorZ = Node.WorldTransform.GetLocation().Z + 75.f;
-	for (int32 i = 0; i < RequestedCount; ++i)
-	{
-		FVector RawLoc = RallyLocation + FVector((i - 1) * 95.f, ((i % 2 == 0) ? -90.f : 90.f), 0.f);
-		const FVector Delta = RawLoc - RoomCenter;
-		if (Delta.Size2D() > HomeRadius)
-		{
-			RawLoc = RoomCenter + Delta.GetSafeNormal2D() * HomeRadius;
-		}
-		RawLoc.Z = FloorZ;
-		const FTransform SpawnTM(Node.WorldTransform.GetRotation(), RawLoc);
-
-		AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
-			AAshenEnemyCharacter::StaticClass(),
-			SpawnTM,
-			nullptr,
-			nullptr,
-			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
-		if (!Enemy)
-		{
-			continue;
-		}
-		Enemy->SetAssignedRoomIndex(RoomIdx);
-		Enemy->SetWeaponVariantIndex(i + 1);
-		Enemy->ApplyEnemyRole(EAshenEnemyRole::Goblin, 0, false);
-		Enemy->FinishSpawning(SpawnTM);
-		if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
-		{
-			EnemyAI->SetAISeed(EncounterSeed + i * 37);
-			EnemyAI->SetRequireLineOfSightToAggro(false);
-			EnemyAI->SetHomeArea(RoomCenter, HomeRadius);
-			// Join existing room squad without overwriting its original FAshenSquadConfig (S5).
-			EnemyAI->JoinExistingSquad(SquadId);
-			EnemyAI->AlertAggro(false, nullptr);
-		}
-		Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);
-		SpawnedEnemies.Add(Enemy);
-		// Synchronously increment remaining room enemy count before survivors can die (zero race window!)
-		(*RemainingPtr)++;
-	}
+	// Hayden (2026-12-08): Never pop new goblins out of thin air inside a room mid-fight!
+	// Regrouping with reinforcements in L_MiniDungeon means sprinting to join the real living goblins
+	// in the nearest other uncleared room and tucking into choke-point ambush stances beside its doorway.
+	// (Future Goblin Hive dungeons will add dedicated wall-burrow/hole spawners.)
+	RouteSquadToRefugeRoom(SquadId, /*bAllowExitFallback=*/false);
 }
 
 void AAshenDungeonBuilder::HandleSquadFleeStarted(FName SquadId, const FVector& ThreatLocation)
+{
+	RouteSquadToRefugeRoom(SquadId, /*bAllowExitFallback=*/true);
+}
+
+void AAshenDungeonBuilder::RouteSquadToRefugeRoom(FName SquadId, bool bAllowExitFallback)
 {
 	UWorld* World = GetWorld();
 	const int32* RoomIdxPtr = SquadIdToRoomIndex.Find(SquadId);
@@ -406,8 +358,7 @@ void AAshenDungeonBuilder::HandleSquadFleeStarted(FName SquadId, const FVector& 
 	const int32 SourceRoomIdx = *RoomIdxPtr;
 	const FVector SourceCenter = ActiveLayout.Rooms[SourceRoomIdx].WorldBounds.GetCenter();
 
-	// Pick the nearest OTHER uncleared dungeon room with living beasts/allies to sprint toward & alert;
-	// if no other uncleared encounter rooms remain, bolt for Room 0 (Camp Entrance / dungeon exit)!
+	// Pick the nearest OTHER uncleared dungeon room with living beasts/allies to sprint toward, alert, and ambush beside its doorway.
 	int32 BestRefugeRoom = INDEX_NONE;
 	float BestDistSq = FLT_MAX;
 	for (const TPair<int32, int32>& Pair : RemainingEnemiesPerRoom)
@@ -426,19 +377,44 @@ void AAshenDungeonBuilder::HandleSquadFleeStarted(FName SquadId, const FVector& 
 
 	FVector RefugeLoc = FVector::ZeroVector;
 	FName JoinSquadId = NAME_None;
+	FVector ChokePointLoc = FVector::ZeroVector;
+	FVector ChokeInwardDir = FVector::ZeroVector;
 	if (BestRefugeRoom != INDEX_NONE)
 	{
-		RefugeLoc = ActiveLayout.Rooms[BestRefugeRoom].WorldBounds.GetCenter();
-		RefugeLoc.Z = ActiveLayout.Rooms[BestRefugeRoom].WorldTransform.GetLocation().Z + 75.f;
+		const FAshenPlacedRoomNode& DestNode = ActiveLayout.Rooms[BestRefugeRoom];
+		const FVector DestCenter = DestNode.WorldBounds.GetCenter();
+		const FVector DestExtent = DestNode.WorldBounds.GetExtent();
+		const float FloorZ = DestNode.WorldTransform.GetLocation().Z + 75.f;
+		RefugeLoc = FVector(DestCenter.X, DestCenter.Y, FloorZ);
 		JoinSquadId = MakeRoomSquadId(BestRefugeRoom);
+
+		// Compute the doorway choke-point on DestNode's wall facing SourceRoomIdx so regrouping/fleeing goblins
+		// tuck right beside the room entrance in ambush stance!
+		const FVector ToSource = SourceCenter - DestCenter;
+		if (FMath::Abs(ToSource.X) >= FMath::Abs(ToSource.Y))
+		{
+			const float SignX = (ToSource.X >= 0.f) ? 1.f : -1.f;
+			ChokePointLoc = FVector(DestCenter.X + SignX * DestExtent.X, DestCenter.Y, FloorZ);
+			ChokeInwardDir = FVector(-SignX, 0.f, 0.f);
+		}
+		else
+		{
+			const float SignY = (ToSource.Y >= 0.f) ? 1.f : -1.f;
+			ChokePointLoc = FVector(DestCenter.X, DestCenter.Y + SignY * DestExtent.Y, FloorZ);
+			ChokeInwardDir = FVector(0.f, -SignY, 0.f);
+		}
 	}
-	else if (ActiveLayout.Rooms.IsValidIndex(0))
+	else if (bAllowExitFallback && ActiveLayout.Rooms.IsValidIndex(0))
 	{
 		RefugeLoc = ActiveLayout.Rooms[0].WorldBounds.GetCenter();
 		RefugeLoc.Z = ActiveLayout.Rooms[0].WorldTransform.GetLocation().Z + 75.f;
 	}
+	else
+	{
+		return; // No other uncleared room to regroup with -> hold ground in current room with no pop-in spawns.
+	}
 
-	Director->SetSquadFleeDestination(SquadId, RefugeLoc, JoinSquadId);
+	Director->SetSquadFleeDestination(SquadId, RefugeLoc, JoinSquadId, ChokePointLoc, ChokeInwardDir);
 
 	// Release the old room HomeArea clamp on surviving members so they actually sprint out the doorway down the hallways!
 	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : SpawnedEnemies)
