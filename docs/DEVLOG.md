@@ -6,7 +6,7 @@
 
 ## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 3: Nocturnal Goblin Pack AI, Choke-Point Ambushes, LOS Room Alerts, Active Prowling & Radial Push   (branch: a3/goblin-pack-ai-and-slice, commits: b94b90f..HEAD)
 
-Status: Checked (live PIE sign-off of ambient/ambush pose variety & `[RULE-5 REVIEW]` commits `2594d54`/`d2fcbfb`/`8cc6dd3`/`d21ff47`/`a08293b`/`939df6f`/`cddb40d`/`8875fad`/`4471a27` + `PRONE_CRAWL_CLIPS`/`SEATED_FLOOR_CLIPS` thresholds await Hayden; prior Rule-5 commits `03fc5ad`/`c8b0fc8`/`b274ac9` Hayden-approved 2026-12-08)
+Status: Hayden-approved (live PIE sign-off 2026-12-08; `[RULE-5 REVIEW]` commits `03fc5ad`/`c8b0fc8`/`b274ac9`/`2594d54`/`d2fcbfb`/`8cc6dd3`/`d21ff47`/`a08293b`/`939df6f`/`cddb40d`/`8875fad`/`4471a27`/`b8fade9` approved; merged to `main`)
 
 Changed:
 - `Source/AshenCombat/{Public,Private}/AshenCombatDirectorSubsystem.{h,cpp}`, `AshenAIController.{h,cpp}`, `AshenEnemyStateTree.{h,cpp}`, `AshenEnemyCharacter.{h,cpp}`, `AshenCombatComponent.{h,cpp}`, `AshenAudioSubsystem.{h,cpp}`, `AshenEnemyArchetype.h`, `AshenEnemyVisualProfile.h`, `AshenLootTypes.{h,cpp}`, `AshenCharacter.{h,cpp}`, `SAshenLootMenuWidget.cpp`, `AshenHUD.cpp`, `AshenTestRoomGameMode.{h,cpp}`, `AshenGameMode.{h,cpp}`, `AshenWorld/AshenDungeon{Builder,LayoutGenerator}.{h,cpp}`, `Config/DefaultGame.ini`, `docs/DECISIONS.md`: fixed all 4 mid-fight Goblin stall causes; tuned `DA_Archetype_GoblinSwarmer` (`455/690 cm/s`, `Aggression=0.92`, `0` block); added per-squad co-op Director cap (`2` solo / `3` duo), `0.80 s` `FAshenST_FeralRoar`, sole-source `UAshenLootTableDataAsset`s with auto-collected Monster Cores on kill, partial Goblin physical drop odds (~55% lootable / ~45% empty), and replicated corpse ash-dissolve (Hayden confirmed working in live PIE), designer-tunable radial Block-Push/Kick shove (`940 cm/s` + `175` lift + `MaxCleave=8`), `[Z]` quick-loot currencies (`[C]` pure Quick-Push), Test Room HUD `Y=226` + gib/drop sweep, pure Floor 1 Goblin `L_MiniDungeon` (`3/5/4/6/7/8/12/12`), ZERO mid-room pop-in spawns, HUD world-geometry LOS occlusion, organic 2–3 huddle room spawns (`135 cm` wall clearance), 9-way coprime-dealt grounded pre-aggro ambient pose pool + role-split doorway-flanker (`A_Goblin_Ambient_Crouch`/`Thief`) vs room-alert (`Guard_Loop`/`Dagger`/`Thief`/`LookAround`/`Crouch`) ambush stances (zero `A_Goblin_Groggy_Loop` on-all-fours idle/ambush) with NavMesh doorway-cheek validation, world-geometry-only `HasLineOfSightTo` + full-room LOS `AlertAggro`, and smooth `WalkSpeed` continuous prowling + mid-brawl wait-ring feral taunts.
@@ -20,22 +20,22 @@ Checked (command → result):
 - `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 836 game-path refs, 34 catalog refs, 94 python files, 40 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
 
 Not checked:
-- Hayden live PIE visual check of the 9-way ambient & ambush Goblin pose variety and NavMesh doorway-cheek fallback; Claude cold-review on polish commits `1cd2409`..HEAD (solo-session fast-track); 5–8 s PIE MP4; 2-client co-op.
+- Claude cold-review on solo-session fast-track polish commits `1cd2409`..`b8fade9` (Hayden approved direct merge per AGENTS.md Cross-review rule 8); 5–8 s PIE MP4; 2-client co-op.
 
 Known problems / still broken:
 - `FeralRoarSFX` uses Ash Hound snarl as a `$0` placeholder; `A_Goblin_LegCrawl` is saved on disk as a preview clip only (`pose_min_z=55.2 cm`); a goblin that flees into and joins another room's squad still counts toward its original room's clear tally; wall-burrow/hole reinforcement spawners are deferred to future Goblin Hive dungeons.
 
 Needs from Hayden:
-- Live PIE re-test & sign-off on `a3/goblin-pack-ai-and-slice` + approve `[RULE-5 REVIEW]` commits (`2594d54`, `d2fcbfb`, `8cc6dd3`, `d21ff47`, `a08293b`, `939df6f`, `cddb40d`, `8875fad`, `4471a27`).
+- Nothing — A3 (Branches 1–3) signed off and merged to `main`.
 
 Next step:
-- Hayden plays `L_DungeonGym` and `L_MiniDungeon` in live PIE → sign-off & merge → **A3.5 First real playtest**.
+- **A3.5 — First real playtest (goblin slice)** in `L_MiniDungeon` / `L_DungeonGym` → fun yes/no + notes, then **A4 — Floor 1 roster v1**.
 
 ---
 
 ## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 2: Live Dismemberment, Physical In-Hand Weapon Drops & Skyrim Corpse Looting   (branch: a3/live-dismemberment-and-drops, commits: c122345..HEAD)
 
-Status: Checked (visual sign-off & `[RULE-5 REVIEW]` test commits await Hayden in live PIE)
+Status: Hayden-approved (live PIE sign-off & `[RULE-5 REVIEW]` commits `5729598`/`cca1b8d` approved 2026-12-08; merged to `main` via `a3/goblin-pack-ai-and-slice`)
 
 Changed:
 - `Config/Gore/Goblin.json`, `tools/blender/build_goblin_gore_parts.py`, `tools/ue5_import_goblin_gore.py`, `Content/Art/Characters/Monsters/Goblin_Floor1/Gore/*`, `Content/Art/Materials/M_Ashen_Gore{Flesh,Bone}.uasset`, `Content/Data/AI/DA_Gore_Goblin_Floor1.uasset`, `docs/{DECISIONS,ASSET_SOURCES}.md`: single-source 9-zone Goblin gore config (`Head`, `UpperArm/LowerArm L/R`, `Thigh/Calf L/R`), Blender plane-cut watertight stump caps + rigid/articulated gibs, dark wet arterial flesh & bone materials, dedicated limb-only `PhysicsAsset`s (`BuildGoblinGibPhysicsAsset`, 0 phantom torso bodies), flush `HideBone` joint-pivot stump seating, and simple box collision on droppable enemy weapons.
@@ -55,7 +55,7 @@ Known problems / still broken:
 - Role-based corpse loot items and dropped-weapon labels are still C++ defaults (DataAsset loot table deferred to Branch 3 / Milestone B); `[C]` quick-loot fires before Quick Push when aiming directly at a currency-bearing corpse while not blocking (confirm with Hayden).
 
 Needs from Hayden:
-- Parked open while Hayden is away from PC: live PIE sign-off on `a3/live-dismemberment-and-drops` (`L_CombatTestRoom` `[B]`) + Rule-5 test commits (`5729598`, `cca1b8d`) + `[C]` quick-loot vs Quick Push priority near corpses.
+- Nothing — signed off and merged to `main` via `a3/goblin-pack-ai-and-slice`.
 
 Next step:
 - In a new chat, branch `a3/goblin-pack-ai-and-slice` (A3 Branch 3) off `a3/live-dismemberment-and-drops` so Branch 2 + Branch 3 can be live-PIE tested together when Hayden is back at his PC.
