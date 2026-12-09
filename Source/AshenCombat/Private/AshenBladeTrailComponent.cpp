@@ -2,6 +2,7 @@
 
 #include "AshenBladeTrailComponent.h"
 #include "AshenCombatModule.h"
+#include "AshenCombatVFXSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
@@ -153,6 +154,14 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	{
 		ClearTrailImmediate();
 		return;
+	}
+	if (const UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+	{
+		if (VfxSub->IsVFXSuppressedForTest())
+		{
+			SetVisibility(false);
+			return;
+		}
 	}
 
 	const double NowSec = World->GetTimeSeconds();

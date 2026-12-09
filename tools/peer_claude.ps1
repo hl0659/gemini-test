@@ -44,8 +44,15 @@ $OutputEncoding = $utf8NoBom
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 $claudeCmd = Get-Command 'claude' -ErrorAction SilentlyContinue
+if (-not $claudeCmd -and $env:APPDATA) {
+    $npmBin = Join-Path $env:APPDATA 'npm'
+    if (Test-Path -LiteralPath $npmBin) {
+        $env:PATH = "$npmBin;$env:PATH"
+        $claudeCmd = Get-Command 'claude' -ErrorAction SilentlyContinue
+    }
+}
 if (-not $claudeCmd) {
-    [Console]::Error.WriteLine("ERROR: claude CLI not found on PATH. Install Claude Code or check PATH.")
+    [Console]::Error.WriteLine("ERROR: claude CLI not found on PATH (checked `$env:APPDATA\npm too). Install Claude Code or check PATH.")
     exit 1
 }
 

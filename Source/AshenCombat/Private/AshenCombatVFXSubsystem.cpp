@@ -33,11 +33,14 @@ void UAshenCombatVFXSubsystem::Deinitialize()
 		}
 	}
 	ActiveBloodDecals.Empty();
+	TelemetryEvents.Empty();
 	CachedNiagaraSystems.Empty();
 	BloodDecalSplatterMat = nullptr;
 	BloodDecalPoolMat = nullptr;
 	BloodDecalTrailMat = nullptr;
 	bDefaultsLoaded = false;
+	bSuppressVFXForTest = false;
+	bRecordTelemetry = false;
 	Super::Deinitialize();
 }
 
@@ -285,9 +288,15 @@ bool UAshenCombatVFXSubsystem::SpawnNiagaraBurst(
 
 	const FVector SafeLoc = ClampClearOfLocalCamera(WorldLocation);
 	const FRotator Rot = ComputeSprayRotation(OutwardDirection, LocalYawOffsetDeg);
+	if (bSuppressVFXForTest)
+	{
+		RecordExternalVFXEvent(TEXT("Niagara"), System->GetPathName(), SafeLoc, OutwardDirection, true);
+		return false;
+	}
 	if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		World, System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease))
 	{
+		RecordExternalVFXEvent(TEXT("Niagara"), System->GetPathName(), SafeLoc, OutwardDirection, false);
 		if (AutoDeactivateSeconds > 0.f)
 		{
 			TWeakObjectPtr<UNiagaraComponent> WeakComp(Comp);
@@ -325,6 +334,11 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
 	{
+		return nullptr;
+	}
+	if (bSuppressVFXForTest)
+	{
+		RecordExternalVFXEvent(TEXT("BloodDecal"), BloodDecalSplatterPath, ImpactLocation, SprayDirection, true);
 		return nullptr;
 	}
 	if (!bDefaultsLoaded)
@@ -501,4 +515,20 @@ int32 UAshenCombatVFXSubsystem::GetActiveBloodDecalCount() const
 		}
 	}
 	return Alive;
+}
+
+void UAshenCombatVFXSubsystem::RecordExternalVFXEvent(const FString& Kind, const FString& AssetPath, const FVector& Location, const FVector& Direction, bool bSuppressed)
+{
+	if (!bRecordTelemetry)
+	{
+		return;
+	}
+	FAshenVFXTelemetryEvent Ev;
+	Ev.TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	Ev.Kind = Kind;
+	Ev.AssetPath = AssetPath;
+	Ev.Location = Location;
+	Ev.Direction = Direction;
+	Ev.bSuppressed = bSuppressed;
+	TelemetryEvents.Add(MoveTemp(Ev));
 }

@@ -12,6 +12,17 @@ class UMaterialInterface;
 class UNiagaraSystem;
 class UWeaponDataAsset;
 
+/** Lightweight telemetry record emitted when Harness v2 VFX recording is enabled. */
+struct ASHENCOMBAT_API FAshenVFXTelemetryEvent
+{
+	double TimeSec = 0.0;
+	FString Kind;
+	FString AssetPath;
+	FVector Location = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;
+	bool bSuppressed = false;
+};
+
 /**
  * World-scoped combat VFX & persistent Blood Decal manager.
  * - Preloads weapon Niagara assets & Fab BloodDecals materials on init/equip (zero runtime LoadSynchronous during combat).
@@ -81,6 +92,14 @@ public:
 
 	int32 GetActiveBloodDecalCount() const;
 
+	// --- Optional Harness Telemetry & VFX-Off Diff Toggle ---
+	void SetSuppressVFXForTest(bool bSuppress) { bSuppressVFXForTest = bSuppress; }
+	bool IsVFXSuppressedForTest() const { return bSuppressVFXForTest; }
+	void SetTelemetryRecordingEnabled(bool bEnable) { bRecordTelemetry = bEnable; }
+	void ResetTelemetryLog() { TelemetryEvents.Reset(); }
+	const TArray<FAshenVFXTelemetryEvent>& GetTelemetryLog() const { return TelemetryEvents; }
+	void RecordExternalVFXEvent(const FString& Kind, const FString& AssetPath, const FVector& Location, const FVector& Direction, bool bSuppressed);
+
 private:
 	UNiagaraSystem* CacheSoftNiagara(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const TCHAR* ContextLabel);
 	UNiagaraSystem* ResolveNiagara(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr) const;
@@ -100,5 +119,8 @@ private:
 	TObjectPtr<UMaterialInterface> BloodDecalTrailMat = nullptr;
 
 	TArray<TWeakObjectPtr<UDecalComponent>> ActiveBloodDecals;
+	TArray<FAshenVFXTelemetryEvent> TelemetryEvents;
 	bool bDefaultsLoaded = false;
+	bool bSuppressVFXForTest = false;
+	bool bRecordTelemetry = false;
 };
