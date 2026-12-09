@@ -4801,10 +4801,13 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds AlternateWeaponMeshes (Shiv)"), GoblinVP->AlternateWeaponMeshes.Num() >= 1);
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds FeralRoarSFX"), !GoblinVP->FeralRoarSFX.IsNull());
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashRight variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashRight));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashLeft variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashLeft));
+	// Sideways-ending clips (AM_Goblin_DashAttack -75 deg, AM_Goblin_LeapAttack -88 deg, AM_Goblin_SlashLeft_Alt -56 deg) intentionally excluded (Hayden PIE 2026-12-09).
+	TestFalse(TEXT("VP_Ashen_Goblin_Floor1 does not bind sideways-spin AM_Goblin_DashAttack"),
+		GoblinVP->AttackMontages.Contains(EAshenAttackVector::DashAttack)
+		&& GoblinVP->AttackMontages[EAshenAttackVector::DashAttack].ToString().Contains(TEXT("AM_Goblin_DashAttack")));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Overhead variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Overhead));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Thrust ShivStab variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Thrust));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds DashAttack LeapAttack + BeastPounce variants"),
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds >=2 forward-ending DashAttack lunge variants (BeastPounce + Thrust + ShivStab)"),
 		GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack)
 		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 2);
 	TestNotNull(TEXT("Retargeted A_Goblin_LegCrawl clip exists on disk"),
