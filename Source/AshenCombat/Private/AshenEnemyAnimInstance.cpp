@@ -60,6 +60,27 @@ bool UAshenEnemyAnimInstance::PlayEnemyMontage(UAnimMontage* Montage, float Play
 	return Dur > 0.f;
 }
 
+bool UAshenEnemyAnimInstance::PlayEnemyMontageWithBlend(UAnimMontage* Montage, float PlayRate, float StartTime, float BlendInSeconds, bool bUseInertialization)
+{
+	if (!Montage)
+	{
+		return false;
+	}
+	FMontageBlendSettings BlendIn;
+	BlendIn.Blend.BlendTime = FMath::Max(0.02f, BlendInSeconds);
+	BlendIn.Blend.BlendOption = EAlphaBlendOption::HermiteCubic;
+	BlendIn.BlendMode = bUseInertialization ? EMontageBlendMode::Inertialization : EMontageBlendMode::Standard;
+	const float SafeRate = FMath::Clamp(PlayRate, 0.25f, 3.0f);
+	const float Dur = Montage_PlayWithBlendSettings(
+		Montage,
+		BlendIn,
+		SafeRate,
+		EMontagePlayReturnType::MontageLength,
+		FMath::Max(0.f, StartTime),
+		/*bStopAllMontages=*/true);
+	return Dur > 0.f;
+}
+
 void UAshenEnemyAnimInstance::SetEnemyMontagePlayRate(const UAnimMontage* Montage, float PlayRate)
 {
 	if (Montage && Montage_IsPlaying(Montage))

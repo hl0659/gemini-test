@@ -9,6 +9,7 @@
 
 class UAbilitySystemComponent;
 class UAshenAttributeSet;
+class UCurveFloat;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -316,21 +317,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Tuning")
 	float PostureBreakDurationOverride = 0.f;
 
-	/** Designer-tunable radial Block-Push / Kick shove physics (Vermintide 2 crowd-shove feel: ~150-200 cm shove). */
+	/** Designer-tunable grounded Vermintide 2 stagger-slide physics (Z=0, MOVE_Walking, ~0.75-0.85 goblin body-heights). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float PushShoveSpeedCmPerSec = 940.f;
+	float PushShoveSpeedCmPerSec = 585.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float KickShoveSpeedCmPerSec = 1020.f;
+	float KickShoveSpeedCmPerSec = 680.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float PushShoveLiftZCmPerSec = 175.f;
+	float PushStaggerSlideDurationSec = 0.38f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float KickShoveLiftZCmPerSec = 190.f;
+	float KickStaggerSlideDurationSec = 0.42f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float HeavyTargetShoveScale = 0.52f;
+	float PushShoveLiftZCmPerSec = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float KickShoveLiftZCmPerSec = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
+	float HeavyTargetShoveScale = 0.42f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
 	float HeavyTargetKnockdownThreshold = 700.f;
@@ -357,6 +364,10 @@ protected:
 	void TickRegeneration(float DeltaTime);
 	void DispatchPendingSwingWhoosh();
 	USceneComponent* ResolveAudioAttachComponent() const;
+	bool ApplyGroundedStaggerSlide(ACharacter* TargetChar, const FVector& PushDir2D, float PeakSpeedCmPerSec, float DurationSeconds);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveFloat> CachedPushStaggerDecayCurve = nullptr;
 
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> ASC;

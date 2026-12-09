@@ -169,6 +169,8 @@ def analyze_push(telemetry: dict) -> dict:
     max_dz = 0.0
     airborne_frames = 0
     max_disp_by_enemy: Dict[int, float] = {}
+    stagger_disp_by_enemy: Dict[int, float] = {}
+    stagger_start_pos: Dict[int, Tuple[float, float]] = {}
     first_stagger_frame: Optional[int] = None
     first_hit_montage_frame: Optional[int] = None
 
@@ -183,8 +185,15 @@ def analyze_push(telemetry: dict) -> dict:
                 airborne_frames += 1
             disp = float(e["horiz_disp_cm"])
             max_disp_by_enemy[idx] = max(max_disp_by_enemy.get(idx, 0.0), disp)
-            if e.get("staggered") and first_stagger_frame is None:
-                first_stagger_frame = fnum
+            if e.get("staggered"):
+                if first_stagger_frame is None:
+                    first_stagger_frame = fnum
+                if idx not in stagger_start_pos:
+                    stagger_start_pos[idx] = (float(e["pos"][0]), float(e["pos"][1]))
+            if idx in stagger_start_pos and first_stagger_frame is not None and fnum <= first_stagger_frame + 28:
+                sx, sy = stagger_start_pos[idx]
+                sd = math.hypot(float(e["pos"][0]) - sx, float(e["pos"][1]) - sy)
+                stagger_disp_by_enemy[idx] = max(stagger_disp_by_enemy.get(idx, 0.0), sd)
             mname = e.get("montage", "None")
             if mname != "None" and ("Hit" in mname or "Groggy" in mname or "Parry" in mname):
                 if first_hit_montage_frame is None:
@@ -196,7 +205,7 @@ def analyze_push(telemetry: dict) -> dict:
     elif first_stagger_frame is not None:
         onset_frames = 999
 
-    disps = list(max_disp_by_enemy.values())
+    disps = list(stagger_disp_by_enemy.values()) if stagger_disp_by_enemy else list(max_disp_by_enemy.values())
     return {
         "push_frame": push_frame,
         "first_stagger_frame": first_stagger_frame,
@@ -204,8 +213,8 @@ def analyze_push(telemetry: dict) -> dict:
         "hit_react_onset_frames": onset_frames,
         "max_delta_z_cm": round(max_dz, 2),
         "airborne_frames": airborne_frames,
-        "enemy_max_horiz_disp_cm": [round(x, 2) for x in disps],
-        "mean_horiz_disp_cm": round(float(np.mean(disps)), 2) if disps else 0.0,
+        "stagger_window_horiz_disp_cm": [round(x, 2) for x in disps],
+        "mean_stagger_disp_cm": round(float(np.mean(disps)), 2) if disps else 0.0,
     }
 
 

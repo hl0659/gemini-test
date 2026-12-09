@@ -2305,9 +2305,9 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			}
 			else
 			{
-				// Flinch / Block-Push / Kick stagger: stop any running root-motion attack montage immediately
-				// so AnimRootMotion never overrides LaunchCharacter shove velocity!
-				EnemyAnim->StopEnemyMontages(0.04f);
+				// Flinch / Block-Push / Kick stagger: do NOT hard-stop montages at 0.04s here!
+				// Grounded push slide uses CMC RootMotionSource_ConstantForce (Override), and MulticastPlayHitReaction
+				// immediately crossfades from any prior pose into the directional hit-react montage (0.05s blend-in).
 			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Idle)
@@ -2779,7 +2779,7 @@ void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutc
 	{
 		HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
 	}
-	EnemyAnim->PlayEnemyMontage(HitMontage, 1.15f, 0.f);
+	EnemyAnim->PlayEnemyMontageWithBlend(HitMontage, 0.95f, 0.f, 0.05f, /*bUseInertialization=*/false);
 }
 
 void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)
