@@ -598,7 +598,7 @@ namespace AshenVT2CaptureInternal
 				}
 				else if (F == 48)
 				{
-					// Heal goblins so they survive for block/push sequence
+					// Heal goblins and reset out of H1 hitstop recovery so timed Parry sparks + ImpactFlash fire deterministically!
 					for (const TWeakObjectPtr<AAshenEnemyCharacter>& WE : TrackedEnemies)
 					{
 						if (AAshenEnemyCharacter* G = WE.Get())
@@ -609,6 +609,7 @@ namespace AshenVT2CaptureInternal
 							}
 						}
 					}
+					Combat->ResetCombatState();
 					Combat->StartBlock();
 				}
 				else if (F == 54 && TrackedEnemies.Num() > 0 && TrackedEnemies[0].IsValid())

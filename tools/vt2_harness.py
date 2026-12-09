@@ -315,8 +315,13 @@ def analyze_goblin(telemetry: dict) -> dict:
 def analyze_vfx_diff(on_dir: Path, off_dir: Path) -> dict:
     on_tel = json.loads((on_dir / "telemetry.json").read_text(encoding="utf-8"))
     vfx_spawn_frames: List[int] = []
+    vfx_event_counts: Dict[str, int] = {}
     for fr in on_tel.get("frames", []):
-        if fr.get("vfx") or fr.get("player", {}).get("trail_vis"):
+        vfx_list = fr.get("vfx", [])
+        for ev in vfx_list:
+            k = ev.get("kind", "unknown")
+            vfx_event_counts[k] = vfx_event_counts.get(k, 0) + 1
+        if vfx_list or fr.get("player", {}).get("trail_vis"):
             vfx_spawn_frames.append(fr["frame"])
 
     first_spawn = min(vfx_spawn_frames) if vfx_spawn_frames else None
@@ -379,6 +384,7 @@ def analyze_vfx_diff(on_dir: Path, off_dir: Path) -> dict:
         "visible_frames": visible_frames,
         "visible_lifetime_ms": round(visible_frames * 1000.0 / 60.0, 1),
         "max_blowout_pct": round(max_blowout_pct, 3),
+        "vfx_event_counts": vfx_event_counts,
         "heatmap": str(heatmap_path) if heatmap_path else None,
     }
 
