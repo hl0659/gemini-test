@@ -1868,6 +1868,12 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				// True posture / guard break drops the enemy to one knee into Groggy_Loop.
 				EnemyAnim->PlayEnemyMontage(MontageGroggyStart, 1.0f, 0.f);
 			}
+			else
+			{
+				// Flinch / Block-Push / Kick stagger: stop any running root-motion attack montage immediately
+				// so AnimRootMotion never overrides LaunchCharacter shove velocity!
+				EnemyAnim->StopEnemyMontages(0.04f);
+			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Idle)
 		{
@@ -2174,7 +2180,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 	// Taking any hit alerts this enemy (AI Damage sense + direct aggro) and nearby dungeon pack allies immediately
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
 	{
-		AI->AlertAggro(true, HitInfo.Attacker);
+		AI->AlertAggro(true, HitInfo.Attacker, /*bFromDamage=*/true);
 		if (Outcome == EAshenHitOutcome::Blocked)
 		{
 			AI->NotifyBlockedHit();

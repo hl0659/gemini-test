@@ -1327,6 +1327,17 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
 					const float ShoveSpeed = FMath::Max(BaseShoveSpeed, HitInfo.StaggerImpulse * 2.2f) * MassScale;
 					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveLiftZCmPerSec : PushShoveLiftZCmPerSec;
+					// Immediately clear any active root-motion montage (e.g. goblin mid-pounce/lunge) so CMC applies LaunchCharacter cleanly!
+					if (USkeletalMeshComponent* OwnerSkel = OwnerChar->GetMesh())
+					{
+						if (UAnimInstance* OwnerAnim = OwnerSkel->GetAnimInstance())
+						{
+							if (OwnerAnim->IsAnyMontagePlaying())
+							{
+								OwnerAnim->StopAllMontages(0.0f);
+							}
+						}
+					}
 					OwnerChar->LaunchCharacter(PushDir * ShoveSpeed + FVector(0.f, 0.f, LiftZ), true, true);
 				}
 				else

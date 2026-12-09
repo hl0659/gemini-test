@@ -138,7 +138,7 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     - **No dungeon pop-in spawns, LOS room alerts, choke-point ambushes & active waiting packs (Hayden live PIE, 2026-12-08):**
       - `RegroupWithReinforcements` in `L_MiniDungeon` never spawns goblins out of thin air inside the active room — regrouping survivors sprint to join real living goblins in the next uncleared room (dedicated wall-burrow/hole spawners wait for future Goblin Hive dungeons).
       - Room aggro alerts all same-room squadmates with clear LOS (ignoring other goblins blocking vision) or within earshot; when escaping/regrouping goblins alert the next room while the player is back down the hall, they tuck beside the doorway choke point in an ambush stance until the player approaches or gains LOS.
-      - Waiting goblins continuously prowl tangentially around the player and occasionally play non-attack feral snarls/taunts so they never freeze in idle stance mid-brawl; current Level-1 combat danger level is approved.
+      - Waiting goblins continuously prowl tangentially around the player and occasionally play non-attack feral snarls/taunts so they never freeze in idle stance mid-brawl (Hayden PIE feedback: "current danger level as a level 1 is good").
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 
 ## Animation strategy

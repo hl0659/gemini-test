@@ -557,7 +557,7 @@ bool AshenAIBrain::IsRangedCasterWithTarget(const AAshenAIController* AI)
 	const UAshenEnemyArchetype* Arch = AI->GetArchetype();
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	return Arch && Arch->bIsRangedCaster && Enemy && Enemy->GetEnemyRole() == EAshenEnemyRole::RivalPyromancer
-		&& AI->GetCombatContext().Target.IsValid();
+		&& !AI->GetCombatContext().bInChokeAmbush && AI->GetCombatContext().Target.IsValid();
 }
 
 bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
@@ -1143,8 +1143,10 @@ EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Con
 					{
 						const FVector Lateral = FVector::CrossProduct(FVector::UpVector, ChokeInwardDir).GetSafeNormal2D();
 						const float SideSign = (Ctx.StrafeSign >= 0.f) ? 1.f : -1.f;
+						const float InwardDepth = AI->GetAIRng().FRandRange(115.f, 205.f);
+						const float LateralDist = AI->GetAIRng().FRandRange(130.f, 195.f);
 						Ctx.bInChokeAmbush = true;
-						Ctx.AmbushSpot = ChokePoint + ChokeInwardDir * 145.f + Lateral * (SideSign * 165.f);
+						Ctx.AmbushSpot = ChokePoint + ChokeInwardDir * InwardDepth + Lateral * (SideSign * LateralDist);
 						Ctx.AmbushSpot.Z = MyLoc.Z;
 						Ctx.AmbushFacingPoint = ChokePoint - ChokeInwardDir * 120.f;
 						Ctx.AmbushFacingPoint.Z = MyLoc.Z;
@@ -1419,7 +1421,10 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 
 	const float DistToGoal = FVector::Dist2D(MyLoc, Goal);
 	const float ChaseThresh = Arch->bCanUseFrontSlotsAsFallback ? 150.f : 240.f;
-	const float Speed = (DistToGoal > ChaseThresh || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
+	// Active tangential prowling explicitly uses WalkSpeed so waiting goblins stalk smoothly instead of flickering between walk & sprint!
+	const float Speed = bActiveProwl
+		? Arch->WalkSpeed
+		: ((DistToGoal > ChaseThresh || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed);
 	AI->MoveTowardLocation(Goal, 35.f, Speed);
 	return YieldStatus;
 }

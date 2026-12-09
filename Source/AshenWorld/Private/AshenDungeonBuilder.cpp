@@ -383,25 +383,38 @@ void AAshenDungeonBuilder::RouteSquadToRefugeRoom(FName SquadId, bool bAllowExit
 	{
 		const FAshenPlacedRoomNode& DestNode = ActiveLayout.Rooms[BestRefugeRoom];
 		const FVector DestCenter = DestNode.WorldBounds.GetCenter();
-		const FVector DestExtent = DestNode.WorldBounds.GetExtent();
 		const float FloorZ = DestNode.WorldTransform.GetLocation().Z + 75.f;
 		RefugeLoc = FVector(DestCenter.X, DestCenter.Y, FloorZ);
 		JoinSquadId = MakeRoomSquadId(BestRefugeRoom);
 
-		// Compute the doorway choke-point on DestNode's wall facing SourceRoomIdx so regrouping/fleeing goblins
-		// tuck right beside the room entrance in ambush stance!
-		const FVector ToSource = SourceCenter - DestCenter;
-		if (FMath::Abs(ToSource.X) >= FMath::Abs(ToSource.Y))
+		// Resolve the ACTUAL connected doorway socket on DestNode closest to SourceCenter so ambushers tuck right
+		// beside the real doorway opening (never a blank bounding-box wall)!
+		const FAshenRoomArchetypeSpec DestSpec = FAshenDungeonLayoutGenerator::GetArchetypeSpec(DestNode.Archetype);
+		float BestSocketDistSq = FLT_MAX;
+		for (int32 SocketIdx : DestNode.ConnectedSocketIndices)
 		{
-			const float SignX = (ToSource.X >= 0.f) ? 1.f : -1.f;
-			ChokePointLoc = FVector(DestCenter.X + SignX * DestExtent.X, DestCenter.Y, FloorZ);
-			ChokeInwardDir = FVector(-SignX, 0.f, 0.f);
+			if (!DestSpec.Sockets.IsValidIndex(SocketIdx))
+			{
+				continue;
+			}
+			const FAshenDoorSocketDef& Sock = DestSpec.Sockets[SocketIdx];
+			const FVector WorldDoorPos = DestNode.WorldTransform.TransformPosition(Sock.LocalPosition) + FVector(0.f, 0.f, 75.f);
+			const float SockDistSq = FVector::DistSquared2D(WorldDoorPos, SourceCenter);
+			if (SockDistSq < BestSocketDistSq)
+			{
+				BestSocketDistSq = SockDistSq;
+				ChokePointLoc = WorldDoorPos;
+				const FVector LocalOutward = FRotator(0.f, Sock.LocalOutwardYaw, 0.f).Vector();
+				const FVector WorldOutward = DestNode.WorldTransform.TransformVectorNoScale(LocalOutward).GetSafeNormal2D();
+				ChokeInwardDir = -WorldOutward;
+			}
 		}
-		else
+		if (ChokePointLoc.IsNearlyZero() && DestSpec.Sockets.Num() > 0)
 		{
-			const float SignY = (ToSource.Y >= 0.f) ? 1.f : -1.f;
-			ChokePointLoc = FVector(DestCenter.X, DestCenter.Y + SignY * DestExtent.Y, FloorZ);
-			ChokeInwardDir = FVector(0.f, -SignY, 0.f);
+			const FAshenDoorSocketDef& Sock = DestSpec.Sockets[0];
+			ChokePointLoc = DestNode.WorldTransform.TransformPosition(Sock.LocalPosition) + FVector(0.f, 0.f, 75.f);
+			const FVector WorldOutward = DestNode.WorldTransform.TransformVectorNoScale(FRotator(0.f, Sock.LocalOutwardYaw, 0.f).Vector()).GetSafeNormal2D();
+			ChokeInwardDir = -WorldOutward;
 		}
 	}
 	else if (bAllowExitFallback && ActiveLayout.Rooms.IsValidIndex(0))

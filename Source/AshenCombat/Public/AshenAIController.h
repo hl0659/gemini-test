@@ -181,7 +181,7 @@ public:
 	/** Co-op-safe check: true when NO living player in the world is within MinDistCm of this pawn. */
 	bool AreAllPlayersFartherThan(float MinDistCm) const;
 	/** Aggro this agent (and nearby allies) immediately, e.g. after being hit. */
-	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr);
+	void AlertAggro(bool bAlertAllies = true, AActor* InInstigator = nullptr, bool bFromDamage = false);
 	bool HasAggroed() const { return bHasAggroed; }
 	/** Releases choke-point ambush hold on this enemy (and optionally all allies in the same room squad). */
 	void SpringChokeAmbush(bool bIncludeSquad = true, AActor* InInstigator = nullptr);
@@ -244,6 +244,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "AI|Perception")
 	float LoseAggroRadiusCm = 2600.f;
+
+	/** Extended tracking radius used ONLY while holding a choke-point ambush or routing across dungeon rooms. */
+	UPROPERTY(EditAnywhere, Category = "AI|Perception")
+	float AmbushAlertTrackingRadiusCm = 5200.f;
 
 	FName SquadId = NAME_None;
 	FRandomStream AIRng;
