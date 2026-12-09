@@ -79,6 +79,17 @@
       "blend_out_s": 0.3
     },
     {
+      "name": "AM_Goblin_ShivStab",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_ShivStab",
+      "is_attack": true,
+      "motion_warp_windup": true,
+      "windup_end_s": 0.762,
+      "active_end_s": 0.902,
+      "recovery_end_s": 1.352,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
       "name": "AM_Goblin_DashAttack",
       "clip": "/Game/Art/Animations/Goblin/A_Goblin_DashAttack",
       "is_attack": true,
@@ -97,6 +108,17 @@
       "windup_end_s": 1.11,
       "active_end_s": 1.26,
       "recovery_end_s": 1.71,
+      "blend_in_s": 0.12,
+      "blend_out_s": 0.3
+    },
+    {
+      "name": "AM_Goblin_BeastPounce",
+      "clip": "/Game/Art/Animations/Goblin/A_Goblin_BeastPounce",
+      "is_attack": true,
+      "motion_warp_windup": true,
+      "windup_end_s": 0.862,
+      "active_end_s": 1.212,
+      "recovery_end_s": 1.662,
       "blend_in_s": 0.12,
       "blend_out_s": 0.3
     },

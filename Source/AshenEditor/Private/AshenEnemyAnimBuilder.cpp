@@ -1360,3 +1360,119 @@ bool UAshenEnemyAnimBuilder::BakeWindupRootMotionLunge(UAnimSequence* Sequence, 
 		*GetNameSafe(Sequence), ForwardDistCm, StartSec, EndSec, NumKeys);
 	return true;
 }
+
+bool UAshenEnemyAnimBuilder::TrimAnimSequenceWindow(UAnimSequence* Sequence, float StartSec, float EndSec)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || EndSec <= StartSec + 0.1f)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("TrimAnimSequenceWindow: invalid arguments"));
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model)
+	{
+		return false;
+	}
+	const int32 OrigKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	if (OrigKeys < 3 || Rate.AsDecimal() <= 0.0)
+	{
+		return false;
+	}
+
+	const int32 StartIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(StartSec) * Rate.AsDecimal()), 0, OrigKeys - 2);
+	const int32 EndIdx = FMath::Clamp(FMath::RoundToInt(static_cast<double>(EndSec) * Rate.AsDecimal()), StartIdx + 2, OrigKeys - 1);
+	const int32 NewNumKeys = (EndIdx - StartIdx) + 1;
+
+	TArray<FName> TrackNames;
+	Model->GetBoneTrackNames(TrackNames);
+	struct FSlicedTrack
+	{
+		FName Name;
+		TArray<FVector> Pos;
+		TArray<FQuat> Rot;
+		TArray<FVector> Scl;
+	};
+	TArray<FSlicedTrack> Sliced;
+	Sliced.Reserve(TrackNames.Num());
+	for (const FName& TName : TrackNames)
+	{
+		FSlicedTrack ST;
+		ST.Name = TName;
+		ST.Pos.Reserve(NewNumKeys);
+		ST.Rot.Reserve(NewNumKeys);
+		ST.Scl.Reserve(NewNumKeys);
+		for (int32 K = StartIdx; K <= EndIdx; ++K)
+		{
+			const FTransform Xf = Model->GetBoneTrackTransform(TName, FFrameNumber(K));
+			ST.Pos.Add(Xf.GetTranslation());
+			ST.Rot.Add(Xf.GetRotation().GetNormalized());
+			ST.Scl.Add(Xf.GetScale3D());
+		}
+		Sliced.Add(MoveTemp(ST));
+	}
+
+	Sequence->Modify();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Trim AnimSequence Window")), false);
+	Ctrl.SetNumberOfFrames(FFrameNumber(NewNumKeys - 1), false);
+	for (const FSlicedTrack& ST : Sliced)
+	{
+		Ctrl.SetBoneTrackKeys(ST.Name, ST.Pos, ST.Rot, ST.Scl, false);
+	}
+	Ctrl.CloseBracket(false);
+
+	Sequence->PostEditChange();
+	if (!SaveAssetPackage(Sequence))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_TRIMMED %s [%.2f..%.2fs] -> keys=%d (dur=%.3fs)"),
+		*GetNameSafe(Sequence), StartSec, EndSec, NewNumKeys, Sequence->GetPlayLength());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::OffsetBoneTrackZ(UAnimSequence* Sequence, FName BoneName, float DeltaZCm)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || BoneName.IsNone())
+	{
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model || !Model->IsValidBoneTrackName(BoneName))
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("OffsetBoneTrackZ: missing bone track '%s' on %s"), *BoneName.ToString(), *GetNameSafe(Sequence));
+		return false;
+	}
+	const int32 NumKeys = Model->GetNumberOfKeys();
+	TArray<FVector> Pos;
+	TArray<FQuat> Rot;
+	TArray<FVector> Scl;
+	Pos.Reserve(NumKeys);
+	Rot.Reserve(NumKeys);
+	Scl.Reserve(NumKeys);
+	for (int32 K = 0; K < NumKeys; ++K)
+	{
+		const FTransform Xf = Model->GetBoneTrackTransform(BoneName, FFrameNumber(K));
+		Pos.Add(Xf.GetTranslation() + FVector(0.f, 0.f, DeltaZCm));
+		Rot.Add(Xf.GetRotation().GetNormalized());
+		Scl.Add(Xf.GetScale3D());
+	}
+
+	Sequence->Modify();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Offset Bone Track Z")), false);
+	const bool bOk = Ctrl.SetBoneTrackKeys(BoneName, Pos, Rot, Scl, false);
+	Ctrl.CloseBracket(false);
+
+	Sequence->PostEditChange();
+	if (!bOk || !SaveAssetPackage(Sequence))
+	{
+		return false;
+	}
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ENEMY_ANIM_OFFSET_Z %s bone=%s dz=%+.1fcm keys=%d"),
+		*GetNameSafe(Sequence), *BoneName.ToString(), DeltaZCm, NumKeys);
+	return true;
+}
