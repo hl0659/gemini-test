@@ -71,14 +71,20 @@ public:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** Initializes equipment visuals bound to the owning character's canonical MetaHuman body mesh (and optional Split-Rig Arms1P mesh). */
-	void InitializeForBodyMesh(USkeletalMeshComponent* InBodyMesh, const FAshenEquipmentLoadout& InitialLoadout, USkeletalMeshComponent* InArms1PMesh = nullptr);
+	/** Initializes equipment visuals bound to the owning character's canonical MetaHuman body mesh (and optional Split-Rig Arms1P / Body1P meshes). */
+	void InitializeForBodyMesh(USkeletalMeshComponent* InBodyMesh, const FAshenEquipmentLoadout& InitialLoadout, USkeletalMeshComponent* InArms1PMesh = nullptr, USkeletalMeshComponent* InBody1PMesh = nullptr);
 
 	/** Detaches Mutable CustomizableSkeletalComponents and hides/clears all human armor/scabbard attachments (used when switching an enemy to a non-MetaHuman monster mesh). */
 	void TeardownEquipment();
 
 	/** Registers (or updates) an optional camera-attached Split-Rig Arms1P mesh to mirror Chest/Hands/Shoulders from the shared Mutable instance. */
 	void RegisterFirstPersonArmsMesh(USkeletalMeshComponent* InArms1PMesh);
+
+	/** Registers (or updates) an optional local-owner-only Split-Rig Body1P mesh to mirror clipped Chest/Legs/Feet/Waist from the shared Mutable instance. */
+	void RegisterFirstPersonBodyMesh(USkeletalMeshComponent* InBody1PMesh);
+
+	/** Syncs bOwnerNoSee on 3P fallback modular slots & cloak to match GetMesh() when toggling local 1P vs external view. */
+	void SetBodyFallbackOwnerNoSee(bool bInOwnerNoSee);
 
 	/** Applies a complete granular equipment loadout (updates Mutable instance + Chaos Cloth Cloak + Scabbard). */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Equipment")
@@ -117,6 +123,8 @@ public:
 	USkeletalMeshComponent* GetCloakMeshComp() const { return CloakMeshComp; }
 	USkeletalMeshComponent* GetArms1PMeshComp() const { return Arms1PMeshRef.Get(); }
 	UCustomizableSkeletalComponent* GetMutableArms1PComp() const { return MutableArms1PComp; }
+	USkeletalMeshComponent* GetBody1PMeshComp() const { return Body1PMeshRef.Get(); }
+	UCustomizableSkeletalComponent* GetMutableBody1PComp() const { return MutableBody1PComp; }
 	UCustomizableObjectInstance* GetMutableInstance() const { return MutableInstance; }
 
 	/** Broadcast whenever armor slots or sheathe state change. */
@@ -131,6 +139,9 @@ protected:
 	void SetupArms1PMutableBinding();
 	void TeardownArms1PBindings();
 	void RefreshArms1PFallbackSlots();
+	void SetupBody1PMutableBinding();
+	void TeardownBody1PBindings();
+	void RefreshBody1PFallbackSlots();
 	USkeletalMesh* ResolveGearRowMesh(const FName RowName);
 	FName ResolveDefaultGearRowForGroup(const FString& GroupName, const FName FallbackRow);
 	void ApplyFallbackModularSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* LeaderMesh, const FName RowName, bool bEnable);
@@ -144,10 +155,16 @@ protected:
 	TWeakObjectPtr<USkeletalMeshComponent> Arms1PMeshRef;
 
 	UPROPERTY(Transient)
+	TWeakObjectPtr<USkeletalMeshComponent> Body1PMeshRef;
+
+	UPROPERTY(Transient)
 	TWeakObjectPtr<USkeletalMesh> LastObservedBodyMesh;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<USkeletalMesh> LastObservedArms1PMesh;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<USkeletalMesh> LastObservedBody1PMesh;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UClass> BasePostProcessAnimBP;
@@ -176,6 +193,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableSkeletalComponent> MutableArms1PComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCustomizableSkeletalComponent> MutableBody1PComp;
 
 	// --- Dedicated Chaos Cloth Cloak (synced via LeaderPose, simulates Chaos Cloth freely) ---
 	UPROPERTY(Transient)
@@ -209,6 +229,19 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> FallbackArms1PShouldersComp;
+
+	// --- Fallback Modular LeaderPose Slots for Split-Rig Body1P (active under -NullRHI / uncompiled CO) ---
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> FallbackBody1PChestComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> FallbackBody1PPantsComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> FallbackBody1PBootsComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> FallbackBody1PBeltComp;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UDataTable> GearDataTable;
