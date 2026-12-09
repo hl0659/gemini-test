@@ -894,7 +894,23 @@ bool UAshenCombatDirectorSubsystem::CanAcceptKindForSquad(const FSquadState& Squ
 		int32 ActiveTargets = 0;
 		for (const auto& Pair : TargetRings)
 		{
-			if (Pair.Value.Target.IsValid())
+			if (!Pair.Value.Target.IsValid())
+			{
+				continue;
+			}
+			bool bEngaged = (Pair.Value.InUse[0] + Pair.Value.InUse[1] + Pair.Value.InUse[2]) > 0;
+			if (!bEngaged)
+			{
+				for (const FRingSlot& Slot : Pair.Value.Slots)
+				{
+					if (Slot.Occupant.IsValid())
+					{
+						bEngaged = true;
+						break;
+					}
+				}
+			}
+			if (bEngaged)
 			{
 				ActiveTargets++;
 			}
