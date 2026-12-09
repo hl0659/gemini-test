@@ -578,9 +578,9 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
 	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
 
-	// Tick briefly so StateTree registers all room goblins with Director, then slay all 8 original goblins:
-	// At the 4th kill, RegroupWithReinforcements MUST synchronously add 2-3 reinforcements to RemainingEnemiesPerRoom
-	// so killing the original 8 does NOT prematurely clear the room!
+	// Tick briefly so StateTree registers all room goblins with Director, then slay all 12 original goblins:
+	// At the 6th kill (50%), RegroupWithReinforcements MUST synchronously add 2-3 reinforcements to RemainingEnemiesPerRoom
+	// so killing the original 12 does NOT prematurely clear the room!
 	for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
 	FAshenMeleeHitInfo Finisher;
 	Finisher.Attacker = Knight;
@@ -595,7 +595,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	}
 	TestTrue(TEXT("Dungeon Goblin room synchronously spawned 2-3 reinforcements"),
 		Builder->GetSpawnedEnemies().Num() >= TotalBefore + 2);
-	TestEqual(TEXT("Killing original 8 goblins did NOT prematurely clear room while reinforcements live"),
+	TestEqual(TEXT("Killing original 12 goblins did NOT prematurely clear room while reinforcements live"),
 		DeepRoomClearCount, 0);
 
 	// Now slay the reinforcements -> room clears cleanly once!

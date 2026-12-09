@@ -4850,6 +4850,25 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Regrouped pack never spawns a second reinforcement wave"),
 		TestGM->GetSpawnedArenaEnemyCount(), SpawnedWithReinforce);
 
+	// Sever an arm on a surviving RegroupPack goblin right before clearing so the gib + dropped-weapon sweep test can genuinely fail (S1)!
+	for (AAshenEnemyCharacter* RG : RegroupPack)
+	{
+		if (RG && !RG->IsDefeated() && RG->GetGoreProfile())
+		{
+			bool bFb2 = false;
+			const int32 ArmIdx2 = RG->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb2);
+			TestTrue(TEXT("Severing UpperArmR on RegroupPack survivor spawns gib + dropped weapon before sweep"),
+				RG->TrySeverZone(ArmIdx2, RG->GetActorLocation(), FVector(1.f, 0.f, 0.f), 777));
+			break;
+		}
+	}
+	int32 PreSweepGibs = 0;
+	int32 PreSweepDrops = 0;
+	for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It) { PreSweepGibs++; }
+	for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It) { PreSweepDrops++; }
+	TestTrue(TEXT("At least 1 floor gib exists before ClearLiveArenaEnemies sweep"), PreSweepGibs >= 1);
+	TestTrue(TEXT("At least 1 dropped weapon exists before ClearLiveArenaEnemies sweep"), PreSweepDrops >= 1);
+
 	// Clear surviving RegroupPack goblins -> verify floor gibs & dropped weapons are swept cleanly, and test 1v12 Goblin Horde spawn!
 	TestGM->ClearLiveArenaEnemies();
 	int32 RemainingGibs = 0;
