@@ -4,6 +4,34 @@
 
 ---
 
+## 2026-12-08 — Gemini + Claude (Consult/Review) — A0 Look-Down Fix: 3-Component Mutable Body1P & Removal of HideBoneByName Hack   (branch: a0/mutable-body1p-lookdown, commits: c6c19fc..HEAD)
+
+Status: Checked (pending Hayden live PIE sign-off to close A0; `[RULE-5 REVIEW]` commit `fab380f`)
+
+Changed:
+- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`, `Content/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PUpperBodyMask.uasset`, `Content/Art/Gear/Mutable/CO_Ashen_Hero_Base.uasset`, `docs/ASSET_SOURCES.md`: built 60-tri watertight inverted-U clip hull `SM_ClipHull_1PUpperBodyMask` (`z_cut=138.0 cm`, `0` non-manifold edges, `100%` arm/collar clipped & lower body kept in Blender Mutable triangle-culling audit) and added 3rd UE 5.9 Mutable component `"Body1P"` (`_B1P` + `Body1P_Mask` tags, `Chest`/`Legs`/`Feet`/`Waist`) to `CO_Ashen_Hero_Base` (`RootComp Linked=3`).
+- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`, `Source/AshenCombat/{Public,Private}/AshenCharacter.{h,cpp}`, `docs/DECISIONS.md`: added owner-only `FirstPersonBodyMesh` (`LeaderPose` follower of `GetMesh()`, `SetDisablePostProcessBlueprint(true)`, lazy local-owner Mutable binding + async-swap LeaderPose re-sync watcher + NullRHI fallback slots & `SetBodyFallbackOwnerNoSee`), deleted `HideBoneByName("head"/"upperarm_l"/"upperarm_r")` and `-7 cm` body shift on `GetMesh()` (keeping `OwnerNoSee(true)` + `bCastHiddenShadow=true` + `AlwaysTickPoseAndRefreshBones` in local 1P -> restores full armed world shadow, removes hollow collar & collapsed shoulder blobs), and set `LookDownEyeOffsetCm=(28, 0, 2)` + `LookDownMinPitchDeg=-80°` (`ViewPitchMin`).
+- `[RULE-5 REVIEW]` (`fab380f`): updated `AshenCombatTests.cpp` Split-Rig/Equipment tests for 3-component `Body1P` + S4/S5 fallback sync; extended `AshenPIE.MutableArms1PVerification` to audit armored & bare `Body1P` (`0/0` leaks + LeaderPose sync), `AshenPIE.VisualHarnessTier1` to measure 1P clearance against `FirstPersonBodyMesh`, and `AshenPIE.CombatTestRoomShowcase` with bright `-60°`/`-80°` look-down shots (`12_`/`13_TestRoom_LookDown*_Body1P.png`) + fail-closed cut-rim screen-projection gate (`on_screen=0`).
+
+Checked (command → result):
+- `tools/blender/build_mutable_clip_hulls.py --only SM_ClipHull_1PUpperBodyMask` & `tools/ue5_sync_gear_catalog.py --mutable-only` → `CLIP_HULL SM_ClipHull_1PUpperBodyMask: tris=60 non_manifold_edges=0 z_cut=138.0`; `MUTABLE_BUILD_RESULT: state=2 compiled=1 saved=1`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (34/34 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=80.6, Moved=137.9cm, Mutable=True)` & `PASS (6/6 render tests)` (`Body1P` armored `16,722` verts `0/0` leaks, bare `15,425` verts `0/0` leaks; `-60°`/`-80°` cut-rim `on_screen=0`; `VisualHarness` clearance `35.84/35.70/37.94 cm`, `inside_mesh_rays=0/0/0`).
+- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 838 game-path refs, 34 catalog refs, 94 python files, 40 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
+
+Not checked:
+- Hayden live PIE sign-off of `-80°` look-down feel, 3P Kick sync, and bare-body `[K]` toggle; crouch/sprint look-down framing; multi-client `NM_Client` co-op; 5–8 s PIE MP4.
+
+Known problems / still broken:
+- `FirstPersonBodyMesh` stays empty for the ~10-frame initial Mutable compile on level load (deliberate to avoid flashing unclipped head/arms before `"Body1P"` arrives); `LookDownMinPitchDeg=-80°` clamps straight-down pitch at `-80°` rather than `-89°`.
+
+Needs from Hayden:
+- Live PIE check of look-down (armored + `[K]` bare + `[Q]` Kick) + sign-off on `[RULE-5 REVIEW]` commit `fab380f` to close **A0**.
+
+Next step:
+- Merge `a0/mutable-body1p-lookdown` after Hayden's PIE sign-off, tick off **A0** (and **A3.5**), and begin **A4 — Floor 1 roster v1**.
+
+---
+
 ## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 3: Nocturnal Goblin Pack AI, Choke-Point Ambushes, LOS Room Alerts, Active Prowling & Radial Push   (branch: a3/goblin-pack-ai-and-slice, commits: b94b90f..HEAD)
 
 Status: Hayden-approved (live PIE sign-off 2026-12-08; `[RULE-5 REVIEW]` commits `03fc5ad`/`c8b0fc8`/`b274ac9`/`2594d54`/`d2fcbfb`/`8cc6dd3`/`d21ff47`/`a08293b`/`939df6f`/`cddb40d`/`8875fad`/`4471a27`/`b8fade9` approved; merged to `main`)
@@ -59,33 +87,3 @@ Needs from Hayden:
 
 Next step:
 - In a new chat, branch `a3/goblin-pack-ai-and-slice` (A3 Branch 3) off `a3/live-dismemberment-and-drops` so Branch 2 + Branch 3 can be live-PIE tested together when Hayden is back at his PC.
-
----
-
-## 2026-12-08 — Gemini + Claude (Review) — A3 Branch 1: Floor 1 Nocturnal Goblin Asset, Jaw Rig, Weapons, Anims & Test Room Preview   (branch: a3/goblin-asset-and-anims, commits: 510a1bb..HEAD)
-
-Status: Hayden-approved (live PIE sign-off 2026-12-08 + Rule-5 commits `bcfe3d7`/`2879bb4`/`2ca54bd` & Goblin audit thresholds approved; merged to `main`; animation variety & pack AI behavior calls logged in `docs/DECISIONS.md` for Branch 3)
-
-Changed:
-- `docs/{DECISIONS,ART_DIRECTION,ASSET_SOURCES}.md`, `docs/concept/concept_goblin_v1.jpg`: recorded nocturnal Floor 1 Goblin identity (~140–150 cm Skaven hunch, Concept C), Meshy `image_to_3d` ledger (`35 cr`), Rodin Hyper3D staff note, and all rebuild sources.
-- `Source/AshenCombat/{Public,Private}/AshenEnemyVisualProfile.{h,cpp}`, `AshenEquipmentComponent`, `AshenEnemyArchetype`, `AshenEnemyCharacter`, `AshenCharacter`, `AshenTestRoomGameMode`, `AshenEditor/AshenEnemy{Anim,AI}Builder`, `Config/DefaultGame.ini`: reusable data-driven `UAshenEnemyVisualProfile` (fail-closed, clears MetaHuman montages with no John fallback), `UAshenEquipmentComponent::TeardownEquipment()` + `SpawnActorDeferred` in `SpawnArenaEnemy()` so Mutable async Hero builds never overwrite Goblins with headless John in live DX12 PIE, `EAshenEnemyRole::Goblin`, `[B]` Test Room 1v1 ↔ 1v3 Goblin preview, `MinBoneSize=2cm` `ConstraintBone1` 13/13 gore-bone PhysicsAsset gate, generalized BlendSpace/Montage/AnimBP builders (`ABP_Ashen_Goblin` with upper-body `A_Goblin_Idle` + `A_Goblin_HandPose_Combat` fingers).
-- `tools/blender/{build_goblin_weapons,rig_goblin_ue5}.py`, `tools/pipeline/socket_contract.json`, `tools/ue5_{apply_socket_contract,import_goblin_assets,retarget_goblin_anims,capture_goblin_reel}.py`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/{Characters/Monsters/Goblin_Floor1,Meshes/Weapons,Animations/Goblin}/*`, `Content/Data/AI/{VP_Ashen_Goblin_Floor1,DA_Archetype_GoblinSwarmer}.uasset`: Cycles-baked 22k/2K PBR Goblin (`0.00%` ray miss), closed-scowl rest reshape + weighted `jaw` bone (`54` bones, `0` unweighted), forged Cleaver (`54.9 cm`) & Shiv (`46.9 cm`), read-only UE5-verified `weapon_r_socket` (`dot_Z=1.000`, `dot_X=1.000`, wrap `idx=4.66/mid=3.72 cm`), 32 retargeted clips (shieldless 1H idle/8-dir loco, 1H slashes, 95/160 cm windup lunges, forward `+Roll` hunch `head_fwd=+11.4..+26.5 cm`, animated `jaw` on Shout/heavy/hit, clenched fist baked), and textured 30 FPS editor-world preview reel.
-- `[RULE-5 REVIEW]` (`bcfe3d7`, `2879bb4` + live-PIE guard commit): new `AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom` test (`expected_tests.txt`=31, checks non-null components, Mutable teardown, Goblin skeleton on all 5 attack montages, 13/13 gore PhysicsAsset, `[B]` 1v1/1v3 preview), live DX12 PIE `[B]` Goblin 35-tick Mutable-overwrite regression check + screenshot (`09_TestRoom_LivePIEGoblin.png`) in `AshenPIE.CombatTestRoomShowcase`, and new Goblin multi-frame audit thresholds (`upright pelvis>=35/head>=72`, `crouched pelvis>=22/head>=38`, `hunch head_fwd>=8.0`, `wrap<=6.5 cm`).
-
-Checked (command → result):
-- `tools/blender/bake_meshy_golden.py` & `tools/run_lookdev_studio.ps1 -Name Goblin_Floor1` → `GOLDEN_BAKE_DONE gate_pass=True` (`22,000 tris`, `0.00%` miss), `LOOKDEV_STUDIO_ALL_PASS`.
-- `tools/ue5_import_goblin_assets.py` & `tools/ue5_retarget_goblin_anims.py` → `GOBLIN_PHYS_GORE_GATE_OK bodies=47 constraints=46 verified_gore_bones=13/13`, `dot_blade_Z=1.0000 dot_edge_X=1.0000 grip_wrap_cm=(idx=4.66,mid=3.72)`, `GOBLIN_RETARGET_AND_BUILD_ALL_OK clips=32`, `ABP_Ashen_Goblin status=3`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (31/31 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=85.2, Moved=127.8cm, Mutable=True)` & `PASS (6/6 render tests)`.
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 782 game-path refs, 92 python files, 37 listed tests, 0 problems`; `9/9` selftest caught.
-
-Not checked:
-- Live PIE visual sign-off by Hayden in `L_CombatTestRoom` (`[B]` 1v1 & 1v3); `Goblin_Floor1_MotionReel.mp4` is an editor-world SceneCapture preview (not live PIE); multi-client `NM_Client` replication; Branch 2 dismemberment / weapon drops.
-
-Known problems / still broken:
-- No goblin vocal SFX yet (planned for Branch 3); if Hayden dislikes the Attempt #2 vault-retarget feel in live PIE, pivot to Hayden's goblin mocap per Rule 3 two-attempt cap.
-
-Needs from Hayden:
-- Nothing — Branch 1 signed off and merged to `main`.
-
-Next step:
-- Branch 2 (`a3/live-dismemberment-and-drops`): `Config/Gore/Goblin.json` plane-cut gibs/stumps, survivable limb loss, physical in-hand weapon drops, Skyrim-style body looting.
