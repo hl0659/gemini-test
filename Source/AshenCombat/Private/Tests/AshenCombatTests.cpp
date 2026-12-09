@@ -4966,11 +4966,19 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 			}
 		}
 		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
-		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward in grounded VT2 band [100, 145] cm (got %.1f cm, maxDZ=%.2f cm, air=%d, phase=%d)"),
+		// Hayden PIE 2026-12-09: keep shoved goblin inside Heavy H1 step-in range ([72, 115] cm) and semi-staggered through Push->Heavy (~1.12s).
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward in grounded VT2 range [72, 115] cm (got %.1f cm, maxDZ=%.2f cm, air=%d, phase=%d)"),
 			RadialPushDist, MaxPushDeltaZ, PushAirborneTicks, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
-			RadialPushDist >= 100.f && RadialPushDist <= 145.f);
+			RadialPushDist >= 72.f && RadialPushDist <= 115.f);
 		TestTrue(FString::Printf(TEXT("Block-Push stays grounded (maxDZ=%.2f cm <= 5.0 cm, airborne=%d == 0)"), MaxPushDeltaZ, PushAirborneTicks),
 			MaxPushDeltaZ <= 5.0f && PushAirborneTicks == 0);
+		// Tick another 0.50s (total 0.90s post-push) and confirm goblin stays in semi-stagger for a clean Push -> Heavy Attack punish!
+		for (int32 t = 0; t < 10; ++t)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+		TestEqual(TEXT("Shoved goblin remains Staggered at 0.90s for Push -> Heavy follow-up"),
+			PushTarget->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Staggered);
 	}
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes
