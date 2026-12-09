@@ -4,6 +4,7 @@
 # filter: AshenCombat+AshenWorld
 AshenCombat.AI.ArchetypeTemperamentAndDataAssets
 AshenCombat.AI.CombosFeintsAndReactiveBlock
+AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot
 AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom
 AshenCombat.AI.HonestTimingAndPoise
 AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom
@@ -31,6 +32,7 @@ AshenCombat.Skills.ChannelToCastMagicSeam
 AshenCombat.Skills.FourSlotLoadoutAndDraftAbilities
 AshenCombat.Step3MutableEquipmentScabbardAndClearance
 AshenWorld.DungeonLoop.CampDeathSoulRecoveryAndCrystalThreshold
+AshenWorld.DungeonLoop.GoblinPackRoomsAndReinforcements
 AshenWorld.DungeonStitcher.DeterministicNonOverlappingLayout
 AshenWorld.LookDevRig.PresetsJsonAndMoodSwitching
 AshenWorld.Pillar3RivalSoulShardAbsorption

@@ -3,10 +3,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "AshenAIController.h"
 #include "AshenAttributeSet.h"
 #include "AshenBladeTrailComponent.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenEquipmentComponent.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInterface.h"
@@ -487,6 +489,126 @@ bool FAshenPillar3RivalSoulShardAbsorptionTest::RunTest(const FString& Parameter
 		TestTrue(TEXT("Multi-Class Relic now holds Pyromancer shard"), DGM->HasAbsorbedClassShard(FName(TEXT("Pyromancer"))));
 		TestEqual(TEXT("Absorbed shard removed cleanly from dungeon"), Builder->GetActiveClassSoulShards().Num(), 0);
 	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenDungeonGoblinPackRoomsAndReinforcementsTest,
+	"AshenWorld.DungeonLoop.GoblinPackRoomsAndReinforcements",
+	AshenWorldTestHelpers::TestFlags)
+
+bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+
+	// Find a deterministic dungeon seed whose Deep Crypt Goblin room rolls RegroupWithReinforcements!
+	int32 ChosenSeed = 1337;
+	int32 DeepGoblinRoomIdx = INDEX_NONE;
+	for (int32 TrySeed = 1337; TrySeed < 1380; ++TrySeed)
+	{
+		const FAshenDungeonLayout ProbeLayout = FAshenDungeonLayoutGenerator::GenerateLayout(TrySeed);
+		for (const FAshenPlacedRoomNode& Room : ProbeLayout.Rooms)
+		{
+			int32 Gobs = 0;
+			for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns)
+			{
+				if (S.Role == EAshenEnemyRole::Goblin) { Gobs++; }
+			}
+			if (Gobs >= 8)
+			{
+				const FName RoomSquad(*FString::Printf(TEXT("Dungeon_Room_%d"), Room.RoomIndex));
+				if (UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(RoomSquad, TrySeed ^ (Room.RoomIndex * 7919)))
+				{
+					ChosenSeed = TrySeed;
+					DeepGoblinRoomIdx = Room.RoomIndex;
+					break;
+				}
+			}
+		}
+		if (DeepGoblinRoomIdx != INDEX_NONE) { break; }
+	}
+	TestTrue(TEXT("Found deterministic dungeon seed with 8-goblin room rolling Regroup"), DeepGoblinRoomIdx != INDEX_NONE);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(70.f, 0.f, 98.f), FRotator::ZeroRotator, Params);
+	AAshenDungeonBuilder* Builder = World->SpawnActor<AAshenDungeonBuilder>(AAshenDungeonBuilder::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>();
+	if (!Knight || !Builder || !Director)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	TestTrue(TEXT("BuildDungeon(ChosenSeed) succeeds"), Builder->BuildDungeon(ChosenSeed));
+
+	bool bGoblinRoomClearedPrematurely = false;
+	Builder->OnDungeonRoomCleared.AddLambda([&](int32 RoomIdx, const FString&, int32, bool)
+	{
+		if (RoomIdx == DeepGoblinRoomIdx) { bGoblinRoomClearedPrematurely = true; }
+	});
+
+	TArray<AAshenEnemyCharacter*> RoomGoblins;
+	TSet<FName> DistinctSquadIds;
+	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	{
+		AAshenEnemyCharacter* E = EPtr.Get();
+		if (!E) { continue; }
+		if (const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController()))
+		{
+			DistinctSquadIds.Add(AI->GetSquadId());
+			TestTrue(TEXT("Dungeon enemy uses room-scoped squad ID (never AshenEncounter_Default)"),
+				AI->GetSquadId() != AAshenAIController::DefaultSquadId && !AI->GetSquadId().IsNone());
+		}
+		if (E->GetAssignedRoomIndex() == DeepGoblinRoomIdx && E->GetEnemyRole() == EAshenEnemyRole::Goblin)
+		{
+			RoomGoblins.Add(E);
+			const bool bMutOnGoblin = E->GetEquipmentComponent() && E->GetEquipmentComponent()->IsUsingMutableRuntime();
+			TestFalse(TEXT("Dungeon Goblin tears down Mutable runtime"), bMutOnGoblin);
+		}
+	}
+	TestEqual(TEXT("Deep Crypt Chamber spawned 8 Floor 1 Goblins"), RoomGoblins.Num(), 8);
+	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
+
+	// Tick briefly so StateTree registers all room goblins with Director, then slay all 8 original goblins:
+	// At the 4th kill, RegroupWithReinforcements MUST synchronously add 2-3 reinforcements to RemainingEnemiesPerRoom
+	// so killing the original 8 does NOT prematurely clear the room!
+	for (int32 t = 0; t < 4; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+	FAshenMeleeHitInfo Finisher;
+	Finisher.Attacker = Knight;
+	Finisher.AttackerCombat = Knight->GetCombatComponent();
+	Finisher.BaseDamage = 9999.f;
+	Finisher.bUnblockable = true;
+	const int32 TotalBefore = Builder->GetSpawnedEnemies().Num();
+	for (AAshenEnemyCharacter* G : RoomGoblins)
+	{
+		G->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+	}
+	TestTrue(TEXT("Dungeon Goblin room synchronously spawned 2-3 reinforcements"),
+		Builder->GetSpawnedEnemies().Num() >= TotalBefore + 2);
+	TestFalse(TEXT("Killing original 8 goblins did NOT prematurely clear room while reinforcements live"),
+		bGoblinRoomClearedPrematurely);
+
+	// Now slay the reinforcements -> room clears cleanly!
+	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
+	{
+		if (AAshenEnemyCharacter* E = EPtr.Get())
+		{
+			if (E->GetAssignedRoomIndex() == DeepGoblinRoomIdx && !E->IsDefeated())
+			{
+				E->GetCombatComponent()->ReceiveMeleeHit(Finisher);
+			}
+		}
+	}
+	TestTrue(TEXT("Slaying reinforcements cleanly clears the Goblin room"), bGoblinRoomClearedPrematurely);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
@@ -4559,6 +4681,48 @@ namespace AshenPIETestInternal
 				if (StepTicks == 28)
 				{
 					SnapShot(TEXT("10_TestRoom_GoblinDismemberAndLoot.png"), /*bShowUI=*/true);
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 10)
+			{
+				// 11: Real DX12 PIE full 8-goblin nocturnal pack (Cleaver + Shiv mix, Director tokens, zero Mutable overwrite)!
+				UWorld* LiveWorld = Char->GetWorld();
+				if (StepTicks == 0)
+				{
+					if (Char->IsLootMenuOpen()) { Char->CloseCorpseLootMenu(); }
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveGoblinPack(8, 1337))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveGoblinPack(8) failed in live PIE"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					Char->SetActorLocation(FVector(120.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));
+				}
+				if (StepTicks == 35)
+				{
+					int32 LiveGoblins = 0;
+					int32 ValidSkm = 0;
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::Goblin && !It->IsDefeated())
+						{
+							LiveGoblins++;
+							if (It->GetMesh() && It->GetMesh()->GetSkeletalMeshAsset()
+								&& It->GetMesh()->GetSkeletalMeshAsset()->GetName() == TEXT("SKM_Monster_Goblin_Floor1"))
+							{
+								ValidSkm++;
+							}
+						}
+					}
+					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack keeps all 8 goblins on SKM_Monster_Goblin_Floor1"), ValidSkm, 8);
+					Test->TestEqual(TEXT("Live DX12 PIE 8-goblin pack alive count is 8"), LiveGoblins, 8);
+					SnapShot(TEXT("11_TestRoom_GoblinPack8.png"));
 				}
 				++StepTicks;
 				return false;
