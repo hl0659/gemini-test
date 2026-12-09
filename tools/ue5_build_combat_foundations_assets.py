@@ -392,17 +392,17 @@ def _build_blade_trail_material():
     mul_uv = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 20, 140)
     mul_alpha_raw = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 180, 120)
     mul_alpha_boost = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 320, 120)
-    mul_alpha_boost.set_editor_property("const_b", 1.35)
+    mul_alpha_boost.set_editor_property("const_b", 1.15)
     clamp_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionClamp, 460, 120)
     clamp_alpha.set_editor_property("min_default", 0.0)
-    clamp_alpha.set_editor_property("max_default", 0.92)
+    clamp_alpha.set_editor_property("max_default", 0.78)
 
-    # Dual-band emissive boost: dark charcoal wake inner body (0.35x) -> bright gleaming steel outer cutting edge (3.0x)!
+    # Dark charcoal air-wake body (0.08x) + subtle muted gunmetal outer cutting edge (0.45x, pow 5.5) — NEVER blows out to white!
     pow_edge = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -320, -40)
-    pow_edge.set_editor_property("const_exponent", 3.2)
+    pow_edge.set_editor_property("const_exponent", 5.5)
     lerp_em = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -100, -60)
-    lerp_em.set_editor_property("const_a", 0.35)
-    lerp_em.set_editor_property("const_b", 3.00)
+    lerp_em.set_editor_property("const_a", 0.08)
+    lerp_em.set_editor_property("const_b", 0.45)
     mul_emissive = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, -120)
 
     _wire(uv, "", mask_u, "", "UV->MaskU")

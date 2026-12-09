@@ -373,9 +373,11 @@ namespace AshenEnemyAIBuilderInternal
 		VP->AttackMontages.Add(EAshenAttackVector::SlashLeft,  TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft.AM_Goblin_SlashLeft"))));
 		VP->AttackMontages.Add(EAshenAttackVector::Overhead,   TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead.AM_Goblin_Overhead"))));
 		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"))));
-		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_DashAttack.AM_Goblin_DashAttack"))));
+		// Use grounded forward-facing BeastPounce (end_yaw=+2.8 deg) instead of spinning DashAttack (-75 deg) / LeapAttack (-88 deg)
+		// so opening gap-closers never teleport or leave goblins staring sideways!
+		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_BeastPounce.AM_Goblin_BeastPounce"))));
 
-		// Optional A3 Branch 3 extra 1H slash & feral leap montage variants (bound whenever built on disk)
+		// Optional A3 Branch 3 extra 1H slash & lunge montage variants (only forward-ending clips with |end_yaw| <= 15 deg!)
 		VP->AdditionalAttackMontages.Reset();
 		auto TryBindVariant = [&](EAshenAttackVector Vec, const TCHAR* PkgPath, const TCHAR* ObjPath)
 		{
@@ -385,11 +387,9 @@ namespace AshenEnemyAIBuilderInternal
 			}
 		};
 		TryBindVariant(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt"), TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt.AM_Goblin_SlashRight_Alt"));
-		TryBindVariant(EAshenAttackVector::SlashLeft,  TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft_Alt"),  TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft_Alt.AM_Goblin_SlashLeft_Alt"));
 		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
 		TryBindVariant(EAshenAttackVector::Thrust,     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
-		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_LeapAttack"),     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_LeapAttack.AM_Goblin_LeapAttack"));
-		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_BeastPounce"),    TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_BeastPounce.AM_Goblin_BeastPounce"));
+		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust"),         TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"));
 
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));

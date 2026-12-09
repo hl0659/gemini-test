@@ -155,34 +155,50 @@ def make_sub_punch(f0: float, f1: float, dur_ms: float, decay: float = 16.0) -> 
 
 
 def make_wet_slice(rng: np.random.Generator, dur_ms: float, lo_hz: float, hi_hz: float, crunchy: bool = False) -> np.ndarray:
+    """Organic wet meaty flesh chop & tear (VT2 Skaven cleave spectrum: 340-2300 Hz, ZERO metallic >3 kHz ping)."""
     n = int(SR * dur_ms / 1000.0)
     t = np.arange(n) / float(SR)
-    noise = rng.standard_normal(n)
-    # Modulated wet rip bursts (mimics blade tearing flesh/sinew)
-    rip = 0.55 + 0.45 * np.sin(2.0 * math.pi * (28.0 + 18.0 * rng.random()) * t + rng.random() * 6.28)
-    env = np.exp(-t * (1000.0 / max(25.0, dur_ms * 0.42))) * (1.0 - np.exp(-t * 1400.0))
-    wet = fft_bandpass(noise * rip * env, lo_hz, hi_hz)
+    env = (1.0 - np.exp(-t * 360.0)) * np.exp(-t * (14.0 if not crunchy else 11.5))
+    raw = rng.standard_normal(n)
+    mod = 0.55 + 0.45 * np.abs(fft_bandpass(rng.standard_normal(n), 35.0, 140.0) * 5.0)
+    mod = np.clip(mod, 0.2, 1.5)
+    body = fft_bandpass(raw * mod, lo_hz, hi_hz) * env
+    slap = fft_bandpass(rng.standard_normal(n), 220.0, 680.0) * np.exp(-t * 28.0) * 0.75
     if crunchy:
-        # Micro bone/cartilage crackle transients at 4-22 ms
-        for _ in range(3):
-            pos = int(SR * rng.uniform(0.004, 0.028))
-            clen = int(SR * 0.012)
-            if pos + clen < n:
+        # Organic cartilage/bone crack bursts in warm 650-2100 Hz (strictly below metallic 3kHz+ zone!)
+        crackle = np.zeros(n, dtype=np.float64)
+        for c_ms in (8.0, 22.0, 44.0):
+            ci = int(SR * c_ms / 1000.0)
+            clen = min(int(SR * 0.016), n - ci)
+            if clen > 8:
                 ct = np.arange(clen) / float(SR)
-                crack = fft_bandpass(rng.standard_normal(clen), 1400.0, 5200.0) * np.exp(-ct * 260.0)
-                wet[pos : pos + clen] += crack * 1.15
-    return wet
+                crackle[ci : ci + clen] += fft_bandpass(rng.standard_normal(clen), 700.0, 2100.0) * np.exp(-ct * 165.0) * 0.72
+        body = body + crackle
+    return fade_out(body + slap, 24.0)
+
+
+def spectral_band_pcts(x: np.ndarray) -> dict:
+    if len(x) < 64:
+        return {"cent_hz": 0.0, "hi_pct": 0.0, "air_pct": 0.0}
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
+    tot = float(spec.sum()) + 1e-12
+    cent = float((freqs * spec).sum() / tot)
+    hi = 100.0 * float(spec[(freqs >= 2500.0) & (freqs < 6000.0)].sum()) / tot
+    air = 100.0 * float(spec[freqs >= 6000.0].sum()) / tot
+    return {"cent_hz": round(cent, 1), "hi_pct": round(hi, 2), "air_pct": round(air, 2)}
 
 
 def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float, center_hi: float, peak_frac: float = 0.35) -> np.ndarray:
     n = int(SR * dur_ms / 1000.0)
     t = np.arange(n) / float(SR)
     u = t / max(1e-6, dur_ms / 1000.0)
-    # Fast asymmetric whoosh bell
     env = np.where(u < peak_frac, (u / peak_frac) ** 1.3, np.exp(-((u - peak_frac) / (1.0 - peak_frac)) * 3.8))
     noise = rng.standard_normal(n)
     body = fft_bandpass(noise, center_lo, center_hi) * env
-    air = fft_bandpass(rng.standard_normal(n), center_hi * 0.9, min(4200.0, center_hi * 2.8)) * (env ** 1.6) * 0.35
+    air_hi = min(2300.0, center_hi * 1.9)
+    air_lo = min(air_hi * 0.65, center_hi * 0.85)
+    air = fft_bandpass(rng.standard_normal(n), air_lo, air_hi) * (env ** 1.6) * 0.28
     return fade_out(body + air, 25.0)
 
 
@@ -207,56 +223,54 @@ def main() -> int:
             raise RuntimeError(f"Missing exported cplomedia WAV: {p}")
         return trim_onset(load_wav_mono(p), thresh=0.05, pre_ms=2.0)
 
-    # 1. SwingLight (4 variants: crisp trimmed cplomedia whoosh + fast steel air edge, 155-195ms)
-    light_srcs = ["WAV_SwingingBlade009", "WAV_SwingingBlade014", "WAV_SwingingBlade004", "WAV_SwingingBlade005"]
+    # 1. SwingLight (4 variants: VT2 pure aerodynamic air-whoosh, cent ~600-820Hz, ZERO metallic steel ring!)
+    #    Uses only clean non-metallic cplomedia whooshes (004/005/009/014 low-passed < 2.0 kHz) + brisk wind cut.
+    light_srcs = ["WAV_SwingingBlade005", "WAV_SwingingBlade009", "WAV_SwingingBlade004", "WAV_SwingingBlade014"]
     for i, sname in enumerate(light_srcs, 1):
-        base = pitch_shift_resample(cplo(sname), 1.05 + 0.03 * (i - 2))[: int(SR * 0.21)]
-        air = make_cloth_whoosh(rng, 165.0 + i * 8.0, 750.0, 3400.0, peak_frac=0.28)
-        wav = fade_out(mix_layers([(base, 0.85, 0.0), (air, 0.32, 4.0)]), 25.0)
+        base = fft_bandpass(pitch_shift_resample(cplo(sname), 1.04 + 0.03 * (i - 2))[: int(SR * 0.175)], 140.0, 1950.0)
+        air_lo = make_cloth_whoosh(rng, 160.0 + i * 6.0, 260.0, 820.0, peak_frac=0.28)
+        air_mid = make_cloth_whoosh(rng, 145.0 + i * 5.0, 820.0, 2100.0, peak_frac=0.25)
+        wav = fade_out(mix_layers([(base, 0.55, 0.0), (air_lo, 0.88, 0.0), (air_mid, 0.48, 3.0)]), 24.0)
         emit(f"SFX_VT2_SwingLight_0{i}", wav)
 
-    # 2. SwingHeavy (4 variants: weighty air-rending cplomedia sweep + low air weight, 270-330ms)
-    heavy_srcs = ["WAV_SwingingBlade060", "WAV_SwingingBlade053", "WAV_SwingingBlade062", "WAV_SwingingBlade061"]
-    for i, sname in enumerate(heavy_srcs, 1):
-        base = pitch_shift_resample(cplo(sname), 0.90 + 0.025 * (i - 2))[: int(SR * 0.34)]
-        low_air = make_cloth_whoosh(rng, 290.0 + i * 10.0, 160.0, 1100.0, peak_frac=0.38)
-        wav = fade_out(mix_layers([(base, 0.82, 0.0), (low_air, 0.50, 8.0)]), 35.0)
+    # 2. SwingHeavy (4 variants: VT2 weighty sweeping air-whoosh, cent ~480-660Hz; DROPS metallic 053/061/062!)
+    for i, sname in enumerate(light_srcs, 1):
+        base = fft_bandpass(pitch_shift_resample(cplo(sname), 0.72 + 0.025 * (i - 2))[: int(SR * 0.285)], 100.0, 1450.0)
+        deep_air = make_cloth_whoosh(rng, 265.0 + i * 8.0, 180.0, 680.0, peak_frac=0.36)
+        mid_air = make_cloth_whoosh(rng, 240.0 + i * 6.0, 680.0, 1750.0, peak_frac=0.34)
+        wav = fade_out(mix_layers([(base, 0.55, 0.0), (deep_air, 0.92, 0.0), (mid_air, 0.45, 6.0)]), 35.0)
         emit(f"SFX_VT2_SwingHeavy_0{i}", wav)
 
-    # 3. HitFlesh (4 variants: VT2 crisp wet blade slice + meaty thwack + tight 70-135 Hz punch)
-    flesh_srcs = ["WAV_ArrowImpact014", "WAV_ArrowImpact016", "WAV_ArrowImpact015", "WAV_ArrowImpact011"]
+    # 3. HitFlesh (4 variants: VT2 Skaven cleave spectrum — warm meaty slap + wet organic slice + tight sub punch, ZERO metallic ping!)
+    flesh_srcs = ["WAV_ArrowImpact011", "WAV_HittingAShield005", "WAV_ArrowImpact011", "WAV_HittingAShield005"]
     for i, sname in enumerate(flesh_srcs, 1):
-        imp = pitch_shift_resample(cplo(sname), 0.88 + 0.03 * (i - 2))[: int(SR * 0.24)]
-        sub = make_sub_punch(138.0 + i * 4.0, 58.0, 115.0, decay=24.0)
-        wet = make_wet_slice(rng, 145.0, 950.0, 5600.0, crunchy=True)
-        # Subtle steel edge bite right at t=0
-        snap = fft_bandpass(rng.standard_normal(int(SR * 0.025)), 2400.0, 6800.0) * np.exp(-np.arange(int(SR * 0.025)) / (SR * 0.006))
-        wav = fade_out(mix_layers([(snap, 0.70, 0.0), (imp, 0.82, 1.5), (wet, 0.72, 3.0), (sub, 0.78, 0.0)]), 22.0)
+        imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.86 + 0.04 * (i - 2))[: int(SR * 0.21)], 90.0, 1850.0)
+        sub = make_sub_punch(134.0 + i * 4.0, 56.0, 110.0, decay=24.0)
+        wet = make_wet_slice(rng, 145.0, 380.0, 2200.0, crunchy=False)
+        wav = fade_out(mix_layers([(imp, 0.72, 0.0), (wet, 0.88, 1.5), (sub, 0.82, 0.0)]), 24.0)
         emit(f"SFX_VT2_HitFlesh_0{i}", wav)
 
-    # 4. HitFleshHeavy (4 variants: deep visceral cleave crunch + bone crack + heavy chest sub-thump)
+    # 4. HitFleshHeavy (4 variants: deep visceral VT2 heavy cleave — wet tear + organic bone crunch + heavy chest thump, ZERO metallic clang!)
     for i, sname in enumerate(flesh_srcs, 1):
-        imp = pitch_shift_resample(cplo(sname), 0.72 + 0.025 * (i - 2))[: int(SR * 0.30)]
-        sub = make_sub_punch(122.0 + i * 3.0, 46.0, 165.0, decay=17.5)
-        wet = make_wet_slice(rng, 210.0, 680.0, 5200.0, crunchy=True)
-        bone = make_wet_slice(rng, 95.0, 1600.0, 6400.0, crunchy=True)
-        wav = fade_out(mix_layers([(imp, 0.85, 0.0), (wet, 0.82, 2.0), (bone, 0.65, 6.0), (sub, 0.98, 0.0)]), 28.0)
+        imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.70 + 0.03 * (i - 2))[: int(SR * 0.27)], 75.0, 1650.0)
+        sub = make_sub_punch(118.0 + i * 3.0, 44.0, 165.0, decay=17.0)
+        wet = make_wet_slice(rng, 205.0, 340.0, 2150.0, crunchy=True)
+        wav = fade_out(mix_layers([(imp, 0.76, 0.0), (wet, 0.94, 1.5), (sub, 0.96, 0.0)]), 28.0)
         emit(f"SFX_VT2_HitFleshHeavy_0{i}", wav)
 
-    # Audition Variant B (extra-wet/crunch heavy cleave for Hayden comparison in sfx_reel.wav)
-    imp_b = pitch_shift_resample(cplo("WAV_ArrowImpact016"), 0.70)[: int(SR * 0.30)]
-    sub_b = make_sub_punch(118.0, 44.0, 170.0, decay=16.0)
-    wet_b = make_wet_slice(rng, 235.0, 850.0, 6200.0, crunchy=True)
-    hit_variant_b = fade_out(mix_layers([(imp_b, 0.70, 0.0), (wet_b, 1.15, 1.5), (sub_b, 0.95, 0.0)]), 28.0)
+    # Audition Variant B (extra-wet/juicy heavy cleave for Hayden comparison in sfx_reel.wav)
+    imp_b = fft_bandpass(pitch_shift_resample(cplo("WAV_ArrowImpact011"), 0.68)[: int(SR * 0.27)], 75.0, 1650.0)
+    sub_b = make_sub_punch(114.0, 42.0, 170.0, decay=16.0)
+    wet_b = make_wet_slice(rng, 235.0, 420.0, 2350.0, crunchy=True)
+    hit_variant_b = fade_out(mix_layers([(imp_b, 0.65, 0.0), (wet_b, 1.15, 1.0), (sub_b, 0.94, 0.0)]), 28.0)
 
-    # 5. GuardPush (4 variants: chest-shove hollow thump + real steel crossguard rattle + crisp air puff)
+    # 5. GuardPush (4 variants: pure grounded chest-shove thump + muted leather/body brace + brisk air puff — ZERO metallic sword clash!)
     clash_srcs = ["WAV_SwordBladesClash001", "WAV_SwordBladesClash002", "WAV_SwordBladesClash003", "WAV_SwordBladesClash005"]
-    for i, sname in enumerate(clash_srcs, 1):
-        thump = make_sub_punch(155.0 + i * 4.0, 52.0, 145.0, decay=19.0)
-        steel = fft_bandpass(pitch_shift_resample(cplo(sname), 1.12 + 0.03 * i)[: int(SR * 0.14)], 1600.0, 6500.0)
-        steel = fade_out(steel, 45.0)
-        puff = make_cloth_whoosh(rng, 165.0, 220.0, 1500.0, peak_frac=0.22)
-        wav = fade_out(mix_layers([(thump, 0.92, 0.0), (puff, 0.68, 2.0), (steel, 0.32, 3.0)]), 25.0)
+    for i in range(1, 5):
+        thump = make_sub_punch(152.0 + i * 4.0, 48.0, 150.0, decay=18.5)
+        body_brace = fft_bandpass(pitch_shift_resample(cplo("WAV_HittingAShield005"), 0.88 + 0.04 * i)[: int(SR * 0.16)], 90.0, 950.0)
+        puff = make_cloth_whoosh(rng, 160.0 + i * 5.0, 220.0, 1350.0, peak_frac=0.22)
+        wav = fade_out(mix_layers([(thump, 0.94, 0.0), (body_brace, 0.62, 1.0), (puff, 0.70, 2.0)]), 25.0)
         emit(f"SFX_VT2_GuardPush_0{i}", wav)
 
     # 6. ParryRing (4 variants: bright harmonic steel SHING/CLANG + tight 140 Hz steel-lock impact)
@@ -371,6 +385,15 @@ def main() -> int:
         max_onset = 5.0 if is_impact else 60.0
         if m["onset_ms"] > max_onset:
             bad.append(f"{k}: onset {m['onset_ms']}ms > {max_onset}ms")
+        # Anti-metallic spectral gate on all non-metal cues (prevents steel-ringing swings/flesh/push like WAV_SwingingBlade062!)
+        is_non_metal = any(tag in k for tag in ("SwingLight", "SwingHeavy", "HitFlesh", "GuardPush", "KickWhoosh", "DodgeWhoosh"))
+        if is_non_metal and k in built_arrays:
+            sp = spectral_band_pcts(built_arrays[k])
+            m["cent_hz"] = sp["cent_hz"]
+            m["hi_pct"] = sp["hi_pct"]
+            m["air_pct"] = sp["air_pct"]
+            if sp["hi_pct"] > 7.5 or sp["air_pct"] > 2.0:
+                bad.append(f"{k}: metallic high-band leak hi={sp['hi_pct']}% air={sp['air_pct']}%")
     if bad:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))
 

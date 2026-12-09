@@ -229,14 +229,13 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	UV0Buffer.Reset(FixedVertCount);
 	ColorsBuffer.Reset(FixedVertCount);
 
-	// Dual-band VT2 steel-and-air-wake palette:
-	// Translucent charcoal-slate inner wake + crisp muted silver edge — reads cleanly in both bright studio AND dark torchlit dungeon without white lightsaber glow!
+	// Dark smoky charcoal inner air-wake + subtle cool gunmetal cutting edge (ZERO glowing white HDR slab!).
 	const FLinearColor TipColor = bHeavyStyle
-		? FLinearColor(0.72f, 0.75f, 0.80f, 0.54f)
-		: FLinearColor(0.68f, 0.72f, 0.78f, 0.40f);
+		? FLinearColor(0.28f, 0.31f, 0.36f, 0.62f)
+		: FLinearColor(0.24f, 0.27f, 0.32f, 0.48f);
 	const FLinearColor InnerColor = bHeavyStyle
-		? FLinearColor(0.04f, 0.05f, 0.07f, 0.46f)
-		: FLinearColor(0.05f, 0.07f, 0.09f, 0.34f);
+		? FLinearColor(0.010f, 0.012f, 0.016f, 0.82f)
+		: FLinearColor(0.015f, 0.018f, 0.022f, 0.66f);
 
 	struct FEvalRow
 	{

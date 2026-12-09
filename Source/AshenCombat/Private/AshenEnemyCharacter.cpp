@@ -1380,14 +1380,15 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 
 	const FVector Dir = ToTarget / Dist;
 	const bool bIsDashAttack = (CombatComponent->GetCurrentAttack() == EAshenAttackVector::DashAttack);
-	// DashAttack has 259cm Windup root motion + 63.5cm unwarped Active follow-through; stopping Windup warp at 195cm
-	// lands the sword swing right at ~132cm melee reach without clipping inside the target.
-	const float IdealStopDistCm = bIsDashAttack ? 195.f : 130.f;
+	const bool bIsGoblin = (EnemyRole == EAshenEnemyRole::Goblin);
+	// Humanoid DashAttack has 259cm Windup root motion; Goblins use grounded forward BeastPounce/Thrust lunges
+	// capped to 155cm so opening gap-closers never teleport across the room.
+	const float IdealStopDistCm = bIsDashAttack ? (bIsGoblin ? 120.f : 195.f) : 130.f;
 	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
 	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick)
 	FVector TotalDelta = RawStopLoc - WindupStartLocation;
 	TotalDelta.Z = 0.f;
-	const float MaxTotalWarpCm = bIsDashAttack ? 360.f : 220.f;
+	const float MaxTotalWarpCm = bIsDashAttack ? (bIsGoblin ? 155.f : 360.f) : (bIsGoblin ? 155.f : 220.f);
 	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
 	{
 		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
@@ -2709,8 +2710,10 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 			{
 				FromDir = GetActorForwardVector().GetSafeNormal2D();
 			}
-			FlinchTimer = 0.36f;
-			MulticastPlayHitReaction(Outcome, FromDir);
+			const bool bIsShove = (HitInfo.AttackVector == EAshenAttackVector::Push || HitInfo.AttackVector == EAshenAttackVector::Kick);
+			FlinchTimer = bIsShove ? 1.12f : 0.36f;
+			// Slow directional hit-react montage on Push/Kick shove so the semi-stagger fills the full ~1.12s Push -> Heavy Attack window.
+			MulticastPlayHitReaction(Outcome, FromDir, bIsShove ? 0.52f : 0.95f);
 		}
 		return;
 	}
@@ -2754,7 +2757,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 	}
 }
 
-void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir)
+void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir, float PlayRate)
 {
 	if (bIsDefeated || KnockdownState != EAshenKnockdownState::Standing || !bUseEnemyAnimBP)
 	{
@@ -2790,7 +2793,8 @@ void AAshenEnemyCharacter::MulticastPlayHitReaction_Implementation(EAshenHitOutc
 	{
 		HitMontage = (LocalFrom.Y >= 0.f) ? MontageHitRight : MontageHitLeft;
 	}
-	EnemyAnim->PlayEnemyMontageWithBlend(HitMontage, 0.95f, 0.f, 0.06f, /*bUseInertialization=*/true);
+	const float SafeRate = FMath::Clamp(PlayRate, 0.35f, 1.5f);
+	EnemyAnim->PlayEnemyMontageWithBlend(HitMontage, SafeRate, 0.f, 0.06f, /*bUseInertialization=*/true);
 }
 
 void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInfo)

@@ -319,13 +319,13 @@ public:
 
 	/** Designer-tunable grounded Vermintide 2 stagger-slide physics (Z=0, MOVE_Walking, ~0.75-0.85 goblin body-heights). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float PushShoveSpeedCmPerSec = 585.f;
+	float PushShoveSpeedCmPerSec = 410.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
 	float KickShoveSpeedCmPerSec = 680.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
-	float PushStaggerSlideDurationSec = 0.38f;
+	float PushStaggerSlideDurationSec = 0.36f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Tuning")
 	float KickStaggerSlideDurationSec = 0.42f;

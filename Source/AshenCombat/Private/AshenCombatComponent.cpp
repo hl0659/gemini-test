@@ -1404,10 +1404,11 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 		if (bIsGuardBreakMove)
 		{
-			// Unblocking Push/Kick hit: play crisp GuardPush impact thud without guard-break spark shower (guard-break sparks only fire when actually shattering a block or posture!).
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, false, bJustBrokePosture, 1.0f, FinalDamage, bLethal));
+			// Unblocking Push/Kick hit: grounded shove impact thud + air-wave (never metal sparks on unarmored flesh!).
+			const bool bArmorBreakVfx = bJustBrokePosture && IsMetalArmorHit(HitInfo.HitBoneName);
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, false, bArmorBreakVfx, 1.0f, FinalDamage, bLethal));
 		}
-		else if (bJustBrokePosture)
+		else if (bJustBrokePosture && IsMetalArmorHit(HitInfo.HitBoneName))
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::PostureBreak, ImpactLoc, false, false, false, true, 1.05f, FinalDamage, bLethal));
 		}
@@ -1415,7 +1416,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitArmor, ImpactLoc, false, false, false, false, 0.98f, FinalDamage, bLethal));
 		}
-		else if (HitInfo.bIsHeavy || HitInfo.ArmorPierceRatio >= 1.1f || bLethal)
+		else if (HitInfo.bIsHeavy || bJustBrokePosture || HitInfo.ArmorPierceRatio >= 1.1f || bLethal)
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitFleshHeavy, ImpactLoc, false, false, false, false, 1.04f, FinalDamage, bLethal));
 		}
@@ -1456,7 +1457,8 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		// telegraphed parryable swings; Heavy blows, Push/Kick, and Overheads still interrupt cleanly!
 		if ((!bHasSwingPoise || bForcefulHit) && !bAbsorbedByPoise)
 		{
-			const float FlinchDur = bIsGuardBreakMove ? 0.68f : 0.36f;
+			// Shove (Push/Kick) holds enemies in semi-stagger long enough for a clean Push -> Heavy Attack follow-up (~1.12s).
+			const float FlinchDur = bIsGuardBreakMove ? 1.12f : 0.36f;
 			TriggerStagger(FlinchDur, false, TEXT(""));
 			if (GetWorld())
 			{
@@ -1985,9 +1987,10 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 		}
 		else
 		{
-			// Require a genuine vertical solid wall/pillar hit away from initial overlap so thin-air swings never clang!
+			// Require a genuine vertical solid wall/pillar hit away from initial overlap when no living enemy was already hit this swing!
 			const UPrimitiveComponent* HitComp = Hit.GetComponent();
-			const bool bSolidWorldWall = Hit.bBlockingHit
+			const bool bSolidWorldWall = HitActorsThisSwing.Num() == 0
+				&& Hit.bBlockingHit
 				&& !Hit.bStartPenetrating
 				&& Hit.Distance > 25.f
 				&& HitComp != nullptr
