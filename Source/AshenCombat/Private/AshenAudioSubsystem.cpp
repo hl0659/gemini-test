@@ -339,6 +339,32 @@ bool UAshenAudioSubsystem::PlayCombatSoundAtLocation(
 	return true;
 }
 
+bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
+	USoundBase* Sound,
+	const FVector& WorldLocation,
+	float Volume,
+	float PitchMin,
+	float PitchMax,
+	int32 RandomSeed)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Sound || IsRunningCommandlet())
+	{
+		return false;
+	}
+	const float Pitch = ComputeSeededPitch(PitchMin, PitchMax, RandomSeed);
+	UGameplayStatics::PlaySoundAtLocation(
+		World,
+		Sound,
+		WorldLocation,
+		Volume,
+		Pitch,
+		0.f,
+		CachedAttenuation3D.Get(),
+		CachedImpactConcurrency.Get());
+	return true;
+}
+
 bool UAshenAudioSubsystem::PlayImpactCue(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue)
 {
 	const float Vol = FMath::Clamp(0.92f * Cue.IntensityScale, 0.25f, 1.35f);

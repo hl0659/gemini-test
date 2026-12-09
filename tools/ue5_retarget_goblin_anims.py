@@ -80,7 +80,11 @@ MONSTER_CLIPS = [
 ]
 
 SOER_CLIPS = [
-    (f"{SOER_ROOT}/Animations/AS_LungeForward",                    "A_Goblin_Thrust",     True),
+    (f"{SOER_ROOT}/Animations/AS_LungeForward",                    "A_Goblin_Thrust",         True),
+    (f"{SOER_ROOT}/Animations/AS_LightAttack",                     "A_Goblin_SlashRight_Alt", False),
+    (f"{SOER_ROOT}/Animations/AS_HitFromInside",                   "A_Goblin_SlashLeft_Alt",  False),
+    (f"{SOER_ROOT}/Animations/AS_Heavyttack",                      "A_Goblin_Overhead_Alt",   False),
+    (f"{SOER_ROOT}/Animations/AS_AttackInJump",                    "A_Goblin_LeapAttack",     True),
 ]
 
 KNIGHT_CLIPS = [
@@ -99,7 +103,9 @@ KNIGHT_CLIPS = [
 JAW_PROFILES = {
     "A_Goblin_Shout":        (0.14, 0.78, -14.0),
     "A_Goblin_Overhead":     (0.18, 0.62, -10.0),
+    "A_Goblin_Overhead_Alt": (0.16, 0.60, -11.0),
     "A_Goblin_DashAttack":   (0.12, 0.58, -11.0),
+    "A_Goblin_LeapAttack":   (0.10, 0.62, -12.0),
     "A_Goblin_Hit_Front":    (0.05, 0.45,  -9.0),
     "A_Goblin_Groggy_Start": (0.10, 0.65, -10.0),
 }
@@ -110,12 +116,17 @@ ATTACK_NAMES = {
     "A_Goblin_Overhead",
     "A_Goblin_Thrust",
     "A_Goblin_DashAttack",
+    "A_Goblin_SlashRight_Alt",
+    "A_Goblin_SlashLeft_Alt",
+    "A_Goblin_Overhead_Alt",
+    "A_Goblin_LeapAttack",
 }
 
 CROUCHED_OR_KNEEL_CLIPS = {
     "A_Goblin_Groggy_Start",
     "A_Goblin_Groggy_Loop",
     "A_Goblin_DashAttack",
+    "A_Goblin_LeapAttack",
     "A_Goblin_Flee",
 }
 
@@ -539,11 +550,15 @@ def _write_timings_json(report: dict) -> None:
         }
 
     montages = [
-        atk_entry("AM_Goblin_SlashRight",  "A_Goblin_SlashRight",  False),
-        atk_entry("AM_Goblin_SlashLeft",   "A_Goblin_SlashLeft",   False),
-        atk_entry("AM_Goblin_Overhead",    "A_Goblin_Overhead",    False),
-        atk_entry("AM_Goblin_Thrust",      "A_Goblin_Thrust",      True),
-        atk_entry("AM_Goblin_DashAttack",  "A_Goblin_DashAttack",  True),
+        atk_entry("AM_Goblin_SlashRight",     "A_Goblin_SlashRight",     False),
+        atk_entry("AM_Goblin_SlashRight_Alt", "A_Goblin_SlashRight_Alt", False),
+        atk_entry("AM_Goblin_SlashLeft",      "A_Goblin_SlashLeft",      False),
+        atk_entry("AM_Goblin_SlashLeft_Alt",  "A_Goblin_SlashLeft_Alt",  False),
+        atk_entry("AM_Goblin_Overhead",       "A_Goblin_Overhead",       False),
+        atk_entry("AM_Goblin_Overhead_Alt",   "A_Goblin_Overhead_Alt",   False),
+        atk_entry("AM_Goblin_Thrust",         "A_Goblin_Thrust",         True),
+        atk_entry("AM_Goblin_DashAttack",     "A_Goblin_DashAttack",     True),
+        atk_entry("AM_Goblin_LeapAttack",     "A_Goblin_LeapAttack",     True),
         react_entry("AM_Goblin_Hit_Front",    "A_Goblin_Hit_Front",    0.06, 0.16),
         react_entry("AM_Goblin_Hit_Back",     "A_Goblin_Hit_Back",     0.06, 0.16),
         react_entry("AM_Goblin_Hit_Left",     "A_Goblin_Hit_Left",     0.06, 0.16),
@@ -617,11 +632,13 @@ def main() -> None:
         if cname in clips:
             _bake_jaw_opening(clips[cname], gob_skm, f0, f1, peak_deg)
 
-    # Bake smooth 95cm Windup-only lunge onto A_Goblin_Thrust and 160cm Windup-only leap onto A_Goblin_DashAttack!
+    # Bake smooth 95cm Windup-only lunge onto A_Goblin_Thrust and 160-165cm Windup-only leaps onto DashAttack & LeapAttack!
     if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_Thrust"], 0.08, 0.56, 95.0):
         raise RuntimeError("Failed baking Windup root-motion lunge onto A_Goblin_Thrust")
     if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_DashAttack"], 0.08, 0.58, 160.0):
         raise RuntimeError("Failed baking Windup root-motion leap onto A_Goblin_DashAttack")
+    if not unreal.AshenEnemyAnimBuilder.bake_windup_root_motion_lunge(clips["A_Goblin_LeapAttack"], 0.08, 0.58, 165.0):
+        raise RuntimeError("Failed baking Windup root-motion leap onto A_Goblin_LeapAttack")
 
     report = _measure_and_audit(clips, gob_skm)
     _write_timings_json(report)

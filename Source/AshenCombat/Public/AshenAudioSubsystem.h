@@ -57,6 +57,15 @@ public:
 		int32 RandomSeed = 0,
 		bool bUseSwingConcurrency = false);
 
+	/** Plays a preloaded creature/vocal SoundBase at WorldLocation routed through CombatAttenuation3D + ImpactConcurrency. */
+	bool PlaySpatialSoundDirect(
+		USoundBase* Sound,
+		const FVector& WorldLocation,
+		float Volume = 1.0f,
+		float PitchMin = 0.94f,
+		float PitchMax = 1.06f,
+		int32 RandomSeed = 0);
+
 	/** Plays a replicable impact cue (ready for NetMulticast callers). */
 	bool PlayImpactCue(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue);
 

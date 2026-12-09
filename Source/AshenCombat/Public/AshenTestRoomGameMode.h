@@ -17,7 +17,8 @@ enum class EAshenTestRoomArenaMode : uint8
 	Duel1v1,
 	Party1v3,
 	Goblin1v1,
-	Goblin1v3
+	Goblin1v3,
+	GoblinPack8
 };
 
 /**
@@ -37,6 +38,7 @@ public:
 	AAshenTestRoomGameMode();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
 	/** Clears live arena enemies and resets all players' vitals and training dummies in the test room. */
@@ -55,6 +57,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	bool StartLiveGoblinPreview(bool bPackOfThree = false);
 
+	/** Spawns a full nocturnal Goblin pack (default 8) with Cleaver/Shiv mix, Director tokens, and seeded 50/50 morale break. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveGoblinPack(int32 PackSize = 8, int32 EncounterSeed = 1337);
+
 	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	void ClearLiveArenaEnemies();
@@ -72,7 +78,8 @@ protected:
 	void BindPlayerCharacter(AAshenCharacter* Knight);
 	void HandleTestRoomInputAction(EAshenDungeonInputAction Action, TWeakObjectPtr<AAshenCharacter> ActingKnight);
 	AAshenCharacter* FindPrimaryTestRoomPlayer() const;
-	AAshenEnemyCharacter* SpawnArenaEnemy(const TCHAR* ArchetypePath, const FVector& Loc, const FRotator& Rot, FName SquadId, const struct FAshenSquadConfig& SquadCfg, AAshenCharacter* TargetPlayer);
+	AAshenEnemyCharacter* SpawnArenaEnemy(const TCHAR* ArchetypePath, const FVector& Loc, const FRotator& Rot, FName SquadId, const struct FAshenSquadConfig& SquadCfg, AAshenCharacter* TargetPlayer, int32 WeaponVariantIdx = 0, int32 EnemySeed = 1337);
+	void HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed);
 
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<AAshenCharacter>> BoundKnights;
@@ -81,4 +88,6 @@ protected:
 	TArray<TWeakObjectPtr<AAshenEnemyCharacter>> SpawnedArenaEnemies;
 
 	EAshenTestRoomArenaMode ActiveArenaMode = EAshenTestRoomArenaMode::None;
+	FName ActiveArenaSquadId = NAME_None;
+	FDelegateHandle ReinforceDelegateHandle;
 };

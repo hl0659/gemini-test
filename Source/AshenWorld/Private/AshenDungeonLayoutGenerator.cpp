@@ -313,17 +313,26 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		}
 		else if (Room.DepthFromShrine <= 3)
 		{
-			// Upper Guardhouse: 2 flanking Pack Swarmers with plenty of room to maneuver
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( 140.f, -240.f, 0.f), 160.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( 180.f,  240.f, 0.f), 200.f, 0 });
-			Room.RoomClearShardBonus = 45;
+			// Upper Guardhouse: 5-goblin nocturnal scout pack (Cleaver/Shiv mix, Director tokens + morale)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f, -240.f, 0.f), 160.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  -80.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,   80.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f,  240.f, 0.f), 200.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f,    0.f, 0.f), 180.f, 0 });
+			Room.RoomClearShardBonus = 55;
 		}
 		else
 		{
-			// Deep Crypt Chamber: Heavy Brute + flanking Swarmer well separated
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute,  FVector( 240.f,  140.f, 0.f), 190.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::PackSwarmer, FVector( -40.f, -260.f, 0.f), 155.f, 0 });
-			Room.RoomClearShardBonus = 60;
+			// Deep Crypt Chamber: Full 8-goblin nocturnal pack encounter (A3.5 vertical slice!)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f, -300.f, 0.f), 155.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 140.f, -140.f, 0.f), 170.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 140.f,  140.f, 0.f), 190.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f,  300.f, 0.f), 205.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 290.f, -260.f, 0.f), 165.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,  -90.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,   90.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 290.f,  260.f, 0.f), 195.f, 0 });
+			Room.RoomClearShardBonus = 85;
 		}
 		break;
 

@@ -8,6 +8,7 @@
 #include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
 #include "AshenGoreTypes.h"
+#include "AshenLootTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/BrushComponent.h"
@@ -162,6 +163,8 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.20f;
 		A->ReactionDelayMaxSec = 0.34f;
 		A->Courage = 0.9f;
+		A->bUsesHumanSquadBarks = true;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::RivalClimberPath));
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 1.2f);
 		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 185.f, 285.f, 1.00f, 1.25f, 1.18f, 2.0f);
@@ -192,6 +195,9 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.18f;
 		A->ReactionDelayMaxSec = 0.30f;
 		A->Courage = 0.75f;
+		A->bUsesHumanSquadBarks = true;
+		A->bUseWideFlankOrbit = true;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::RivalClimberPath));
 		A->TellLeadSec = 0.40f;
 		SetPoise(A, true, 2, 2.0f, 1.0f);
 		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 250.f, 395.f, 1.10f, 1.10f, 1.00f, 1.9f);
@@ -224,6 +230,8 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.22f;
 		A->ReactionDelayMaxSec = 0.38f;
 		A->Courage = 0.6f;
+		A->bUsesHumanSquadBarks = true;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::RivalClimberPath));
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 1.2f);
 		SetVitals(A, 92.f, 68.f, 8.f, 100.f, 10.f, 14.f, 285.f, 355.f, 1.05f, 1.15f, 1.05f, 2.1f);
@@ -259,6 +267,8 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.18f;
 		A->ReactionDelayMaxSec = 0.30f;
 		A->Courage = 0.55f;
+		A->bCanUseFrontSlotsAsFallback = true;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 1.2f);
 		SetVitals(A, 52.f, 38.f, 6.f, 100.f, 9.f, 15.f, 350.f, 475.f, 1.08f, 0.90f, 0.85f, 2.1f);
@@ -286,6 +296,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.25f;
 		A->ReactionDelayMaxSec = 0.40f;
 		A->Courage = 1.0f;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
 		A->TellLeadSec = 0.55f;
 		SetPoise(A, false, 0, 2.0f, 1.2f); // only heavies, guard-breaks and posture breaks stagger a troll
 		SetVitals(A, 185.f, 145.f, 9.f, 140.f, 17.f, 9.f, 165.f, 265.f, 0.88f, 1.65f, 1.75f, 2.4f);
@@ -311,6 +322,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->ReactionDelayMinSec = 0.22f;
 		A->ReactionDelayMaxSec = 0.36f;
 		A->Courage = 1.0f;
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
 		A->TellLeadSec = 0.50f;
 		SetPoise(A, false, 0, 2.0f, 1.2f);
 		SetVitals(A, 275.f, 180.f, 11.f, 160.f, 19.f, 13.f, 205.f, 285.f, 0.96f, 1.72f, 1.68f, 2.3f);
@@ -341,6 +353,8 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MeshZOffsetCm = -72.f;
 		VP->MeshYawDeg = -90.f;
 		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_GoblinCleaver_01.SM_Weapon_GoblinCleaver_01")));
+		VP->AlternateWeaponMeshes.Reset();
+		VP->AlternateWeaponMeshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_GoblinShiv_01.SM_Weapon_GoblinShiv_01"))));
 		VP->WeaponSocketName = TEXT("weapon_r_socket");
 		VP->WeaponBladeLengthCm = 44.f;
 		VP->WeaponReachCm = 145.f;
@@ -360,6 +374,20 @@ namespace AshenEnemyAIBuilderInternal
 		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"))));
 		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_DashAttack.AM_Goblin_DashAttack"))));
 
+		// Optional A3 Branch 3 extra 1H slash & feral leap montage variants (bound whenever built on disk)
+		VP->AdditionalAttackMontages.Reset();
+		auto TryBindVariant = [&](EAshenAttackVector Vec, const TCHAR* PkgPath, const TCHAR* ObjPath)
+		{
+			if (FPackageName::DoesPackageExist(PkgPath))
+			{
+				VP->AdditionalAttackMontages.FindOrAdd(Vec).Variants.Add(TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(ObjPath)));
+			}
+		};
+		TryBindVariant(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt"), TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt.AM_Goblin_SlashRight_Alt"));
+		TryBindVariant(EAshenAttackVector::SlashLeft,  TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft_Alt"),  TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashLeft_Alt.AM_Goblin_SlashLeft_Alt"));
+		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
+		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_LeapAttack"),     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_LeapAttack.AM_Goblin_LeapAttack"));
+
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
 		VP->MontageHitLeft     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Left.AM_Goblin_Hit_Left")));
@@ -367,6 +395,9 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
 		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl")));
+		VP->FeralRoarPitchMin  = 1.32f;
+		VP->FeralRoarPitchMax  = 1.54f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 
 		FString Err;
@@ -390,25 +421,32 @@ namespace AshenEnemyAIBuilderInternal
 		A->EnemyRole = EAshenEnemyRole::Goblin;
 		A->RoleTag = AI_Role_Skirmisher;
 		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::GoblinFloor1Path));
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::GoblinFloor1Path));
 		A->PreferredSlot = EAshenSlotKind::Flank;
-		A->PreferredSpacingMinCm = 120.f;
-		A->PreferredSpacingMaxCm = 210.f;
-		SetTemperament(A, 0.78f, 0.12f, 0.55f, 2, 0.15f, 0.75f, 0.15f, 0.25f, 0.10f);
+		A->PreferredSpacingMinCm = 115.f;
+		A->PreferredSpacingMaxCm = 200.f;
+		// Hayden A3 calls (DECISIONS.md): fast (slightly faster than Lv1 player 430/660), relentless aggression, practically 0 block!
+		SetTemperament(A, 0.92f, 0.0f, 0.65f, 3, 0.08f, 0.85f, 0.0f, 0.0f, 0.0f);
 		A->ReactionDelayMinSec = 0.18f;
-		A->ReactionDelayMaxSec = 0.32f;
-		A->Courage = 0.45f; // cowardly nocturnal pack fighter (morale breaks in Branch 3)
+		A->ReactionDelayMaxSec = 0.30f;
+		A->Courage = 0.45f; // cowardly nocturnal pack fighter (seeded 50/50 morale break at <=50% survivors)
+		A->bUsesHumanSquadBarks = false;
+		A->bUseWideFlankOrbit = false;
+		A->bCanUseFrontSlotsAsFallback = true;
+		A->bUsesFeralPackRoar = true;
+		A->bChecksPackMorale = true;
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
-		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 210.f, 410.f, 1.12f, 0.95f, 0.90f, 1.9f);
+		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 455.f, 690.f, 1.15f, 0.95f, 0.90f, 1.9f);
 		A->MeshScale = 1.0f; // 150 cm A-pose / ~140 cm hunched native mesh scale
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
 		A->Attacks = {
 			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 165.f, 1.1f),
-			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 165.f, 1.0f),
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 160.f, 0.7f),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 155.f, 275.f, 0.9f, true, false, 45.f, 3.8f),
-			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 260.f, 440.f, 0.8f, true, false, 45.f, 4.8f)
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 165.f, 1.1f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 160.f, 0.75f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 150.f, 275.f, 0.95f, true, false, 45.f, 3.4f),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 245.f, 450.f, 0.95f, true, false, 45.f, 4.2f)
 		};
 	}
 
@@ -444,9 +482,79 @@ namespace AshenEnemyAIBuilderInternal
 	}
 }
 
+bool UAshenEnemyAIBuilder::BuildLootTables()
+{
+	using namespace AshenEnemyAIBuilderInternal;
+
+	auto MakeEntry = [](const TCHAR* Id, const TCHAR* Name, EAshenLootCategory Cat, int32 MinQ, int32 MaxQ, int32 Val, float Chance)
+	{
+		FAshenLootTableEntry E;
+		E.ItemId = FName(Id);
+		E.DisplayName = FText::FromString(Name);
+		E.Category = Cat;
+		E.MinQuantity = MinQ;
+		E.MaxQuantity = MaxQ;
+		E.ValueCoin = Val;
+		E.DropChance = Chance;
+		return E;
+	};
+
+	auto SaveTable = [&](const TCHAR* AssetName, const TArray<FAshenLootTableEntry>& Entries) -> bool
+	{
+		UAshenLootTableDataAsset* Table = LoadOrCreateAsset<UAshenLootTableDataAsset>(AssetName);
+		if (!Table)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_LOOT_TABLE_FAIL %s: could not load or create asset"), AssetName);
+			return false;
+		}
+		Table->Modify();
+		Table->Entries = Entries;
+		FString Err;
+		if (!Table->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_LOOT_TABLE_FAIL %s: Validate() failed: %s"), AssetName, *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(Table))
+		{
+			return false;
+		}
+		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_LOOT_TABLE_OK %s entries=%d"), AssetName, Table->Entries.Num());
+		return true;
+	};
+
+	const bool bGoblin = SaveTable(TEXT("DA_LootTable_Goblin_Floor1"), {
+		MakeEntry(TEXT("Floor1_Coin"),        TEXT("Floor 1 Coin"),          EAshenLootCategory::Coin,        3, 8,  1, 1.00f),
+		MakeEntry(TEXT("Goblin_MinorCore"),   TEXT("Dim Goblin Core"),       EAshenLootCategory::MonsterCore, 1, 1, 12, 0.55f),
+		MakeEntry(TEXT("Spire_CrystalShard"), TEXT("Spire Crystal Shard"),   EAshenLootCategory::Crystal,     1, 1, 18, 0.25f),
+		MakeEntry(TEXT("Goblin_Ear"),         TEXT("Nocturnal Goblin Ear"),  EAshenLootCategory::Trophy,      1, 1,  4, 1.00f),
+		MakeEntry(TEXT("Ragged_HideScrap"),   TEXT("Ragged Hide Scraps"),    EAshenLootCategory::Material,    1, 2,  3, 0.65f),
+		MakeEntry(TEXT("Crude_BoneCharm"),    TEXT("Crude Bone Charm"),      EAshenLootCategory::Trophy,      1, 1,  7, 0.35f)
+	});
+
+	const bool bRival = SaveTable(TEXT("DA_LootTable_RivalClimber"), {
+		MakeEntry(TEXT("Floor1_Coin"),         TEXT("Floor 1 Coin"),            EAshenLootCategory::Coin,       12, 24,  1, 1.00f),
+		MakeEntry(TEXT("Spire_CrystalShard"),  TEXT("Spire Crystal Shard"),     EAshenLootCategory::Crystal,     1,  1, 18, 1.00f),
+		MakeEntry(TEXT("Rival_GambesonScrap"), TEXT("Quilted Gambeson (Worn)"), EAshenLootCategory::Armor,       1,  1, 22, 1.00f),
+		MakeEntry(TEXT("Linen_Bandage"),       TEXT("Linen Bandage"),           EAshenLootCategory::Consumable,  1,  2,  6, 1.00f)
+	});
+
+	const bool bBeast = SaveTable(TEXT("DA_LootTable_Floor1Beast"), {
+		MakeEntry(TEXT("Floor1_Coin"),  TEXT("Floor 1 Coin"), EAshenLootCategory::Coin,        6, 15,  1, 1.00f),
+		MakeEntry(TEXT("Monster_Core"), TEXT("Monster Core"), EAshenLootCategory::MonsterCore, 1,  1, 15, 1.00f),
+		MakeEntry(TEXT("Beast_Hide"),   TEXT("Tough Hide"),   EAshenLootCategory::Material,    1,  1,  8, 1.00f)
+	});
+
+	return bGoblin && bRival && bBeast;
+}
+
 bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 {
 	using namespace AshenEnemyAIBuilderInternal;
+	if (!BuildLootTables())
+	{
+		return false;
+	}
 	if (!BuildGoblinVisualProfile())
 	{
 		return false;
@@ -501,6 +609,14 @@ bool UAshenEnemyAIBuilder::BuildHumanoidCombatStateTree()
 	UStateTreeState& Incapacitated = AddLeaf(TEXT("Incapacitated"));
 	Incapacitated.AddEnterCondition<FAshenSTC_IsIncapacitated>();
 	Incapacitated.AddTask<FAshenST_StaggeredWait>();
+
+	UStateTreeState& FleeRegroup = AddLeaf(TEXT("FleeOrRegroup"));
+	FleeRegroup.AddEnterCondition<FAshenSTC_ShouldFleeOrRegroup>();
+	FleeRegroup.AddTask<FAshenST_FleeOrRegroup>();
+
+	UStateTreeState& FeralRoar = AddLeaf(TEXT("FeralRoar"));
+	FeralRoar.AddEnterCondition<FAshenSTC_ShouldFeralRoar>();
+	FeralRoar.AddTask<FAshenST_FeralRoar>();
 
 	UStateTreeState& Guard = AddLeaf(TEXT("ReactiveGuard"));
 	Guard.AddEnterCondition<FAshenSTC_ShouldGuard>();

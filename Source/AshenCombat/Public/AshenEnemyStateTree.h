@@ -21,11 +21,13 @@ struct FAshenArchetypeAttack;
  * per-agent FAshenAICombatContext on it, so the compiled asset needs no editor property bindings.
  *
  * Tree layout (Root, TrySelectChildrenInOrder; every child transitions OnStateCompleted -> Root):
- *   Incapacitated (IsIncapacitated)  -> StaggeredWait
- *   ReactiveGuard (ShouldGuard)      -> ReactiveGuard
- *   RangedCast    (IsRangedCaster)   -> RangedCast
- *   MeleeAttack   (CanMeleeAttack)   -> MeleeAttack
- *   MoveToSlot                       -> MoveToSlot (yields every 0.15 s or as soon as a higher state is selectable)
+ *   Incapacitated (IsIncapacitated)       -> StaggeredWait
+ *   FleeOrRegroup (ShouldFleeOrRegroup)   -> FleeOrRegroup (disarmed / morale-break flee / regroup rally)
+ *   FeralRoar     (ShouldFeralRoar)       -> FeralRoar (brief <=0.85s pack detect / chase-rally roar)
+ *   ReactiveGuard (ShouldGuard)           -> ReactiveGuard
+ *   RangedCast    (IsRangedCaster)        -> RangedCast
+ *   MeleeAttack   (CanMeleeAttack)        -> MeleeAttack
+ *   MoveToSlot                            -> MoveToSlot (yields every 0.15 s or as soon as a higher state is selectable)
  */
 
 /** Empty instance data struct required by UE 5.9 StateTree compiler for stateless evaluators/conditions/tasks. */
@@ -52,6 +54,24 @@ struct ASHENCOMBAT_API FAshenST_CombatContextEvaluator : public FStateTreeEvalua
 
 USTRUCT(meta = (DisplayName = "Ashen Is Incapacitated", Category = "Ashen|AI"))
 struct ASHENCOMBAT_API FAshenSTC_IsIncapacitated : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+};
+
+USTRUCT(meta = (DisplayName = "Ashen Should Flee Or Regroup", Category = "Ashen|AI"))
+struct ASHENCOMBAT_API FAshenSTC_ShouldFleeOrRegroup : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_EmptyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+};
+
+USTRUCT(meta = (DisplayName = "Ashen Should Feral Roar", Category = "Ashen|AI"))
+struct ASHENCOMBAT_API FAshenSTC_ShouldFeralRoar : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 	using FInstanceDataType = FAshenST_EmptyInstanceData;
@@ -98,6 +118,44 @@ struct ASHENCOMBAT_API FAshenST_StaggeredWait : public FStateTreeAIActionTaskBas
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct ASHENCOMBAT_API FAshenST_FeralRoarInstanceData
+{
+	GENERATED_BODY()
+	UPROPERTY() float RemainingSec = 0.80f;
+	UPROPERTY() float StartHealth = 0.f;
+};
+
+/** Brief (<=0.85s) feral pack detection / chase-rally roar; stops ONLY this goblin and interrupts on damage. */
+USTRUCT(meta = (DisplayName = "Ashen Feral Roar", Category = "Ashen|AI"))
+struct ASHENCOMBAT_API FAshenST_FeralRoar : public FStateTreeAIActionTaskBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_FeralRoarInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct ASHENCOMBAT_API FAshenST_FleeOrRegroupInstanceData
+{
+	GENERATED_BODY()
+	UPROPERTY() float YieldTimer = 0.20f;
+};
+
+/** Handles morale-broken fleeing (clamped inside room/arena home bounds), disarmed panic flee, and regroup rally pullback. */
+USTRUCT(meta = (DisplayName = "Ashen Flee Or Regroup", Category = "Ashen|AI"))
+struct ASHENCOMBAT_API FAshenST_FleeOrRegroup : public FStateTreeAIActionTaskBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FAshenST_FleeOrRegroupInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 };
 
 USTRUCT()
@@ -193,6 +251,8 @@ struct ASHENCOMBAT_API FAshenST_RangedCast : public FStateTreeAIActionTaskBase
 namespace AshenAIBrain
 {
 	ASHENCOMBAT_API bool IsIncapacitated(const AAshenAIController* AI);
+	ASHENCOMBAT_API bool ShouldFleeOrRegroup(const AAshenAIController* AI);
+	ASHENCOMBAT_API bool ShouldFeralRoar(const AAshenAIController* AI);
 	ASHENCOMBAT_API bool ShouldGuard(const AAshenAIController* AI);
 	ASHENCOMBAT_API bool IsRangedCasterWithTarget(const AAshenAIController* AI);
 	ASHENCOMBAT_API bool CanMeleeAttack(const AAshenAIController* AI);

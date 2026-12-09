@@ -170,6 +170,11 @@ namespace
 		{
 			return;
 		}
+		// Species/faction gate (server-side): non-human monsters/goblins never emit English Rival Climber squad barks.
+		if (!Arch->bUsesHumanSquadBarks)
+		{
+			return;
+		}
 		const FAshenAICombatContext& Ctx = AI->GetCombatContext();
 		EAshenSquadEventKind EffectiveKind = Kind;
 		// Never shout tactical squad commands to dead teammates!
@@ -486,9 +491,42 @@ bool AshenAIBrain::IsIncapacitated(const AAshenAIController* AI)
 	return Enemy->IsDefeated() || Enemy->IsKnockedDown() || Combat->IsDead() || Combat->IsStaggered();
 }
 
-bool AshenAIBrain::ShouldGuard(const AAshenAIController* AI)
+bool AshenAIBrain::ShouldFleeOrRegroup(const AAshenAIController* AI)
 {
 	if (!AI || IsIncapacitated(AI))
+	{
+		return false;
+	}
+	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	if (!Enemy || !Combat)
+	{
+		return false;
+	}
+	if (Combat->IsDisarmed() || Enemy->IsWeaponArmSevered())
+	{
+		return true;
+	}
+	const EAshenSquadMoraleState Morale = AI->GetCombatContext().SquadMoraleState;
+	return Morale == EAshenSquadMoraleState::FleePermanently || Morale == EAshenSquadMoraleState::Regrouping;
+}
+
+bool AshenAIBrain::ShouldFeralRoar(const AAshenAIController* AI)
+{
+	if (!AI || IsIncapacitated(AI) || ShouldFleeOrRegroup(AI))
+	{
+		return false;
+	}
+	const FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
+	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
+	return Ctx.bPendingFeralRoar && Ctx.Target.IsValid() && Combat && Enemy
+		&& Combat->GetPhase() == EAshenCombatPhase::Idle && !Enemy->IsCastingEmber();
+}
+
+bool AshenAIBrain::ShouldGuard(const AAshenAIController* AI)
+{
+	if (!AI || IsIncapacitated(AI) || ShouldFleeOrRegroup(AI))
 	{
 		return false;
 	}
@@ -518,7 +556,7 @@ bool AshenAIBrain::IsRangedCasterWithTarget(const AAshenAIController* AI)
 
 bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
 {
-	if (!AI || IsIncapacitated(AI))
+	if (!AI || IsIncapacitated(AI) || ShouldFleeOrRegroup(AI) || ShouldFeralRoar(AI))
 	{
 		return false;
 	}
@@ -527,7 +565,7 @@ bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
 	const AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn();
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
 	if (!Arch || Arch->bIsRangedCaster || !Ctx.Target.IsValid() || !Ctx.bSameElevation
-		|| Combat->GetPhase() != EAshenCombatPhase::Idle || Enemy->IsCastingEmber())
+		|| Combat->GetPhase() != EAshenCombatPhase::Idle || Combat->IsDisarmed() || Enemy->IsCastingEmber())
 	{
 		return false;
 	}
@@ -634,17 +672,19 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 	}
 	AI->EnsureDirectorRegistration();
 
-	// Track living squadmates (drives flanking commitment & tactical vs panicked LastSurvivor barks)
+	// Track living squadmates & morale state (drives flanking commitment, feral pack morale, and Rival barks)
 	const FName SquadId = AI->GetSquadId();
 	if (Director && !SquadId.IsNone())
 	{
 		Ctx.LivingOtherAllies = Director->GetLivingSquadMemberCount(SquadId, Enemy);
 		Ctx.bSquadHadAllies = Director->GetSquadPeakMemberCount(SquadId) >= 2;
+		Ctx.SquadMoraleState = Director->GetSquadMoraleState(SquadId);
 	}
 	else
 	{
 		Ctx.LivingOtherAllies = 0;
 		Ctx.bSquadHadAllies = false;
+		Ctx.SquadMoraleState = EAshenSquadMoraleState::Steady;
 	}
 
 	// Target: best live player (any player; co-op), with Frontliner peel override toward a rushed backliner's attacker.
@@ -806,6 +846,31 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 		}
 	}
 	Ctx.bTargetWasStaggered = bTargetStaggered;
+
+	// Feral pack roar triggers (A3 Branch 3: initial player detection + player disengage chase-rally, 1 goblin per pack).
+	if (Arch->bUsesFeralPackRoar && Director && !SquadId.IsNone() && Target
+		&& Ctx.SquadMoraleState != EAshenSquadMoraleState::FleePermanently
+		&& Ctx.SquadMoraleState != EAshenSquadMoraleState::Regrouping)
+	{
+		if (!Ctx.bHadEverAcquiredTarget)
+		{
+			Ctx.bHadEverAcquiredTarget = true;
+			if (Director->TryClaimInitialDetectRoar(SquadId))
+			{
+				Ctx.bPendingFeralRoar = true;
+			}
+		}
+		if (Ctx.DistanceCm <= 320.f)
+		{
+			Director->NotifySquadMeleeEngagement(SquadId);
+		}
+		else if (Ctx.DistanceCm > 620.f && AI->AreAllPlayersFartherThan(620.f)
+			&& Director->IsFarthestLivingSquadMember(SquadId, Enemy, Target)
+			&& Director->TryClaimChaseRallyRoar(SquadId, 12.f))
+		{
+			Ctx.bPendingFeralRoar = true;
+		}
+	}
 }
 
 // --- Conditions ---------------------------------------------------------------------------------------------------
@@ -813,6 +878,16 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 bool FAshenSTC_IsIncapacitated::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	return AshenAIBrain::IsIncapacitated(GetAI(Context));
+}
+
+bool FAshenSTC_ShouldFleeOrRegroup::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::ShouldFleeOrRegroup(GetAI(Context));
+}
+
+bool FAshenSTC_ShouldFeralRoar::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	return AshenAIBrain::ShouldFeralRoar(GetAI(Context));
 }
 
 bool FAshenSTC_ShouldGuard::TestCondition(FStateTreeExecutionContext& Context) const
@@ -868,6 +943,167 @@ void FAshenST_StaggeredWait::ExitState(FStateTreeExecutionContext& Context, cons
 	}
 }
 
+// --- FeralRoar ----------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_FeralRoar::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	AAshenEnemyCharacter* Enemy = AI ? AI->GetEnemyPawn() : nullptr;
+	if (!AI || !Enemy || !AshenAIBrain::ShouldFeralRoar(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	AI->ReleaseHeldToken(false);
+	AI->HaltMovement();
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	Ctx.bPendingFeralRoar = false;
+	Ctx.ActiveTask = EAshenAIBrainTask::FeralRoar;
+
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	Inst.RemainingSec = 0.80f;
+	const UAshenAttributeSet* Attrs = Enemy->GetAttributeSet();
+	Inst.StartHealth = Attrs ? Attrs->GetHealth() : 0.f;
+
+	const int32 Seed = AI->GetAIRng().RandRange(1, 999999);
+	Enemy->MulticastPlayFeralRoar(/*bPlayMontage=*/true, Seed);
+	AI->GetBrainTelemetry().FeralRoarsPlayed++;
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_FeralRoar::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	AAshenEnemyCharacter* Enemy = AI ? AI->GetEnemyPawn() : nullptr;
+	if (!AI || !Enemy || AshenAIBrain::IsIncapacitated(AI) || AshenAIBrain::ShouldFleeOrRegroup(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	const UAshenAttributeSet* Attrs = Enemy->GetAttributeSet();
+	if (Attrs && Attrs->GetHealth() + 0.5f < Inst.StartHealth)
+	{
+		return EStateTreeRunStatus::Failed; // Taking damage interrupts the roar immediately
+	}
+	if (AAshenCharacter* Target = AI->GetCombatContext().Target.Get())
+	{
+		AI->FaceActorSmoothly(Target, DeltaTime, 12.f);
+	}
+	Inst.RemainingSec -= DeltaTime;
+	return (Inst.RemainingSec <= 0.f) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+}
+
+void FAshenST_FeralRoar::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (AAshenAIController* AI = GetAI(Context))
+	{
+		if (AAshenEnemyCharacter* Enemy = AI->GetEnemyPawn())
+		{
+			Enemy->StopFeralRoarMontage(0.18f);
+		}
+	}
+}
+
+// --- FleeOrRegroup ------------------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FAshenST_FleeOrRegroup::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	if (!AI || !AshenAIBrain::ShouldFleeOrRegroup(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	AI->ReleaseHeldToken(true);
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	Ctx.ActiveTask = EAshenAIBrainTask::FleeOrRegroup;
+	Context.GetInstanceData(*this).YieldTimer = 0.20f;
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FAshenST_FleeOrRegroup::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	AAshenAIController* AI = GetAI(Context);
+	AAshenEnemyCharacter* Enemy = AI ? AI->GetEnemyPawn() : nullptr;
+	const UAshenEnemyArchetype* Arch = AI ? AI->GetArchetype() : nullptr;
+	const UAshenCombatComponent* Combat = AI ? AI->GetEnemyCombat() : nullptr;
+	if (!AI || !Enemy || !Arch || !Combat || AshenAIBrain::IsIncapacitated(AI))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	if (!AshenAIBrain::ShouldFleeOrRegroup(AI))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+
+	FInstanceDataType& Inst = Context.GetInstanceData(*this);
+	Inst.YieldTimer -= DeltaTime;
+	const EStateTreeRunStatus YieldStatus = (Inst.YieldTimer <= 0.f) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+
+	FAshenAICombatContext& Ctx = AI->GetCombatContext();
+	const FVector MyLoc = Enemy->GetActorLocation();
+	const AAshenCharacter* Target = Ctx.Target.Get();
+	const bool bDisarmedOrFleeing = Combat->IsDisarmed() || Enemy->IsWeaponArmSevered()
+		|| Ctx.SquadMoraleState == EAshenSquadMoraleState::FleePermanently;
+
+	if (bDisarmedOrFleeing)
+	{
+		AI->GetBrainTelemetry().FleeTicks++;
+		if (!Ctx.bPlayedPanicScreech && Arch->bUsesFeralPackRoar)
+		{
+			Ctx.bPlayedPanicScreech = true;
+			Enemy->MulticastPlayFeralRoar(/*bPlayMontage=*/false, AI->GetAIRng().RandRange(1, 999999));
+		}
+		FVector AwayDir = Target ? (MyLoc - Target->GetActorLocation()).GetSafeNormal2D() : -Enemy->GetActorForwardVector().GetSafeNormal2D();
+		if (AwayDir.IsNearlyZero())
+		{
+			AwayDir = FVector::ForwardVector;
+		}
+		FVector FleeGoal = AI->ClampPointToHomeArea(MyLoc + AwayDir * 420.f);
+		FleeGoal.Z = MyLoc.Z;
+
+		// If cornered near room boundary, sidestep along tangent and face the threat while cowering (stays killable inside room).
+		if (FVector::Dist2D(MyLoc, FleeGoal) < 85.f)
+		{
+			const FVector Tangent = FVector::CrossProduct(FVector::UpVector, AwayDir).GetSafeNormal2D();
+			FleeGoal = AI->ClampPointToHomeArea(MyLoc + Tangent * (Ctx.StrafeSign * 190.f));
+			FleeGoal.Z = MyLoc.Z;
+			if (Target)
+			{
+				AI->FaceActorSmoothly(Target, DeltaTime, 10.f);
+			}
+		}
+		else
+		{
+			AI->FaceDirectionSmoothly(FleeGoal - MyLoc, DeltaTime, 12.f);
+		}
+		AI->MoveTowardLocation(FleeGoal, 35.f, Arch->ChaseSpeed);
+		return YieldStatus;
+	}
+
+	// Regrouping with reinforcements: sprint to rally point, emit one rally screech, then surge back when Director marks Regrouped.
+	AI->GetBrainTelemetry().RegroupTicks++;
+	FVector RallyGoal = MyLoc;
+	if (const UAshenCombatDirectorSubsystem* Director = AI->GetDirector())
+	{
+		RallyGoal = AI->ClampPointToHomeArea(Director->GetSquadRallyLocation(AI->GetSquadId()));
+		RallyGoal.Z = MyLoc.Z;
+	}
+	if (!Ctx.bPlayedRegroupRallyScreech && Arch->bUsesFeralPackRoar && FVector::Dist2D(MyLoc, RallyGoal) < 220.f)
+	{
+		Ctx.bPlayedRegroupRallyScreech = true;
+		Enemy->MulticastPlayFeralRoar(/*bPlayMontage=*/false, AI->GetAIRng().RandRange(1, 999999));
+	}
+	if (FVector::Dist2D(MyLoc, RallyGoal) > 90.f)
+	{
+		AI->FaceDirectionSmoothly(RallyGoal - MyLoc, DeltaTime, 12.f);
+		AI->MoveTowardLocation(RallyGoal, 45.f, Arch->ChaseSpeed);
+	}
+	else if (Target)
+	{
+		AI->FaceActorSmoothly(Target, DeltaTime, 14.f);
+	}
+	return YieldStatus;
+}
+
 // --- MoveToSlot ---------------------------------------------------------------------------------------------------
 
 EStateTreeRunStatus FAshenST_MoveToSlot::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
@@ -889,8 +1125,9 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	// Yield immediately when a higher-priority state is selectable (guard / attack / cast), so reactions are not delayed.
-	if (AshenAIBrain::ShouldGuard(AI) || AshenAIBrain::CanMeleeAttack(AI) || AshenAIBrain::IsRangedCasterWithTarget(AI))
+	// Yield immediately when a higher-priority state is selectable (flee/roar/guard/attack/cast), so reactions are not delayed.
+	if (AshenAIBrain::ShouldFleeOrRegroup(AI) || AshenAIBrain::ShouldFeralRoar(AI)
+		|| AshenAIBrain::ShouldGuard(AI) || AshenAIBrain::CanMeleeAttack(AI) || AshenAIBrain::IsRangedCasterWithTarget(AI))
 	{
 		return EStateTreeRunStatus::Succeeded;
 	}
@@ -928,10 +1165,9 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	}
 	Goal.Z = MyLoc.Z;
 
-	// True wide-arc flanking for Skirmishers in a live squad: sprint around the player's peripheral vision until
-	// genuinely beside/behind them (>= 68 deg off view) BEFORE cutting inward to strike, so the player cannot
-	// trivially keep both Frontliner and Skirmisher centered on screen at once.
-	const bool bSkirmisherFlankArc = (Arch->RoleTag == AshenGameplayTags::AI_Role_Skirmisher)
+	// True wide-arc flanking ONLY for archetypes opted into wide peripheral orbits (Rival Skirmisher — OFF for goblin packs
+	// so 8 goblins don't orbit into walls/off-NavMesh and stall).
+	const bool bSkirmisherFlankArc = Arch->bUseWideFlankOrbit
 		&& Ctx.LivingOtherAllies > 0
 		&& !IsTargetOpen(Ctx)
 		&& Ctx.AngleOffTargetViewDeg < 68.f;
@@ -965,12 +1201,19 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	}
 
 	// Ready to strike from a Front/Flank slot: step in along the slot's bearing to just inside melee reach (the Director's
-	// token still gates the actual attack). Wait-ring agents hold their distance.
+	// token still gates the actual attack). Wait-ring pack swarmers prowl tighter (~255 cm) so 8-goblin packs press aggressively.
 	const bool bStrikeSlot = Ctx.SlotIndex != INDEX_NONE && (Ctx.SlotKind == EAshenSlotKind::Front || Ctx.SlotKind == EAshenSlotKind::Flank);
 	if (bStrikeSlot && Ctx.AttackCooldownRemaining <= 0.f && Ctx.bSameElevation)
 	{
 		const FVector Bearing = (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D();
 		Goal = TargetLoc + Bearing * FMath::Max(90.f, MeleeReachCm(Arch) - 25.f);
+		Goal.Z = MyLoc.Z;
+	}
+	else if (Arch->bCanUseFrontSlotsAsFallback && Ctx.SlotKind == EAshenSlotKind::Wait && !ToSelf2D.IsNearlyZero())
+	{
+		const FVector Bearing = (Ctx.SlotIndex != INDEX_NONE) ? (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D() : ToSelf2D;
+		const FVector Tangent = FVector::CrossProduct(FVector::UpVector, Bearing).GetSafeNormal2D();
+		Goal = TargetLoc + Bearing * 255.f + Tangent * (Ctx.StrafeSign * 75.f);
 		Goal.Z = MyLoc.Z;
 	}
 	// Readable footwork: once settled on the slot, side-step around it (direction flips every ~1.1-1.8 s).
@@ -990,7 +1233,8 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	}
 
 	const float DistToGoal = FVector::Dist2D(MyLoc, Goal);
-	const float Speed = (DistToGoal > 240.f || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
+	const float ChaseThresh = Arch->bCanUseFrontSlotsAsFallback ? 150.f : 240.f;
+	const float Speed = (DistToGoal > ChaseThresh || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed;
 	AI->MoveTowardLocation(Goal, 35.f, Speed);
 	return YieldStatus;
 }

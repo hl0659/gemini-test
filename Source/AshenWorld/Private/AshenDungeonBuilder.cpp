@@ -2,8 +2,10 @@
 
 #include "AshenDungeonBuilder.h"
 #include "AshenAIController.h"
+#include "AshenCombatDirectorSubsystem.h"
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
+#include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenShrineActor.h"
 #include "Engine/World.h"
@@ -11,6 +13,27 @@
 AAshenDungeonBuilder::AAshenDungeonBuilder()
 {
 	PrimaryActorTick.bCanEverTick = false;
+}
+
+void AAshenDungeonBuilder::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ReinforceDelegateHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
+			{
+				Director->OnSquadReinforcementsRequested.Remove(ReinforceDelegateHandle);
+			}
+		}
+		ReinforceDelegateHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+FName AAshenDungeonBuilder::MakeRoomSquadId(int32 RoomIndex) const
+{
+	return FName(*FString::Printf(TEXT("Dungeon_Room_%d"), RoomIndex));
 }
 
 void AAshenDungeonBuilder::ClearDungeon()
@@ -63,6 +86,17 @@ void AAshenDungeonBuilder::ClearDungeon()
 	}
 	ActiveClassSoulShards.Reset();
 
+	if (UWorld* World = GetWorld())
+	{
+		if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
+		{
+			for (const TPair<FName, int32>& Pair : SquadIdToRoomIndex)
+			{
+				Director->ResetSquad(Pair.Key);
+			}
+		}
+	}
+	SquadIdToRoomIndex.Reset();
 	RemainingEnemiesPerRoom.Reset();
 	ClearedEncounterRooms = 0;
 	bBossDefeated = false;
@@ -152,6 +186,15 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 
 	ClearDungeon();
 
+	if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
+	{
+		if (!ReinforceDelegateHandle.IsValid())
+		{
+			ReinforceDelegateHandle = Director->OnSquadReinforcementsRequested.AddUObject(
+				this, &AAshenDungeonBuilder::HandleSquadReinforcementsRequested);
+		}
+	}
+
 	ActiveLayout = FAshenDungeonLayoutGenerator::GenerateLayout(Seed);
 	if (!ActiveLayout.bValid)
 	{
@@ -194,31 +237,55 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 			}
 		}
 
-		// Spawn room's encounter enemies
+		// Spawn room's encounter enemies (deferred so VisualProfile creatures never kick off Mutable Hero builds;
+		// each room gets its own Director squad ID + deterministic seed + room home bounds).
 		if (Node.EncounterSpawns.Num() > 0)
 		{
+			const FName RoomSquadId = MakeRoomSquadId(Node.RoomIndex);
+			SquadIdToRoomIndex.Add(RoomSquadId, Node.RoomIndex);
+
+			FAshenSquadConfig RoomSquadCfg;
+			RoomSquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+			RoomSquadCfg.SharedEncounterCapSolo = 2;
+			RoomSquadCfg.SharedEncounterCapCoop = 3;
+			RoomSquadCfg.EncounterSeed = Seed ^ (Node.RoomIndex * 7919);
+
+			const FVector RoomCenter = Node.WorldBounds.GetCenter();
+			const FVector RoomExtent = Node.WorldBounds.GetExtent();
+			const float HomeRadius = FMath::Max(220.f, FMath::Min(RoomExtent.X, RoomExtent.Y) - 95.f);
+
 			int32 SpawnedInRoom = 0;
 			for (int32 SpawnIdx = 0; SpawnIdx < Node.EncounterSpawns.Num(); ++SpawnIdx)
 			{
 				const FAshenEncounterSpawnSpec& EnemySpec = Node.EncounterSpawns[SpawnIdx];
-				const FVector WorldPos = Node.WorldTransform.TransformPosition(EnemySpec.LocalOffset + FVector(0.f, 0.f, 96.f));
+				const float SpawnZOffset = (EnemySpec.Role == EAshenEnemyRole::Goblin) ? 75.f : 96.f;
+				const FVector WorldPos = Node.WorldTransform.TransformPosition(EnemySpec.LocalOffset + FVector(0.f, 0.f, SpawnZOffset));
 				const float WorldYaw = Node.WorldTransform.GetRotation().Rotator().Yaw + EnemySpec.LocalYaw;
 				const FRotator WorldRot(0.f, WorldYaw, 0.f);
+				const FTransform SpawnTM(WorldRot, WorldPos);
 
-				FActorSpawnParameters EnemyParams;
-				EnemyParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-
-				AAshenEnemyCharacter* Enemy = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), WorldPos, WorldRot, EnemyParams);
+				AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+					AAshenEnemyCharacter::StaticClass(),
+					SpawnTM,
+					nullptr,
+					nullptr,
+					ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 				if (Enemy)
 				{
 					Enemy->SetAssignedRoomIndex(Node.RoomIndex);
+					Enemy->SetWeaponVariantIndex(SpawnIdx);
 					Enemy->ApplyEnemyRole(EnemySpec.Role, EnemySpec.DifficultyTier, true);
+					Enemy->FinishSpawning(SpawnTM);
+
 					if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
 					{
 						const uint32 MixedSeed = (static_cast<uint32>(Seed) * 2654435761u)
 							^ (static_cast<uint32>(Node.RoomIndex) * 2246822519u)
 							^ (static_cast<uint32>(SpawnIdx) * 3266489917u);
 						EnemyAI->SetAISeed(static_cast<int32>(MixedSeed));
+						EnemyAI->SetRequireLineOfSightToAggro(true);
+						EnemyAI->SetHomeArea(RoomCenter, HomeRadius);
+						EnemyAI->SetSquad(RoomSquadId, RoomSquadCfg);
 					}
 					else
 					{
@@ -248,6 +315,73 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 	}
 
 	return (SpawnedRooms.Num() > 0);
+}
+
+void AAshenDungeonBuilder::HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed)
+{
+	UWorld* World = GetWorld();
+	const int32* RoomIdxPtr = SquadIdToRoomIndex.Find(SquadId);
+	if (!World || !RoomIdxPtr || !ActiveLayout.Rooms.IsValidIndex(*RoomIdxPtr) || RequestedCount <= 0)
+	{
+		return;
+	}
+	const int32 RoomIdx = *RoomIdxPtr;
+	int32* RemainingPtr = RemainingEnemiesPerRoom.Find(RoomIdx);
+	if (!RemainingPtr || *RemainingPtr <= 0)
+	{
+		return; // Never spawn into an already-cleared room
+	}
+
+	const FAshenPlacedRoomNode& Node = ActiveLayout.Rooms[RoomIdx];
+	const FVector RoomCenter = Node.WorldBounds.GetCenter();
+	const FVector RoomExtent = Node.WorldBounds.GetExtent();
+	const float HomeRadius = FMath::Max(220.f, FMath::Min(RoomExtent.X, RoomExtent.Y) - 95.f);
+
+	FAshenSquadConfig RoomSquadCfg;
+	RoomSquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	RoomSquadCfg.SharedEncounterCapSolo = 2;
+	RoomSquadCfg.SharedEncounterCapCoop = 3;
+	RoomSquadCfg.EncounterSeed = EncounterSeed;
+
+	const float FloorZ = Node.WorldTransform.GetLocation().Z + 75.f;
+	for (int32 i = 0; i < RequestedCount; ++i)
+	{
+		FVector RawLoc = RallyLocation + FVector((i - 1) * 95.f, ((i % 2 == 0) ? -90.f : 90.f), 0.f);
+		const FVector Delta = RawLoc - RoomCenter;
+		if (Delta.Size2D() > HomeRadius)
+		{
+			RawLoc = RoomCenter + Delta.GetSafeNormal2D() * HomeRadius;
+		}
+		RawLoc.Z = FloorZ;
+		const FTransform SpawnTM(Node.WorldTransform.GetRotation(), RawLoc);
+
+		AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+			AAshenEnemyCharacter::StaticClass(),
+			SpawnTM,
+			nullptr,
+			nullptr,
+			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		if (!Enemy)
+		{
+			continue;
+		}
+		Enemy->SetAssignedRoomIndex(RoomIdx);
+		Enemy->SetWeaponVariantIndex(i + 1);
+		Enemy->ApplyEnemyRole(EAshenEnemyRole::Goblin, 0, false);
+		Enemy->FinishSpawning(SpawnTM);
+		if (AAshenAIController* EnemyAI = Cast<AAshenAIController>(Enemy->GetController()))
+		{
+			EnemyAI->SetAISeed(EncounterSeed + i * 37);
+			EnemyAI->SetRequireLineOfSightToAggro(false);
+			EnemyAI->SetHomeArea(RoomCenter, HomeRadius);
+			EnemyAI->SetSquad(SquadId, RoomSquadCfg);
+			EnemyAI->AlertAggro(false, nullptr);
+		}
+		Enemy->OnEnemyDefeated.AddUObject(this, &AAshenDungeonBuilder::HandleEnemyDefeated);
+		SpawnedEnemies.Add(Enemy);
+		// Synchronously increment remaining room enemy count before survivors can die (zero race window!)
+		(*RemainingPtr)++;
+	}
 }
 
 void AAshenDungeonBuilder::HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy)

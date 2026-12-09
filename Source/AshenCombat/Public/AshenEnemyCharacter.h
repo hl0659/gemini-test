@@ -116,6 +116,16 @@ public:
 	/** Unreliable multicast squad bark: sends ONLY the DataTable RowName; clients resolve FText from /Game/Data/AI/DT_AshenSquadBarks. */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlaySquadBark(FName BarkRowName);
+
+	/** Unreliable multicast feral pack roar / panic screech (no English HUD subtitles; routed via UAshenAudioSubsystem). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayFeralRoar(bool bPlayMontage, int32 SoundSeed);
+
+	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */
+	void SetWeaponVariantIndex(int32 InVariantIndex) { WeaponVariantIndex = FMath::Max(0, InVariantIndex); }
+	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
+	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
+	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -253,6 +263,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TMap<EAshenAttackVector, TObjectPtr<UAnimMontage>> ProfileAttackMontages;
+
+	TMap<EAshenAttackVector, TArray<TObjectPtr<UAnimMontage>>> ProfileAttackMontageVariants;
+	TMap<TObjectPtr<UAnimMontage>, FAshenMontagePhaseTimings> MontagePhaseTimingsByAsset;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> CachedFeralRoarSFX;
+	int32 WeaponVariantIndex = 0;
+	int32 AttackSwingCounter = 0;
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;

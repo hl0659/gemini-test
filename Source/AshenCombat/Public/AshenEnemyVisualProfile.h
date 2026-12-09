@@ -11,7 +11,18 @@ class UAnimInstance;
 class UAnimMontage;
 class UAshenGoreProfile;
 class USkeletalMesh;
+class USoundBase;
 class UStaticMesh;
+
+/** Additional animation montage variants for one EAshenAttackVector (adds visible swing variety across a pack). */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenAttackMontageVariantList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TArray<TSoftObjectPtr<UAnimMontage>> Variants;
+};
 
 /**
  * Data-driven visual, rig, weapon-attachment, and montage contract for non-MetaHuman modern-AnimBP
@@ -48,6 +59,10 @@ public:
 	// --- Attached Physical Weapon (also used for Branch 2 physical in-hand drops) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	TSoftObjectPtr<UStaticMesh> PrimaryWeaponMesh;
+
+	/** Optional alternate in-hand weapons for pack silhouette variety (e.g. Goblin Shiv alongside Cleaver). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	TArray<TSoftObjectPtr<UStaticMesh>> AlternateWeaponMeshes;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	FName WeaponSocketName = TEXT("weapon_r_socket");
@@ -90,6 +105,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
 	TMap<EAshenAttackVector, TSoftObjectPtr<UAnimMontage>> AttackMontages;
 
+	/** Optional extra attack montages per vector so packs visibly vary their 1H slashes & leaps. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
+	TMap<EAshenAttackVector, FAshenAttackMontageVariantList> AdditionalAttackMontages;
+
 	// --- Reaction & Utility Montages ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
 	TSoftObjectPtr<UAnimMontage> MontageHitFront;
@@ -111,6 +130,16 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Montages")
 	TSoftObjectPtr<UAnimMontage> MontageShout;
+
+	// --- Species-specific Feral Vocal Cue (routed via UAshenAudioSubsystem 3D attenuation) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> FeralRoarSFX;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.5", ClampMax = "2.0"))
+	float FeralRoarPitchMin = 1.28f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.5", ClampMax = "2.0"))
+	float FeralRoarPitchMax = 1.48f;
 
 	bool Validate(FString& OutError) const;
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;

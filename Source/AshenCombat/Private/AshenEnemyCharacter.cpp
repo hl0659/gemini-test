@@ -333,7 +333,10 @@ void AAshenEnemyCharacter::LoadEnemy3PMontagesAndAnimBP()
 	ActiveVisualProfile = nullptr;
 	ActiveGoreProfile = nullptr;
 	ProfileAttackMontages.Reset();
+	ProfileAttackMontageVariants.Reset();
+	MontagePhaseTimingsByAsset.Reset();
 	AttackMontageTimings.Reset();
+	CachedFeralRoarSFX = nullptr;
 
 	auto LoadRequiredMontage = [](const TCHAR* AssetPath) -> UAnimMontage*
 	{
@@ -505,7 +508,10 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	ActiveVisualProfile = nullptr;
 	ActiveGoreProfile = nullptr;
 	ProfileAttackMontages.Reset();
+	ProfileAttackMontageVariants.Reset();
+	MontagePhaseTimingsByAsset.Reset();
 	AttackMontageTimings.Reset();
+	CachedFeralRoarSFX = nullptr;
 
 	if (!Profile || !GetMesh())
 	{
@@ -579,6 +585,8 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	MontageThrust = nullptr;
 	MontageDashAttack = nullptr;
 	ProfileAttackMontages.Reset();
+	ProfileAttackMontageVariants.Reset();
+	MontagePhaseTimingsByAsset.Reset();
 	AttackMontageTimings.Reset();
 
 	// Load attack montages & cache single-source phase timings from UAshenANS_AttackPhaseWindow notifies (fail-closed)
@@ -601,15 +609,44 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 			continue;
 		}
 		ProfileAttackMontages.Add(Pair.Key, M);
+		ProfileAttackMontageVariants.FindOrAdd(Pair.Key).Add(M);
 		FAshenMontagePhaseTimings Timings;
 		if (UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(M, Timings))
 		{
 			AttackMontageTimings.Add(Pair.Key, Timings);
+			MontagePhaseTimingsByAsset.Add(M, Timings);
 		}
 		else
 		{
 			UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: montage '%s' missing valid UAshenANS_AttackPhaseWindow notifies."), *GetNameSafe(M));
 			bAllMontagesLoaded = false;
+		}
+	}
+
+	// Load optional variant attack montages (extra 1H slash / leap variety across a goblin pack)
+	for (const TPair<EAshenAttackVector, FAshenAttackMontageVariantList>& Pair : Profile->AdditionalAttackMontages)
+	{
+		for (const TSoftObjectPtr<UAnimMontage>& VarPtr : Pair.Value.Variants)
+		{
+			if (VarPtr.IsNull())
+			{
+				continue;
+			}
+			UAnimMontage* VM = VarPtr.LoadSynchronous();
+			if (!VM || VM->GetSkeleton() != SkelMesh->GetSkeleton())
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: variant montage '%s' missing or wrong skeleton on '%s'."),
+					*VarPtr.ToString(), *GetNameSafe(Profile));
+				continue;
+			}
+			FAshenMontagePhaseTimings VarTimings;
+			if (!UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(VM, VarTimings))
+			{
+				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: variant montage '%s' missing valid attack phase notifies."), *GetNameSafe(VM));
+				continue;
+			}
+			ProfileAttackMontageVariants.FindOrAdd(Pair.Key).AddUnique(VM);
+			MontagePhaseTimingsByAsset.Add(VM, VarTimings);
 		}
 	}
 	if (!bAllMontagesLoaded || ProfileAttackMontages.Num() == 0)
@@ -643,6 +680,7 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 	MontageGroggyStart = LoadOptionalReact(Profile->MontageGroggyStart, TEXT("GroggyStart"));
 	MontageShout       = LoadOptionalReact(Profile->MontageShout,       TEXT("Shout"));
 	MontageCastEmber   = nullptr;
+	CachedFeralRoarSFX = !Profile->FeralRoarSFX.IsNull() ? Profile->FeralRoarSFX.LoadSynchronous() : nullptr;
 
 	if (CombatComponent)
 	{
@@ -651,16 +689,26 @@ bool AAshenEnemyCharacter::LoadVisualProfileAssets(const UAshenEnemyVisualProfil
 		CombatComponent->SetUseMontageRootMotion(Profile->bUsesRootMotionMontages);
 	}
 
-	// Attach physical weapon strictly to authored WeaponSocketName (Rule 6: no silent fallback to raw bone)
+	// Attach physical weapon strictly to authored WeaponSocketName (supports AlternateWeaponMeshes for pack variety)
 	if (WeaponMeshComp)
 	{
-		if (!Profile->PrimaryWeaponMesh.IsNull())
+		TSoftObjectPtr<UStaticMesh> ChosenWeaponPtr = Profile->PrimaryWeaponMesh;
+		if (WeaponVariantIndex > 0 && Profile->AlternateWeaponMeshes.Num() > 0)
 		{
-			UStaticMesh* WMesh = Profile->PrimaryWeaponMesh.LoadSynchronous();
+			const int32 TotalSlots = 1 + Profile->AlternateWeaponMeshes.Num();
+			const int32 ModIdx = WeaponVariantIndex % TotalSlots;
+			if (ModIdx > 0 && !Profile->AlternateWeaponMeshes[ModIdx - 1].IsNull())
+			{
+				ChosenWeaponPtr = Profile->AlternateWeaponMeshes[ModIdx - 1];
+			}
+		}
+		if (!ChosenWeaponPtr.IsNull())
+		{
+			UStaticMesh* WMesh = ChosenWeaponPtr.LoadSynchronous();
 			if (!WMesh)
 			{
 				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::LoadVisualProfileAssets: missing weapon mesh '%s' on '%s'."),
-					*Profile->PrimaryWeaponMesh.ToString(), *GetNameSafe(Profile));
+					*ChosenWeaponPtr.ToString(), *GetNameSafe(Profile));
 				WeaponMeshComp->SetStaticMesh(nullptr);
 				WeaponMeshComp->SetVisibility(false);
 			}
@@ -1062,6 +1110,59 @@ bool AAshenEnemyCharacter::PlayBarkShoutMontage()
 		return EnemyAnim->PlayEnemyMontage(MontageShout, 1.0f, 0.f);
 	}
 	return false;
+}
+
+void AAshenEnemyCharacter::StopFeralRoarMontage(float BlendOutSec)
+{
+	if (MontageShout)
+	{
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (EnemyAnim->Montage_IsPlaying(MontageShout))
+			{
+				EnemyAnim->Montage_Stop(FMath::Max(0.f, BlendOutSec), MontageShout);
+			}
+		}
+	}
+}
+
+int32 AAshenEnemyCharacter::GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const
+{
+	if (const TArray<TObjectPtr<UAnimMontage>>* List = ProfileAttackMontageVariants.Find(Vector))
+	{
+		return List->Num();
+	}
+	return GetAttackMontageForVector(Vector) ? 1 : 0;
+}
+
+void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMontage, int32 SoundSeed)
+{
+	if (bIsDefeated)
+	{
+		return;
+	}
+	if (bPlayMontage && !IsKnockedDown() && !IsCastingEmber() && CombatComponent && CombatComponent->GetPhase() == EAshenCombatPhase::Idle)
+	{
+		if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
+		{
+			if (MontageShout)
+			{
+				EnemyAnim->PlayEnemyMontage(MontageShout, 1.80f, 0.f);
+			}
+		}
+	}
+	if (CachedFeralRoarSFX)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+			{
+				const float PMin = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMin : 1.28f;
+				const float PMax = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMax : 1.48f;
+				Audio->PlaySpatialSoundDirect(CachedFeralRoarSFX, GetActorLocation() + FVector(0.f, 0.f, 65.f), 0.92f, PMin, PMax, SoundSeed);
+			}
+		}
+	}
 }
 
 void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
@@ -1634,6 +1735,22 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			UpdateAttackMotionWarpTarget();
 			UAnimMontage* Montage = GetAttackMontageForVector(AttackVector);
 			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(AttackVector);
+			if (const TArray<TObjectPtr<UAnimMontage>>* Variants = ProfileAttackMontageVariants.Find(AttackVector))
+			{
+				if (Variants->Num() > 1)
+				{
+					const int32 PickIdx = static_cast<int32>((static_cast<uint32>(AttackSwingCounter) + GetUniqueID()) % static_cast<uint32>(Variants->Num()));
+					if (UAnimMontage* Picked = (*Variants)[PickIdx].Get())
+					{
+						Montage = Picked;
+						if (const FAshenMontagePhaseTimings* VarTimings = MontagePhaseTimingsByAsset.Find(Picked))
+						{
+							Timings = VarTimings;
+						}
+					}
+				}
+			}
+			AttackSwingCounter++;
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
@@ -1655,7 +1772,8 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			// Lock target: zero MotionWarping or tracking during Active so sidesteps stay honest!
 			ClearAttackMotionWarpTarget();
 			UAnimMontage* Montage = ActiveAttackMontage.Get();
-			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(ActiveMontageVector);
+			const FAshenMontagePhaseTimings* Timings = Montage ? MontagePhaseTimingsByAsset.Find(Montage) : nullptr;
+			if (!Timings) { Timings = GetAttackMontageTimings(ActiveMontageVector); }
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetActiveDur = FMath::Max(0.04f, CombatComponent->GetPhaseDuration());
@@ -1682,7 +1800,8 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		{
 			ClearAttackMotionWarpTarget();
 			UAnimMontage* Montage = ActiveAttackMontage.Get();
-			const FAshenMontagePhaseTimings* Timings = GetAttackMontageTimings(ActiveMontageVector);
+			const FAshenMontagePhaseTimings* Timings = Montage ? MontagePhaseTimingsByAsset.Find(Montage) : nullptr;
+			if (!Timings) { Timings = GetAttackMontageTimings(ActiveMontageVector); }
 			if (Montage && Timings && Timings->bValid && EnemyAnim->Montage_IsPlaying(Montage))
 			{
 				const float TargetRecoveryDur = FMath::Max(0.08f, CombatComponent->GetPhaseDuration());
@@ -2022,6 +2141,7 @@ void AAshenEnemyCharacter::HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, 
 	{
 		return;
 	}
+	StopFeralRoarMontage(0.08f);
 
 	// Taking any hit alerts this enemy (AI Damage sense + direct aggro) and nearby dungeon pack allies immediately
 	if (AAshenAIController* AI = Cast<AAshenAIController>(GetController()))
@@ -2263,15 +2383,21 @@ void AAshenEnemyCharacter::TriggerLethalRagdoll(const FAshenMeleeHitInfo& HitInf
 					}
 					if (const UAshenEnemyArchetype* AllyArch = Speaker->ResolveBrainArchetype())
 					{
-						const EAshenSquadEventKind DeathEvent = (LivingAllies.Num() == 1)
-							? EAshenSquadEventKind::LastSurvivor
-							: EAshenSquadEventKind::AllyFell;
-						FName BarkRow;
-						if (Director->TrySelectSquadBarkRow(MySquadId, DeathEvent, AllyArch->RoleTag, BarkRow, /*bBypassCooldown=*/true))
+						// Species gate: only human Rival Climber squads speak English DT_AshenSquadBarks lines.
+						if (AllyArch->bUsesHumanSquadBarks)
 						{
-							Speaker->MulticastPlaySquadBark(BarkRow);
+							const EAshenSquadEventKind DeathEvent = (LivingAllies.Num() == 1)
+								? EAshenSquadEventKind::LastSurvivor
+								: EAshenSquadEventKind::AllyFell;
+							FName BarkRow;
+							if (Director->TrySelectSquadBarkRow(MySquadId, DeathEvent, AllyArch->RoleTag, BarkRow, /*bBypassCooldown=*/true))
+							{
+								Speaker->MulticastPlaySquadBark(BarkRow);
+							}
 						}
 					}
+					// Deterministic seeded 50/50 pack morale break (evaluated once at <=50% survivors for morale-checked packs).
+					Director->EvaluateSquadMoraleOnCasualty(MySquadId, HitInfo.Attacker, GetActorLocation());
 				}
 			}
 		}
@@ -2382,6 +2508,14 @@ void AAshenEnemyCharacter::PopulateCorpseLoot()
 		return;
 	}
 	const int32 Seed = 1337 + static_cast<int32>(EnemyRole) * 31 + static_cast<int32>(GetUniqueID() & 0x7FFF);
+	if (ActiveArchetype && !ActiveArchetype->LootTable.IsNull())
+	{
+		if (const UAshenLootTableDataAsset* Table = ActiveArchetype->LootTable.LoadSynchronous())
+		{
+			LootComponent->PopulateFromLootTable(Table, Seed);
+			return;
+		}
+	}
 	LootComponent->PopulateForEnemyRole(EnemyRole, Seed);
 }
 

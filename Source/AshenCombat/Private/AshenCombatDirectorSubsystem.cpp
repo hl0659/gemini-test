@@ -20,6 +20,25 @@ namespace
 	{
 		return FRotator::NormalizeAxis(TargetYaw - CurrentYaw);
 	}
+
+	uint32 DeterministicFnv1a32(const FString& Str)
+	{
+		uint32 Hash = 2166136261u;
+		for (const TCHAR Ch : Str)
+		{
+			Hash ^= static_cast<uint32>(Ch & 0xFF);
+			Hash *= 16777619u;
+		}
+		return Hash;
+	}
+
+	uint32 SplitMix32(uint32 X)
+	{
+		X += 0x9E3779B9u;
+		X = (X ^ (X >> 16)) * 0x85EBCA6Bu;
+		X = (X ^ (X >> 13)) * 0xC2B2AE35u;
+		return X ^ (X >> 16);
+	}
 }
 
 bool UAshenCombatDirectorSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -83,7 +102,216 @@ bool UAshenCombatDirectorSubsystem::RegisterSquad(FName SquadId, const FAshenSqu
 	State.Config.MaxConcurrentAttackers = FMath::Max(1, State.Config.MaxConcurrentAttackers);
 	State.Config.MaxConcurrentHeavy = FMath::Clamp(State.Config.MaxConcurrentHeavy, 0, State.Config.MaxConcurrentAttackers);
 	State.Config.MaxConcurrentSpecial = FMath::Clamp(State.Config.MaxConcurrentSpecial, 0, State.Config.MaxConcurrentAttackers);
+	State.Config.SharedEncounterCapSolo = FMath::Max(0, State.Config.SharedEncounterCapSolo);
+	State.Config.SharedEncounterCapCoop = FMath::Max(0, State.Config.SharedEncounterCapCoop);
 	return true;
+}
+
+void UAshenCombatDirectorSubsystem::ResetSquad(FName SquadId)
+{
+	if (SquadId.IsNone())
+	{
+		return;
+	}
+	if (FSquadState* State = Squads.Find(SquadId))
+	{
+		const FAshenSquadConfig SavedCfg = State->Config;
+		*State = FSquadState{};
+		State->Config = SavedCfg;
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed)
+{
+	const uint32 NameHash = DeterministicFnv1a32(SquadId.ToString());
+	const uint32 Mixed = SplitMix32(static_cast<uint32>(EncounterSeed) ^ NameHash);
+	return (Mixed & 1u) != 0u;
+}
+
+bool UAshenCombatDirectorSubsystem::TryClaimInitialDetectRoar(FName SquadId)
+{
+	if (!EnsureServerAuthority(TEXT("TryClaimInitialDetectRoar")) || SquadId.IsNone())
+	{
+		return false;
+	}
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad || Squad->bInitialDetectRoarClaimed)
+	{
+		return false;
+	}
+	Squad->bInitialDetectRoarClaimed = true;
+	return true;
+}
+
+void UAshenCombatDirectorSubsystem::NotifySquadMeleeEngagement(FName SquadId)
+{
+	if (SquadId.IsNone())
+	{
+		return;
+	}
+	if (FSquadState* Squad = Squads.Find(SquadId))
+	{
+		Squad->bSquadWasInCloseMelee = true;
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::TryClaimChaseRallyRoar(FName SquadId, float CooldownSec)
+{
+	if (!EnsureServerAuthority(TEXT("TryClaimChaseRallyRoar")) || SquadId.IsNone())
+	{
+		return false;
+	}
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad || !Squad->bSquadWasInCloseMelee)
+	{
+		return false;
+	}
+	const double Now = GetDirectorTimeSec();
+	if ((Now - Squad->LastChaseRallyRoarTime) < static_cast<double>(FMath::Max(1.f, CooldownSec)))
+	{
+		return false;
+	}
+	Squad->LastChaseRallyRoarTime = Now;
+	return true;
+}
+
+bool UAshenCombatDirectorSubsystem::IsFarthestLivingSquadMember(FName SquadId, const AActor* Agent, const AActor* Target) const
+{
+	if (SquadId.IsNone() || !Agent || !Target)
+	{
+		return false;
+	}
+	const FVector TargetLoc = Target->GetActorLocation();
+	const float MyDistSq = FVector::DistSquared2D(Agent->GetActorLocation(), TargetLoc);
+	for (const auto& Pair : RegisteredAgents)
+	{
+		const FAgentRecord& Rec = Pair.Value;
+		const AActor* Other = Rec.Agent.Get();
+		if (!Other || Other == Agent || Rec.SquadId != SquadId)
+		{
+			continue;
+		}
+		if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(Other))
+		{
+			if (Enemy->IsDefeated())
+			{
+				continue;
+			}
+		}
+		if (FVector::DistSquared2D(Other->GetActorLocation(), TargetLoc) > MyDistSq + 100.f)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+EAshenSquadMoraleState UAshenCombatDirectorSubsystem::EvaluateSquadMoraleOnCasualty(FName SquadId, AActor* ThreatActor, const FVector& CasualtyLoc)
+{
+	if (!EnsureServerAuthority(TEXT("EvaluateSquadMoraleOnCasualty")) || SquadId.IsNone())
+	{
+		return EAshenSquadMoraleState::Steady;
+	}
+	FSquadState* Squad = Squads.Find(SquadId);
+	if (!Squad)
+	{
+		return EAshenSquadMoraleState::Steady;
+	}
+	if (Squad->bMoraleResolved)
+	{
+		return Squad->MoraleState;
+	}
+	if (Squad->PeakMemberCount < 3)
+	{
+		return EAshenSquadMoraleState::Steady;
+	}
+
+	int32 LivingCount = 0;
+	bool bAnyMoraleCheckedMember = false;
+	FVector SurvivorCenter = FVector::ZeroVector;
+	for (const auto& Pair : RegisteredAgents)
+	{
+		const FAgentRecord& Rec = Pair.Value;
+		const AActor* Member = Rec.Agent.Get();
+		if (!Member || Rec.SquadId != SquadId || !Rec.Archetype.IsValid())
+		{
+			continue;
+		}
+		if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(Member))
+		{
+			if (Enemy->IsDefeated())
+			{
+				continue;
+			}
+		}
+		LivingCount++;
+		SurvivorCenter += Member->GetActorLocation();
+		if (Rec.Archetype->bChecksPackMorale)
+		{
+			bAnyMoraleCheckedMember = true;
+		}
+	}
+
+	if (!bAnyMoraleCheckedMember || LivingCount <= 0 || LivingCount * 2 > Squad->PeakMemberCount)
+	{
+		return EAshenSquadMoraleState::Steady;
+	}
+
+	SurvivorCenter /= static_cast<float>(LivingCount);
+	Squad->bMoraleResolved = true;
+
+	const bool bRegroup = ComputeSeededMoraleRegroupFlip(SquadId, Squad->Config.EncounterSeed);
+	if (!bRegroup)
+	{
+		Squad->MoraleState = EAshenSquadMoraleState::FleePermanently;
+		return Squad->MoraleState;
+	}
+
+	// RegroupWithReinforcements: compute rally point away from ThreatActor, mark Regrouping, and request reinforcements synchronously.
+	FVector RetreatDir = FVector::ForwardVector;
+	if (ThreatActor)
+	{
+		RetreatDir = (SurvivorCenter - ThreatActor->GetActorLocation()).GetSafeNormal2D();
+	}
+	else
+	{
+		RetreatDir = (SurvivorCenter - CasualtyLoc).GetSafeNormal2D();
+	}
+	if (RetreatDir.IsNearlyZero())
+	{
+		RetreatDir = FVector::ForwardVector;
+	}
+	Squad->RegroupRallyLocation = SurvivorCenter + RetreatDir * 480.f;
+	Squad->RegroupRallyLocation.Z = SurvivorCenter.Z;
+	Squad->MoraleState = EAshenSquadMoraleState::Regrouping;
+	Squad->RegroupEndTime = GetDirectorTimeSec() + 2.0;
+
+	if (!Squad->bReinforcementsSpawned)
+	{
+		Squad->bReinforcementsSpawned = true;
+		const uint32 CountHash = SplitMix32(static_cast<uint32>(Squad->Config.EncounterSeed) ^ 0x51A7u);
+		const int32 ReinforceCount = 2 + static_cast<int32>(CountHash & 1u); // deterministic 2 or 3 reinforcements
+		OnSquadReinforcementsRequested.Broadcast(SquadId, Squad->RegroupRallyLocation, ReinforceCount, Squad->Config.EncounterSeed + 101);
+	}
+	return Squad->MoraleState;
+}
+
+EAshenSquadMoraleState UAshenCombatDirectorSubsystem::GetSquadMoraleState(FName SquadId) const
+{
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	return Squad ? Squad->MoraleState : EAshenSquadMoraleState::Steady;
+}
+
+FVector UAshenCombatDirectorSubsystem::GetSquadRallyLocation(FName SquadId) const
+{
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	return Squad ? Squad->RegroupRallyLocation : FVector::ZeroVector;
+}
+
+bool UAshenCombatDirectorSubsystem::HasSquadMoraleResolved(FName SquadId) const
+{
+	const FSquadState* Squad = SquadId.IsNone() ? nullptr : Squads.Find(SquadId);
+	return Squad ? Squad->bMoraleResolved : false;
 }
 
 bool UAshenCombatDirectorSubsystem::RegisterAgent(AActor* Agent, const UAshenEnemyArchetype* Archetype, FName SquadId)
@@ -509,6 +737,7 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	const FVector ReferencePoint = RushedBackliner ? RushedBackliner->GetActorLocation() : AgentLoc;
 
 	// If already occupying a slot on this target, renew it — promote from Wait or allow peel intercept if a backliner is rushed.
+	const bool bAllowFrontFallback = Rec->Archetype->bCanUseFrontSlotsAsFallback && Preferred == EAshenSlotKind::Flank;
 	int32 ExistingIdx = INDEX_NONE;
 	for (int32 i = 0; i < Ring.Slots.Num(); ++i)
 	{
@@ -516,7 +745,9 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 		{
 			ExistingIdx = i;
 			Ring.Slots[i].LastRenewTime = Now;
-			if (Ring.Slots[i].Kind == Preferred && !RushedBackliner)
+			const bool bSatisfied = (Ring.Slots[i].Kind == Preferred)
+				|| (bAllowFrontFallback && Ring.Slots[i].Kind == EAshenSlotKind::Front);
+			if (bSatisfied && !RushedBackliner)
 			{
 				return i;
 			}
@@ -548,6 +779,11 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	};
 
 	int32 ChosenIdx = PickBestFreeInKind(Preferred);
+	// Promote Wait-ring melee pack swarmers into open Front slots BEFORE keeping a Wait slot (prevents 6/8 goblins idling on Wait).
+	if (ChosenIdx == INDEX_NONE && bAllowFrontFallback)
+	{
+		ChosenIdx = PickBestFreeInKind(EAshenSlotKind::Front);
+	}
 	if (ChosenIdx == INDEX_NONE && ExistingIdx != INDEX_NONE)
 	{
 		// Keep existing Wait slot rather than thrashing
@@ -634,22 +870,42 @@ bool UAshenCombatDirectorSubsystem::CanAcceptKindForTarget(const FTargetRing& Ri
 
 bool UAshenCombatDirectorSubsystem::CanAcceptKindForSquad(const FSquadState& Squad, EAshenTokenKind Kind) const
 {
-	if (Squad.Config.Policy != EAshenTokenPolicy::SquadBudget)
+	const int32 Total = Squad.InUse[0] + Squad.InUse[1] + Squad.InUse[2];
+	if (Squad.Config.Policy == EAshenTokenPolicy::SquadBudget)
 	{
+		if (Total >= Squad.Config.MaxConcurrentAttackers)
+		{
+			return false;
+		}
+		if (Kind == EAshenTokenKind::Heavy && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentHeavy)
+		{
+			return false;
+		}
+		if (Kind == EAshenTokenKind::Special && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentSpecial)
+		{
+			return false;
+		}
 		return true;
 	}
-	const int32 Total = Squad.InUse[0] + Squad.InUse[1] + Squad.InUse[2];
-	if (Total >= Squad.Config.MaxConcurrentAttackers)
+
+	// Optional co-op shared encounter budget on PerTargetPool squads (DECISIONS.md: solo K=2, 2+ players K=3).
+	if (Squad.Config.SharedEncounterCapSolo > 0)
 	{
-		return false;
-	}
-	if (Kind == EAshenTokenKind::Heavy && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentHeavy)
-	{
-		return false;
-	}
-	if (Kind == EAshenTokenKind::Special && Squad.InUse[TokenKindIndex(Kind)] >= Squad.Config.MaxConcurrentSpecial)
-	{
-		return false;
+		int32 ActiveTargets = 0;
+		for (const auto& Pair : TargetRings)
+		{
+			if (Pair.Value.Target.IsValid())
+			{
+				ActiveTargets++;
+			}
+		}
+		const int32 SharedCap = (ActiveTargets >= 2 && Squad.Config.SharedEncounterCapCoop > 0)
+			? Squad.Config.SharedEncounterCapCoop
+			: Squad.Config.SharedEncounterCapSolo;
+		if (Total >= SharedCap)
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -991,6 +1247,16 @@ void UAshenCombatDirectorSubsystem::Tick(float DeltaTime)
 
 	const double Now = GetDirectorTimeSec();
 	CleanupExpiredAndDead(Now);
+
+	// Advance Regrouping packs -> Regrouped once their brief fallback/rally timer finishes.
+	for (auto& Pair : Squads)
+	{
+		FSquadState& Squad = Pair.Value;
+		if (Squad.MoraleState == EAshenSquadMoraleState::Regrouping && Now >= Squad.RegroupEndTime)
+		{
+			Squad.MoraleState = EAshenSquadMoraleState::Regrouped;
+		}
+	}
 
 	// Smoothly slew each target ring's anchor yaw (deadband + max deg/s) so head turns don't spin the whole pack.
 	const float MaxStep = Tuning.AnchorFollowMaxDegPerSec * FMath::Max(0.f, DeltaTime);

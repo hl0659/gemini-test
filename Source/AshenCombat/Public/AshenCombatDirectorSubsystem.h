@@ -148,6 +148,24 @@ struct ASHENCOMBAT_API FAshenDirectorTuning
 	float FairnessLeadSec = 0.50f;
 };
 
+/** Squad-level morale state (server-authoritative, resolved once per pack via deterministic seeded 50/50 coin flip). */
+UENUM(BlueprintType)
+enum class EAshenSquadMoraleState : uint8
+{
+	Steady          UMETA(DisplayName = "Steady"),
+	FleePermanently UMETA(DisplayName = "Flee Permanently"),
+	Regrouping      UMETA(DisplayName = "Regrouping With Reinforcements"),
+	Regrouped       UMETA(DisplayName = "Regrouped (Morale Locked)")
+};
+
+/** Broadcast synchronously on the server when a broken pack rolls RegroupWithReinforcements (handled by level spawner). */
+DECLARE_MULTICAST_DELEGATE_FourParams(
+	FAshenSquadReinforcementsRequestedEvent,
+	FName /*SquadId*/,
+	const FVector& /*RallyLocation*/,
+	int32 /*RequestedCount*/,
+	int32 /*EncounterSeed*/);
+
 /** Squad configuration (Goblin Pack vs Rival Climber Squad). */
 USTRUCT(BlueprintType)
 struct ASHENCOMBAT_API FAshenSquadConfig
@@ -166,6 +184,17 @@ struct ASHENCOMBAT_API FAshenSquadConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
 	int32 MaxConcurrentSpecial = 1;
+
+	/** Optional co-op shared encounter budget (DECISIONS.md: solo K=2, 2+ players K=3; 0 = disabled). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 SharedEncounterCapSolo = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	int32 SharedEncounterCapCoop = 0;
+
+	/** Deterministic encounter seed driving the 50/50 morale break coin flip (server-only). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad")
+	int32 EncounterSeed = 1337;
 };
 
 /** Snapshot telemetry emitted by UAshenCombatDirectorSubsystem for soak tests and debugging. */
@@ -205,8 +234,25 @@ public:
 
 	/** Registers or updates a squad policy (Goblin Pack vs Rival Squad). */
 	bool RegisterSquad(FName SquadId, const FAshenSquadConfig& Config);
+	/** Clears transient morale, roar, bark, and peak counters when an arena/room squad is respawned. */
+	void ResetSquad(FName SquadId);
 	bool IsSquadRegistered(FName SquadId) const { return Squads.Contains(SquadId); }
 	bool IsAgentRegistered(const AActor* Agent) const;
+
+	// --- Feral pack roar & seeded 50/50 morale break (A3 Branch 3) ---
+	bool TryClaimInitialDetectRoar(FName SquadId);
+	void NotifySquadMeleeEngagement(FName SquadId);
+	bool TryClaimChaseRallyRoar(FName SquadId, float CooldownSec = 12.f);
+	bool IsFarthestLivingSquadMember(FName SquadId, const AActor* Agent, const AActor* Target) const;
+	/** Evaluates deterministic seeded 50/50 morale break once a pack loses >=50% of its members. */
+	EAshenSquadMoraleState EvaluateSquadMoraleOnCasualty(FName SquadId, AActor* ThreatActor, const FVector& CasualtyLoc);
+	EAshenSquadMoraleState GetSquadMoraleState(FName SquadId) const;
+	FVector GetSquadRallyLocation(FName SquadId) const;
+	bool HasSquadMoraleResolved(FName SquadId) const;
+	static bool ComputeSeededMoraleRegroupFlip(FName SquadId, int32 EncounterSeed);
+
+	/** Broadcast synchronously when a pack rolls RegroupWithReinforcements so the level spawner spawns reinforcements immediately. */
+	FAshenSquadReinforcementsRequestedEvent OnSquadReinforcementsRequested;
 
 	/** Newest unexpired squad event of Kind (any target). Returns false when none is active. */
 	bool GetActiveSquadEvent(FName SquadId, EAshenSquadEventKind Kind, AActor*& OutSubject, AActor*& OutTarget) const;
@@ -307,6 +353,16 @@ private:
 		double LastGapCloserTime = -1000.0;
 		int32 BarkPickCursor = 0;
 		int32 PeakMemberCount = 0;
+
+		// Feral pack roar & seeded 50/50 morale break state
+		bool bInitialDetectRoarClaimed = false;
+		bool bSquadWasInCloseMelee = false;
+		double LastChaseRallyRoarTime = -1000.0;
+		EAshenSquadMoraleState MoraleState = EAshenSquadMoraleState::Steady;
+		bool bMoraleResolved = false;
+		bool bReinforcementsSpawned = false;
+		double RegroupEndTime = 0.0;
+		FVector RegroupRallyLocation = FVector::ZeroVector;
 	};
 
 	struct FTokenLease

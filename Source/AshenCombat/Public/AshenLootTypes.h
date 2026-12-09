@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/DataAsset.h"
 #include "GameFramework/Actor.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenLootTypes.generated.h"
@@ -57,6 +58,59 @@ struct ASHENCOMBAT_API FAshenLootItem
 			|| Category == EAshenLootCategory::MonsterCore
 			|| Category == EAshenLootCategory::Crystal;
 	}
+};
+
+/** Single weighted/chance roll entry inside a UAshenLootTableDataAsset. */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenLootTableEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
+	FName ItemId = NAME_None;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
+	EAshenLootCategory Category = EAshenLootCategory::Material;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot", meta = (ClampMin = "1"))
+	int32 MinQuantity = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot", meta = (ClampMin = "1"))
+	int32 MaxQuantity = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot", meta = (ClampMin = "0"))
+	int32 ValueCoin = 1;
+
+	/** Probability [0..1] that this entry rolls onto the corpse (1.0 = guaranteed). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DropChance = 1.0f;
+};
+
+/**
+ * Sole data-driven source of truth for enemy corpse loot rolls (AGENTS.md Rule 7).
+ * Authored on disk under /Game/Data/AI/DA_LootTable_* by UAshenEnemyAIBuilder and registered in AssetManagerSettings.
+ */
+UCLASS(BlueprintType)
+class ASHENCOMBAT_API UAshenLootTableDataAsset : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")
+	TArray<FAshenLootTableEntry> Entries;
+
+	bool Validate(FString& OutError) const;
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
+	static const TCHAR* GoblinFloor1Path;
+	static const TCHAR* RivalClimberPath;
+	static const TCHAR* Floor1BeastPath;
+
+	static const TCHAR* GetDefaultPathForRole(EAshenEnemyRole Role);
+	static UAshenLootTableDataAsset* LoadDefaultForRole(EAshenEnemyRole Role);
 };
 
 DECLARE_MULTICAST_DELEGATE(FAshenLootChangedEvent);
@@ -136,7 +190,10 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Deterministic seeded loot roll per enemy role (called on server when enemy spawns/initializes). */
+	/** Deterministic seeded loot roll from an explicit on-disk UAshenLootTableDataAsset (sole source of truth). */
+	void PopulateFromLootTable(const UAshenLootTableDataAsset* Table, int32 Seed);
+
+	/** Deterministic seeded loot roll resolving the default on-disk UAshenLootTableDataAsset for Role (fail-loud if missing). */
 	void PopulateForEnemyRole(EAshenEnemyRole Role, int32 Seed);
 
 	/** Atomic server-authoritative take of a single item by stable EntryId. Returns false if already taken by another player. */

@@ -1000,29 +1000,29 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),    0.f, 0.f },
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),   90.f, 0.f },
 		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  180.f, 0.f },
-		// Speed 210: hunched 8-dir prowling walk
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 210.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 210.f },
-		// Speed 410: hunched 8-dir feral scurry run
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 410.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 410.f },
+		// Speed 280: hunched 8-dir prowling walk
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 280.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 280.f },
+		// Speed 690: fast hunched 8-dir feral sprint (faster than Lv1 player 660 cm/s)
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 690.f },
+		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 690.f },
 	};
 
-	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 410.f, GoblinLocoSpecs);
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 690.f, GoblinLocoSpecs);
 	if (!LocoBS)
 	{
 		return false;

@@ -28,6 +28,8 @@ class ASHENWORLD_API AAshenDungeonBuilder : public AActor
 public:
 	AAshenDungeonBuilder();
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	/** Clears any existing dungeon actors and builds a fresh deterministic dungeon from Seed. */
 	UFUNCTION(BlueprintCallable, Category = "Dungeon")
 	bool BuildDungeon(int32 Seed);
@@ -79,6 +81,8 @@ public:
 
 protected:
 	void HandleEnemyDefeated(AAshenEnemyCharacter* DefeatedEnemy);
+	void HandleSquadReinforcementsRequested(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed);
+	FName MakeRoomSquadId(int32 RoomIndex) const;
 
 	FAshenDungeonLayout ActiveLayout;
 
@@ -104,6 +108,8 @@ protected:
 	TArray<TWeakObjectPtr<AAshenShrineActor>> ActiveClassSoulShards;
 
 	TMap<int32, int32> RemainingEnemiesPerRoom;
+	TMap<FName, int32> SquadIdToRoomIndex;
+	FDelegateHandle ReinforceDelegateHandle;
 	int32 ClearedEncounterRooms = 0;
 	bool bBossDefeated = false;
 };
