@@ -173,7 +173,7 @@ void AAshenHUD::DrawHUD()
 	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [C]: Quick-Loot/Push | [H]: Inspect"),
+	DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [Z]: Quick-Loot | [C]: Push | [H]: Inspect"),
 		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.90f);
 	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
 	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
@@ -493,9 +493,11 @@ void AAshenHUD::DrawTestRoomArenaPrompt(AAshenCharacter* Knight)
 	{
 		float W = 0.f, H = 0.f;
 		GetTextSize(HeaderLine, W, H, Font, 0.94f);
-		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.74f), 20.f, 18.f, W + 22.f, H + 12.f);
-		DrawRect(FLinearColor(0.84f, 0.66f, 0.28f, 0.85f), 20.f, 18.f, 3.f, H + 12.f);
-		DrawText(HeaderLine, FLinearColor(0.96f, 0.92f, 0.82f, 0.96f), 31.f, 24.f, Font, 0.94f);
+		// Position cleanly below the 22..218 controls legend box so the arena status banner never overlaps legend line 1.
+		const float BannerY = 226.f;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.78f), 24.f, BannerY, W + 22.f, H + 12.f);
+		DrawRect(FLinearColor(0.84f, 0.66f, 0.28f, 0.90f), 24.f, BannerY, 3.f, H + 12.f);
+		DrawText(HeaderLine, FLinearColor(0.96f, 0.92f, 0.82f, 0.96f), 35.f, BannerY + 6.f, Font, 0.94f);
 	}
 
 	if (!PadPrompt.IsEmpty())
@@ -661,7 +663,7 @@ void AAshenHUD::DrawLootPromptsAndPouch(AAshenCharacter* Knight)
 			const UAshenLootComponent* LootComp = Corpse->GetLootComponent();
 			if (LootComp && LootComp->HasQuickLootCurrencies())
 			{
-				PromptText = FString::Printf(TEXT("[X] Loot %s   |   [C] Quick-Loot Coin / Cores"), *Corpse->EnemyDisplayName);
+				PromptText = FString::Printf(TEXT("[X] Loot %s   |   [Z] Quick-Loot Coin / Cores"), *Corpse->EnemyDisplayName);
 			}
 			else if (LootComp && LootComp->HasAnyLoot())
 			{

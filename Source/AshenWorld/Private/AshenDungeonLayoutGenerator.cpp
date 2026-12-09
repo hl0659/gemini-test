@@ -313,26 +313,33 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		}
 		else if (Room.DepthFromShrine <= 3)
 		{
-			// Upper Guardhouse: 5-goblin nocturnal scout pack (Cleaver/Shiv mix, Director tokens + morale)
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f, -240.f, 0.f), 160.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  -80.f, 0.f), 175.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,   80.f, 0.f), 185.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f,  240.f, 0.f), 200.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f,    0.f, 0.f), 180.f, 0 });
-			Room.RoomClearShardBonus = 55;
+			// Upper Guardhouse: 8-goblin nocturnal scout pack (Cleaver/Shiv mix, Director tokens + morale)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f, -340.f, 0.f), 155.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f, -120.f, 0.f), 170.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 120.f,  120.f, 0.f), 190.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f,  340.f, 0.f), 205.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 270.f, -300.f, 0.f), 165.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 310.f, -100.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 310.f,  100.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 270.f,  300.f, 0.f), 195.f, 0 });
+			Room.RoomClearShardBonus = 65;
 		}
 		else
 		{
-			// Deep Crypt Chamber: Full 8-goblin nocturnal pack encounter (A3.5 vertical slice!)
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f, -300.f, 0.f), 155.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 140.f, -140.f, 0.f), 170.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 140.f,  140.f, 0.f), 190.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f,  300.f, 0.f), 205.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 290.f, -260.f, 0.f), 165.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,  -90.f, 0.f), 175.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,   90.f, 0.f), 185.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 290.f,  260.f, 0.f), 195.f, 0 });
-			Room.RoomClearShardBonus = 85;
+			// Deep Crypt Chamber: 12-goblin nocturnal horde encounter (A3.5 vertical slice!)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  40.f, -380.f, 0.f), 150.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f, -140.f, 0.f), 170.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  80.f,  140.f, 0.f), 190.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  40.f,  380.f, 0.f), 210.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 220.f, -340.f, 0.f), 160.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 250.f, -110.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 250.f,  110.f, 0.f), 185.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 220.f,  340.f, 0.f), 200.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 390.f, -300.f, 0.f), 165.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 410.f, -100.f, 0.f), 178.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 410.f,  100.f, 0.f), 182.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 390.f,  300.f, 0.f), 195.f, 0 });
+			Room.RoomClearShardBonus = 110;
 		}
 		break;
 

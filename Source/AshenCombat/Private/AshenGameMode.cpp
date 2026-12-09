@@ -7,7 +7,9 @@
 #include "AshenCombatModule.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenGoreTypes.h"
 #include "AshenHUD.h"
+#include "AshenLootTypes.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
 
@@ -120,7 +122,7 @@ void AAshenGameMode::HandleGymInputAction(EAshenDungeonInputAction Action)
 {
 	if (Action == EAshenDungeonInputAction::GoblinPreview)
 	{
-		SpawnDungeonGymGoblinPack(8, 2026);
+		SpawnDungeonGymGoblinPack(10, 2026);
 	}
 	else if (Action == EAshenDungeonInputAction::QuickReset)
 	{
@@ -145,6 +147,14 @@ void AAshenGameMode::ClearDungeonGymGoblinPack()
 	GymGoblinPack.Reset();
 	if (UWorld* World = GetWorld())
 	{
+		for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It)
+		{
+			if (*It) { It->Destroy(); }
+		}
+		for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It)
+		{
+			if (*It) { It->Destroy(); }
+		}
 		if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
 		{
 			Director->ResetSquad(GymGoblinSquadId);

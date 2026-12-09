@@ -183,6 +183,7 @@ protected:
 	void OnBlockPressed();
 	void OnBlockReleased();
 	void OnPushPressed();
+	void OnQuickLootPressed();
 	void OnDodgePressed();
 	void OnSkill1Pressed();
 	void OnSkill1Released();
@@ -328,6 +329,8 @@ protected:
 	TObjectPtr<UInputAction> IA_Block;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_Push;
+	UPROPERTY()
+	TObjectPtr<UInputAction> IA_QuickLoot;
 	UPROPERTY()
 	TObjectPtr<UInputAction> IA_Dodge;
 	UPROPERTY()

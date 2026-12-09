@@ -129,6 +129,11 @@ One one-handed sword, first person only, so the early gates test melee feel and 
     - **Roar triggers (`AM_Goblin_Shout`):** One goblin in the pack performs the feral roar/screech on initial player detection, and again if the player disengages/runs to rally the chase.
     - **Speed, aggression & blocking:** Goblins are **fast — slightly faster than a Level 1 player** — attack relentlessly/aggressively, and **practically never block** (`Defense`/`BlockProbability` near zero) so packs of 5–10 goblins overwhelm the player and force **block-shove (`Push`)** for breathing room or **dodge/run** to reposition.
     - **PIE bug logged for Branch 3:** Occasional mid-fight stall where a goblin stops moving and looks around (investigate StateTree orbit/perception/token-wait transition).
+  - **A3 Branch 2 & Branch 3 follow-up calls (Hayden, 2026-12-08):**
+    - **Rule-5 test commits approved:** Branch 2 (`5729598`, `cca1b8d`) and Branch 3 (`03fc5ad`, `c8b0fc8`, `b274ac9`).
+    - **Quick-loot currencies bind:** Rebound from `[C]` to **`[Z]`** (crosshair quick-loot + loot menu Coin/Cores shortcut) so `[C]` stays pure Quick-Push with zero overlap.
+    - **Morale & disarm behavior:** Keep fleeing goblins catchable (`455 cm/s` stumble-flee vs `660 cm/s` player sprint, no room auto-clear while fleeing goblins remain); disarmed melee enemies retreating while bleeding out is approved as default.
+    - **Dungeon goblin hordes (`L_MiniDungeon`):** Approved swapping Upper Guardhouse & Deep Crypt to nocturnal Goblin packs and scaling them up to true swarm sizes (8 Guardhouse / 12 Deep Crypt, plus `1v12` Test Room step & `10` in `L_DungeonGym`). Ash Hound remains untouched on its legacy path until A4.
 - **"Push deeper or go home" tension is dropped.** Dungeon diving and progression remain core.
 
 ## Animation strategy

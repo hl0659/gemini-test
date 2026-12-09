@@ -9,7 +9,9 @@
 #include "AshenCombatModule.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenGoreTypes.h"
 #include "AshenHUD.h"
+#include "AshenLootTypes.h"
 #include "AshenTrainingDummy.h"
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
@@ -127,6 +129,10 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 		{
 			StartLiveGoblinPack(8, 1337);
 		}
+		else if (ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
+		{
+			StartLiveGoblinPack(12, 1341);
+		}
 		else
 		{
 			StartLiveGoblinPreview(false);
@@ -167,9 +173,18 @@ void AAshenTestRoomGameMode::ClearLiveArenaEnemies()
 		}
 	}
 	SpawnedArenaEnemies.Reset();
-	if (!ActiveArenaSquadId.IsNone())
+	// Sweep prior-round severed gibs & dropped weapons so resetting / cycling arenas starts on a clean floor.
+	if (UWorld* World = GetWorld())
 	{
-		if (UWorld* World = GetWorld())
+		for (TActorIterator<AAshenSeveredGibActor> It(World); It; ++It)
+		{
+			if (*It) { It->Destroy(); }
+		}
+		for (TActorIterator<AAshenDroppedWeaponPickup> It(World); It; ++It)
+		{
+			if (*It) { It->Destroy(); }
+		}
+		if (!ActiveArenaSquadId.IsNone())
 		{
 			if (UAshenCombatDirectorSubsystem* Director = World->GetSubsystem<UAshenCombatDirectorSubsystem>())
 			{
@@ -231,7 +246,9 @@ void AAshenTestRoomGameMode::HandleSquadReinforcementsRequested(FName SquadId, c
 	{
 		return;
 	}
-	if (ActiveArenaMode != EAshenTestRoomArenaMode::Goblin1v3 && ActiveArenaMode != EAshenTestRoomArenaMode::GoblinPack8)
+	if (ActiveArenaMode != EAshenTestRoomArenaMode::Goblin1v3
+		&& ActiveArenaMode != EAshenTestRoomArenaMode::GoblinPack8
+		&& ActiveArenaMode != EAshenTestRoomArenaMode::GoblinPack12)
 	{
 		return;
 	}
@@ -362,17 +379,17 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 	SquadCfg.SharedEncounterCapCoop = 3;
 	SquadCfg.EncounterSeed = EncounterSeed;
 
-	const FName SquadId(TEXT("TestRoom_GoblinPack8"));
+	const FName SquadId = (ClampedSize >= 12) ? FName(TEXT("TestRoom_GoblinPack12")) : FName(TEXT("TestRoom_GoblinPack8"));
 	ActiveArenaSquadId = SquadId;
 	const FRotator FaceWest(0.f, 180.f, 0.f);
 
-	// Two staggered crescent ranks on the north arena ring (well inside the 24m x 24m NavMesh)
+	// Staggered crescent ranks (4 per rank) on the north arena ring (well inside the 24m x 24m NavMesh)
 	for (int32 i = 0; i < ClampedSize; ++i)
 	{
 		const int32 Row = i / 4;
 		const int32 Col = i % 4;
-		const float PosX = 660.f + Row * 185.f + ((Col == 0 || Col == 3) ? -55.f : 20.f);
-		const float PosY = -360.f + Col * 240.f + (Row * 50.f - 25.f);
+		const float PosX = 620.f + Row * 165.f + ((Col == 0 || Col == 3) ? -55.f : 20.f);
+		const float PosY = -360.f + Col * 240.f + ((Row % 2 == 0) ? -25.f : 25.f);
 		AAshenEnemyCharacter* G = SpawnArenaEnemy(
 			UAshenEnemyArchetype::GoblinSwarmerPath,
 			FVector(PosX, PosY, 75.f),
@@ -388,7 +405,7 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 			return false;
 		}
 	}
-	ActiveArenaMode = EAshenTestRoomArenaMode::GoblinPack8;
+	ActiveArenaMode = (ClampedSize >= 12) ? EAshenTestRoomArenaMode::GoblinPack12 : EAshenTestRoomArenaMode::GoblinPack8;
 	return true;
 }
 
@@ -436,17 +453,20 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 	}
 	else if ((ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1
 		|| ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3
-		|| ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8) && Total > 0)
+		|| ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8
+		|| ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack12) && Total > 0)
 	{
-		const TCHAR* ModeLabel = (ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
-			? TEXT("1v8 NOCTURNAL GOBLIN PACK")
-			: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK") : TEXT("1v1 GOBLIN"));
-		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8 Goblin  [V] Knight  [N] Party  [G] Reset"),
+		const TCHAR* ModeLabel = (ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack12)
+			? TEXT("1v12 NOCTURNAL GOBLIN HORDE")
+			: ((ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
+				? TEXT("1v8 NOCTURNAL GOBLIN PACK")
+				: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK") : TEXT("1v1 GOBLIN")));
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8/1v12  [V] Knight  [N] Party  [G] Reset"),
 			ModeLabel, Alive, Total);
 	}
 	else
 	{
-		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Floor 1 Goblin (1v1/1v3/1v8)  |  [G] Reset");
+		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Floor 1 Goblin (1v1/1v3/1v8/1v12)  |  [G] Reset");
 	}
 
 	if (Knight)

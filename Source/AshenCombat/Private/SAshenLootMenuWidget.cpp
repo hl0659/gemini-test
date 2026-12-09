@@ -143,7 +143,7 @@ void SAshenLootMenuWidget::Construct(const FArguments& InArgs)
 							[
 								SNew(STextBlock)
 								.Justification(ETextJustify::Center)
-								.Text(FText::FromString(TEXT("[C] Coin / Cores")))
+								.Text(FText::FromString(TEXT("[Z] Coin / Cores")))
 								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
 								.ColorAndOpacity(FLinearColor(0.76f, 0.90f, 0.98f, 1.f))
 							]
@@ -157,7 +157,7 @@ void SAshenLootMenuWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Justification(ETextJustify::Center)
-						.Text(FText::FromString(TEXT("Click an item to take   |   [R] Take All   |   [X / Esc] Close")))
+						.Text(FText::FromString(TEXT("Click item to take   |   [R] Take All   |   [Z] Coin/Cores   |   [X / Esc] Close")))
 						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
 						.ColorAndOpacity(FLinearColor(0.65f, 0.63f, 0.58f, 0.9f))
 					]
@@ -258,7 +258,7 @@ FReply SAshenLootMenuWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEv
 		OnTakeAllDelegate.ExecuteIfBound();
 		return FReply::Handled();
 	}
-	if (Key == EKeys::C)
+	if (Key == EKeys::Z)
 	{
 		OnTakeCurrenciesDelegate.ExecuteIfBound();
 		return FReply::Handled();

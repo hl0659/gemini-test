@@ -18,7 +18,8 @@ enum class EAshenTestRoomArenaMode : uint8
 	Party1v3,
 	Goblin1v1,
 	Goblin1v3,
-	GoblinPack8
+	GoblinPack8,
+	GoblinPack12
 };
 
 /**

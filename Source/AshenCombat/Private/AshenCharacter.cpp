@@ -752,6 +752,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	IA_Attack        = MakeAction(TEXT("IA_Ashen_Attack"),        EInputActionValueType::Boolean);
 	IA_Block         = MakeAction(TEXT("IA_Ashen_Block"),         EInputActionValueType::Boolean);
 	IA_Push          = MakeAction(TEXT("IA_Ashen_Push"),          EInputActionValueType::Boolean);
+	IA_QuickLoot     = MakeAction(TEXT("IA_Ashen_QuickLoot"),     EInputActionValueType::Boolean);
 	IA_Dodge         = MakeAction(TEXT("IA_Ashen_Dodge"),         EInputActionValueType::Boolean);
 	IA_Skill1        = MakeAction(TEXT("IA_Ashen_Skill1"),        EInputActionValueType::Boolean);
 	IA_Skill2        = MakeAction(TEXT("IA_Ashen_Skill2"),        EInputActionValueType::Boolean);
@@ -796,6 +797,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	DefaultMappingContext->MapKey(IA_Attack, EKeys::LeftMouseButton);
 	DefaultMappingContext->MapKey(IA_Block, EKeys::RightMouseButton);
 	DefaultMappingContext->MapKey(IA_Push, EKeys::C); // Secondary quick-push shortcut (primary is RMB+LMB)
+	DefaultMappingContext->MapKey(IA_QuickLoot, EKeys::Z); // Quick-loot currencies (Coin / Cores / Crystals) without opening menu
 	// 4-Slot GAS Active Skill Loadout (Q/E Main, R Subclass, F Combo)
 	DefaultMappingContext->MapKey(IA_Skill1, EKeys::Q);
 	DefaultMappingContext->MapKey(IA_Skill2, EKeys::E);
@@ -839,6 +841,7 @@ void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		EIC->BindAction(IA_Block, ETriggerEvent::Completed, this, &AAshenCharacter::OnBlockReleased);
 
 		EIC->BindAction(IA_Push, ETriggerEvent::Started, this, &AAshenCharacter::OnPushPressed);
+		EIC->BindAction(IA_QuickLoot, ETriggerEvent::Started, this, &AAshenCharacter::OnQuickLootPressed);
 		EIC->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AAshenCharacter::OnDodgePressed);
 
 		EIC->BindAction(IA_Skill1, ETriggerEvent::Started,   this, &AAshenCharacter::OnSkill1Pressed);
@@ -2307,32 +2310,10 @@ void AAshenCharacter::OnBlockReleased()
 
 void AAshenCharacter::OnPushPressed()
 {
-	// [C] Quick-Loot currencies (Coin, Monster Cores, Crystals) when loot menu is open or aiming at a lootable corpse (not blocking).
 	if (bLootMenuOpen)
 	{
-		if (AAshenEnemyCharacter* Corpse = ActiveLootCorpse.Get())
-		{
-			ServerQuickLootCorpseCurrencies(Corpse);
-		}
 		return;
 	}
-	const bool bBlocking = CombatComponent && CombatComponent->IsBlocking();
-	if (!bBlocking)
-	{
-		UpdateLootAndPickupFocus();
-		if (AAshenEnemyCharacter* Corpse = FocusedLootCorpse.Get())
-		{
-			if (const UAshenLootComponent* LootComp = Corpse->GetLootComponent())
-			{
-				if (LootComp->HasQuickLootCurrencies())
-				{
-					ServerQuickLootCorpseCurrencies(Corpse);
-					return;
-				}
-			}
-		}
-	}
-
 	UnsheatheWeaponForCombat();
 	CancelInspectOrFidget(0.05f);
 	if (SkillComponent && SkillComponent->IsAnyBlockingSkillActive())
@@ -2342,6 +2323,30 @@ void AAshenCharacter::OnPushPressed()
 	if (CombatComponent)
 	{
 		CombatComponent->RequestPushOrBash();
+	}
+}
+
+void AAshenCharacter::OnQuickLootPressed()
+{
+	// [Z] Quick-Loot currencies (Coin, Monster Cores, Crystals) when loot menu is open or aiming at a lootable corpse.
+	if (bLootMenuOpen)
+	{
+		if (AAshenEnemyCharacter* Corpse = ActiveLootCorpse.Get())
+		{
+			ServerQuickLootCorpseCurrencies(Corpse);
+		}
+		return;
+	}
+	UpdateLootAndPickupFocus();
+	if (AAshenEnemyCharacter* Corpse = FocusedLootCorpse.Get())
+	{
+		if (const UAshenLootComponent* LootComp = Corpse->GetLootComponent())
+		{
+			if (LootComp->HasQuickLootCurrencies())
+			{
+				ServerQuickLootCorpseCurrencies(Corpse);
+			}
+		}
 	}
 }
 
