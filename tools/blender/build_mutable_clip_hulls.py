@@ -138,9 +138,10 @@ def build_1p_upper_body_mask_hull(name, arm_obj, arm_inv):
 
     neck_cm = arm_inv @ neck_m
     # BaseSkin throat V-notch in SM_ClipHull_Chest starts at neck_z - 11.5 cm (~149.0 cm), and coarse
-    # Meshy Gambeson collar triangles can span ~8 cm vertically. Cut at neck_z - 15.0 cm (~145.5 cm) so
-    # 100% of exposed throat skin AND 100% of raised collar triangles (Z >= 153.5 cm) are culled cleanly.
-    z_cut = neck_cm.z - 15.0   # ~145.5 cm
+    # Meshy Gambeson collar triangles in UE's imported SKM span up to ~14 cm vertically. Cut at
+    # neck_z - 22.5 cm (~138.0 cm) so 100% of exposed throat skin AND 100% of raised collar vertices
+    # (Z > 153.5 cm) are culled cleanly on both BaseBody and Meshy Gambeson in UE 5.9 Mutable.
+    z_cut = neck_cm.z - 22.5   # ~138.0 cm
     z_arm_bot = 76.0           # well below A-pose fingertips (~94 cm) and above knees/calves
     z_top = 215.0              # well above 6'4" head + any raised collar/hood
     x_outer = 95.0             # encloses outstretched A-pose hands (~64 cm) + bulky gauntlets/sleeves
@@ -157,10 +158,10 @@ def build_1p_upper_body_mask_hull(name, arm_obj, arm_inv):
         (-31.0,    106.0),
         (-26.5,    112.0),
         (-23.5,    122.0),
-        (-21.5,    138.0),
+        (-21.5,    131.0),
         (-19.5,    z_cut),
         (+19.5,    z_cut),
-        (+21.5,    138.0),
+        (+21.5,    131.0),
         (+23.5,    122.0),
         (+26.5,    112.0),
         (+31.0,    106.0),
