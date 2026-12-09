@@ -19,6 +19,7 @@ from ashen_paths import repo_path
 
 MIX_PKG = "/Game/Audio/Mix"
 FAB_CUE_PKG = "/Game/Audio/Combat/Fab"
+VT2_WAV_PKG = "/Game/Audio/Combat/VT2"
 AUDIO_DATA_PKG = "/Game/Data/Audio"
 TRAIL_MAT_PKG = "/Game/Art/VFX/Materials"
 REPORT_PATH = repo_path("Saved", "QA", "Exouch1P", "combat_foundations_assets_report.json")
@@ -85,12 +86,12 @@ def _build_audio_mix_assets():
     conc_swing.set_editor_property("concurrency", sw_cfg)
     eal.save_loaded_asset(conc_swing, only_if_is_dirty=False)
 
-    # Global impact concurrency (MaxCount=2, stop quietest — prevents simultaneous Fireball crate explosions from stacking!)
+    # Global impact concurrency (MaxCount=6, stop oldest — supports 4+ target VT2 cleaves with zero dropped hits!)
     conc_impact = _get_or_create_asset(MIX_PKG, "SConc_CombatImpact", unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
     im_cfg = conc_impact.get_editor_property("concurrency")
-    im_cfg.set_editor_property("max_count", 2)
+    im_cfg.set_editor_property("max_count", 6)
     im_cfg.set_editor_property("limit_to_owner", False)
-    im_cfg.set_editor_property("resolution_rule", unreal.MaxConcurrentResolutionRule.STOP_QUIETEST)
+    im_cfg.set_editor_property("resolution_rule", unreal.MaxConcurrentResolutionRule.STOP_OLDEST)
     conc_impact.set_editor_property("concurrency", im_cfg)
     eal.save_loaded_asset(conc_impact, only_if_is_dirty=False)
 
@@ -126,6 +127,7 @@ def _build_sound_cue(name: str, pitch_min: float, pitch_max: float, vol_min: flo
     mod_node.set_editor_property("volume_max", vol_max)
 
     rand_node = unreal.new_object(unreal.SoundNodeRandom, cue)
+    rand_node.set_editor_property("randomize_without_replacement", True)
     wave_nodes = []
     for w in waves:
         wn = unreal.new_object(unreal.SoundNodeWavePlayer, cue)
@@ -178,36 +180,53 @@ def _build_layered_flesh_cue(name: str, cut_pitch: tuple[float, float], cut_vol:
     return cue
 
 
+def _import_vt2_sfx_wavs() -> int:
+    """Import layered VT2 combat & CC0 goblin vocal WAVs from ArtSource/Audio/VT2 into /Game/Audio/Combat/VT2."""
+    src_dir = repo_path("ArtSource", "Audio", "VT2")
+    wav_files = sorted(src_dir.glob("SFX_VT2_*.wav"))
+    if not wav_files:
+        raise RuntimeError(f"Missing VT2 SFX WAVs in {src_dir} (run python tools/build_vt2_sfx_pack.py first)")
+    eal.make_directory(VT2_WAV_PKG)
+    tasks = []
+    for wf in wav_files:
+        task = unreal.AssetImportTask()
+        task.filename = str(wf)
+        task.destination_path = VT2_WAV_PKG
+        task.destination_name = wf.stem
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        tasks.append(task)
+    at.import_asset_tasks(tasks)
+    for wf in wav_files:
+        pkg = f"{VT2_WAV_PKG}/{wf.stem}"
+        w = unreal.load_asset(pkg)
+        if not isinstance(w, unreal.SoundWave):
+            raise RuntimeError(f"Failed importing VT2 SoundWave: {pkg}")
+        eal.save_loaded_asset(w, only_if_is_dirty=False)
+    return len(wav_files)
+
+
 CUE_SPECS = {
-    # Crisp, short high-velocity swings for Lights (83-110 KB WAVs)
+    # Layered VT2 1H sword swings (trimmed <5 ms onset, crisp steel air-cut)
     "SC_Ashen_Fab_SwingLight": (
-        0.98, 1.10, 0.88, 1.00,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade009",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade014",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade004",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade005",
-        ],
+        0.96, 1.08, 0.90, 1.02,
+        [f"{VT2_WAV_PKG}/SFX_VT2_SwingLight_0{i}" for i in range(1, 5)],
     ),
-    # Deep, resonant, slower heavy air-rending swings for Heavies (356-368 KB WAVs)
+    # Deep resonant heavy sweeps
     "SC_Ashen_Fab_SwingHeavy": (
-        0.84, 0.94, 1.00, 1.12,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade060",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade053",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade062",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwingingBlade061",
-        ],
+        0.94, 1.05, 0.98, 1.10,
+        [f"{VT2_WAV_PKG}/SFX_VT2_SwingHeavy_0{i}" for i in range(1, 5)],
     ),
-    # Punchy meaty flesh hits (replaces old procedural MS_Ashen_HitFlesh!)
+    # Layered VT2 meaty flesh hits (wet slice + cplomedia cut + tight chest sub-thump)
     "SC_Ashen_Fab_HitFlesh": (
-        0.80, 0.94, 0.92, 1.04,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact014",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact016",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact015",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact011",
-        ],
+        0.94, 1.07, 0.94, 1.06,
+        [f"{VT2_WAV_PKG}/SFX_VT2_HitFlesh_0{i}" for i in range(1, 5)],
+    ),
+    # Layered VT2 heavy cleave flesh hits (wet tear + bone crunch + deep sub-punch)
+    "SC_Ashen_Fab_HitFleshHeavy": (
+        0.93, 1.05, 1.00, 1.12,
+        [f"{VT2_WAV_PKG}/SFX_VT2_HitFleshHeavy_0{i}" for i in range(1, 5)],
     ),
     # Crisp steel-on-armor strikes
     "SC_Ashen_Fab_HitArmor": (
@@ -228,35 +247,22 @@ CUE_SPECS = {
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield197",
         ],
     ),
-    # Sharp steel-on-steel parry rings & clashes
+    # Sharp steel-on-steel parry rings & clashes (harmonic steel SHING + lock transient)
     "SC_Ashen_Fab_ParryClash": (
-        0.94, 1.08, 0.96, 1.06,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwordBladesClash001",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwordBladesClash002",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwordBladesClash003",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_SwordBladesClash005",
-        ],
+        0.95, 1.07, 0.96, 1.06,
+        [f"{VT2_WAV_PKG}/SFX_VT2_ParryRing_0{i}" for i in range(1, 5)],
     ),
-    # Solid block impact thuds
+    # Solid steel-brace block impact thuds (zero hollow wooden plank)
     "SC_Ashen_Fab_BlockThud": (
-        0.92, 1.05, 0.92, 1.04,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield001",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield005",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield006",
-        ],
+        0.94, 1.06, 0.94, 1.05,
+        [f"{VT2_WAV_PKG}/SFX_VT2_BlockThud_0{i}" for i in range(1, 5)],
     ),
-    # Forceful blade-brace shove impact / rush (replaces old MS_Ashen_ShieldBash!)
+    # Grounded VT2 blade-brace shove impact (chest thump + steel rattle + air burst)
     "SC_Ashen_Fab_GuardPush": (
-        0.84, 0.96, 0.96, 1.08,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield004",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield017",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_HittingAShield111",
-        ],
+        0.94, 1.06, 0.96, 1.08,
+        [f"{VT2_WAV_PKG}/SFX_VT2_GuardPush_0{i}" for i in range(1, 5)],
     ),
-    # Heavy guard/posture break metallic stagger shatter (no wooden catapult clacks on flesh/guard breaks!)
+    # Heavy guard/posture break metallic stagger shatter
     "SC_Ashen_Fab_PostureBreak": (
         0.66, 0.78, 0.94, 1.06,
         [
@@ -293,23 +299,25 @@ CUE_SPECS = {
             "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_DrawAKnife007",
         ],
     ),
-    # Low heavy boot-drive air rush for Kick
+    # Warm boot/cloth air sweep for Kick (replaces arrow whiz!)
     "SC_Ashen_Fab_KickWhoosh": (
-        0.72, 0.84, 0.92, 1.04,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow011",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow039",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow043",
-        ],
+        0.94, 1.06, 0.92, 1.04,
+        [f"{VT2_WAV_PKG}/SFX_VT2_KickWhoosh_0{i}" for i in range(1, 5)],
     ),
-    # Fast crisp air whip for Dodge / Jump
+    # Soft leather/cloth lateral rush for Dodge (replaces arrow whiz!)
     "SC_Ashen_Fab_DodgeWhoosh": (
-        0.92, 1.06, 0.85, 0.98,
-        [
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow026",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow020",
-            "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_FlyingArrow003",
-        ],
+        0.94, 1.06, 0.86, 0.98,
+        [f"{VT2_WAV_PKG}/SFX_VT2_DodgeWhoosh_0{i}" for i in range(1, 5)],
+    ),
+    # Distinct feral Goblin Swarmer battle shrieks (real CC0 creature vocals — replaces Ash Hound snarl!)
+    "SC_Ashen_Fab_GoblinRoar": (
+        0.94, 1.08, 0.92, 1.05,
+        [f"{VT2_WAV_PKG}/SFX_VT2_GoblinRoar_0{i}" for i in range(1, 4)],
+    ),
+    # Distinct Goblin Shaman occult rally cry (real CC0 creature vocals + dark resonance)
+    "SC_Ashen_Fab_GoblinShamanRally": (
+        0.95, 1.06, 0.94, 1.06,
+        [f"{VT2_WAV_PKG}/SFX_VT2_GoblinShamanRally_0{i}" for i in range(1, 3)],
     ),
 }
 
@@ -519,33 +527,11 @@ def _export_ref_poses_for_blender():
 
 
 def main():
+    vt2_count = _import_vt2_sfx_wavs()
     mix = _build_audio_mix_assets()
     cues = {}
     for name, (pmin, pmax, vmin, vmax, wavs) in CUE_SPECS.items():
-        if name == "SC_Ashen_Fab_HitFlesh":
-            continue
         cues[name] = _build_sound_cue(name, pmin, pmax, vmin, vmax, wavs, mix["combat"], mix["atten"])
-    # Pure 100%-flesh two-layer impacts (crisp wet cut + deep pitched-down meat thud — ZERO wooden shield WAVs!)
-    flesh_cuts = [
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact014",
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact016",
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact015",
-        "/Game/cplomedia_UltimateMedievalWeapons/WAV/WAV_ArrowImpact011",
-    ]
-    cues["SC_Ashen_Fab_HitFlesh"] = _build_layered_flesh_cue(
-        "SC_Ashen_Fab_HitFlesh",
-        cut_pitch=(0.82, 0.96), cut_vol=(0.94, 1.06),
-        thump_pitch=(0.54, 0.64), thump_vol=(0.55, 0.68),
-        cut_wavs=flesh_cuts, thump_wavs=flesh_cuts,
-        sound_class=mix["combat"], atten=mix["atten"],
-    )
-    cues["SC_Ashen_Fab_HitFleshHeavy"] = _build_layered_flesh_cue(
-        "SC_Ashen_Fab_HitFleshHeavy",
-        cut_pitch=(0.66, 0.78), cut_vol=(1.00, 1.12),
-        thump_pitch=(0.44, 0.54), thump_vol=(0.82, 0.96),
-        cut_wavs=flesh_cuts, thump_wavs=flesh_cuts,
-        sound_class=mix["combat"], atten=mix["atten"],
-    )
     da = _build_combat_audio_config(mix, cues)
     mat = _build_blade_trail_material()
     decals = _verify_blood_decals()

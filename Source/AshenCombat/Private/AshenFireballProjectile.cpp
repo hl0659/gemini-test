@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenFireballProjectile.h"
+#include "AshenAudioSubsystem.h"
 #include "AshenCombatComponent.h"
 #include "AshenDestructibleProp.h"
 #include "Components/PointLightComponent.h"
@@ -195,7 +196,10 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 		{
 			if (USoundBase* Sound = ImpactSFX.LoadSynchronous())
 			{
-				UGameplayStatics::PlaySoundAtLocation(this, Sound, ImpactLocation, 1.0f, FMath::RandRange(0.64f, 0.74f));
+				if (UAshenAudioSubsystem* AudioSub = GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+				{
+					AudioSub->PlaySpatialSoundDirect(Sound, ImpactLocation, 1.0f, 0.64f, 0.74f);
+				}
 			}
 		}
 	}

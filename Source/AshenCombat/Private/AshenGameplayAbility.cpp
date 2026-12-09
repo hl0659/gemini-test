@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenGameplayAbility.h"
+#include "AshenAudioSubsystem.h"
 #include "AbilitySystemComponent.h"
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
@@ -301,7 +302,10 @@ void UAshenGameplayAbility::PlaySkillSFX(const TSoftObjectPtr<USoundBase>& Sound
 
 	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySoundAtLocation(Avatar, Sound, Avatar->GetActorLocation(), Volume, FMath::RandRange(PitchMin, PitchMax));
+		if (UAshenAudioSubsystem* AudioSub = Avatar->GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+		{
+			AudioSub->PlaySpatialSoundDirect(Sound, Avatar->GetActorLocation(), Volume, PitchMin, PitchMax);
+		}
 	}
 }
 

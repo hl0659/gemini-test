@@ -1308,7 +1308,10 @@ void AAshenCharacter::PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr
 	}
 	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation(), Volume, FMath::RandRange(PitchMin, PitchMax));
+		if (UAshenAudioSubsystem* AudioSub = GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+		{
+			AudioSub->PlaySpatialSoundDirect(Sound, GetActorLocation(), Volume, PitchMin, PitchMax);
+		}
 	}
 }
 

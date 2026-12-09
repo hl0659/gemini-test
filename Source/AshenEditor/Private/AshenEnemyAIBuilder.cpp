@@ -398,9 +398,9 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
 		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
-		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl")));
-		VP->FeralRoarPitchMin  = 1.32f;
-		VP->FeralRoarPitchMax  = 1.54f;
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinRoar.SC_Ashen_Fab_GoblinRoar")));
+		VP->FeralRoarPitchMin  = 0.94f;
+		VP->FeralRoarPitchMax  = 1.08f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 
 		FString Err;
@@ -467,9 +467,9 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
 		VP->MontageCastSpell   = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_CastFireball.AM_Goblin_CastFireball")));
 		VP->MontageRally       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShamanRally.AM_Goblin_ShamanRally")));
-		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl")));
-		VP->FeralRoarPitchMin  = 1.48f;
-		VP->FeralRoarPitchMax  = 1.72f;
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinShamanRally.SC_Ashen_Fab_GoblinShamanRally")));
+		VP->FeralRoarPitchMin  = 0.95f;
+		VP->FeralRoarPitchMax  = 1.06f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 
 		FString Err;

@@ -211,10 +211,10 @@ float UAshenAudioSubsystem::GetEventMinCooldownSeconds(EAshenCombatSoundEvent Ev
 	switch (Event)
 	{
 	case EAshenCombatSoundEvent::PropShatter:   return 0.09f; // Prevents simultaneous multi-crate Fireball shatter blowouts!
-	case EAshenCombatSoundEvent::HitWood:       return 0.05f;
+	case EAshenCombatSoundEvent::HitWood:       return 0.04f;
 	case EAshenCombatSoundEvent::HitFlesh:
 	case EAshenCombatSoundEvent::HitFleshHeavy:
-	case EAshenCombatSoundEvent::HitArmor:      return 0.035f;
+	case EAshenCombatSoundEvent::HitArmor:      return 0.0f;  // Allow 4+ simultaneous cleave hits (bounded by SConc_CombatImpact MaxCount=6)!
 	default:                                    return 0.0f;
 	}
 }

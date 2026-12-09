@@ -124,7 +124,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Routing")
 	TSoftObjectPtr<USoundConcurrency> SwingConcurrency;
 
-	/** Global combat impact concurrency cap (MaxCount=4, stop quietest) preventing audio clipping in multi-target cleaves. */
+	/** Global combat impact concurrency cap (MaxCount=6, stop oldest) supporting 4+ target VT2 cleaves without dropping hits. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Routing")
 	TSoftObjectPtr<USoundConcurrency> ImpactConcurrency;
 

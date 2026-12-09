@@ -2305,9 +2305,14 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			}
 			else
 			{
-				// Flinch / Block-Push / Kick stagger: do NOT hard-stop montages at 0.04s here!
-				// Grounded push slide uses CMC RootMotionSource_ConstantForce (Override), and MulticastPlayHitReaction
-				// immediately crossfades from any prior pose into the directional hit-react montage (0.05s blend-in).
+				// Flinch / Block-Push / Kick stagger: let MulticastPlayHitReaction crossfade cleanly into directional recoil.
+				// Only stop an active root-motion attack montage here if this enemy has NO hit-react montage configured
+				// so a mid-pounce enemy without hit-react assets can never ignore a grounded push slide.
+				if (!MontageHitFront && !MontageHitBack && !MontageHitLeft && !MontageHitRight)
+				{
+					UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter(%s): Entered Staggered with no hit-react montages configured; stopping attack montage."), *GetName());
+					EnemyAnim->StopEnemyMontages(0.08f);
+				}
 			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Idle)
@@ -2356,14 +2361,20 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		}
 		if (RoleWindupSFX)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, RoleWindupSFX, GetActorLocation() + FVector(0.f, 0.f, 40.f), 0.92f);
+			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+			{
+				AudioSub->PlaySpatialSoundDirect(RoleWindupSFX, GetActorLocation() + FVector(0.f, 0.f, 40.f), 0.92f, 0.95f, 1.05f);
+			}
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
 		if (RoleImpactSFX && (EnemyRole == EAshenEnemyRole::PackSwarmer || AttackVector == EAshenAttackVector::Overhead))
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, RoleImpactSFX, GetActorLocation() + GetActorForwardVector() * 80.f, 0.85f);
+			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+			{
+				AudioSub->PlaySpatialSoundDirect(RoleImpactSFX, GetActorLocation() + GetActorForwardVector() * 80.f, 0.85f, 0.95f, 1.05f);
+			}
 		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Blocking)
