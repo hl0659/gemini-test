@@ -390,6 +390,7 @@ namespace AshenEnemyAIBuilderInternal
 		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
 		TryBindVariant(EAshenAttackVector::Thrust,     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
 		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust"),         TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"));
+		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
 
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
