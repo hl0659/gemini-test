@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-09 — Claude Sonnet (Builder) + Gemini (Cold Reviewer) — Infra/Arch Hardening (Tasks 1–3)   (branches: infra/lfs-ci-and-nightly-cook, refactor/character-components, coop/net-contract-and-smoke)
+
+Status: Checked (Tasks 1–2 merged to `main @ b247149, 790a65b`; Task 3 pushed on `coop/net-contract-and-smoke`, awaiting Hayden `[RULE-5 REVIEW]` merge sign-off on `15fdc73`/`5618d19`)
+
+Changed:
+- **Task 1 (`main @ b247149`):** untracked 24 legacy `ArtSource/Exports/` files + `no-retrack` rule in `tools/check_repo.py`, added diff-based Git LFS pointer guard `tools/check_lfs_diff.py` (`64` self-test assertions) in `.github/workflows/repo-checks.yml` (`lfs: false`), and added PS 5.1 nightly build/cook runner `tools/nightly_cook_check.ps1` (`50` self-test assertions; fixed `$nightly` shadowing & `[string[]]` `TryParseExact` cast during cold review).
+- **Task 2 (`main @ 790a65b`):** extracted `UAshenGoreComponent`, `UAshenEnemyVisualsComponent`, `UAshenInteractionComponent`, and `UAshenFirstPersonRigComponent` (`AshenEnemyCharacter.cpp` `3,786 -> 1,988`, `AshenCharacter.cpp` `2,876 -> 1,300`; zero test modifications).
+- **Task 3 (`coop/net-contract-and-smoke`, `5d992eb..HEAD`):** authored `docs/COOP_NET_CONTRACT.md` (80 lines, linked in `README.md`), added Server Reliable melee input RPCs + server-only hit/sweep/lunge authority + `FAshenImpactCueNet` (`<= 32 B`) `MulticastPlayCombatImpactFX` on `UAshenCombatComponent`, guarded non-authority `GiveAbility` and downgraded client Director log to info, and added `[RULE-5 REVIEW]` `AshenCombat.Net.CoopAuthorityAndReplicationContract` (`15fdc73`) + live 2-player `AshenPIE.CoopListenServerClientSmoke` (`5618d19`, plus reviewer fix restoring `ULevelEditorPlaySettings` / null-checking `DescribeCharacters` / `TWeakObjectPtr`).
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (36/36 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=65.7, Moved=173.7cm, Mutable=True)` & `PASS (7/7 render tests, 0 warnings/errors)`.
+- `python tools/check_repo.py`, `test_check_repo.py`, `test_check_lfs_diff.py`, `check_lfs_diff.py --base main --head HEAD`, `test_nightly_cook_check.ps1` → `0 problems`, `10/10`, `64/64`, `0 problems`, `50/50`.
+
+Not checked:
+- Live 2-PC / human PIE playtest of co-op RPC feel; real `RunUAT BuildCookRun` cook run (`-DryRun -Cook` only); dedicated-server skip (`NM_DedicatedServer` code-reviewed only).
+
+Known problems / still broken:
+- Milestone B co-op gaps documented in `docs/COOP_NET_CONTRACT.md` (`UAshenAttributeSet` replication, skill replication / `AshenSkillDataAsset` `SupportsObject` warning scoped-allowlisted in `CheckVerify.ps1`, fireball & equipment loadout replication, `AAshenDungeonGameMode` Player-0 assumptions).
+
+Needs from Hayden:
+- `[RULE-5 REVIEW]` approval & merge go-ahead for `coop/net-contract-and-smoke` (`15fdc73` + `5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist in `tools/CheckVerify.ps1`).
+
+Next step:
+- Merge `coop/net-contract-and-smoke` on sign-off, then start **A4 Branch 2 (`a4/ash-hound`)**.
+
+---
+
 ## 2026-12-09 — Gemini + Claude (Consult/Cold-Review) — Overnight VT2 Combat Feel Polish (P0–P5)   (branch: polish/vt2-feel, commits: a7f2550..HEAD)
 
 Status: Hayden-approved (2026-12-09 live PIE sign-off: zero bogus metal SFX, grounded Push improved, zero teleporting lunges, sword trail fine, new hit-anchored parry/block sparks improved, SFX clean/functional though slightly dull/90s — queued for later polish; `[RULE-5 REVIEW]` `be26cb4`, `36b85cb`, `bfdcb9e`, `405d052` approved; merged to `main`)
@@ -64,31 +91,3 @@ Needs from Hayden:
 
 Next step:
 - In a new chat, start **A4 Branch 2: Ash Hound upgrade + plane-cut gore** (using validated Ash Hound colors).
-
----
-
-## 2026-12-08 — Gemini + Claude (Consult/Review) — A0 Look-Down Fix: 3-Component Mutable Body1P & Removal of HideBoneByName Hack   (branch: a0/mutable-body1p-lookdown, commits: c6c19fc..HEAD)
-
-Status: Hayden-approved (2026-12-08; `[RULE-5 REVIEW]` commits `fab380f`, `692e5e5` approved; merged to `main`; A0 and A3.5 closed)
-
-Changed:
-- `tools/blender/build_mutable_clip_hulls.py`, `tools/ue5_sync_gear_catalog.py`, `Content/Art/Gear/Mutable/ClipHulls/SM_ClipHull_1PUpperBodyMask.uasset`, `Content/Art/Gear/Mutable/CO_Ashen_Hero_Base.uasset`, `docs/ASSET_SOURCES.md`: built 60-tri watertight inverted-U clip hull `SM_ClipHull_1PUpperBodyMask` (hull `z_cut=138.0 cm`, `0` non-manifold edges, `100%` arm/collar clipped & lower kept in Blender Mutable triangle-culling audit) and added 3rd UE 5.9 Mutable component `"Body1P"` (`_B1P` + `Body1P_Mask` tags, `Chest`/`Legs`/`Feet`/`Waist`) to `CO_Ashen_Hero_Base` (`RootComp Linked=3`).
-- `Source/AshenEditor/Private/AshenMutableBuilder.cpp`, `Source/AshenCombat/{Public,Private}/AshenEquipmentComponent.{h,cpp}`, `Source/AshenCombat/{Public,Private}/AshenCharacter.{h,cpp}`, `docs/DECISIONS.md`: added owner-only `FirstPersonBodyMesh` (`LeaderPose` follower of `GetMesh()`, `SetDisablePostProcessBlueprint(true)`, lazy local-owner Mutable binding + async-swap LeaderPose re-sync watcher + NullRHI fallback slots & `SetBodyFallbackOwnerNoSee`), deleted `HideBoneByName("head"/"upperarm_l"/"upperarm_r")` and `-7 cm` body shift on `GetMesh()` (keeping `OwnerNoSee(true)` + `bCastHiddenShadow=true` + `AlwaysTickPoseAndRefreshBones` in local 1P -> restores full armed world shadow, removes hollow collar & collapsed shoulder blobs), and set `LookDownEyeOffsetCm=(28, 0, 2)`, `LookDownFullPitchDeg=58°`, and `LookDownMinPitchDeg=-80°` (all local-1P overrides restored on external view / unpossess per Claude review `S3`).
-- `[RULE-5 REVIEW]` (`fab380f` + review-hardening commit): updated `AshenCombatTests.cpp` Split-Rig/Equipment tests for 3-component `Body1P`, S4/S5 fallback sync, and external-view `ViewPitchMin`/anim-tick restoration (`S3`); extended `AshenPIE.MutableArms1PVerification` to audit armored (`Z <= 152.5 cm`, `max_z=151.2`) & bare (`Z <= 142.0 cm`, `max_z=140.8`) `Body1P` (`S1`, `0/0` leaks + LeaderPose sync), `AshenPIE.VisualHarnessTier1` to measure 1P clearance against `FirstPersonBodyMesh`, and `AshenPIE.CombatTestRoomShowcase` with bright `-60°`/`-80°` look-down shots (`12_`/`13_TestRoom_LookDown*_Body1P.png`) + true open-edge boundary rim screen-projection gate across chest + both armholes (`S2`, `442` open-edge verts, `on_screen=0`).
-
-Checked (command → result):
-- `tools/blender/build_mutable_clip_hulls.py --only SM_ClipHull_1PUpperBodyMask` & `tools/ue5_sync_gear_catalog.py --mutable-only` → `CLIP_HULL SM_ClipHull_1PUpperBodyMask: tris=60 non_manifold_edges=0 z_cut=138.0`; `MUTABLE_BUILD_RESULT: state=2 compiled=1 saved=1`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (34/34 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=77.9, Moved=143.0cm, Mutable=True)` & `PASS (6/6 render tests)` (`Body1P` armored `16,722` verts `max_z=151.2` `0/0` leaks, bare `15,425` verts `max_z=140.8` `0/0` leaks; `-60°`/`-80°` true open-edge rim `442` verts `on_screen=0`; `VisualHarness` clearance `35.84/35.70/37.94 cm`, `inside_mesh_rays=0/0/0`).
-- `python tools/check_repo.py` & `test_check_repo.py` → `[CHECK_REPO] OK - 838 game-path refs, 34 catalog refs, 94 python files, 40 listed tests, 101 doc links, 0 problems`; `9/9` selftest caught.
-
-Not checked:
-- Hayden live PIE sign-off of look-down feel (`LookDownEyeOffsetCm=(28,0,2)`, `LookDownFullPitchDeg=58°`, `LookDownMinPitchDeg=-80°`), 3P Kick sync, and bare-body `[K]` toggle; crouch/sprint look-down framing; multi-client `NM_Client` co-op; 5–8 s PIE MP4.
-
-Known problems / still broken:
-- `FirstPersonBodyMesh` stays empty for the ~10-frame initial Mutable compile on level load (deliberate to avoid flashing unclipped head/arms before `"Body1P"` arrives); `LookDownMinPitchDeg=-80°` clamps straight-down pitch at `-80°` rather than `-89°`.
-
-Needs from Hayden:
-- Nothing — A0 and A3.5 signed off; moving into **A4 — Floor 1 roster v1**.
-
-Next step:
-- **A4 — Floor 1 roster v1:** Goblin variant + Wolves (Ash Hound) + Troll (Highland Troll) + Rival Climber squad.
