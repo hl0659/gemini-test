@@ -36,7 +36,77 @@ void UAshenCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeEndServerTime);
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveDuration);
 	DOREPLIFETIME(UAshenCombatComponent, BattleSurgeActiveSpeedBonus);
-	DOREPLIFETIME_CONDITION(UAshenCombatComponent, ReplicatedAttackState, COND_SimulatedOnly);
+	// Owner included (was COND_SimulatedOnly): the autonomous client no longer runs a local state machine, so the
+	// server's phase is the only thing that drives its own 1P / 3P swing, block and stagger presentation.
+	DOREPLIFETIME(UAshenCombatComponent, ReplicatedAttackState);
+}
+
+bool UAshenCombatComponent::ShouldForwardInputToServer() const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	return OwnerPawn && !OwnerPawn->HasAuthority() && OwnerPawn->IsLocallyControlled();
+}
+
+FVector UAshenCombatComponent::SanitizeDodgeDirection(const FVector& InDirection)
+{
+	if (InDirection.ContainsNaN())
+	{
+		return FVector::ZeroVector;
+	}
+	FVector Flat(InDirection.X, InDirection.Y, 0.f);
+	if (!Flat.Normalize())
+	{
+		return FVector::ZeroVector;
+	}
+	return Flat;
+}
+
+void UAshenCombatComponent::ServerRequestAttackPressed_Implementation()
+{
+	RequestAttackPressed();
+}
+
+void UAshenCombatComponent::ServerRequestAttackReleased_Implementation()
+{
+	RequestAttackReleased();
+}
+
+void UAshenCombatComponent::ServerStartBlock_Implementation()
+{
+	StartBlock();
+}
+
+void UAshenCombatComponent::ServerStopBlock_Implementation()
+{
+	StopBlock();
+}
+
+void UAshenCombatComponent::ServerRequestPushOrBash_Implementation()
+{
+	RequestPushOrBash();
+}
+
+void UAshenCombatComponent::ServerRequestDodgeStep_Implementation(FVector_NetQuantizeNormal WorldDirection)
+{
+	RequestDodgeStep(SanitizeDodgeDirection(WorldDirection));
+}
+
+void UAshenCombatComponent::MulticastPlayCombatImpactFX_Implementation(FAshenImpactCueNet Cue)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !EquippedWeapon)
+	{
+		return;
+	}
+	const FAshenImpactCue FullCue = Cue.ToCue();
+	if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
+	{
+		AudioSub->PlayImpactCue(EquippedWeapon, FullCue);
+	}
+	if (UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+	{
+		VfxSub->PlayImpactVFX(EquippedWeapon, FullCue, GetOwner());
+	}
 }
 
 void UAshenCombatComponent::BeginPlay()
@@ -512,6 +582,14 @@ void UAshenCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 void UAshenCombatComponent::RequestAttackPressed()
 {
+	if (!HasCombatAuthority())
+	{
+		if (ShouldForwardInputToServer())
+		{
+			ServerRequestAttackPressed();
+		}
+		return;
+	}
 	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return;
@@ -563,6 +641,14 @@ void UAshenCombatComponent::RequestAttackPressed()
 
 void UAshenCombatComponent::RequestAttackReleased()
 {
+	if (!HasCombatAuthority())
+	{
+		if (ShouldForwardInputToServer())
+		{
+			ServerRequestAttackReleased();
+		}
+		return;
+	}
 	bAttackButtonHeld = false;
 	bPendingHeavyPromotion = false;
 
@@ -579,7 +665,7 @@ void UAshenCombatComponent::RequestAttackReleased()
 
 bool UAshenCombatComponent::RequestLightAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
+	if (!HasCombatAuthority() || bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -614,7 +700,7 @@ bool UAshenCombatComponent::RequestLightAttack()
 
 bool UAshenCombatComponent::RequestHeavyAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
+	if (!HasCombatAuthority() || bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -654,6 +740,15 @@ bool UAshenCombatComponent::RequestHeavyAttack()
 
 bool UAshenCombatComponent::RequestPushOrBash()
 {
+	if (!HasCombatAuthority())
+	{
+		if (ShouldForwardInputToServer())
+		{
+			ServerRequestPushOrBash();
+			return true;
+		}
+		return false;
+	}
 	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
@@ -674,7 +769,7 @@ bool UAshenCombatComponent::RequestPushOrBash()
 
 bool UAshenCombatComponent::RequestPushAttack()
 {
-	if (bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
+	if (!HasCombatAuthority() || bIsDead || !EquippedWeapon || CurrentPhase == EAshenCombatPhase::Staggered || IsKicking())
 	{
 		return false;
 	}
@@ -700,7 +795,7 @@ bool UAshenCombatComponent::RequestPushAttack()
 
 bool UAshenCombatComponent::BeginComboNode(int32 NodeIndex, int32 OriginNodeIndex, bool bAllowHeavyPromotion)
 {
-	if (bIsDead || !EquippedWeapon)
+	if (!HasCombatAuthority() || bIsDead || !EquippedWeapon)
 	{
 		return false;
 	}
@@ -838,7 +933,7 @@ void UAshenCombatComponent::RequestAttackVector(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 {
-	if (bIsDead || bIsDisarmed || !EquippedWeapon)
+	if (!HasCombatAuthority() || bIsDead || bIsDisarmed || !EquippedWeapon)
 	{
 		return;
 	}
@@ -879,6 +974,14 @@ void UAshenCombatComponent::BeginAttack(EAshenAttackVector Vector)
 
 void UAshenCombatComponent::StartBlock()
 {
+	if (!HasCombatAuthority())
+	{
+		if (ShouldForwardInputToServer())
+		{
+			ServerStartBlock();
+		}
+		return;
+	}
 	if (bIsDead || bIsDisarmed || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return;
@@ -923,6 +1026,14 @@ void UAshenCombatComponent::StartBlock()
 
 void UAshenCombatComponent::StopBlock()
 {
+	if (!HasCombatAuthority())
+	{
+		if (ShouldForwardInputToServer())
+		{
+			ServerStopBlock();
+		}
+		return;
+	}
 	bBlockButtonHeld = false;
 	bInParryWindow = false;
 	if (!bIsDead && CurrentPhase == EAshenCombatPhase::Blocking)
@@ -933,7 +1044,7 @@ void UAshenCombatComponent::StopBlock()
 
 bool UAshenCombatComponent::RequestFeint()
 {
-	if (bIsDead || CurrentPhase != EAshenCombatPhase::Windup || !EquippedWeapon)
+	if (!HasCombatAuthority() || bIsDead || CurrentPhase != EAshenCombatPhase::Windup || !EquippedWeapon)
 	{
 		return false;
 	}
@@ -967,6 +1078,16 @@ bool UAshenCombatComponent::RequestFeint()
 
 bool UAshenCombatComponent::RequestDodgeStep(const FVector& WorldDirection)
 {
+	if (!HasCombatAuthority())
+	{
+		// Optimistic ack for local-only camera/whoosh feedback; the server re-validates cooldown, stamina and grounding.
+		if (ShouldForwardInputToServer() && !bIsDead && CurrentPhase != EAshenCombatPhase::Staggered)
+		{
+			ServerRequestDodgeStep(SanitizeDodgeDirection(WorldDirection));
+			return true;
+		}
+		return false;
+	}
 	if (bIsDead || DodgeCooldownRemaining > 0.f || CurrentPhase == EAshenCombatPhase::Staggered)
 	{
 		return false;
@@ -1105,6 +1226,13 @@ bool UAshenCombatComponent::ApplyGroundedStaggerSlide(ACharacter* TargetChar, co
 EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo)
 {
 	bLastHitAbsorbedByPoise = false;
+	if (!HasCombatAuthority())
+	{
+		// Damage, posture, stagger, knockdown and Battle Surge are server-decided (AGENTS rule 11). A client resolving
+		// a hit locally would fork health/stagger from the server, so non-authority callers are inert.
+		UE_LOG(LogAshenCombat, Warning, TEXT("UAshenCombatComponent::ReceiveMeleeHit ignored on non-authority '%s' (server decides hits)."), *GetNameSafe(GetOwner()));
+		return EAshenHitOutcome::CleanHit;
+	}
 	if (bIsDead)
 	{
 		return EAshenHitOutcome::CleanHit;
@@ -1160,14 +1288,9 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			return;
 		}
-		if (UAshenAudioSubsystem* AudioSub = GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
-		{
-			AudioSub->PlayImpactCue(EquippedWeapon, Cue);
-		}
-		if (UAshenCombatVFXSubsystem* VfxSub = GetWorld()->GetSubsystem<UAshenCombatVFXSubsystem>())
-		{
-			VfxSub->PlayImpactVFX(EquippedWeapon, Cue, GetOwner());
-		}
+		// Single playback path: the multicast runs locally exactly once on the server (ListenServer host / Standalone) and
+		// once per relevant remote client; dedicated servers skip playback inside the implementation.
+		MulticastPlayCombatImpactFX(FAshenImpactCueNet::FromCue(Cue));
 	};
 
 	if (bFacingAttacker && bInParryWindow && !bIsGuardBreakMove && !HitInfo.bIsMagical)
@@ -1533,7 +1656,8 @@ void UAshenCombatComponent::TransitionPhase(EAshenCombatPhase NewPhase)
 			bHasPrevSweepTip = false;
 			bPendingHeavyPromotion = false;
 
-			if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
+			// Lunge is movement: server-only (a client-side LaunchCharacter is unpredicted and would just be corrected).
+			if (ACharacter* OwnerChar = HasCombatAuthority() ? Cast<ACharacter>(GetOwner()) : nullptr)
 			{
 				bool bDrivenByAnimRootMotion = bUseMontageRootMotion;
 				if (!bDrivenByAnimRootMotion)
@@ -1732,7 +1856,9 @@ void UAshenCombatComponent::ComputeActiveSweepSegmentWorld(const FAshenComboNode
 void UAshenCombatComponent::PerformActiveBladeSweep()
 {
 	ACharacter* OwnerChar = Cast<ACharacter>(GetOwner());
-	if (!OwnerChar || !EquippedWeapon || !GetWorld())
+	// Hit detection is server-only: clients (autonomous owner and simulated proxies) still advance the swing for presentation
+	// but never trace, damage, award Battle Surge or shatter props; the server's sweep result reaches them via replication + cues.
+	if (!HasCombatAuthority() || !OwnerChar || !EquippedWeapon || !GetWorld())
 	{
 		return;
 	}

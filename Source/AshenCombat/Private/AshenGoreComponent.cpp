@@ -74,7 +74,7 @@ void UAshenGoreComponent::OnRep_SeveredZoneMask()
 			if (!bIsNewestEventZone)
 			{
 				Evt.ZoneIndex = static_cast<int8>(i);
-				Evt.ImpulseDir = GetOwner()->GetActorForwardVector();
+				Evt.ImpulseDir = GetOwner() ? GetOwner()->GetActorForwardVector() : FVector::ForwardVector;
 			}
 			// Late-join / relevancy re-entry hides bone + attaches stump silently (no phantom flying gibs!).
 			ApplySeveredZoneVisuals(i, Evt, bIsNewestEventZone);
