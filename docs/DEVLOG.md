@@ -6,7 +6,7 @@
 
 ## 2026-12-09 — Gemini + Claude (Consult/Cold-Review) — Overnight VT2 Combat Feel Polish (P0–P5)   (branch: polish/vt2-feel, commits: a7f2550..HEAD)
 
-Status: Checked (Claude cold-reviewed both P0–P2 & P3–P5 with all Blockers/Should-fixes resolved; awaiting Hayden live PIE visual/audio sign-off & `[RULE-5 REVIEW]` approval on `36b85cb`/`be26cb4`)
+Status: Hayden-approved (2026-12-09 live PIE sign-off: zero bogus metal SFX, grounded Push improved, zero teleporting lunges, sword trail fine, new hit-anchored parry/block sparks improved, SFX clean/functional though slightly dull/90s — queued for later polish; `[RULE-5 REVIEW]` `be26cb4`, `36b85cb`, `bfdcb9e`, `405d052` approved; merged to `main`)
 
 Changed:
 - **P0 Harness (`a7f2550`, `[RULE-5 REVIEW]` `be26cb4`):** added 60 fps fixed-timestep PIE capture (`AshenVT2CaptureTests.cpp` + `tools/vt2_harness.py`), optional audio/VFX telemetry (`AshenAudioSubsystem`, `AshenCombatVFXSubsystem`), `peer_claude.ps1` npm PATH fallback, and fail-closed luma/pelvis/foot-Z/quat-geodesic checks.
@@ -30,10 +30,10 @@ Known problems / still broken:
 - `L2` (`A_John_1P_Exouch_L2_SlashLR`) retains a 2-frame (`33 ms`) bottom-right `Arms1P` cuff glimpse (stopped at 2-attempt cap); `AshenDungeonGameMode.cpp:396,403` ambient sounds still call `PlaySoundAtLocation` (noticed, not touched); impact cues are not yet NetMulticast-replicated to remote co-op clients (pre-existing).
 
 Needs from Hayden:
-- Live PIE review via `Saved/QA/VT2/morning_report.md` (Test Card + `morning_before_after_sheet.png` + `sfx_reel.wav` Variant A vs B choice) and merge sign-off for `polish/vt2-feel` (incl. `[RULE-5 REVIEW]` `36b85cb`, `be26cb4`).
+- Nothing — signed off & merged to `main` (2026-12-09).
 
 Next step:
-- Merge `polish/vt2-feel` once Hayden signs off, then proceed to **A4 Branch 2 (`a4/ash-hound`)**.
+- Run 3-step Infra/Architecture hardening via Claude (Sonnet) Builder + Gemini Reviewer (diff-based LFS CI + `ArtSource/Exports` untrack + local nightly cook check → Character component split → Co-op networking contract + 2-player PIE test), then **A4 Branch 2 (`a4/ash-hound`)**.
 
 ---
 
