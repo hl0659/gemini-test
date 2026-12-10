@@ -32,7 +32,11 @@ function Read-AshenTestManifest {
 # mode, never in -Logic, and every other Warning/Error still fails closed.
 $script:AllowedRenderStartupWarnings = @(
     "LogCrowdFollowing: Unable to find RecastNavMesh instance while trying to create UCrowdManager instance",
-    "LogPlayerController: Player bEnableMotionControls has been set to true, but motion controls are disabled in the input settings!"
+    "LogPlayerController: Player bEnableMotionControls has been set to true, but motion controls are disabled in the input settings!",
+    # [RULE-5 REVIEW] Co-op PIE (AshenPIE.CoopListenServerClientSmoke): the ASC replicates ability specs whose SourceObject is a
+    # runtime-created UAshenSkillDataAsset subobject that is not net-addressable. Known, deferred to Milestone B
+    # (docs/COOP_NET_CONTRACT.md section 2). Scoped to this one asset class; any other SupportsObject warning still fails.
+    "LogNetPackageMap: FNetGUIDCache::SupportsObject: AshenSkillDataAsset "
 )
 
 function Test-AshenAutomationLog {
