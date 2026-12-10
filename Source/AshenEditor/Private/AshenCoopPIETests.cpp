@@ -64,6 +64,10 @@ namespace AshenCoopPIE
 
 	FString DescribeCharacters(UWorld* World)
 	{
+		if (!World)
+		{
+			return TEXT("<null>");
+		}
 		FString Out;
 		for (TActorIterator<AAshenCharacter> It(World); It; ++It)
 		{
@@ -89,6 +93,7 @@ namespace AshenCoopPIE
 	{
 	public:
 		explicit FCoopSmokeCommand(FAutomationTestBase* InTest) : Test(InTest) {}
+		virtual ~FCoopSmokeCommand() override { RestorePlaySettings(); }
 
 		virtual bool Update() override
 		{
@@ -98,10 +103,19 @@ namespace AshenCoopPIE
 			case EStage::Start:
 			{
 				ULevelEditorPlaySettings* Settings = GetMutableDefault<ULevelEditorPlaySettings>();
-				Settings->SetPlayNetMode(EPlayNetMode::PIE_ListenServer);
-				Settings->SetPlayNumberOfClients(2); // host + 1 client
-				Settings->SetRunUnderOneProcess(true);
-				Settings->bLaunchSeparateServer = false;
+				if (Settings)
+				{
+					Settings->GetPlayNetMode(SavedPlayNetMode);
+					Settings->GetPlayNumberOfClients(SavedNumClients);
+					Settings->GetRunUnderOneProcess(SavedRunUnderOneProcess);
+					SavedLaunchSeparateServer = Settings->bLaunchSeparateServer;
+					bSavedPlaySettings = true;
+
+					Settings->SetPlayNetMode(EPlayNetMode::PIE_ListenServer);
+					Settings->SetPlayNumberOfClients(2); // host + 1 client
+					Settings->SetRunUnderOneProcess(true);
+					Settings->bLaunchSeparateServer = false;
+				}
 				FRequestPlaySessionParams Params;
 				Params.WorldType = EPlaySessionWorldType::PlayInEditor;
 				GEditor->RequestPlaySession(Params);
@@ -132,14 +146,14 @@ namespace AshenCoopPIE
 				Worlds = FindPieWorlds();
 				ClientPawn = Worlds.Client ? FindLocalPawn(Worlds.Client) : nullptr;
 				ServerPawnOfClient = Worlds.Server ? FindRemotePawn(Worlds.Server) : nullptr;
-				if (ClientPawn && ServerPawnOfClient && ClientPawn->GetCombatComponent() && ServerPawnOfClient->GetCombatComponent())
+				if (ClientPawn.IsValid() && ServerPawnOfClient.IsValid() && ClientPawn->GetCombatComponent() && ServerPawnOfClient->GetCombatComponent())
 				{
 					Settle = Now + 2.0;
 					Stage = EStage::Settle;
 				}
 				else if (Now > Deadline)
 				{
-					Test->AddError(FString::Printf(TEXT("Timed out waiting for the client's AAshenCharacter on both worlds (clientPawn=%d serverCopy=%d) client world: %s server world: %s"), ClientPawn != nullptr, ServerPawnOfClient != nullptr, *DescribeCharacters(Worlds.Client), *DescribeCharacters(Worlds.Server)));
+					Test->AddError(FString::Printf(TEXT("Timed out waiting for the client's AAshenCharacter on both worlds (clientPawn=%d serverCopy=%d) client world: %s server world: %s"), ClientPawn.IsValid(), ServerPawnOfClient.IsValid(), *DescribeCharacters(Worlds.Client), *DescribeCharacters(Worlds.Server)));
 					Stage = EStage::EndPie;
 				}
 				return false;
@@ -153,7 +167,7 @@ namespace AshenCoopPIE
 				Worlds = FindPieWorlds();
 				ClientPawn = Worlds.Client ? FindLocalPawn(Worlds.Client) : nullptr;
 				ServerPawnOfClient = Worlds.Server ? FindRemotePawn(Worlds.Server) : nullptr;
-				if (!ClientPawn || !ServerPawnOfClient)
+				if (!ClientPawn.IsValid() || !ServerPawnOfClient.IsValid())
 				{
 					Test->AddError(TEXT("Pawns disappeared while settling (client world was replaced?)"));
 					Stage = EStage::EndPie;
@@ -163,6 +177,12 @@ namespace AshenCoopPIE
 				Test->TestEqual(TEXT("Server copy of the client pawn has Authority"), static_cast<int32>(ServerPawnOfClient->GetLocalRole()), static_cast<int32>(ROLE_Authority));
 				ClientCombat = ClientPawn->GetCombatComponent();
 				ServerCombat = ServerPawnOfClient->GetCombatComponent();
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat components disappeared while settling"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				BaseAttacks = ServerCombat->GetTelemetry().AttacksStarted;
 				BaseSequence = ClientCombat->GetReplicatedAttackState().SequenceId;
 				Test->TestTrue(TEXT("Client pawn starts Idle on the server"), ServerCombat->GetPhase() == EAshenCombatPhase::Idle);
@@ -174,6 +194,12 @@ namespace AshenCoopPIE
 			}
 			case EStage::WaitAttack:
 			{
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat component became invalid during WaitAttack"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				if (ServerCombat->GetTelemetry().AttacksStarted > BaseAttacks)
 				{
 					Test->TestEqual(TEXT("Client attack RPC started exactly one server swing"), ServerCombat->GetTelemetry().AttacksStarted, BaseAttacks + 1);
@@ -190,6 +216,12 @@ namespace AshenCoopPIE
 			}
 			case EStage::WaitOwnerReplication:
 			{
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat component became invalid during WaitOwnerReplication"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				if (ClientCombat->GetReplicatedAttackState().SequenceId != BaseSequence)
 				{
 					Test->TestTrue(TEXT("Server's ReplicatedAttackState replicated back to the owning client"), true);
@@ -205,6 +237,12 @@ namespace AshenCoopPIE
 			}
 			case EStage::WaitIdle:
 			{
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat component became invalid during WaitIdle"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				if (ServerCombat->GetPhase() == EAshenCombatPhase::Idle)
 				{
 					ClientCombat->StartBlock();
@@ -220,6 +258,12 @@ namespace AshenCoopPIE
 			}
 			case EStage::WaitBlock:
 			{
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat component became invalid during WaitBlock"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				if (ServerCombat->IsBlocking())
 				{
 					Test->TestTrue(TEXT("Client StartBlock RPC put the server copy into Blocking"), true);
@@ -236,6 +280,12 @@ namespace AshenCoopPIE
 			}
 			case EStage::WaitUnblock:
 			{
+				if (!ClientCombat.IsValid() || !ServerCombat.IsValid())
+				{
+					Test->AddError(TEXT("Combat component became invalid during WaitUnblock"));
+					Stage = EStage::EndPie;
+					return false;
+				}
 				if (!ServerCombat->IsBlocking())
 				{
 					Test->TestTrue(TEXT("Client StopBlock RPC released the server block"), true);
@@ -263,6 +313,7 @@ namespace AshenCoopPIE
 				const FWorlds W = FindPieWorlds();
 				if (!W.Server && !W.Client)
 				{
+					RestorePlaySettings();
 					if (!bAllStagesPassed && !Test->HasAnyErrors())
 					{
 						Test->AddError(TEXT("Co-op PIE finished without completing every stage (fail closed)"));
@@ -271,6 +322,7 @@ namespace AshenCoopPIE
 				}
 				if (Now > Deadline)
 				{
+					RestorePlaySettings();
 					Test->AddError(TEXT("PIE did not shut down within 30 s"));
 					return true;
 				}
@@ -281,17 +333,38 @@ namespace AshenCoopPIE
 		}
 
 	private:
+		void RestorePlaySettings()
+		{
+			if (!bSavedPlaySettings)
+			{
+				return;
+			}
+			bSavedPlaySettings = false;
+			if (ULevelEditorPlaySettings* Settings = GetMutableDefault<ULevelEditorPlaySettings>())
+			{
+				Settings->SetPlayNetMode(SavedPlayNetMode);
+				Settings->SetPlayNumberOfClients(SavedNumClients);
+				Settings->SetRunUnderOneProcess(SavedRunUnderOneProcess);
+				Settings->bLaunchSeparateServer = SavedLaunchSeparateServer;
+			}
+		}
+
 		enum class EStage : uint8 { Start, WaitWorlds, WaitPawns, Settle, WaitAttack, WaitOwnerReplication, WaitIdle, WaitBlock, WaitUnblock, EndPie, WaitEnd };
 		FAutomationTestBase* Test = nullptr;
 		EStage Stage = EStage::Start;
 		double Deadline = 0.0;
 		double Settle = 0.0;
 		FWorlds Worlds;
-		AAshenCharacter* ClientPawn = nullptr;
-		AAshenCharacter* ServerPawnOfClient = nullptr;
-		UAshenCombatComponent* ClientCombat = nullptr;
-		UAshenCombatComponent* ServerCombat = nullptr;
+		TWeakObjectPtr<AAshenCharacter> ClientPawn;
+		TWeakObjectPtr<AAshenCharacter> ServerPawnOfClient;
+		TWeakObjectPtr<UAshenCombatComponent> ClientCombat;
+		TWeakObjectPtr<UAshenCombatComponent> ServerCombat;
 		bool bAllStagesPassed = false;
+		bool bSavedPlaySettings = false;
+		EPlayNetMode SavedPlayNetMode = EPlayNetMode::PIE_Standalone;
+		int32 SavedNumClients = 1;
+		bool SavedRunUnderOneProcess = true;
+		bool SavedLaunchSeparateServer = false;
 		int32 BaseAttacks = 0;
 		uint8 BaseSequence = 0;
 	};
