@@ -192,6 +192,8 @@ def s_bad_refs(r: Repo):
            r.check("--base", "HEAD~1"), 2, "no `filter=lfs` patterns")
     r.commit("nested attrs", {".gitattributes": ATTRS.encode(), "Sub/.gitattributes": b"*.png filter=lfs\n"})
     expect("i6: nested .gitattributes with filter=lfs fails closed", r.check("--base", "HEAD~1"), 2, "nested Sub/.gitattributes")
+    r.commit("nested attrs, comment only", {"Sub/.gitattributes": b"# *.png filter=lfs is disabled here\n*.txt text\n"})
+    expect("i7: a commented-out filter=lfs in a nested .gitattributes is ignored", r.check("--base", "HEAD~1"), 0, "0 problems")
 
 
 def s_optout_and_nonlfs(r: Repo):

@@ -183,7 +183,7 @@ def reject_nested_attributes(tree: str | None) -> None:
     for n in names:
         if n.endswith("/.gitattributes"):
             body = git(["show", f"{tree}:{n}" if tree else f":{n}"]).decode("utf-8", "replace")
-            if "filter=lfs" in body:
+            if any(r.lfs for r in parse_lfs_rules(body)):  # parser ignores comments and blank lines
                 raise CannotRun(f"nested {n} sets filter=lfs; only the root .gitattributes is supported")
 
 
