@@ -6,7 +6,7 @@
 
 ## 2026-12-09 — Claude Sonnet (Builder) + Gemini (Cold Reviewer) — Infra/Arch Hardening (Tasks 1–3)   (branches: infra/lfs-ci-and-nightly-cook, refactor/character-components, coop/net-contract-and-smoke)
 
-Status: Checked (Tasks 1–2 merged to `main @ b247149, 790a65b`; Task 3 pushed on `coop/net-contract-and-smoke`, awaiting Hayden `[RULE-5 REVIEW]` merge sign-off on `15fdc73`/`5618d19`)
+Status: Checked (Tasks 1–3 merged to `main` 2026-12-09; Hayden approved `[RULE-5 REVIEW]` `15fdc73`/`5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist)
 
 Changed:
 - **Task 1 (`main @ b247149`):** untracked 24 legacy `ArtSource/Exports/` files + `no-retrack` rule in `tools/check_repo.py`, added diff-based Git LFS pointer guard `tools/check_lfs_diff.py` (`64` self-test assertions) in `.github/workflows/repo-checks.yml` (`lfs: false`), and added PS 5.1 nightly build/cook runner `tools/nightly_cook_check.ps1` (`50` self-test assertions; fixed `$nightly` shadowing & `[string[]]` `TryParseExact` cast during cold review).
@@ -24,10 +24,10 @@ Known problems / still broken:
 - Milestone B co-op gaps documented in `docs/COOP_NET_CONTRACT.md` (`UAshenAttributeSet` replication, skill replication / `AshenSkillDataAsset` `SupportsObject` warning scoped-allowlisted in `CheckVerify.ps1`, fireball & equipment loadout replication, `AAshenDungeonGameMode` Player-0 assumptions).
 
 Needs from Hayden:
-- `[RULE-5 REVIEW]` approval & merge go-ahead for `coop/net-contract-and-smoke` (`15fdc73` + `5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist in `tools/CheckVerify.ps1`).
+- Nothing — all 3 hardening tasks merged to `main` (2026-12-09).
 
 Next step:
-- Merge `coop/net-contract-and-smoke` on sign-off, then start **A4 Branch 2 (`a4/ash-hound`)**.
+- Start **A4 Branch 2 (`a4/ash-hound`)**.
 
 ---
 
