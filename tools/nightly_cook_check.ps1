@@ -252,7 +252,7 @@ function Remove-AshenOldNightlyRuns {
 function Install-AshenNightlyTask {
     param([string]$Time, [bool]$CookFlag, [bool]$SkipRenderFlag, [string[]]$MapNames, [bool]$Preview)
     $at = [datetime]::MinValue
-    if (-not [datetime]::TryParseExact($Time, @("H:mm", "HH:mm"), [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$at)) {
+    if (-not [datetime]::TryParseExact($Time, [string[]]@("H:mm", "HH:mm"), [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$at)) {
         throw "-TaskTime '$Time' is not a 24h HH:mm time."
     }
     $hostExe = (Get-Process -Id $PID).Path
