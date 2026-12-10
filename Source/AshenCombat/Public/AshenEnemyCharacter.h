@@ -7,6 +7,7 @@
 #include "AshenAnimNotifies.h"
 #include "AshenCombatComponent.h"
 #include "AshenEnemyArchetype.h"
+#include "AshenEnemyVisualsComponent.h"
 #include "AshenGoreComponent.h"
 #include "AshenGoreTypes.h"
 #include "AshenLootTypes.h"
@@ -52,6 +53,7 @@ class ASHENCOMBAT_API AAshenEnemyCharacter : public ACharacter, public IAbilityS
 	GENERATED_BODY()
 
 	friend class UAshenGoreComponent;
+	friend class UAshenEnemyVisualsComponent;
 
 public:
 	AAshenEnemyCharacter();
@@ -132,15 +134,16 @@ public:
 	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */
 	void SetWeaponVariantIndex(int32 InVariantIndex);
 	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
-	void StopFeralRoarMontage(float BlendOutSec = 0.18f);
+	void StopFeralRoarMontage(float BlendOutSec = 0.18f) { VisualsComponent->StopFeralRoarMontage(BlendOutSec); }
 	/** Plays a varied pre-aggro ambient loop on dungeon goblins (9-way grounded rest/crouch/hunch/look/looter/thief/blade/guard pool). */
-	void ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex = INDEX_NONE);
+	void ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex = INDEX_NONE) { VisualsComponent->ApplyPreAggroAmbientPose(PoseSeed, RoomSlotIndex); }
 	/** Puts a Goblin into a doorway-flank crouch/stalker or room-alert waiting stance during choke-point ambush. */
-	void EnterAmbushCrouchPose(bool bDoorwayFlanker = false, int32 PoseSeed = 0);
+	void EnterAmbushCrouchPose(bool bDoorwayFlanker = false, int32 PoseSeed = 0) { VisualsComponent->EnterAmbushCrouchPose(bDoorwayFlanker, PoseSeed); }
 	/** Blends out any active pre-aggro or ambush ambient pose loop when waking into combat. */
-	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f);
-	bool HasActiveAmbientPose() const { return ActiveAmbientLoopMontage != nullptr; }
-	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const;
+	void ClearPreAggroAmbientPose(float BlendOutSec = 0.20f) { VisualsComponent->ClearPreAggroAmbientPose(BlendOutSec); }
+	bool HasActiveAmbientPose() const { return VisualsComponent->HasActiveAmbientPose(); }
+	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const { return VisualsComponent->GetLoadedAttackMontageVariantCount(Vector); }
+	UAshenEnemyVisualsComponent* GetVisualsComponent() const { return VisualsComponent; }
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -167,11 +170,11 @@ public:
 	/** A2 Enemy 3P AnimBP + Montage + MotionWarping queries. */
 	bool IsUsingEnemyAnimBP() const { return bUseEnemyAnimBP; }
 	UAshenEnemyAnimInstance* GetEnemy3PAnimInstance() const;
-	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const;
-	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const;
+	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const { return VisualsComponent->GetAttackMontageForVector(Vector); }
+	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const { return VisualsComponent->GetAttackMontageTimings(Vector); }
 	UAnimMontage* GetActiveAttackMontage() const { return ActiveAttackMontage.Get(); }
 	UAnimMontage* GetCastEmberMontage() const { return MontageCastEmber; }
-	bool PlayBarkShoutMontage();
+	bool PlayBarkShoutMontage() { return VisualsComponent->PlayBarkShoutMontage(); }
 
 	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -194,15 +197,17 @@ public:
 	USkeletalMeshComponent* GetRivalHeadMeshComp() const { return RivalHeadMeshComp; }
 
 protected:
-	void SetupEnemyWeaponProfiles();
-	void LoadEnemyAssets();
-	void LoadEnemy3PMontagesAndAnimBP();
-	bool LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile);
-	void LoadRoleVisualAssets();
+	// Visual/asset loading lives in UAshenEnemyVisualsComponent; these are thin forwarders for existing call sites.
+	void SetupEnemyWeaponProfiles() { VisualsComponent->SetupEnemyWeaponProfiles(); }
+	void LoadEnemyAssets() { VisualsComponent->LoadEnemyAssets(); }
+	void LoadRoleVisualAssets() { VisualsComponent->LoadRoleVisualAssets(); }
 	void TickEmberCast(float DeltaTime);
 	void UpdateAttackMotionWarpTarget();
 	void ClearAttackMotionWarpTarget();
-	void ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint);
+	void ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint)
+	{
+		VisualsComponent->ApplyMaterialTintToMesh(MeshComp, ArmorTint, TrimTint, bEnableTint);
+	}
 	void ApplyStoredArchetype();
 	void ApplyRoleIdentity(EAshenEnemyRole InRole, int32 DifficultyTier);
 	UAshenAnimInstance* EnsureLegacyMonsterAnimInstance();
@@ -216,7 +221,6 @@ protected:
 	UFUNCTION()
 	void OnRep_WeaponVariantIndex();
 
-	void ApplyVisualProfileWeaponMesh();
 	UFUNCTION()
 	void OnRep_WeaponDropped();
 	void TickKnockdownRagdoll(float DeltaTime);
@@ -229,7 +233,7 @@ protected:
 	void OnRep_AshDissolveStarted();
 	UFUNCTION()
 	void OnRep_IsFrenzied();
-	void RefreshStaffEmberLight();
+	void RefreshStaffEmberLight() { VisualsComponent->RefreshStaffEmberLight(); }
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -266,8 +270,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<UPointLightComponent> PyroCastLight;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> CachedTintMIDs;
+	/** Visual/asset/montage loading + presentation component (tint MIDs & ambient pose state live there). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
+	TObjectPtr<UAshenEnemyVisualsComponent> VisualsComponent;
 
 	// --- A2 Enemy 3P AnimBP + Montages (humanoid Rival Climbers & Training Dummies) ---
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashRight;
@@ -308,8 +313,6 @@ protected:
 
 	TMap<EAshenAttackVector, FAshenMontagePhaseTimings> AttackMontageTimings;
 	TWeakObjectPtr<UAnimMontage> ActiveAttackMontage;
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimMontage> ActiveAmbientLoopMontage;
 	EAshenAttackVector ActiveMontageVector = EAshenAttackVector::None;
 	FVector WindupStartLocation = FVector::ZeroVector;
 	float BasePhaseMontageRate = 1.f;
