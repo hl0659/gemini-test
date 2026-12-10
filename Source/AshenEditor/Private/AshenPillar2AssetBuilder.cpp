@@ -20,6 +20,7 @@
 #include "EditorAssetLibrary.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionClamp.h"
@@ -320,6 +321,211 @@ static UMaterial* CreateOrRebuildFlameTongueMaterial(const FString& PackagePath,
 	return Mat;
 }
 
+/** Razor-thin incandescent steel spark needle: white-hot centerline core tapering smoothly to molten orange-gold tips (zero chunky pill bars). */
+static UMaterial* CreateSparkNeedleMaterial(const FString& PackagePath, const FString& AssetName)
+{
+	const FString FullPkg = PackagePath + TEXT("/") + AssetName;
+	if (UEditorAssetLibrary::DoesAssetExist(FullPkg))
+	{
+		UEditorAssetLibrary::DeleteAsset(FullPkg);
+	}
+	UPackage* Pkg = CreatePackage(*FullPkg);
+	if (!Pkg) { return nullptr; }
+	UMaterial* Mat = NewObject<UMaterial>(Pkg, FName(*AssetName), RF_Public | RF_Standalone | RF_Transactional);
+	if (!Mat) { return nullptr; }
+
+	Mat->PreEditChange(nullptr);
+	Mat->BlendMode = BLEND_Additive;
+	Mat->SetShadingModel(MSM_Unlit);
+	bool bNeedsRecompile = false;
+	Mat->SetMaterialUsage(bNeedsRecompile, MATUSAGE_NiagaraSprites);
+	Mat->SetMaterialUsage(bNeedsRecompile, MATUSAGE_ParticleSprites);
+	Mat->TwoSided = true;
+
+	auto AddExpr = [Mat](auto* Expr, int32 X, int32 Y)
+	{
+		Expr->MaterialExpressionEditorX = X;
+		Expr->MaterialExpressionEditorY = Y;
+		Mat->GetExpressionCollection().AddExpression(Expr);
+		return Expr;
+	};
+
+	auto* UV = AddExpr(NewObject<UMaterialExpressionTextureCoordinate>(Mat), -1200, 0);
+	auto* MaskU = AddExpr(NewObject<UMaterialExpressionComponentMask>(Mat), -1020, -80);
+	MaskU->R = 1; MaskU->G = 0; MaskU->B = 0; MaskU->A = 0; MaskU->Input.Connect(0, UV);
+	auto* MaskV = AddExpr(NewObject<UMaterialExpressionComponentMask>(Mat), -1020, 80);
+	MaskV->R = 0; MaskV->G = 1; MaskV->B = 0; MaskV->A = 0; MaskV->Input.Connect(0, UV);
+
+	auto* HalfC = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -1020, 200); HalfC->R = 0.5f;
+	auto* TwoC  = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -860, 200);  TwoC->R = 2.0f;
+
+	auto* SubU = AddExpr(NewObject<UMaterialExpressionSubtract>(Mat), -860, -80); SubU->A.Connect(0, MaskU); SubU->B.Connect(0, HalfC);
+	auto* AbsU = AddExpr(NewObject<UMaterialExpressionAbs>(Mat), -720, -80);      AbsU->Input.Connect(0, SubU);
+	auto* Dx   = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -580, -80); Dx->A.Connect(0, AbsU); Dx->B.Connect(0, TwoC);
+
+	auto* SubV = AddExpr(NewObject<UMaterialExpressionSubtract>(Mat), -860, 80);  SubV->A.Connect(0, MaskV); SubV->B.Connect(0, HalfC);
+	auto* AbsV = AddExpr(NewObject<UMaterialExpressionAbs>(Mat), -720, 80);       AbsV->Input.Connect(0, SubV);
+	auto* Dy   = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -580, 80);  Dy->A.Connect(0, AbsV); Dy->B.Connect(0, TwoC);
+
+	auto* InvX = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -440, -80); InvX->Input.Connect(0, Dx);
+	auto* ClX  = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -300, -80);    ClX->Input.Connect(0, InvX); ClX->MinDefault = 0.f; ClX->MaxDefault = 1.f;
+	auto* ExpX = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -300, -160); ExpX->R = 3.2f;
+	auto* PowX = AddExpr(NewObject<UMaterialExpressionPower>(Mat), -140, -80);    PowX->Base.Connect(0, ClX); PowX->Exponent.Connect(0, ExpX);
+
+	auto* InvY = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -440, 80);  InvY->Input.Connect(0, Dy);
+	auto* ClY  = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -300, 80);     ClY->Input.Connect(0, InvY); ClY->MinDefault = 0.f; ClY->MaxDefault = 1.f;
+	auto* ExpY = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -300, 160); ExpY->R = 1.35f;
+	auto* PowY = AddExpr(NewObject<UMaterialExpressionPower>(Mat), -140, 80);     PowY->Base.Connect(0, ClY); PowY->Exponent.Connect(0, ExpY);
+
+	auto* Mask = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 20, 0);     Mask->A.Connect(0, PowX); Mask->B.Connect(0, PowY);
+
+	auto* HotExp = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), 20, 120); HotExp->R = 2.2f;
+	auto* HotMsk = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 180, 60);    HotMsk->Base.Connect(0, Mask); HotMsk->Exponent.Connect(0, HotExp);
+
+	auto* PColor = AddExpr(NewObject<UMaterialExpressionParticleColor>(Mat), 180, -220);
+	auto* HotTint = AddExpr(NewObject<UMaterialExpressionConstant3Vector>(Mat), 180, -100);
+	HotTint->Constant = FLinearColor(16.0f, 11.5f, 5.2f, 1.0f);
+
+	auto* GradCol = AddExpr(NewObject<UMaterialExpressionLinearInterpolate>(Mat), 380, -140);
+	GradCol->A.Connect(0, PColor); GradCol->B.Connect(0, HotTint); GradCol->Alpha.Connect(0, HotMsk);
+
+	auto* FinalEm = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 580, -80);
+	FinalEm->A.Connect(0, GradCol); FinalEm->B.Connect(0, Mask);
+
+	auto* FinalOp = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 580, 60);
+	FinalOp->A.Connect(4, PColor); FinalOp->B.Connect(0, Mask);
+
+	if (UMaterialEditorOnlyData* EditorData = Mat->GetEditorOnlyData())
+	{
+		EditorData->EmissiveColor.Connect(0, FinalEm);
+		EditorData->Opacity.Connect(0, FinalOp);
+	}
+
+	Mat->PostEditChange();
+	Mat->MarkPackageDirty();
+	FAssetRegistryModule::AssetCreated(Mat);
+	UEditorAssetLibrary::SaveLoadedAsset(Mat, false);
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("[VFX-MAT] Built SparkNeedle %s"), *FullPkg);
+	return Mat;
+}
+
+/** Crisp 4-point anisotropic blade-clash star-flash (tight blazing pinpoint + crossed razor flare blades, 1-3 frames). */
+static UMaterial* CreateSparkFlashMaterial(const FString& PackagePath, const FString& AssetName)
+{
+	const FString FullPkg = PackagePath + TEXT("/") + AssetName;
+	if (UEditorAssetLibrary::DoesAssetExist(FullPkg))
+	{
+		UEditorAssetLibrary::DeleteAsset(FullPkg);
+	}
+	UPackage* Pkg = CreatePackage(*FullPkg);
+	if (!Pkg) { return nullptr; }
+	UMaterial* Mat = NewObject<UMaterial>(Pkg, FName(*AssetName), RF_Public | RF_Standalone | RF_Transactional);
+	if (!Mat) { return nullptr; }
+
+	Mat->PreEditChange(nullptr);
+	Mat->BlendMode = BLEND_Additive;
+	Mat->SetShadingModel(MSM_Unlit);
+	bool bNeedsRecompile = false;
+	Mat->SetMaterialUsage(bNeedsRecompile, MATUSAGE_NiagaraSprites);
+	Mat->SetMaterialUsage(bNeedsRecompile, MATUSAGE_ParticleSprites);
+	Mat->TwoSided = true;
+
+	auto AddExpr = [Mat](auto* Expr, int32 X, int32 Y)
+	{
+		Expr->MaterialExpressionEditorX = X;
+		Expr->MaterialExpressionEditorY = Y;
+		Mat->GetExpressionCollection().AddExpression(Expr);
+		return Expr;
+	};
+
+	auto* UV = AddExpr(NewObject<UMaterialExpressionTextureCoordinate>(Mat), -1300, 0);
+	auto* MaskU = AddExpr(NewObject<UMaterialExpressionComponentMask>(Mat), -1120, -100);
+	MaskU->R = 1; MaskU->G = 0; MaskU->B = 0; MaskU->A = 0; MaskU->Input.Connect(0, UV);
+	auto* MaskV = AddExpr(NewObject<UMaterialExpressionComponentMask>(Mat), -1120, 100);
+	MaskV->R = 0; MaskV->G = 1; MaskV->B = 0; MaskV->A = 0; MaskV->Input.Connect(0, UV);
+
+	auto* HalfC = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -1120, 220); HalfC->R = 0.5f;
+	auto* TwoC  = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -960, 220);  TwoC->R = 2.0f;
+
+	auto* SubU = AddExpr(NewObject<UMaterialExpressionSubtract>(Mat), -960, -100); SubU->A.Connect(0, MaskU); SubU->B.Connect(0, HalfC);
+	auto* AbsU = AddExpr(NewObject<UMaterialExpressionAbs>(Mat), -820, -100);      AbsU->Input.Connect(0, SubU);
+	auto* Dx   = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -680, -100); Dx->A.Connect(0, AbsU); Dx->B.Connect(0, TwoC);
+
+	auto* SubV = AddExpr(NewObject<UMaterialExpressionSubtract>(Mat), -960, 100);  SubV->A.Connect(0, MaskV); SubV->B.Connect(0, HalfC);
+	auto* AbsV = AddExpr(NewObject<UMaterialExpressionAbs>(Mat), -820, 100);       AbsV->Input.Connect(0, SubV);
+	auto* Dy   = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -680, 100);  Dy->A.Connect(0, AbsV); Dy->B.Connect(0, TwoC);
+
+	auto* Dx2 = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -520, -240); Dx2->A.Connect(0, Dx); Dx2->B.Connect(0, Dx);
+	auto* Dy2 = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -520, -140); Dy2->A.Connect(0, Dy); Dy2->B.Connect(0, Dy);
+	auto* R2  = AddExpr(NewObject<UMaterialExpressionAdd>(Mat), -380, -200);      R2->A.Connect(0, Dx2); R2->B.Connect(0, Dy2);
+	auto* R2S = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -380, -100); R2S->R = 9.0f;
+	auto* R2M = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -240, -200); R2M->A.Connect(0, R2); R2M->B.Connect(0, R2S);
+	auto* R1m = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -100, -200); R1m->Input.Connect(0, R2M);
+	auto* RCl = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), 40, -200);      RCl->Input.Connect(0, R1m); RCl->MinDefault = 0.f; RCl->MaxDefault = 1.f;
+	auto* REx = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), 40, -120);   REx->R = 3.5f;
+	auto* Core = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 180, -200);    Core->Base.Connect(0, RCl); Core->Exponent.Connect(0, REx);
+
+	auto* HyS = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -520, 40);   HyS->R = 18.0f;
+	auto* HyM = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -380, 40);   HyM->A.Connect(0, Dy); HyM->B.Connect(0, HyS);
+	auto* Hy1 = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -240, 40);   Hy1->Input.Connect(0, HyM);
+	auto* HyC = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -100, 40);      HyC->Input.Connect(0, Hy1); HyC->MinDefault = 0.f; HyC->MaxDefault = 1.f;
+	auto* HyE = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -100, 110);  HyE->R = 2.2f;
+	auto* HyP = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 40, 40);        HyP->Base.Connect(0, HyC); HyP->Exponent.Connect(0, HyE);
+
+	auto* Hx1 = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -240, 180);  Hx1->Input.Connect(0, Dx);
+	auto* HxC = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -100, 180);     HxC->Input.Connect(0, Hx1); HxC->MinDefault = 0.f; HxC->MaxDefault = 1.f;
+	auto* HxE = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -100, 250);  HxE->R = 1.35f;
+	auto* HxP = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 40, 180);       HxP->Base.Connect(0, HxC); HxP->Exponent.Connect(0, HxE);
+
+	auto* RayH0 = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 180, 80);  RayH0->A.Connect(0, HyP); RayH0->B.Connect(0, HxP);
+	auto* RayHG = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), 180, 160); RayHG->R = 0.95f;
+	auto* RayH  = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 320, 80);  RayH->A.Connect(0, RayH0); RayH->B.Connect(0, RayHG);
+
+	auto* VxS = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), -520, 320);  VxS->R = 20.0f;
+	auto* VxM = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), -380, 320);  VxM->A.Connect(0, Dx); VxM->B.Connect(0, VxS);
+	auto* Vx1 = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -240, 320);  Vx1->Input.Connect(0, VxM);
+	auto* VxC = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -100, 320);     VxC->Input.Connect(0, Vx1); VxC->MinDefault = 0.f; VxC->MaxDefault = 1.f;
+	auto* VxP = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 40, 320);       VxP->Base.Connect(0, VxC); VxP->Exponent.Connect(0, HyE);
+
+	auto* Vy1 = AddExpr(NewObject<UMaterialExpressionOneMinus>(Mat), -240, 420);  Vy1->Input.Connect(0, Dy);
+	auto* VyC = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), -100, 420);     VyC->Input.Connect(0, Vy1); VyC->MinDefault = 0.f; VyC->MaxDefault = 1.f;
+	auto* VyP = AddExpr(NewObject<UMaterialExpressionPower>(Mat), 40, 420);       VyP->Base.Connect(0, VyC); VyP->Exponent.Connect(0, HxE);
+
+	auto* RayV0 = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 180, 360); RayV0->A.Connect(0, VxP); RayV0->B.Connect(0, VyP);
+	auto* RayVG = AddExpr(NewObject<UMaterialExpressionConstant>(Mat), 180, 440); RayVG->R = 0.65f;
+	auto* RayV  = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 320, 360); RayV->A.Connect(0, RayV0); RayV->B.Connect(0, RayVG);
+
+	auto* Rays  = AddExpr(NewObject<UMaterialExpressionAdd>(Mat), 460, 180);      Rays->A.Connect(0, RayH); Rays->B.Connect(0, RayV);
+	auto* RawM  = AddExpr(NewObject<UMaterialExpressionAdd>(Mat), 580, -40);      RawM->A.Connect(0, Core); RawM->B.Connect(0, Rays);
+	auto* Mask  = AddExpr(NewObject<UMaterialExpressionClamp>(Mat), 700, -40);    Mask->Input.Connect(0, RawM); Mask->MinDefault = 0.f; Mask->MaxDefault = 1.f;
+
+	auto* PColor = AddExpr(NewObject<UMaterialExpressionParticleColor>(Mat), 580, -240);
+	auto* WhiteCore = AddExpr(NewObject<UMaterialExpressionConstant3Vector>(Mat), 580, -140);
+	WhiteCore->Constant = FLinearColor(8.5f, 6.4f, 3.2f, 1.0f);
+
+	auto* Col = AddExpr(NewObject<UMaterialExpressionLinearInterpolate>(Mat), 820, -180);
+	Col->A.Connect(0, PColor); Col->B.Connect(0, WhiteCore); Col->Alpha.Connect(0, Core);
+
+	auto* FinalEm = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 980, -120);
+	FinalEm->A.Connect(0, Col); FinalEm->B.Connect(0, Mask);
+
+	auto* FinalOp = AddExpr(NewObject<UMaterialExpressionMultiply>(Mat), 980, 40);
+	FinalOp->A.Connect(4, PColor); FinalOp->B.Connect(0, Mask);
+
+	if (UMaterialEditorOnlyData* EditorData = Mat->GetEditorOnlyData())
+	{
+		EditorData->EmissiveColor.Connect(0, FinalEm);
+		EditorData->Opacity.Connect(0, FinalOp);
+	}
+
+	Mat->PostEditChange();
+	Mat->MarkPackageDirty();
+	FAssetRegistryModule::AssetCreated(Mat);
+	UEditorAssetLibrary::SaveLoadedAsset(Mat, false);
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("[VFX-MAT] Built SparkFlash %s"), *FullPkg);
+	return Mat;
+}
+
 struct FNiagaraVfxSpec
 {
 	FString AssetName;
@@ -475,7 +681,10 @@ static int32 SetMatchingRapidIterationParams(UNiagaraSystem* System, const FNiag
 	return ModifiedCount;
 }
 
-static UNiagaraSystem* BuildSingleNiagaraSystem(const FNiagaraVfxSpec& Spec, const FNiagaraVfxSpec* OptionalSecondarySpec = nullptr)
+static UNiagaraSystem* BuildSingleNiagaraSystem(
+	const FNiagaraVfxSpec& Spec,
+	const FNiagaraVfxSpec* OptionalSecondarySpec = nullptr,
+	const FNiagaraVfxSpec* OptionalTertiarySpec = nullptr)
 {
 	FModuleManager::Get().LoadModule(TEXT("NiagaraEditor"));
 	const FString FullPkg = TEXT("/Game/Art/VFX/") + Spec.AssetName;
@@ -543,6 +752,17 @@ static UNiagaraSystem* BuildSingleNiagaraSystem(const FNiagaraVfxSpec& Spec, con
 		}
 	}
 
+	FGuid HandleId3;
+	if (OptionalTertiarySpec)
+	{
+		if (UNiagaraEmitter* Template3 = LoadObject<UNiagaraEmitter>(nullptr, *OptionalTertiarySpec->TemplateEmitterPath))
+		{
+			Template3->CheckVersionDataAvailable();
+			HandleId3 = FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Template3, Template3->GetExposedVersion().VersionGuid, false);
+			ConfigureEmitterRenderer(HandleId3, *OptionalTertiarySpec);
+		}
+	}
+
 	// First compile initializes all RapidIterationParameters cleanly from emitter stacks
 	System->RequestCompile(false);
 	System->WaitForCompilationComplete();
@@ -607,6 +827,7 @@ static UNiagaraSystem* BuildSingleNiagaraSystem(const FNiagaraVfxSpec& Spec, con
 					else if (Name.EndsWith(TEXT("Uniform Sprite Size Max"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(InSpec.SpriteSizeMax, Var); }
 					else if (Name.EndsWith(TEXT("Cone Angle")) && !Name.Contains(TEXT("Inner"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(InSpec.ConeAngle, Var); }
 					else if (Name.EndsWith(TEXT(".Drag"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(InSpec.Drag, Var); }
+					else if (InSpec.bVelocityAligned && Name.EndsWith(TEXT("Velocity Threshold"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(320.0f, Var); }
 				}
 				else if (Type == FNiagaraTypeDefinition::GetVec3Def() && Name.EndsWith(TEXT("GravityForce.Gravity")))
 				{
@@ -614,8 +835,10 @@ static UNiagaraSystem* BuildSingleNiagaraSystem(const FNiagaraVfxSpec& Spec, con
 				}
 				else if (Type == FNiagaraTypeDefinition::GetVec2Def())
 				{
-					if (Name.EndsWith(TEXT("Sprite Size Min"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(InSpec.SpriteSizeMin, InSpec.SpriteSizeMin * (InSpec.bVelocityAligned ? InSpec.VelocityStretchY : 1.0f)), Var); }
-					else if (Name.EndsWith(TEXT("Sprite Size Max"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(InSpec.SpriteSizeMax, InSpec.SpriteSizeMax * (InSpec.bVelocityAligned ? InSpec.VelocityStretchY : 1.0f)), Var); }
+					// Do NOT pre-multiply Sprite Size by VelocityStretchY here — DirectionalBurst's
+					// Scale Sprite Size by Speed (Max Scale Factor) already stretches along velocity Y.
+					if (Name.EndsWith(TEXT("Sprite Size Min"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(InSpec.SpriteSizeMin, InSpec.SpriteSizeMin), Var); }
+					else if (Name.EndsWith(TEXT("Sprite Size Max"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(InSpec.SpriteSizeMax, InSpec.SpriteSizeMax), Var); }
 					else if (Name.EndsWith(TEXT("Min Scale Factor"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(1.0f, 1.0f), Var); }
 					else if (Name.EndsWith(TEXT("Max Scale Factor"))) { bChanged = Script->RapidIterationParameters.SetParameterValue(FVector2f(1.0f, InSpec.bVelocityAligned ? InSpec.VelocityStretchY : 1.0f), Var); }
 				}
@@ -629,6 +852,10 @@ static UNiagaraSystem* BuildSingleNiagaraSystem(const FNiagaraVfxSpec& Spec, con
 	if (OptionalSecondarySpec && HandleId2.IsValid())
 	{
 		Patched += ApplySpecToHandle(HandleId2, *OptionalSecondarySpec);
+	}
+	if (OptionalTertiarySpec && HandleId3.IsValid())
+	{
+		Patched += ApplySpecToHandle(HandleId3, *OptionalTertiarySpec);
 	}
 
 	System->RequestCompile(false);
@@ -965,10 +1192,13 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 {
 	using namespace AshenPillar2BuilderInternal;
 
-	UMaterial* MatSpark = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_SparkAdditive"), BLEND_Additive, 2.6f, 1.0f);
-	UMaterial* MatFire  = CreateOrRebuildFlameTongueMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_FireAdditive"));
-	UMaterial* MatBlood = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_BloodTranslucent"), BLEND_Translucent, 1.4f, 0.35f);
-	if (!MatSpark || !MatFire || !MatBlood)
+	UMaterial* MatSpark  = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_SparkAdditive"), BLEND_Additive, 2.6f, 1.0f);
+	UMaterial* MatNeedle = CreateSparkNeedleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_SparkNeedle"));
+	UMaterial* MatFlash  = CreateSparkFlashMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_SparkFlash"));
+	UMaterial* MatFire   = CreateOrRebuildFlameTongueMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_FireAdditive"));
+	UMaterial* MatBlood  = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_BloodTranslucent"), BLEND_Translucent, 1.85f, 0.46f);
+	UMaterial* MatDust   = CreateOrRebuildParticleMaterial(TEXT("/Game/Art/VFX/Materials"), TEXT("M_AshenVFX_DustTranslucent"), BLEND_Translucent, 1.45f, 0.42f);
+	if (!MatSpark || !MatNeedle || !MatFlash || !MatFire || !MatBlood || !MatDust)
 	{
 		UE_LOG(LogAshenPillar2Builder, Error, TEXT("[VFX] Failed creating particle materials"));
 		return false;
@@ -980,65 +1210,159 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 
 	int32 Built = 0;
 
-	// 1. Metal Clash Sparks — ACES-saturated molten orange-gold velocity streaks, ZERO flashbang
+	// 1. 3-Layer Directional Steel Clash Sparks (Block / Armor / Stone Wall):
+	//    Layer 1: 2-frame anisotropic star contact glint | Layer 2: 30 razor-thin fast needle streaks | Layer 3: 18 fine falling molten embers
 	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_Sparks_Metal");
-		S.TemplateEmitterPath = TplDirBurst;
-		S.SpriteMaterial = MatSpark;
-		S.bVelocityAligned = true;
-		S.Color = FLinearColor(7.5f, 2.1f, 0.14f, 0.96f);
-		S.SpawnCountOrRate = 28.f;
-		S.LifetimeMin = 0.36f; S.LifetimeMax = 0.68f;
-		S.SpriteSizeMin = 1.4f; S.SpriteSizeMax = 2.6f;
-		S.SpeedMin = 110.f; S.SpeedMax = 240.f; S.ConeAngle = 48.f;
-		S.GravityZ = -680.f; S.Drag = 1.6f; S.VelocityStretchY = 4.2f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
+		FNiagaraVfxSpec Flash;
+		Flash.AssetName = TEXT("NS_Ashen_Sparks_Metal");
+		Flash.TemplateEmitterPath = TplDirBurst;
+		Flash.SpriteMaterial = MatFlash;
+		Flash.bVelocityAligned = false;
+		Flash.Color = FLinearColor(4.8f, 2.3f, 0.45f, 1.0f);
+		Flash.SpawnCountOrRate = 1.f;
+		Flash.LifetimeMin = 0.038f; Flash.LifetimeMax = 0.058f;
+		Flash.SpriteSizeMin = 28.0f; Flash.SpriteSizeMax = 38.0f;
+		Flash.SpeedMin = 0.f; Flash.SpeedMax = 5.f; Flash.ConeAngle = 15.f;
+		Flash.GravityZ = 0.f; Flash.Drag = 8.0f; Flash.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Needles;
+		Needles.AssetName = TEXT("Needles");
+		Needles.TemplateEmitterPath = TplDirBurst;
+		Needles.SpriteMaterial = MatNeedle;
+		Needles.bVelocityAligned = true;
+		Needles.Color = FLinearColor(13.0f, 3.8f, 0.25f, 1.0f);
+		Needles.SpawnCountOrRate = 30.f;
+		Needles.LifetimeMin = 0.16f; Needles.LifetimeMax = 0.34f;
+		Needles.SpriteSizeMin = 0.95f; Needles.SpriteSizeMax = 1.65f;
+		Needles.SpeedMin = 280.f; Needles.SpeedMax = 640.f; Needles.ConeAngle = 62.f;
+		Needles.GravityZ = -980.f; Needles.Drag = 2.4f; Needles.VelocityStretchY = 9.5f;
+
+		FNiagaraVfxSpec Embers;
+		Embers.AssetName = TEXT("Embers");
+		Embers.TemplateEmitterPath = TplDirBurst;
+		Embers.SpriteMaterial = MatSpark;
+		Embers.bVelocityAligned = false;
+		Embers.Color = FLinearColor(8.5f, 2.2f, 0.16f, 0.94f);
+		Embers.SpawnCountOrRate = 18.f;
+		Embers.LifetimeMin = 0.28f; Embers.LifetimeMax = 0.52f;
+		Embers.SpriteSizeMin = 0.75f; Embers.SpriteSizeMax = 1.45f;
+		Embers.SpeedMin = 90.f; Embers.SpeedMax = 260.f; Embers.ConeAngle = 75.f;
+		Embers.GravityZ = -720.f; Embers.Drag = 2.0f; Embers.VelocityStretchY = 1.0f;
+
+		if (BuildSingleNiagaraSystem(Flash, &Needles, &Embers)) { ++Built; }
 	}
-	// 2. Timed-Parry / Steel-Clash Shower — vivid golden-amber spark fan
+	// 2. 3-Layer Timed-Parry / Blade-Clash Burst (replaces looping NS_Sparks08 vertical fountain!):
+	//    Layer 1: 3-frame razor 4-point star glint | Layer 2: 48 velocity-stretched white-core/gold needles | Layer 3: 28 cascading embers
 	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_Sparks_Parry");
-		S.TemplateEmitterPath = TplOmniBurst;
-		S.SpriteMaterial = MatSpark;
-		S.bVelocityAligned = true;
-		S.Color = FLinearColor(9.0f, 3.6f, 0.28f, 0.98f);
-		S.SpawnCountOrRate = 48.f;
-		S.LifetimeMin = 0.42f; S.LifetimeMax = 0.80f;
-		S.SpriteSizeMin = 1.8f; S.SpriteSizeMax = 3.2f;
-		S.SpeedMin = 90.f; S.SpeedMax = 195.f; S.ConeAngle = 60.f;
-		S.GravityZ = -520.f; S.Drag = 1.5f; S.VelocityStretchY = 4.2f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
+		FNiagaraVfxSpec Flash;
+		Flash.AssetName = TEXT("NS_Ashen_Sparks_Parry");
+		Flash.TemplateEmitterPath = TplDirBurst;
+		Flash.SpriteMaterial = MatFlash;
+		Flash.bVelocityAligned = false;
+		Flash.Color = FLinearColor(5.5f, 2.8f, 0.62f, 1.0f);
+		Flash.SpawnCountOrRate = 2.f;
+		Flash.LifetimeMin = 0.045f; Flash.LifetimeMax = 0.072f;
+		Flash.SpriteSizeMin = 38.0f; Flash.SpriteSizeMax = 52.0f;
+		Flash.SpeedMin = 0.f; Flash.SpeedMax = 6.f; Flash.ConeAngle = 30.f;
+		Flash.GravityZ = 0.f; Flash.Drag = 8.0f; Flash.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Needles;
+		Needles.AssetName = TEXT("Needles");
+		Needles.TemplateEmitterPath = TplDirBurst;
+		Needles.SpriteMaterial = MatNeedle;
+		Needles.bVelocityAligned = true;
+		Needles.Color = FLinearColor(14.5f, 4.2f, 0.30f, 1.0f);
+		Needles.SpawnCountOrRate = 48.f;
+		Needles.LifetimeMin = 0.18f; Needles.LifetimeMax = 0.40f;
+		Needles.SpriteSizeMin = 1.05f; Needles.SpriteSizeMax = 1.80f;
+		Needles.SpeedMin = 300.f; Needles.SpeedMax = 720.f; Needles.ConeAngle = 115.f;
+		Needles.GravityZ = -980.f; Needles.Drag = 2.1f; Needles.VelocityStretchY = 11.0f;
+
+		FNiagaraVfxSpec Embers;
+		Embers.AssetName = TEXT("Embers");
+		Embers.TemplateEmitterPath = TplDirBurst;
+		Embers.SpriteMaterial = MatSpark;
+		Embers.bVelocityAligned = false;
+		Embers.Color = FLinearColor(9.5f, 2.5f, 0.18f, 0.96f);
+		Embers.SpawnCountOrRate = 28.f;
+		Embers.LifetimeMin = 0.32f; Embers.LifetimeMax = 0.60f;
+		Embers.SpriteSizeMin = 0.85f; Embers.SpriteSizeMax = 1.60f;
+		Embers.SpeedMin = 100.f; Embers.SpeedMax = 290.f; Embers.ConeAngle = 125.f;
+		Embers.GravityZ = -720.f; Embers.Drag = 1.8f; Embers.VelocityStretchY = 1.0f;
+
+		if (BuildSingleNiagaraSystem(Flash, &Needles, &Embers)) { ++Built; }
 	}
-	// 3. Grounded Dark-Crimson Arterial Flesh Hit — clear matte droplets & mist
+	// 3. VT2 2-Emitter Directional Arterial Flesh Hit: Translucent Crimson Mist Cloud + Velocity-Stretched Droplet Spray
+	//    Calibrated for immediate 1-frame readability in BOTH bright daylight (L_CombatTestRoom) and dark torchlit dungeons (L_DungeonGym)!
 	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_Blood_Hit");
-		S.TemplateEmitterPath = TplDirBurst;
-		S.SpriteMaterial = MatBlood;
-		S.bVelocityAligned = false;
-		S.Color = FLinearColor(0.48f, 0.014f, 0.018f, 0.92f);
-		S.SpawnCountOrRate = 26.f;
-		S.LifetimeMin = 0.44f; S.LifetimeMax = 0.85f;
-		S.SpriteSizeMin = 4.5f; S.SpriteSizeMax = 10.5f;
-		S.SpeedMin = 80.f; S.SpeedMax = 175.f; S.ConeAngle = 42.f;
-		S.GravityZ = -700.f; S.Drag = 2.0f; S.VelocityStretchY = 1.0f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
+		FNiagaraVfxSpec Mist;
+		Mist.AssetName = TEXT("NS_Ashen_Blood_Hit");
+		Mist.TemplateEmitterPath = TplDirBurst;
+		Mist.SpriteMaterial = MatBlood;
+		Mist.bVelocityAligned = false;
+		Mist.Color = FLinearColor(0.58f, 0.016f, 0.020f, 0.52f);
+		Mist.SpawnCountOrRate = 18.f;
+		Mist.LifetimeMin = 0.20f; Mist.LifetimeMax = 0.36f;
+		Mist.SpriteSizeMin = 13.0f; Mist.SpriteSizeMax = 26.0f;
+		Mist.SpeedMin = 135.f; Mist.SpeedMax = 275.f; Mist.ConeAngle = 42.f;
+		Mist.GravityZ = -240.f; Mist.Drag = 3.4f; Mist.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Droplets;
+		Droplets.AssetName = TEXT("Droplets");
+		Droplets.TemplateEmitterPath = TplDirBurst;
+		Droplets.SpriteMaterial = MatBlood;
+		Droplets.bVelocityAligned = true;
+		Droplets.Color = FLinearColor(0.76f, 0.020f, 0.024f, 0.92f);
+		Droplets.SpawnCountOrRate = 44.f;
+		Droplets.LifetimeMin = 0.22f; Droplets.LifetimeMax = 0.42f;
+		Droplets.SpriteSizeMin = 2.6f; Droplets.SpriteSizeMax = 5.8f;
+		Droplets.SpeedMin = 195.f; Droplets.SpeedMax = 420.f; Droplets.ConeAngle = 28.f;
+		Droplets.GravityZ = -880.f; Droplets.Drag = 1.6f; Droplets.VelocityStretchY = 3.4f;
+
+		if (BuildSingleNiagaraSystem(Mist, &Droplets)) { ++Built; }
 	}
-	// 4. Posture-Break / Guard-Shatter Burst — vivid amber shock sparks
+	// 3b. Subtle VT2 Push Air-Ripple / Dust Cone (tactile shove impact read without sparks or blood)
 	{
-		FNiagaraVfxSpec S;
-		S.AssetName = TEXT("NS_Ashen_GuardBreak_Shock");
-		S.TemplateEmitterPath = TplOmniBurst;
-		S.SpriteMaterial = MatSpark;
-		S.bVelocityAligned = true;
-		S.Color = FLinearColor(8.0f, 3.0f, 0.22f, 0.94f);
-		S.SpawnCountOrRate = 34.f;
-		S.LifetimeMin = 0.38f; S.LifetimeMax = 0.72f;
-		S.SpriteSizeMin = 1.8f; S.SpriteSizeMax = 3.4f;
-		S.SpeedMin = 85.f; S.SpeedMax = 190.f; S.ConeAngle = 60.f;
-		S.GravityZ = -480.f; S.Drag = 1.7f; S.VelocityStretchY = 3.5f;
-		if (BuildSingleNiagaraSystem(S)) { ++Built; }
+		FNiagaraVfxSpec PushWave;
+		PushWave.AssetName = TEXT("NS_Ashen_Push_AirWave");
+		PushWave.TemplateEmitterPath = TplDirBurst;
+		PushWave.SpriteMaterial = MatDust;
+		PushWave.bVelocityAligned = false;
+		PushWave.Color = FLinearColor(0.76f, 0.78f, 0.82f, 0.46f);
+		PushWave.SpawnCountOrRate = 18.f;
+		PushWave.LifetimeMin = 0.14f; PushWave.LifetimeMax = 0.24f;
+		PushWave.SpriteSizeMin = 16.0f; PushWave.SpriteSizeMax = 30.0f;
+		PushWave.SpeedMin = 135.f; PushWave.SpeedMax = 260.f; PushWave.ConeAngle = 52.f;
+		PushWave.GravityZ = 0.f; PushWave.Drag = 4.6f; PushWave.VelocityStretchY = 1.0f;
+		if (BuildSingleNiagaraSystem(PushWave)) { ++Built; }
+	}
+	// 4. Posture-Break / Guard-Shatter Burst — 2-layer star flash + razor shock needles
+	{
+		FNiagaraVfxSpec Flash;
+		Flash.AssetName = TEXT("NS_Ashen_GuardBreak_Shock");
+		Flash.TemplateEmitterPath = TplDirBurst;
+		Flash.SpriteMaterial = MatFlash;
+		Flash.bVelocityAligned = false;
+		Flash.Color = FLinearColor(6.0f, 2.6f, 0.50f, 1.0f);
+		Flash.SpawnCountOrRate = 2.f;
+		Flash.LifetimeMin = 0.055f; Flash.LifetimeMax = 0.090f;
+		Flash.SpriteSizeMin = 44.0f; Flash.SpriteSizeMax = 60.0f;
+		Flash.SpeedMin = 0.f; Flash.SpeedMax = 6.f; Flash.ConeAngle = 30.f;
+		Flash.GravityZ = 0.f; Flash.Drag = 8.0f; Flash.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Needles;
+		Needles.AssetName = TEXT("Needles");
+		Needles.TemplateEmitterPath = TplDirBurst;
+		Needles.SpriteMaterial = MatNeedle;
+		Needles.bVelocityAligned = true;
+		Needles.Color = FLinearColor(13.5f, 3.6f, 0.24f, 1.0f);
+		Needles.SpawnCountOrRate = 44.f;
+		Needles.LifetimeMin = 0.20f; Needles.LifetimeMax = 0.42f;
+		Needles.SpriteSizeMin = 1.10f; Needles.SpriteSizeMax = 1.85f;
+		Needles.SpeedMin = 280.f; Needles.SpeedMax = 640.f; Needles.ConeAngle = 130.f;
+		Needles.GravityZ = -880.f; Needles.Drag = 2.0f; Needles.VelocityStretchY = 10.0f;
+
+		if (BuildSingleNiagaraSystem(Flash, &Needles)) { ++Built; }
 	}
 	// 5. 2-Emitter Iron Brazier Fire: Flickering Teardrop Flame Tongues (~40 cm) + Tiny Rising Embers (~75 cm)
 	{
@@ -1127,8 +1451,8 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
 
-	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/8"), Built);
-	return Built == 8;
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/9"), Built);
+	return Built == 9;
 }
 
 bool UAshenPillar2AssetBuilder::BuildAllMetaSounds()

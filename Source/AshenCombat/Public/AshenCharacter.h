@@ -467,6 +467,8 @@ protected:
 	float BlockBlendAlpha = 0.f;
 	/** S2 (Hayden 2026-12-07): eases all passive 1P pivot offsets (sway/bob/breath/dip/bank) to 0 over ~40ms during Active swings. */
 	float ActivePivotMotionScale = 1.f;
+	/** Local-viewer-only 1P swing framing clearance (keeps Arms1P shoulder cuff out of camera lens on L2/H2 and raises H1 into VT2 sightline; 0 at Idle/Block/L1/L3). */
+	FVector SmoothedSwingFramingOffsetCm = FVector::ZeroVector;
 	bool bAlternateBlockHitReact = false;
 	float SkillFirePointAlpha = 0.f;
 	float FrostVisualTime = 0.f;

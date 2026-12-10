@@ -4801,10 +4801,13 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds AlternateWeaponMeshes (Shiv)"), GoblinVP->AlternateWeaponMeshes.Num() >= 1);
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds FeralRoarSFX"), !GoblinVP->FeralRoarSFX.IsNull());
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashRight variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashRight));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds SlashLeft variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::SlashLeft));
+	// Sideways-ending clips (AM_Goblin_DashAttack -75 deg, AM_Goblin_LeapAttack -88 deg, AM_Goblin_SlashLeft_Alt -56 deg) intentionally excluded (Hayden PIE 2026-12-09).
+	TestFalse(TEXT("VP_Ashen_Goblin_Floor1 does not bind sideways-spin AM_Goblin_DashAttack"),
+		GoblinVP->AttackMontages.Contains(EAshenAttackVector::DashAttack)
+		&& GoblinVP->AttackMontages[EAshenAttackVector::DashAttack].ToString().Contains(TEXT("AM_Goblin_DashAttack")));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Overhead variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Overhead));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Thrust ShivStab variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Thrust));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds DashAttack LeapAttack + BeastPounce variants"),
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds >=2 forward-ending DashAttack lunge variants (BeastPounce + Thrust + ShivStab)"),
 		GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack)
 		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 2);
 	TestNotNull(TEXT("Retargeted A_Goblin_LegCrawl clip exists on disk"),
@@ -4925,9 +4928,10 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		AAshenEnemyCharacter* PushTarget = PackGoblins[1];
 		const FVector P1Loc = Player1->GetActorLocation();
 		const FVector AwayFromP1(1.f, 0.f, 0.f);
-		// Position PushTarget cleanly 150 cm in front of Player1 and clear any other pack goblin from the shove lane
-		// so capsule-on-capsule blocking behind PushTarget doesn't make the radial knockback measurement flaky.
-		PushTarget->SetActorLocation(P1Loc + AwayFromP1 * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+		// Position PushTarget cleanly 150 cm in front of Player1 at its own grounded Z (not player's taller capsule Z!)
+		// and clear any other pack goblin from the shove lane so capsule blocking doesn't skew radial measurement.
+		const FVector GroundedPushStart(P1Loc.X + AwayFromP1.X * 150.f, P1Loc.Y + AwayFromP1.Y * 150.f, PushTarget->GetActorLocation().Z);
+		PushTarget->SetActorLocation(GroundedPushStart, false, nullptr, ETeleportType::TeleportPhysics);
 		for (AAshenEnemyCharacter* OtherGob : PackGoblins)
 		{
 			if (OtherGob && OtherGob != PushTarget)
@@ -4950,11 +4954,34 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		PushHit.bBreaksGuard = true;
 		PushHit.SwingDirection = FVector::CrossProduct(FVector::UpVector, AwayFromP1); // deliberately sideways to verify radial override!
 		PushTarget->GetCombatComponent()->ReceiveMeleeHit(PushHit);
-		for (int32 t = 0; t < 8; ++t) { WorldWrapper.TickTestWorld(0.05f); }
+		float MaxPushDeltaZ = 0.f;
+		int32 PushAirborneTicks = 0;
+		for (int32 t = 0; t < 8; ++t)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+			MaxPushDeltaZ = FMath::Max(MaxPushDeltaZ, FMath::Abs(PushTarget->GetActorLocation().Z - PrePushLoc.Z));
+			if (const UCharacterMovementComponent* PushCMC = PushTarget->GetCharacterMovement())
+			{
+				if (PushCMC->MovementMode == MOVE_Falling)
+				{
+					++PushAirborneTicks;
+				}
+			}
+		}
 		const float RadialPushDist = FVector::DotProduct(PushTarget->GetActorLocation() - PrePushLoc, AwayFromP1);
-		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward >=100 cm (got %.1f cm, phase=%d)"),
-			RadialPushDist, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
-			RadialPushDist >= 100.f);
+		// Hayden PIE 2026-12-09: keep shoved goblin inside Heavy H1 step-in range ([72, 115] cm) and semi-staggered through Push->Heavy (~1.12s).
+		TestTrue(FString::Printf(TEXT("Block-Push physically shoves goblin radially backward in grounded VT2 range [72, 115] cm (got %.1f cm, maxDZ=%.2f cm, air=%d, phase=%d)"),
+			RadialPushDist, MaxPushDeltaZ, PushAirborneTicks, static_cast<int32>(PushTarget->GetCombatComponent()->GetPhase())),
+			RadialPushDist >= 72.f && RadialPushDist <= 115.f);
+		TestTrue(FString::Printf(TEXT("Block-Push stays grounded (maxDZ=%.2f cm <= 5.0 cm, airborne=%d == 0)"), MaxPushDeltaZ, PushAirborneTicks),
+			MaxPushDeltaZ <= 5.0f && PushAirborneTicks == 0);
+		// Tick another 0.50s (total 0.90s post-push) and confirm goblin stays in semi-stagger for a clean Push -> Heavy Attack punish!
+		for (int32 t = 0; t < 10; ++t)
+		{
+			WorldWrapper.TickTestWorld(0.05f);
+		}
+		TestEqual(TEXT("Shoved goblin remains Staggered at 0.90s for Push -> Heavy follow-up"),
+			PushTarget->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Staggered);
 	}
 
 	// 3b. Disarming one goblin makes CanMeleeAttack==false immediately and enters ShouldFleeOrRegroup once the 0.65s arm-sever stagger finishes

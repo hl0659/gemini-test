@@ -14,6 +14,20 @@ class USoundConcurrency;
 class USoundMix;
 class UWeaponDataAsset;
 
+/** Lightweight telemetry record emitted when Harness v2 audio recording is enabled. */
+struct ASHENCOMBAT_API FAshenAudioTelemetryEvent
+{
+	double TimeSec = 0.0;
+	EAshenCombatSoundEvent Event = EAshenCombatSoundEvent::HitFlesh;
+	FString EventName;
+	FString SoundAssetPath;
+	FVector Location = FVector::ZeroVector;
+	float Volume = 1.f;
+	float Pitch = 1.f;
+	bool bThrottled = false;
+	bool bPlayed = false;
+};
+
 /**
  * World-scoped combat audio router.
  * - Preloads DA_CombatAudioConfig + weapon sound overrides on init/equip (zero runtime LoadSynchronous during combat).
@@ -57,14 +71,15 @@ public:
 		int32 RandomSeed = 0,
 		bool bUseSwingConcurrency = false);
 
-	/** Plays a preloaded creature/vocal SoundBase at WorldLocation routed through CombatAttenuation3D + ImpactConcurrency. */
+	/** Plays a preloaded spatial SoundBase at WorldLocation routed through CombatAttenuation3D (optionally sharing ImpactConcurrency). */
 	bool PlaySpatialSoundDirect(
 		USoundBase* Sound,
 		const FVector& WorldLocation,
 		float Volume = 1.0f,
 		float PitchMin = 0.94f,
 		float PitchMax = 1.06f,
-		int32 RandomSeed = 0);
+		int32 RandomSeed = 0,
+		bool bUseImpactConcurrency = false);
 
 	/** Plays a replicable impact cue (ready for NetMulticast callers). */
 	bool PlayImpactCue(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue);
@@ -81,7 +96,14 @@ public:
 	const UAshenCombatAudioConfig* GetAudioConfig() const { return AudioConfig; }
 	USoundBase* ResolveSound(const UWeaponDataAsset* Weapon, EAshenCombatSoundEvent Event) const;
 
+	// --- Optional Harness Telemetry Recording (zero cost when disabled) ---
+	void SetTelemetryRecordingEnabled(bool bEnable) { bRecordTelemetry = bEnable; }
+	bool IsTelemetryRecordingEnabled() const { return bRecordTelemetry; }
+	void ResetTelemetryLog() { TelemetryEvents.Reset(); }
+	const TArray<FAshenAudioTelemetryEvent>& GetTelemetryLog() const { return TelemetryEvents; }
+
 private:
+	void RecordTelemetryEvent(EAshenCombatSoundEvent Event, const USoundBase* Sound, const FVector& Location, float Volume, float Pitch, bool bThrottled, bool bPlayed, const TCHAR* DirectLabel = nullptr);
 	void LoadAndCacheConfig();
 	bool ShouldThrottleEvent(EAshenCombatSoundEvent Event);
 	USoundBase* CacheSoftSound(const TSoftObjectPtr<USoundBase>& SoundPtr, const TCHAR* ContextLabel);
@@ -109,7 +131,9 @@ private:
 	TMap<FSoftObjectPath, TObjectPtr<USoundBase>> CachedSoftSounds;
 
 	TMap<EAshenCombatSoundEvent, double> LastEventPlayTimeSec;
+	TArray<FAshenAudioTelemetryEvent> TelemetryEvents;
 
 	bool bConfigLoaded = false;
 	bool bSoundMixPushed = false;
+	bool bRecordTelemetry = false;
 };

@@ -168,7 +168,7 @@ public:
 
 	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlayHitReaction(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir);
+	void MulticastPlayHitReaction(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir, float PlayRate = 0.95f);
 
 	/** Broadcast once when this enemy enters the defeated state. */
 	FAshenEnemyDefeatedEvent OnEnemyDefeated;

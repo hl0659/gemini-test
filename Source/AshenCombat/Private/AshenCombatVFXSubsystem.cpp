@@ -3,6 +3,7 @@
 #include "AshenCombatVFXSubsystem.h"
 #include "AshenCombatModule.h"
 #include "Components/DecalComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -16,6 +17,7 @@
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalSplatterPath = TEXT("/Game/BloodDecals/Materials/MI_Blood_Splatter.MI_Blood_Splatter");
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalPoolPath     = TEXT("/Game/BloodDecals/Materials/MI_Blood_PoolFootprints.MI_Blood_PoolFootprints");
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalTrailPath    = TEXT("/Game/BloodDecals/Materials/MI_Blood_Trail.MI_Blood_Trail");
+const TCHAR* UAshenCombatVFXSubsystem::PushAirWavePath        = TEXT("/Game/Art/VFX/NS_Ashen_Push_AirWave.NS_Ashen_Push_AirWave");
 
 void UAshenCombatVFXSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -33,11 +35,23 @@ void UAshenCombatVFXSubsystem::Deinitialize()
 		}
 	}
 	ActiveBloodDecals.Empty();
+	for (TWeakObjectPtr<UPointLightComponent>& WeakFlash : ActiveImpactFlashes)
+	{
+		if (UPointLightComponent* Flash = WeakFlash.Get())
+		{
+			Flash->DestroyComponent();
+		}
+	}
+	ActiveImpactFlashes.Empty();
+	TelemetryEvents.Empty();
 	CachedNiagaraSystems.Empty();
 	BloodDecalSplatterMat = nullptr;
 	BloodDecalPoolMat = nullptr;
 	BloodDecalTrailMat = nullptr;
+	PushAirWaveSystem = nullptr;
 	bDefaultsLoaded = false;
+	bSuppressVFXForTest = false;
+	bRecordTelemetry = false;
 	Super::Deinitialize();
 }
 
@@ -63,6 +77,11 @@ void UAshenCombatVFXSubsystem::LoadDefaultDecalMaterials()
 	{
 		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing BloodDecal trail material '%s'."), BloodDecalTrailPath);
 	}
+	PushAirWaveSystem = LoadObject<UNiagaraSystem>(nullptr, PushAirWavePath);
+	if (!PushAirWaveSystem)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing PushAirWave system '%s'."), PushAirWavePath);
+	}
 }
 
 bool UAshenCombatVFXSubsystem::ValidateDefaultAssets(TArray<FString>& OutErrors) const
@@ -81,6 +100,11 @@ bool UAshenCombatVFXSubsystem::ValidateDefaultAssets(TArray<FString>& OutErrors)
 	if (!BloodDecalTrailMat)
 	{
 		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), BloodDecalTrailPath));
+		bOk = false;
+	}
+	if (!PushAirWaveSystem)
+	{
+		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), PushAirWavePath));
 		bOk = false;
 	}
 	return bOk;
@@ -265,7 +289,8 @@ bool UAshenCombatVFXSubsystem::SpawnNiagaraBurst(
 	const FVector& WorldLocation,
 	const FVector& OutwardDirection,
 	float AutoDeactivateSeconds,
-	float LocalYawOffsetDeg)
+	float LocalYawOffsetDeg,
+	float Scale)
 {
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
@@ -285,9 +310,16 @@ bool UAshenCombatVFXSubsystem::SpawnNiagaraBurst(
 
 	const FVector SafeLoc = ClampClearOfLocalCamera(WorldLocation);
 	const FRotator Rot = ComputeSprayRotation(OutwardDirection, LocalYawOffsetDeg);
-	if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-		World, System, SafeLoc, Rot, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease))
+	if (bSuppressVFXForTest)
 	{
+		RecordExternalVFXEvent(TEXT("Niagara"), System->GetPathName(), SafeLoc, OutwardDirection, true);
+		return false;
+	}
+	const float SafeScale = FMath::Clamp(Scale, 0.35f, 2.5f);
+	if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		World, System, SafeLoc, Rot, FVector(SafeScale), true, true, ENCPoolMethod::AutoRelease))
+	{
+		RecordExternalVFXEvent(TEXT("Niagara"), System->GetPathName(), SafeLoc, OutwardDirection, false);
 		if (AutoDeactivateSeconds > 0.f)
 		{
 			TWeakObjectPtr<UNiagaraComponent> WeakComp(Comp);
@@ -325,6 +357,11 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	UWorld* World = GetWorld();
 	if (!World || IsRunningCommandlet())
 	{
+		return nullptr;
+	}
+	if (bSuppressVFXForTest)
+	{
+		RecordExternalVFXEvent(TEXT("BloodDecal"), BloodDecalSplatterPath, ImpactLocation, SprayDirection, true);
 		return nullptr;
 	}
 	if (!bDefaultsLoaded)
@@ -450,6 +487,57 @@ UDecalComponent* UAshenCombatVFXSubsystem::SpawnPersistentBloodDecal(
 	return FirstDecal;
 }
 
+void UAshenCombatVFXSubsystem::SpawnImpactFlashLight(const FVector& WorldLocation, float Intensity, float RadiusCm, float DurationSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || IsRunningCommandlet() || World->GetNetMode() == NM_DedicatedServer || Intensity <= 0.f)
+	{
+		return;
+	}
+	const FVector SafeLoc = ClampClearOfLocalCamera(WorldLocation);
+	if (bSuppressVFXForTest)
+	{
+		RecordExternalVFXEvent(TEXT("ImpactFlash"), TEXT("TransientPointLight"), SafeLoc, FVector::UpVector, true);
+		return;
+	}
+	ActiveImpactFlashes.RemoveAll([](const TWeakObjectPtr<UPointLightComponent>& W) { return !W.IsValid(); });
+	while (ActiveImpactFlashes.Num() >= MaxActiveImpactFlashes)
+	{
+		if (UPointLightComponent* Oldest = ActiveImpactFlashes[0].Get())
+		{
+			Oldest->DestroyComponent();
+		}
+		ActiveImpactFlashes.RemoveAt(0);
+	}
+	AActor* HostActor = World->GetWorldSettings();
+	if (!HostActor) { return; }
+	UPointLightComponent* Flash = NewObject<UPointLightComponent>(HostActor);
+	if (!Flash) { return; }
+	Flash->SetWorldLocation(SafeLoc);
+	Flash->SetLightColor(FLinearColor(1.0f, 0.78f, 0.38f));
+	Flash->SetIntensity(Intensity);
+	Flash->SetAttenuationRadius(RadiusCm);
+	Flash->SetCastShadows(false);
+	Flash->bUseInverseSquaredFalloff = false;
+	Flash->RegisterComponentWithWorld(World);
+	ActiveImpactFlashes.Add(Flash);
+	RecordExternalVFXEvent(TEXT("ImpactFlash"), TEXT("TransientPointLight"), SafeLoc, FVector::UpVector, false);
+
+	TWeakObjectPtr<UPointLightComponent> WeakFlash(Flash);
+	FTimerHandle Handle;
+	World->GetTimerManager().SetTimer(
+		Handle,
+		[WeakFlash]()
+		{
+			if (UPointLightComponent* Live = WeakFlash.Get())
+			{
+				Live->DestroyComponent();
+			}
+		},
+		FMath::Clamp(DurationSeconds, 0.02f, 0.12f),
+		false);
+}
+
 void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor)
 {
 	if (!Weapon)
@@ -458,35 +546,55 @@ void UAshenCombatVFXSubsystem::PlayImpactVFX(const UWeaponDataAsset* Weapon, con
 	}
 	if (Cue.bIsParry)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksParry, Cue.Location, Cue.SparkNormal, 0.45f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksParry, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 14.f, 210.f, 0.042f);
 		return;
 	}
 	if (Cue.bIsBlocked)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.35f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 8.f, 165.f, 0.035f);
 		return;
 	}
 	if (Cue.bIsGuardBreak)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_GuardBreak, Cue.Location, Cue.SparkNormal, 0.f);
+		SpawnNiagaraBurst(Weapon->VFX_GuardBreak, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.05f);
+		SpawnImpactFlashLight(Cue.Location, 12.f, 195.f, 0.040f);
 		return;
 	}
 	if (Cue.bIsPostureBreak)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_GuardBreak, Cue.Location, Cue.SparkNormal, 0.f);
+		SpawnNiagaraBurst(Weapon->VFX_GuardBreak, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.05f);
+		SpawnImpactFlashLight(Cue.Location, 12.f, 195.f, 0.040f);
 	}
 	if (Cue.SoundEvent == EAshenCombatSoundEvent::GuardPush)
 	{
-		// Unblocking shove/kick impact: stagger/thud only (no steel sparks or arterial blood spray!)
+		// Grounded VT2 shove air-wave cue: subtle radial dust/air ripple along push cone (NO steel sparks or blood!)
+		if (PushAirWaveSystem)
+		{
+			const FVector SafeLoc = ClampClearOfLocalCamera(Cue.Location);
+			if (bSuppressVFXForTest)
+			{
+				RecordExternalVFXEvent(TEXT("PushAirWave"), PushAirWaveSystem->GetPathName(), SafeLoc, Cue.SprayDirection, true);
+			}
+			else if (UWorld* World = GetWorld())
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+					World, PushAirWaveSystem, SafeLoc, ComputeSprayRotation(Cue.SprayDirection), FVector(1.0f), true, true, ENCPoolMethod::AutoRelease);
+				RecordExternalVFXEvent(TEXT("PushAirWave"), PushAirWaveSystem->GetPathName(), SafeLoc, Cue.SprayDirection, false);
+			}
+		}
 		return;
 	}
 	if (Cue.SoundEvent == EAshenCombatSoundEvent::HitArmor)
 	{
-		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.35f);
+		SpawnNiagaraBurst(Weapon->VFX_SparksMetal, Cue.Location, Cue.SparkNormal, 0.f, 0.f, 1.0f);
+		SpawnImpactFlashLight(Cue.Location, 7.f, 160.f, 0.034f);
 	}
 
-	// Blood sprays OUTWARD along Cue.SprayDirection (+SwingDirection, away from the struck body!), NEVER back into the victim!
-	SpawnNiagaraBurst(Weapon->VFX_BloodHit, Cue.Location, Cue.SprayDirection, 0.f, BloodHitEmitAxisYawOffsetDeg);
+	// Blood sprays OUTWARD along Cue.SprayDirection (+SwingDirection, away from the struck body!), scaled by heavy/lethal power!
+	const float BloodScale = Cue.bIsLethal ? 1.40f : (Cue.bIsHeavy ? 1.25f : 1.0f);
+	SpawnNiagaraBurst(Weapon->VFX_BloodHit, Cue.Location, Cue.SprayDirection, 0.f, BloodHitEmitAxisYawOffsetDeg, BloodScale);
 	SpawnPersistentBloodDecal(Cue.Location, Cue.SprayDirection, Cue.RandomSeed, Cue.bIsHeavy, IgnoredActor, Cue.DamageAmount, Cue.bIsLethal);
 }
 
@@ -501,4 +609,20 @@ int32 UAshenCombatVFXSubsystem::GetActiveBloodDecalCount() const
 		}
 	}
 	return Alive;
+}
+
+void UAshenCombatVFXSubsystem::RecordExternalVFXEvent(const FString& Kind, const FString& AssetPath, const FVector& Location, const FVector& Direction, bool bSuppressed)
+{
+	if (!bRecordTelemetry)
+	{
+		return;
+	}
+	FAshenVFXTelemetryEvent Ev;
+	Ev.TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	Ev.Kind = Kind;
+	Ev.AssetPath = AssetPath;
+	Ev.Location = Location;
+	Ev.Direction = Direction;
+	Ev.bSuppressed = bSuppressed;
+	TelemetryEvents.Add(MoveTemp(Ev));
 }

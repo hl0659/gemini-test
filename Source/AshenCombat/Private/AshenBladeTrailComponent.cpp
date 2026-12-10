@@ -2,6 +2,7 @@
 
 #include "AshenBladeTrailComponent.h"
 #include "AshenCombatModule.h"
+#include "AshenCombatVFXSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
@@ -154,6 +155,14 @@ void UAshenBladeTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		ClearTrailImmediate();
 		return;
 	}
+	if (const UAshenCombatVFXSubsystem* VfxSub = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+	{
+		if (VfxSub->IsVFXSuppressedForTest())
+		{
+			SetVisibility(false);
+			return;
+		}
+	}
 
 	const double NowSec = World->GetTimeSeconds();
 
@@ -220,14 +229,13 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	UV0Buffer.Reset(FixedVertCount);
 	ColorsBuffer.Reset(FixedVertCount);
 
-	// Dual-band VT2 steel-and-air-wake palette:
-	// Rich dark-charcoal inner air-wake (cuts cleanly across bright studio walls/sky) + crisp silver-steel tip edge (pops in dark dungeons)!
+	// Dark smoky charcoal inner air-wake + subtle cool gunmetal cutting edge (ZERO glowing white HDR slab!).
 	const FLinearColor TipColor = bHeavyStyle
-		? FLinearColor(0.98f, 0.96f, 0.90f, 0.98f)
-		: FLinearColor(0.92f, 0.96f, 1.00f, 0.88f);
+		? FLinearColor(0.28f, 0.31f, 0.36f, 0.62f)
+		: FLinearColor(0.24f, 0.27f, 0.32f, 0.48f);
 	const FLinearColor InnerColor = bHeavyStyle
-		? FLinearColor(0.05f, 0.07f, 0.11f, 0.92f)
-		: FLinearColor(0.07f, 0.10f, 0.15f, 0.78f);
+		? FLinearColor(0.010f, 0.012f, 0.016f, 0.82f)
+		: FLinearColor(0.015f, 0.018f, 0.022f, 0.66f);
 
 	struct FEvalRow
 	{
@@ -271,7 +279,7 @@ void UAshenBladeTrailComponent::RebuildRibbonGeometry(double NowSec)
 	}
 
 	// Compute perpendicular air-wake cross-strip lofted around the outer 78% of the blade (ensures full screen visibility even dead edge-on!)
-	const float CrossHalfThicknessCm = (bHeavyStyle ? 8.5f : 5.5f) * FMath::Clamp(WidthScale, 0.5f, 1.5f);
+	const float CrossHalfThicknessCm = (bHeavyStyle ? 6.2f : 4.4f) * FMath::Clamp(WidthScale, 0.5f, 1.5f);
 	for (int32 R = 0; R < EvalRows.Num(); ++R)
 	{
 		const FVector BladeDir = (EvalRows[R].TipL - EvalRows[R].HiltL).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);

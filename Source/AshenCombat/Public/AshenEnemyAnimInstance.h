@@ -31,6 +31,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
 	float DirectionDeg = 0.f;
 
+	/** Dynamic upper-body weapon-ready blend weight (high at idle/prowl, fades down during sprint/stagger so running arms never fight idle). */
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
+	float UpperReadyWeight = 0.78f;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
 	bool bIsMoving = false;
 
@@ -49,6 +53,9 @@ public:
 	/** Plays an enemy AnimMontage on DefaultSlot at the given PlayRate & StartTime. Returns true if started. */
 	bool PlayEnemyMontage(UAnimMontage* Montage, float PlayRate = 1.f, float StartTime = 0.f);
 
+	/** Plays an enemy AnimMontage with explicit blend-in duration & optional Inertialization blend mode. */
+	bool PlayEnemyMontageWithBlend(UAnimMontage* Montage, float PlayRate = 1.f, float StartTime = 0.f, float BlendInSeconds = 0.12f, bool bUseInertialization = false);
+
 	/** Updates PlayRate on an active montage (used to keep Windup / Active / Recovery locked to UAshenCombatComponent). */
 	void SetEnemyMontagePlayRate(const UAnimMontage* Montage, float PlayRate);
 
@@ -60,4 +67,7 @@ public:
 
 	/** Returns current montage cursor position in seconds (-1 if not playing). */
 	float GetEnemyMontagePosition(const UAnimMontage* Montage) const;
+
+private:
+	bool bHasSmoothedLocomotion = false;
 };

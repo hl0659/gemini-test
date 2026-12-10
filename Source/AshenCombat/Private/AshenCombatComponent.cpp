@@ -15,9 +15,11 @@
 #include "AshenGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Net/UnrealNetwork.h"
 
 UAshenCombatComponent::UAshenCombatComponent()
@@ -56,6 +58,12 @@ void UAshenCombatComponent::BeginPlay()
 	if (EquippedWeapon)
 	{
 		SetEquippedWeapon(EquippedWeapon);
+	}
+	static const TCHAR* PushDecayCurvePath = TEXT("/Game/Data/Combat/Curve_PushStaggerDecay.Curve_PushStaggerDecay");
+	CachedPushStaggerDecayCurve = LoadObject<UCurveFloat>(nullptr, PushDecayCurvePath);
+	if (!CachedPushStaggerDecayCurve)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatComponent::BeginPlay: Missing required push decay curve '%s' (run tools/ue5_build_combat_curves.py)."), PushDecayCurvePath);
 	}
 }
 
@@ -1056,6 +1064,44 @@ bool UAshenCombatComponent::IsMetalArmorHit(FName HitBoneName) const
 	return bHasMetalArmor;
 }
 
+bool UAshenCombatComponent::ApplyGroundedStaggerSlide(ACharacter* TargetChar, const FVector& PushDir2D, float PeakSpeedCmPerSec, float DurationSeconds)
+{
+	if (!TargetChar || PushDir2D.IsNearlyZero() || PeakSpeedCmPerSec <= 1.f || DurationSeconds <= 0.01f)
+	{
+		return false;
+	}
+	UCharacterMovementComponent* CMC = TargetChar->GetCharacterMovement();
+	if (!CMC)
+	{
+		return false;
+	}
+	if (!CachedPushStaggerDecayCurve)
+	{
+		static const TCHAR* PushDecayCurvePath = TEXT("/Game/Data/Combat/Curve_PushStaggerDecay.Curve_PushStaggerDecay");
+		CachedPushStaggerDecayCurve = LoadObject<UCurveFloat>(nullptr, PushDecayCurvePath);
+		if (!CachedPushStaggerDecayCurve)
+		{
+			UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatComponent::ApplyGroundedStaggerSlide: Missing '%s'."), PushDecayCurvePath);
+		}
+	}
+
+	const FName SourceName(TEXT("AshenGroundedStaggerSlide"));
+	CMC->RemoveRootMotionSource(SourceName);
+
+	TSharedPtr<FRootMotionSource_ConstantForce> ForceSource = MakeShared<FRootMotionSource_ConstantForce>();
+	ForceSource->InstanceName = SourceName;
+	ForceSource->AccumulateMode = ERootMotionAccumulateMode::Override;
+	ForceSource->Priority = 6;
+	ForceSource->Force = PushDir2D.GetSafeNormal2D() * PeakSpeedCmPerSec;
+	ForceSource->Duration = DurationSeconds;
+	ForceSource->StrengthOverTime = CachedPushStaggerDecayCurve.Get();
+	ForceSource->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+	ForceSource->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	ForceSource->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	CMC->ApplyRootMotionSource(ForceSource);
+	return true;
+}
+
 EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo& HitInfo)
 {
 	bLastHitAbsorbedByPoise = false;
@@ -1312,40 +1358,39 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 			if (!PushDir.IsNearlyZero())
 			{
-				if (bIsShove)
+				const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar);
+				float MassScale = 1.0f;
+				if (EnemyOwner && (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks()))
 				{
-					// Real Vermintide-style physical shove: override incoming chase velocity and lift slightly off ground friction
-					// so swarming goblins visibly fly ~150-210 cm backward and carve real breathing room!
-					float MassScale = 1.0f;
-					if (const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerChar))
-					{
-						if (EnemyOwner->GetKnockdownResistanceThreshold() >= HeavyTargetKnockdownThreshold || EnemyOwner->HasHyperArmorAttacks())
-						{
-							MassScale = HeavyTargetShoveScale;
-						}
-					}
-					const float BaseShoveSpeed = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
-					const float ShoveSpeed = FMath::Max(BaseShoveSpeed, HitInfo.StaggerImpulse * 2.2f) * MassScale;
-					const float LiftZ = (HitInfo.AttackVector == EAshenAttackVector::Kick) ? KickShoveLiftZCmPerSec : PushShoveLiftZCmPerSec;
-					// Immediately clear any active root-motion montage (e.g. goblin mid-pounce/lunge) so CMC applies LaunchCharacter cleanly!
-					if (USkeletalMeshComponent* OwnerSkel = OwnerChar->GetMesh())
-					{
-						if (UAnimInstance* OwnerAnim = OwnerSkel->GetAnimInstance())
-						{
-							if (OwnerAnim->IsAnyMontagePlaying())
-							{
-								OwnerAnim->StopAllMontages(0.0f);
-							}
-						}
-					}
-					OwnerChar->LaunchCharacter(PushDir * ShoveSpeed + FVector(0.f, 0.f, LiftZ), true, true);
+					MassScale = HeavyTargetShoveScale;
+				}
+				if (bIsShove && EnemyOwner)
+				{
+					// Grounded VT2-style stagger slide (Z=0, MOVE_Walking via CMC RootMotionSource_ConstantForce with IgnoreZAccumulate).
+					// Never kills montages at 0.0s or launches enemies airborne; MulticastPlayHitReaction crossfades cleanly into directional recoil.
+					const bool bIsKick = (HitInfo.AttackVector == EAshenAttackVector::Kick);
+					const float BasePeakSpeed = bIsKick ? KickShoveSpeedCmPerSec : PushShoveSpeedCmPerSec;
+					const float ImpulsePeak = (HitInfo.StaggerImpulse > 320.f) ? (BasePeakSpeed * (HitInfo.StaggerImpulse / 320.f)) : BasePeakSpeed;
+					const float SlideDuration = (bIsKick ? KickStaggerSlideDurationSec : PushStaggerSlideDurationSec) * FMath::Lerp(0.78f, 1.0f, MassScale);
+					const float PeakSpeed = FMath::Min(ImpulsePeak, 920.f) * MassScale;
+					ApplyGroundedStaggerSlide(OwnerChar, PushDir, PeakSpeed, SlideDuration);
 				}
 				else
 				{
+					// Preserve configured StaggerImpulse (Fireball AoE falloff, Cleave, combo-node & STR scaling) and avoid
+					// server-only Override RMS movement lock on client-controlled players (co-op rubber-band safety).
 					const float Impulse = (HitInfo.StaggerImpulse > 0.f)
 						? HitInfo.StaggerImpulse
 						: (HitInfo.bIsHeavy ? 260.f : 145.f);
-					OwnerChar->LaunchCharacter(PushDir * Impulse, false, false);
+					if (EnemyOwner && Impulse >= 180.f)
+					{
+						const float RecoilDur = FMath::Clamp(0.14f + (Impulse - 180.f) / 1800.f, 0.14f, 0.34f);
+						ApplyGroundedStaggerSlide(OwnerChar, PushDir, Impulse * 1.45f * MassScale, RecoilDur);
+					}
+					else
+					{
+						OwnerChar->LaunchCharacter(PushDir * (Impulse * MassScale), false, false);
+					}
 				}
 			}
 		}
@@ -1359,10 +1404,11 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 
 		if (bIsGuardBreakMove)
 		{
-			// Unblocking Push/Kick hit: play crisp GuardPush impact thud without guard-break spark shower (guard-break sparks only fire when actually shattering a block or posture!).
-			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, false, bJustBrokePosture, 1.0f, FinalDamage, bLethal));
+			// Unblocking Push/Kick hit: grounded shove impact thud + air-wave (never metal sparks on unarmored flesh!).
+			const bool bArmorBreakVfx = bJustBrokePosture && IsMetalArmorHit(HitInfo.HitBoneName);
+			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::GuardPush, ImpactLoc, false, false, false, bArmorBreakVfx, 1.0f, FinalDamage, bLethal));
 		}
-		else if (bJustBrokePosture)
+		else if (bJustBrokePosture && IsMetalArmorHit(HitInfo.HitBoneName))
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::PostureBreak, ImpactLoc, false, false, false, true, 1.05f, FinalDamage, bLethal));
 		}
@@ -1370,7 +1416,7 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitArmor, ImpactLoc, false, false, false, false, 0.98f, FinalDamage, bLethal));
 		}
-		else if (HitInfo.bIsHeavy || HitInfo.ArmorPierceRatio >= 1.1f || bLethal)
+		else if (HitInfo.bIsHeavy || bJustBrokePosture || HitInfo.ArmorPierceRatio >= 1.1f || bLethal)
 		{
 			DispatchCue(BuildImpactCue(EAshenCombatSoundEvent::HitFleshHeavy, ImpactLoc, false, false, false, false, 1.04f, FinalDamage, bLethal));
 		}
@@ -1411,7 +1457,8 @@ EAshenHitOutcome UAshenCombatComponent::ReceiveMeleeHit(const FAshenMeleeHitInfo
 		// telegraphed parryable swings; Heavy blows, Push/Kick, and Overheads still interrupt cleanly!
 		if ((!bHasSwingPoise || bForcefulHit) && !bAbsorbedByPoise)
 		{
-			const float FlinchDur = bIsGuardBreakMove ? 0.58f : 0.34f;
+			// Shove (Push/Kick) holds enemies in semi-stagger long enough for a clean Push -> Heavy Attack follow-up (~1.12s).
+			const float FlinchDur = bIsGuardBreakMove ? 1.12f : 0.36f;
 			TriggerStagger(FlinchDur, false, TEXT(""));
 			if (GetWorld())
 			{
@@ -1940,9 +1987,10 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 		}
 		else
 		{
-			// Require a genuine vertical solid wall/pillar hit away from initial overlap so thin-air swings never clang!
+			// Require a genuine vertical solid wall/pillar hit away from initial overlap when no living enemy was already hit this swing!
 			const UPrimitiveComponent* HitComp = Hit.GetComponent();
-			const bool bSolidWorldWall = Hit.bBlockingHit
+			const bool bSolidWorldWall = HitActorsThisSwing.Num() == 0
+				&& Hit.bBlockingHit
 				&& !Hit.bStartPenetrating
 				&& Hit.Distance > 25.f
 				&& HitComp != nullptr

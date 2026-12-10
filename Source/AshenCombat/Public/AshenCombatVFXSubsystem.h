@@ -12,6 +12,17 @@ class UMaterialInterface;
 class UNiagaraSystem;
 class UWeaponDataAsset;
 
+/** Lightweight telemetry record emitted when Harness v2 VFX recording is enabled. */
+struct ASHENCOMBAT_API FAshenVFXTelemetryEvent
+{
+	double TimeSec = 0.0;
+	FString Kind;
+	FString AssetPath;
+	FVector Location = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;
+	bool bSuppressed = false;
+};
+
 /**
  * World-scoped combat VFX & persistent Blood Decal manager.
  * - Preloads weapon Niagara assets & Fab BloodDecals materials on init/equip (zero runtime LoadSynchronous during combat).
@@ -29,7 +40,9 @@ public:
 	static const TCHAR* BloodDecalSplatterPath;
 	static const TCHAR* BloodDecalPoolPath;
 	static const TCHAR* BloodDecalTrailPath;
+	static const TCHAR* PushAirWavePath;
 	static constexpr int32 MaxActiveBloodDecals = 48;
+	static constexpr int32 MaxActiveImpactFlashes = 3;
 	static constexpr float BloodDecalLifetimeSeconds = 60.0f;
 	static constexpr float BloodDecalFadeStartSeconds = 54.0f;
 	static constexpr float BloodDecalFadeDurationSeconds = 6.0f;
@@ -46,13 +59,17 @@ public:
 	/** Preloads a weapon's VFX_* soft references into the strong cache. */
 	void PreloadWeaponVFX(const UWeaponDataAsset* Weapon);
 
-	/** Spawns a Niagara combat effect oriented along OutwardDirection (with optional auto-deactivate burst cap). */
+	/** Spawns a Niagara combat effect oriented along OutwardDirection (with optional auto-deactivate burst cap & scale). */
 	bool SpawnNiagaraBurst(
 		const TSoftObjectPtr<UNiagaraSystem>& SystemPtr,
 		const FVector& WorldLocation,
 		const FVector& OutwardDirection,
 		float AutoDeactivateSeconds = 0.f,
-		float LocalYawOffsetDeg = 0.f);
+		float LocalYawOffsetDeg = 0.f,
+		float Scale = 1.0f);
+
+	/** Spawns a brief 2-frame (~35 ms) zero-shadow amber impact flash light for Parry/Block/Armor sparks. */
+	void SpawnImpactFlashLight(const FVector& WorldLocation, float Intensity, float RadiusCm, float DurationSeconds = 0.042f);
 
 	/** Spawns full cosmetic impact VFX + persistent blood decal for a replicable FAshenImpactCue. */
 	void PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor = nullptr);
@@ -81,6 +98,14 @@ public:
 
 	int32 GetActiveBloodDecalCount() const;
 
+	// --- Optional Harness Telemetry & VFX-Off Diff Toggle ---
+	void SetSuppressVFXForTest(bool bSuppress) { bSuppressVFXForTest = bSuppress; }
+	bool IsVFXSuppressedForTest() const { return bSuppressVFXForTest; }
+	void SetTelemetryRecordingEnabled(bool bEnable) { bRecordTelemetry = bEnable; }
+	void ResetTelemetryLog() { TelemetryEvents.Reset(); }
+	const TArray<FAshenVFXTelemetryEvent>& GetTelemetryLog() const { return TelemetryEvents; }
+	void RecordExternalVFXEvent(const FString& Kind, const FString& AssetPath, const FVector& Location, const FVector& Direction, bool bSuppressed);
+
 private:
 	UNiagaraSystem* CacheSoftNiagara(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr, const TCHAR* ContextLabel);
 	UNiagaraSystem* ResolveNiagara(const TSoftObjectPtr<UNiagaraSystem>& VfxPtr) const;
@@ -99,6 +124,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> BloodDecalTrailMat = nullptr;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> PushAirWaveSystem = nullptr;
+
 	TArray<TWeakObjectPtr<UDecalComponent>> ActiveBloodDecals;
+	TArray<TWeakObjectPtr<class UPointLightComponent>> ActiveImpactFlashes;
+	TArray<FAshenVFXTelemetryEvent> TelemetryEvents;
 	bool bDefaultsLoaded = false;
+	bool bSuppressVFXForTest = false;
+	bool bRecordTelemetry = false;
 };

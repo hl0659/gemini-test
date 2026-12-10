@@ -45,6 +45,8 @@ void UAshenAudioSubsystem::Deinitialize()
 	CachedDefaultEventSounds.Empty();
 	CachedSoftSounds.Empty();
 	LastEventPlayTimeSec.Empty();
+	TelemetryEvents.Empty();
+	bRecordTelemetry = false;
 	AudioConfig = nullptr;
 	CachedDefaultMix = nullptr;
 	CachedAttenuation3D = nullptr;
@@ -209,10 +211,10 @@ float UAshenAudioSubsystem::GetEventMinCooldownSeconds(EAshenCombatSoundEvent Ev
 	switch (Event)
 	{
 	case EAshenCombatSoundEvent::PropShatter:   return 0.09f; // Prevents simultaneous multi-crate Fireball shatter blowouts!
-	case EAshenCombatSoundEvent::HitWood:       return 0.05f;
+	case EAshenCombatSoundEvent::HitWood:       return 0.04f;
 	case EAshenCombatSoundEvent::HitFlesh:
 	case EAshenCombatSoundEvent::HitFleshHeavy:
-	case EAshenCombatSoundEvent::HitArmor:      return 0.035f;
+	case EAshenCombatSoundEvent::HitArmor:      return 0.0f;  // Allow 4+ simultaneous cleave hits (bounded by SConc_CombatImpact MaxCount=6)!
 	default:                                    return 0.0f;
 	}
 }
@@ -253,6 +255,44 @@ float UAshenAudioSubsystem::ComputeSeededPitch(float PitchMin, float PitchMax, i
 	return FMath::FRandRange(Lo, Hi);
 }
 
+void UAshenAudioSubsystem::RecordTelemetryEvent(
+	EAshenCombatSoundEvent Event,
+	const USoundBase* Sound,
+	const FVector& Location,
+	float Volume,
+	float Pitch,
+	bool bThrottled,
+	bool bPlayed,
+	const TCHAR* DirectLabel)
+{
+	if (!bRecordTelemetry)
+	{
+		return;
+	}
+	FAshenAudioTelemetryEvent Ev;
+	Ev.TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	Ev.Event = Event;
+	if (DirectLabel && DirectLabel[0] != TEXT('\0'))
+	{
+		Ev.EventName = DirectLabel;
+	}
+	else if (const UEnum* EventEnum = StaticEnum<EAshenCombatSoundEvent>())
+	{
+		Ev.EventName = EventEnum->GetNameStringByValue(static_cast<int64>(Event));
+	}
+	else
+	{
+		Ev.EventName = FString::FromInt(static_cast<int32>(Event));
+	}
+	Ev.SoundAssetPath = Sound ? Sound->GetPathName() : TEXT("");
+	Ev.Location = Location;
+	Ev.Volume = Volume;
+	Ev.Pitch = Pitch;
+	Ev.bThrottled = bThrottled;
+	Ev.bPlayed = bPlayed;
+	TelemetryEvents.Add(MoveTemp(Ev));
+}
+
 bool UAshenAudioSubsystem::PlayAttachedCombatSound(
 	const UWeaponDataAsset* Weapon,
 	EAshenCombatSoundEvent Event,
@@ -268,13 +308,16 @@ bool UAshenAudioSubsystem::PlayAttachedCombatSound(
 	{
 		return false;
 	}
+	const FVector Loc = AttachComp ? AttachComp->GetComponentLocation() : FVector::ZeroVector;
 	if (ShouldThrottleEvent(Event))
 	{
+		RecordTelemetryEvent(Event, ResolveSound(Weapon, Event), Loc, Volume, 1.f, true, false);
 		return false;
 	}
 	USoundBase* Sound = ResolveSound(Weapon, Event);
 	if (!Sound)
 	{
+		RecordTelemetryEvent(Event, nullptr, Loc, Volume, 1.f, false, false);
 		return false;
 	}
 	const float Pitch = ComputeSeededPitch(PitchMin, PitchMax, RandomSeed);
@@ -295,6 +338,7 @@ bool UAshenAudioSubsystem::PlayAttachedCombatSound(
 			CachedAttenuation3D.Get(),
 			Concurrency,
 			true);
+		RecordTelemetryEvent(Event, Sound, Loc, Volume, Pitch, false, true);
 		return true;
 	}
 	return PlayCombatSoundAtLocation(Weapon, Event, FVector::ZeroVector, Volume, PitchMin, PitchMax, RandomSeed, bUseSwingConcurrency);
@@ -317,11 +361,13 @@ bool UAshenAudioSubsystem::PlayCombatSoundAtLocation(
 	}
 	if (ShouldThrottleEvent(Event))
 	{
+		RecordTelemetryEvent(Event, ResolveSound(Weapon, Event), WorldLocation, Volume, 1.f, true, false);
 		return false;
 	}
 	USoundBase* Sound = ResolveSound(Weapon, Event);
 	if (!Sound)
 	{
+		RecordTelemetryEvent(Event, nullptr, WorldLocation, Volume, 1.f, false, false);
 		return false;
 	}
 	const float Pitch = ComputeSeededPitch(PitchMin, PitchMax, RandomSeed);
@@ -336,6 +382,7 @@ bool UAshenAudioSubsystem::PlayCombatSoundAtLocation(
 		0.f,
 		CachedAttenuation3D.Get(),
 		Concurrency);
+	RecordTelemetryEvent(Event, Sound, WorldLocation, Volume, Pitch, false, true);
 	return true;
 }
 
@@ -345,7 +392,8 @@ bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
 	float Volume,
 	float PitchMin,
 	float PitchMax,
-	int32 RandomSeed)
+	int32 RandomSeed,
+	bool bUseImpactConcurrency)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Sound || IsRunningCommandlet())
@@ -361,7 +409,8 @@ bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
 		Pitch,
 		0.f,
 		CachedAttenuation3D.Get(),
-		CachedImpactConcurrency.Get());
+		bUseImpactConcurrency ? CachedImpactConcurrency.Get() : nullptr);
+	RecordTelemetryEvent(EAshenCombatSoundEvent::IdleFidget, Sound, WorldLocation, Volume, Pitch, false, true, TEXT("DirectSpatial"));
 	return true;
 }
 
