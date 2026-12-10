@@ -15,16 +15,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0   # the LFS guard needs the base commit + merge-base; lfs: false = no LFS bandwidth
           lfs: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Checker self-test (every rule must be able to fail)
         run: python tools/test_check_repo.py
+      - name: LFS pointer guard self-test (every failure path must exit non-zero)
+        run: python tools/test_check_lfs_diff.py
       - name: Run-checks verifier self-test (fail-closed log/manifest checks)
         run: pwsh -File tools/test_run_checks.ps1
       - name: Repo invariants
         run: python tools/check_repo.py
+      # Going-forward only: files added/modified/renamed in this push/PR that match a `filter=lfs` line in
+      # .gitattributes must be LFS pointers. Reads git blobs, so no LFS objects are downloaded. Untouched legacy raw
+      # binaries and deletions pass. Same BASE resolution as judge-change-tripwire; when there is no usable BASE
+      # (new branch, force-push over a vanished sha) the script's own default applies: merge-base with origin/main,
+      # else the head commit's parent, else the whole root commit. A bad ref fails closed (exit 2), never passes.
+      - name: LFS pointer guard (diff-based)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          BASE=""
+          if [ "$EVENT" = "pull_request" ]; then
+            BASE="$BASE_SHA"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            BASE="$BEFORE_SHA"
+          fi
+          if [ -n "$BASE" ]; then
+            python tools/check_lfs_diff.py --base "$BASE" --head HEAD
+          else
+            echo "No usable BASE for this event; using check_lfs_diff.py default base."
+            python tools/check_lfs_diff.py --head HEAD
+          fi
 
   # AGENTS honesty rule 5: changes to what judges the work need Reviewer + Hayden sign-off.
   # On a PR this fails until the PR carries the label `test-change-approved`. On a plain push it only warns.
@@ -52,7 +78,8 @@ jobs:
           CHANGED="$(git diff --name-only "$BASE" HEAD -- \
             'tools/expected_*tests.txt' 'Source/*/Private/Tests/*' 'tools/run_checks.ps1' 'tools/CheckVerify.ps1' \
             'tools/test_run_checks.ps1' 'tools/visual_harness.py' 'tools/test_visual_harness.py' \
-            'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/pipeline/socket_contract.json' \
+            'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/check_lfs_diff.py' 'tools/test_check_lfs_diff.py' \
+            'tools/pipeline/socket_contract.json' \
             'Config/QA/*' '.github/workflows/*')"
           if [ -z "$CHANGED" ]; then
             echo "No judge/threshold files changed since $BASE."
