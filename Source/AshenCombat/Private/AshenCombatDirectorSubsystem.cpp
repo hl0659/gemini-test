@@ -52,7 +52,8 @@ void UAshenCombatDirectorSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	if (InWorld.GetNetMode() == NM_Client)
 	{
 		bDisabledOnClient = true;
-		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatDirectorSubsystem: initialized on NM_Client — director is server-only and will reject all requests."));
+		// Expected on every client (world subsystems exist in all worlds): informational. A real misuse still logs an Error in EnsureServerAuthority.
+		UE_LOG(LogAshenCombat, Log, TEXT("UAshenCombatDirectorSubsystem: NM_Client world - director disabled (server-only)."));
 	}
 }
 

@@ -5,6 +5,7 @@
 AshenPIE.A0GripAndReadability
 AshenPIE.A15CombatMotionCapture
 AshenPIE.CombatTestRoomShowcase
+AshenPIE.CoopListenServerClientSmoke
 AshenPIE.LiveDungeonGymSmoke
 AshenPIE.MutableArms1PVerification
 AshenPIE.VisualHarnessTier1

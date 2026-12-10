@@ -44,6 +44,9 @@
 AAshenCharacter::AAshenCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// Co-op: explicit (not just inherited from ACharacter) so the contract test and the code agree.
+	bReplicates = true;
+	SetReplicateMovement(true);
 
 	// John AshenSpire canonical scale capsule: 6'4" (193 cm tall -> 96 half-height, 178 cm eye height)
 	GetCapsuleComponent()->InitCapsuleSize(39.f, 96.f);

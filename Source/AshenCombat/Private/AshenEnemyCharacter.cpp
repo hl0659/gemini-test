@@ -45,6 +45,9 @@
 AAshenEnemyCharacter::AAshenEnemyCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// Co-op: explicit (not just inherited from ACharacter) so the contract test and the code agree.
+	bReplicates = true;
+	SetReplicateMovement(true);
 
 	// 180cm Canonical UE5 Manny Humanoid capsule (+Y mesh forward -> Yaw = -90 faces Actor +X!)
 	GetCapsuleComponent()->InitCapsuleSize(40.f, 90.f);

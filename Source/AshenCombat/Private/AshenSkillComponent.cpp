@@ -117,7 +117,8 @@ void UAshenSkillComponent::GrantSlotAbility(EAshenSkillSlot Slot, UAshenSkillDat
 {
 	ClearSlotAbility(Slot);
 
-	if (!ASC || !SkillData || !SkillData->AbilityClass)
+	// Ability specs are granted by the server and replicated by the ASC; a client-side GiveAbility is an engine error.
+	if (!ASC || !SkillData || !SkillData->AbilityClass || !ASC->IsOwnerActorAuthoritative())
 	{
 		return;
 	}

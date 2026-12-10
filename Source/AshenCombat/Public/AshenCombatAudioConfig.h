@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Engine/NetSerialization.h"
 #include "AshenCombatAudioConfig.generated.h"
 
 class USoundAttenuation;
@@ -84,6 +85,85 @@ struct ASHENCOMBAT_API FAshenImpactCue
 
 	UPROPERTY(BlueprintReadWrite, Category = "Combat|Cue")
 	float IntensityScale = 1.0f;
+};
+
+/**
+ * Wire format of FAshenImpactCue for UAshenCombatComponent::MulticastPlayCombatImpactFX (Unreliable).
+ * ~30 bytes: 1 cm-quantized location, 16-bit unit normals, the shared RandomSeed (variant pick / decal yaw / pitch jitter),
+ * the sound event enum, one flag byte and 1-byte quantized damage / intensity. Round-trip is covered by
+ * AshenCombat.Net.CoopAuthorityAndReplicationContract.
+ */
+USTRUCT()
+struct ASHENCOMBAT_API FAshenImpactCueNet
+{
+	GENERATED_BODY()
+
+	static constexpr uint8 FlagHeavy        = 1 << 0;
+	static constexpr uint8 FlagGuardBreak   = 1 << 1;
+	static constexpr uint8 FlagPostureBreak = 1 << 2;
+	static constexpr uint8 FlagParry        = 1 << 3;
+	static constexpr uint8 FlagBlocked      = 1 << 4;
+	static constexpr uint8 FlagLethal       = 1 << 5;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector_NetQuantizeNormal SprayDirection = FVector::ForwardVector;
+
+	UPROPERTY()
+	FVector_NetQuantizeNormal SparkNormal = FVector::BackwardVector;
+
+	UPROPERTY()
+	int32 RandomSeed = 1337;
+
+	UPROPERTY()
+	uint8 SoundEvent = 0;
+
+	UPROPERTY()
+	uint8 Flags = 0;
+
+	/** IntensityScale * 100, clamped to [0, 255]. */
+	UPROPERTY()
+	uint8 IntensityQ = 100;
+
+	/** DamageAmount, clamped to [0, 255]. */
+	UPROPERTY()
+	uint8 DamageQ = 20;
+
+	static FAshenImpactCueNet FromCue(const FAshenImpactCue& Cue)
+	{
+		FAshenImpactCueNet Net;
+		Net.Location = FVector_NetQuantize(Cue.Location);
+		Net.SprayDirection = FVector_NetQuantizeNormal(Cue.SprayDirection.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
+		Net.SparkNormal = FVector_NetQuantizeNormal(Cue.SparkNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::BackwardVector));
+		Net.RandomSeed = Cue.RandomSeed;
+		Net.SoundEvent = static_cast<uint8>(Cue.SoundEvent);
+		Net.Flags = static_cast<uint8>((Cue.bIsHeavy ? FlagHeavy : 0) | (Cue.bIsGuardBreak ? FlagGuardBreak : 0) | (Cue.bIsPostureBreak ? FlagPostureBreak : 0)
+			| (Cue.bIsParry ? FlagParry : 0) | (Cue.bIsBlocked ? FlagBlocked : 0) | (Cue.bIsLethal ? FlagLethal : 0));
+		Net.IntensityQ = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Cue.IntensityScale * 100.f), 0, 255));
+		Net.DamageQ = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Cue.DamageAmount), 0, 255));
+		return Net;
+	}
+
+	FAshenImpactCue ToCue() const
+	{
+		FAshenImpactCue Cue;
+		Cue.SoundEvent = static_cast<EAshenCombatSoundEvent>(SoundEvent);
+		Cue.Location = Location;
+		Cue.SprayDirection = SprayDirection;
+		Cue.SparkNormal = SparkNormal;
+		Cue.RandomSeed = RandomSeed;
+		Cue.bIsHeavy = (Flags & FlagHeavy) != 0;
+		Cue.bIsGuardBreak = (Flags & FlagGuardBreak) != 0;
+		Cue.bIsPostureBreak = (Flags & FlagPostureBreak) != 0;
+		Cue.bIsParry = (Flags & FlagParry) != 0;
+		Cue.bIsBlocked = (Flags & FlagBlocked) != 0;
+		Cue.bIsLethal = (Flags & FlagLethal) != 0;
+		Cue.IntensityScale = static_cast<float>(IntensityQ) / 100.f;
+		Cue.DamageAmount = static_cast<float>(DamageQ);
+		return Cue;
+	}
 };
 
 /**

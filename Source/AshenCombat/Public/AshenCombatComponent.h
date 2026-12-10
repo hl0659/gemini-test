@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "WeaponDataAsset.h"
+#include "AshenCombatAudioConfig.h"
 #include "AshenCombatComponent.generated.h"
 
 class UAbilitySystemComponent;
@@ -164,10 +165,39 @@ public:
 	void InitializeCombat(UAbilitySystemComponent* InASC, UAshenAttributeSet* InAttributes);
 
 	// --- Vermintide Flow Combat Input Actions ---
+	// Co-op routing (docs/COOP_NET_CONTRACT.md): the player-input entry points below run the state machine directly where
+	// the owner has authority (Standalone / ListenServer host / server-side AI). On an autonomous NM_Client they only forward
+	// to the matching Server* RPC (no local prediction, so no double execution); the server's ReplicatedAttackState drives the
+	// owner's animation. Simulated proxies ignore them.
 	/** Unified LMB Pressed: enters Light combo (promotes to Heavy if held), or fires a Push if Blocking. */
 	void RequestAttackPressed();
 	/** Unified LMB Released: commits Light tap or releases charged Heavy / stops Push-Attack follow-up. */
 	void RequestAttackReleased();
+
+	UFUNCTION(Server, Reliable)
+	void ServerRequestAttackPressed();
+	UFUNCTION(Server, Reliable)
+	void ServerRequestAttackReleased();
+	UFUNCTION(Server, Reliable)
+	void ServerStartBlock();
+	UFUNCTION(Server, Reliable)
+	void ServerStopBlock();
+	UFUNCTION(Server, Reliable)
+	void ServerRequestPushOrBash();
+	/** Direction is client-supplied: the server rejects non-finite values, flattens Z and re-normalizes (zero = backstep). */
+	UFUNCTION(Server, Reliable)
+	void ServerRequestDodgeStep(FVector_NetQuantizeNormal WorldDirection);
+
+	/**
+	 * Cosmetic impact cue (blood / sparks / impact SFX) fanned out from the server to every relevant client (and the
+	 * ListenServer host / Standalone player locally). Unreliable on purpose: a dropped cue is a missed spark, never a desync.
+	 * Dedicated servers skip playback.
+	 */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayCombatImpactFX(FAshenImpactCueNet Cue);
+
+	/** Sanitizes a client-supplied dodge direction (finite, flat, unit length; zero stays zero). Exposed for tests. */
+	static FVector SanitizeDodgeDirection(const FVector& InDirection);
 
 	/** Explicit deterministic combo actions (useful for binds & automated testing). */
 	bool RequestLightAttack();
@@ -357,6 +387,8 @@ protected:
 	void PerformActiveBladeSweep();
 	void TickRegeneration(float DeltaTime);
 	void DispatchPendingSwingWhoosh();
+	/** True on an autonomous (locally controlled, non-authority) owner whose input must be forwarded to a Server* RPC. */
+	bool ShouldForwardInputToServer() const;
 	USceneComponent* ResolveAudioAttachComponent() const;
 	bool ApplyGroundedStaggerSlide(ACharacter* TargetChar, const FVector& PushDir2D, float PeakSpeedCmPerSec, float DurationSeconds);
 
