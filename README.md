@@ -43,6 +43,7 @@ Deleted or superseded docs live in git history.
 | [`docs/vision/GAME_SYSTEMS_DESIGN.md`](docs/vision/GAME_SYSTEMS_DESIGN.md) | Frozen long-term systems vision (simulation, guilds, economy, 10-stat model, progression) — not the backlog |
 | [`docs/ART_DIRECTION.md`](docs/ART_DIRECTION.md) | Visual targets, Floor 1 color/value, asset rules, quality gates, Meshy ledger |
 | [`docs/CODEBASE_MAP.md`](docs/CODEBASE_MAP.md) | Index of code, content, tools, architecture rules and engine gotchas (verify against code) |
+| [`docs/COOP_NET_CONTRACT.md`](docs/COOP_NET_CONTRACT.md) | Co-op networking audit: what is server-authoritative, replicated, cosmetic, or deferred to Milestone B |
 | [`docs/ASSET_SOURCES.md`](docs/ASSET_SOURCES.md) | Rebuild source files that live outside git, and where |
 | [`docs/research/`](docs/research/) | Enemy AI, dismemberment, and generation tooling research |
 | [`docs/concept/`](docs/concept/) | Concept images used as visual references |
