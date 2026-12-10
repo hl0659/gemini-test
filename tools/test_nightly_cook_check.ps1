@@ -67,14 +67,14 @@ try {
     Assert-That ($r3.ExitCode -ne 0) "an unlaunchable step must fail, got exit $($r3.ExitCode)"
 
     # Pruning keeps the newest N timestamped folders and nothing else gets deleted.
-    $nightly = Join-Path $tmp "Nightly"
-    New-Item -ItemType Directory -Path $nightly | Out-Null
-    1..10 | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $nightly ("202612{0:D2}-030000" -f $_)) | Out-Null }
-    New-Item -ItemType Directory -Path (Join-Path $nightly "keep_me_not_a_timestamp") | Out-Null
-    $dry = Remove-AshenOldNightlyRuns -Root $nightly -KeepCount 7 -WhatIfOnly
-    Assert-That ($dry.Count -eq 3 -and @(Get-ChildItem $nightly -Directory).Count -eq 11) "WhatIfOnly must report 3 and delete nothing"
-    $gone = Remove-AshenOldNightlyRuns -Root $nightly -KeepCount 7
-    $left = @(Get-ChildItem $nightly -Directory | ForEach-Object { $_.Name })
+    $pruneDir = Join-Path $tmp "PruneRuns"   # NOT $nightly: that variable holds the script path used by Invoke-Nightly
+    New-Item -ItemType Directory -Path $pruneDir | Out-Null
+    1..10 | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $pruneDir ("202612{0:D2}-030000" -f $_)) | Out-Null }
+    New-Item -ItemType Directory -Path (Join-Path $pruneDir "keep_me_not_a_timestamp") | Out-Null
+    $dry = Remove-AshenOldNightlyRuns -Root $pruneDir -KeepCount 7 -WhatIfOnly
+    Assert-That ($dry.Count -eq 3 -and @(Get-ChildItem $pruneDir -Directory).Count -eq 11) "WhatIfOnly must report 3 and delete nothing"
+    $gone = Remove-AshenOldNightlyRuns -Root $pruneDir -KeepCount 7
+    $left = @(Get-ChildItem $pruneDir -Directory | ForEach-Object { $_.Name })
     Assert-That ($gone.Count -eq 3 -and ($gone -contains "20261201-030000") -and ($left -notcontains "20261203-030000")) "oldest 3 should be pruned, got $($gone -join ',')"
     Assert-That (($left -contains "20261210-030000") -and ($left -contains "keep_me_not_a_timestamp") -and $left.Count -eq 8) "newest 7 + non-timestamp folder must remain: $($left -join ',')"
 
