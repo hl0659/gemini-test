@@ -7,6 +7,7 @@
 #include "AshenAnimNotifies.h"
 #include "AshenCombatComponent.h"
 #include "AshenEnemyArchetype.h"
+#include "AshenGoreComponent.h"
 #include "AshenGoreTypes.h"
 #include "AshenLootTypes.h"
 #include "GameFramework/Character.h"
@@ -50,6 +51,8 @@ class ASHENCOMBAT_API AAshenEnemyCharacter : public ACharacter, public IAbilityS
 {
 	GENERATED_BODY()
 
+	friend class UAshenGoreComponent;
+
 public:
 	AAshenEnemyCharacter();
 
@@ -73,16 +76,20 @@ public:
 	bool IsDefeated() const { return bIsDefeated; }
 
 	/** Live dismemberment, bleed-out, and physical weapon-drop queries & server entry points (A3 Branch 2). */
-	const UAshenGoreProfile* GetGoreProfile() const { return ActiveGoreProfile; }
-	uint16 GetSeveredZoneMask() const { return SeveredZoneMask; }
-	bool IsWeaponArmSevered() const { return bWeaponArmSevered; }
-	bool IsLegSeveredDowned() const { return bLegSeveredDowned; }
+	UAshenGoreComponent* GetGoreComponent() const { return GoreComponent; }
+	const UAshenGoreProfile* GetGoreProfile() const { return GoreComponent->GetGoreProfile(); }
+	uint16 GetSeveredZoneMask() const { return GoreComponent->GetSeveredZoneMask(); }
+	bool IsWeaponArmSevered() const { return GoreComponent->IsWeaponArmSevered(); }
+	bool IsLegSeveredDowned() const { return GoreComponent->IsLegSeveredDowned(); }
 	bool HasDroppedWeapon() const { return bWeaponDropped; }
-	float GetActiveBleedDps() const { return ActiveBleedDps; }
-	int32 GetAttachedStumpCount() const { return AttachedStumpComps.Num(); }
+	float GetActiveBleedDps() const { return GoreComponent->GetActiveBleedDps(); }
+	int32 GetAttachedStumpCount() const { return GoreComponent->GetAttachedStumpCount(); }
 	AAshenDroppedWeaponPickup* GetLastDroppedWeaponPickup() const { return LastDroppedWeaponPickup.Get(); }
-	AAshenSeveredGibActor* GetLastSpawnedGibActor() const { return LastSpawnedGibActor.Get(); }
-	bool TrySeverZone(int32 ZoneIndex, const FVector& ImpactPoint, const FVector& ImpulseDir, int32 RandomSeed, const FAshenMeleeHitInfo* OptionalHitInfo = nullptr);
+	AAshenSeveredGibActor* GetLastSpawnedGibActor() const { return GoreComponent->GetLastSpawnedGibActor(); }
+	bool TrySeverZone(int32 ZoneIndex, const FVector& ImpactPoint, const FVector& ImpulseDir, int32 RandomSeed, const FAshenMeleeHitInfo* OptionalHitInfo = nullptr)
+	{
+		return GoreComponent->TrySeverZone(ZoneIndex, ImpactPoint, ImpulseDir, RandomSeed, OptionalHitInfo);
+	}
 	AAshenDroppedWeaponPickup* DropHeldWeaponPhysically(const FVector& HitImpulse = FVector::ZeroVector);
 
 	/** True on non-enemy training/sparring dummies placed in L_CombatTestRoom (filtered out of AI loops). */
@@ -201,12 +208,6 @@ protected:
 	UAshenAnimInstance* EnsureLegacyMonsterAnimInstance();
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
-	bool TryEvaluateAndApplyDismemberment(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
-	bool ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenSeveredImpulseEvent& Evt, bool bSpawnFlyingGibAndBurst = true);
-	void ReapplyHiddenSeveredBones();
-	void ClearAllDismembermentVisuals();
-	bool IsBoneOrAncestorSevered(FName BoneName) const;
-	void TickBleedOut(float DeltaTime);
 	void PopulateCorpseLoot();
 	void ApplyLethalRagdollPhysics(const FVector& KillImpulseDir);
 	UFUNCTION()
@@ -216,8 +217,6 @@ protected:
 	void OnRep_WeaponVariantIndex();
 
 	void ApplyVisualProfileWeaponMesh();
-	UFUNCTION()
-	void OnRep_SeveredZoneMask();
 	UFUNCTION()
 	void OnRep_WeaponDropped();
 	void TickKnockdownRagdoll(float DeltaTime);
@@ -240,6 +239,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<UAshenCombatComponent> CombatComponent;
+
+	/** Live dismemberment / bleed-out component (owns severed-zone replication + stump/gib visuals). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Gore")
+	TObjectPtr<UAshenGoreComponent> GoreComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")
 	TObjectPtr<UAshenEquipmentComponent> EquipmentComponent;
@@ -286,15 +289,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAshenEnemyVisualProfile> ActiveVisualProfile;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAshenGoreProfile> ActiveGoreProfile;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> AttachedStumpComps;
-
-	TMap<int32, TObjectPtr<UStaticMeshComponent>> ZoneToStumpComp;
 	TWeakObjectPtr<AAshenDroppedWeaponPickup> LastDroppedWeaponPickup;
-	TWeakObjectPtr<AAshenSeveredGibActor> LastSpawnedGibActor;
 
 	UPROPERTY(Transient)
 	TMap<EAshenAttackVector, TObjectPtr<UAnimMontage>> ProfileAttackMontages;
@@ -366,23 +361,8 @@ protected:
 	FVector DissolveStartMeshScale = FVector::OneVector;
 	FVector DissolveStartMeshRelLoc = FVector::ZeroVector;
 
-	UPROPERTY(ReplicatedUsing = OnRep_SeveredZoneMask)
-	uint16 SeveredZoneMask = 0;
-
 	UPROPERTY(ReplicatedUsing = OnRep_WeaponDropped)
 	bool bWeaponDropped = false;
-
-	UPROPERTY(Replicated)
-	FAshenSeveredImpulseEvent LastSeverEvent;
-
-	uint16 AppliedSeveredZoneMask = 0;
-	uint8 LastAppliedSeverSequence = 0;
-	bool bWeaponArmSevered = false;
-	bool bLegSeveredDowned = false;
-	float ActiveBleedDps = 0.f;
-	float BleedDecalTimer = 0.f;
-	int32 SeverSeedCounter = 1337;
-	uint8 SeverSequenceCounter = 0;
 
 	bool bPlayingLocomotionWalk = false;
 	float FlinchTimer = 0.f;
