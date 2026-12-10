@@ -34,6 +34,7 @@ public class AshenCombat : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"AnimationCore",
+			"NetCore", // FVector_NetQuantize::NetSerialize in AshenNetContractTests (impact cue wire-size check)
 			"Slate",
 			"SlateCore",
 			"Json",
