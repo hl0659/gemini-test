@@ -6,6 +6,7 @@
 #include "AbilitySystemInterface.h"
 #include "AshenAnimInstance.h"
 #include "AshenCombatComponent.h"
+#include "AshenFirstPersonRigComponent.h"
 #include "AshenInteractionComponent.h"
 #include "AshenLootTypes.h"
 #include "GameFramework/Character.h"
@@ -67,6 +68,7 @@ class ASHENCOMBAT_API AAshenCharacter : public ACharacter, public IAbilitySystem
 	GENERATED_BODY()
 
 	friend class UAshenInteractionComponent;
+	friend class UAshenFirstPersonRigComponent;
 
 public:
 	AAshenCharacter();
@@ -114,10 +116,11 @@ public:
 	bool IsTurningInPlace() const { return bTurningInPlace; }
 
 	/** Runtime override for 1P guard height offset (cm) used by preset inspection / QA without mutating WeaponDataAsset. */
-	void Set1PGuardHeightOverrideCm(float InOffsetCm) { bHas1PGuardHeightOverride = true; Override1PGuardHeightCm = InOffsetCm; UpdateFirstPersonBodyState(0.f, true); }
-	void Clear1PGuardHeightOverride() { bHas1PGuardHeightOverride = false; Override1PGuardHeightCm = 0.f; UpdateFirstPersonBodyState(0.f, true); }
+	void Set1PGuardHeightOverrideCm(float InOffsetCm) { FirstPersonRig->Set1PGuardHeightOverrideCm(InOffsetCm); }
+	void Clear1PGuardHeightOverride() { FirstPersonRig->Clear1PGuardHeightOverride(); }
 	/** Local-viewer-only 1P camera pitch dip target (deg, positive = look down) synced to Anim1P_Kick progress. */
-	float ComputeKickCameraPitchDipDeg() const;
+	float ComputeKickCameraPitchDipDeg() const { return FirstPersonRig->ComputeKickCameraPitchDipDeg(); }
+	UAshenFirstPersonRigComponent* GetFirstPersonRigComponent() const { return FirstPersonRig; }
 	/** Server-safe deterministic 1P camera base world location (CapsuleTransform * FirstPersonCameraBaseCm). */
 	FVector GetFirstPersonCameraBaseWorldLocation() const;
 
@@ -168,13 +171,23 @@ protected:
 	void BuildDefaultInputBindings();
 	void ConfigurePlayerWeapon();
 	void RefreshWeaponVisuals();
-	void SetupCanonicalFullBodyMesh();
-	void SyncArms1PEquipmentBinding();
-	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false);
-	void UpdateCameraAndFootsteps(float DeltaTime);
-	bool PlayCompatibleAnimOnMesh(USkeletalMeshComponent* TargetMesh, UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
-	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
-	bool PlayCompatibleFirstPersonArmsAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const;
+	// First-person rig logic lives in UAshenFirstPersonRigComponent; thin forwarders keep existing call sites unchanged.
+	void SetupCanonicalFullBodyMesh() { FirstPersonRig->SetupCanonicalFullBodyMesh(); }
+	void SyncArms1PEquipmentBinding() { FirstPersonRig->SyncArms1PEquipmentBinding(); }
+	void UpdateFirstPersonBodyState(float DeltaTime, bool bForceImmediate = false) { FirstPersonRig->UpdateFirstPersonBodyState(DeltaTime, bForceImmediate); }
+	void UpdateCameraAndFootsteps(float DeltaTime) { FirstPersonRig->UpdateCameraAndFootsteps(DeltaTime); }
+	bool PlayCompatibleAnimOnMesh(USkeletalMeshComponent* TargetMesh, UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const
+	{
+		return FirstPersonRig->PlayCompatibleAnimOnMesh(TargetMesh, AnimSeq, BlendIn, BlendOut, bLoop, PlayRate);
+	}
+	bool PlayCompatibleBodyAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const
+	{
+		return FirstPersonRig->PlayCompatibleBodyAnim(AnimSeq, BlendIn, BlendOut, bLoop, PlayRate);
+	}
+	bool PlayCompatibleFirstPersonArmsAnim(UAnimSequence* AnimSeq, float BlendIn, float BlendOut, bool bLoop, float PlayRate) const
+	{
+		return FirstPersonRig->PlayCompatibleFirstPersonArmsAnim(AnimSeq, BlendIn, BlendOut, bLoop, PlayRate);
+	}
 	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
@@ -268,6 +281,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UAshenInventoryComponent> InventoryComponent;
+
+	/** Split-Rig 1P / look-down / turn-in-place / procedural camera & pivot kinesthetics logic (subobjects above stay on this pawn). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|FirstPerson")
+	TObjectPtr<UAshenFirstPersonRigComponent> FirstPersonRig;
 
 	/** Pickup/corpse-loot focus, Skyrim-style Slate loot menu and server loot execution (RPCs stay declared on this pawn). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
