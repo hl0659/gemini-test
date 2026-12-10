@@ -15,6 +15,8 @@ Rules:
                  repo paths in git or listed in docs/ASSET_SOURCES.md).
   python-syntax  Every tracked .py parses without SyntaxError or SyntaxWarning.
   test-list      tools/expected_tests.txt matches the automation tests defined in Source/ for its filter.
+  no-retrack     No tracked file under a FORBIDDEN_TRACKED_PREFIXES folder (e.g. ArtSource/Exports/: gitignored
+                 DCC export dumps that were untracked once; `git add -f` must not bring them back).
   doc-link       Every docs/....md path quoted in a tracked doc or code file is a tracked file. Not flagged:
                  git-history refs (<rev>:docs/X.md), placeholders (docs/<name>.md, docs/*.md), other projects'
                  nested docs/ folders (Foo/docs/X.md), and files in ALLOW_DOC_LINK_HISTORY.
@@ -37,6 +39,10 @@ ALLOW_MISSING_GAME_PATHS = {
 # Only these files may write sockets.
 SOCKET_WRITER_PY = "tools/ue5_apply_socket_contract.py"
 SOCKET_WRITER_CPP = "Source/AshenEditor/Private/AshenPillar2AssetBuilder.cpp"
+# Folders that are gitignored build/export output and must never be tracked again (prefix -> reason).
+FORBIDDEN_TRACKED_PREFIXES = {
+    "ArtSource/Exports/": "gitignored export dumps that were untracked once (git add -f brings them back); keep them out of git",
+}
 # The checker and its self-test quote violations on purpose; they are not scanned.
 SELF_FILES = {"tools/check_repo.py", "tools/test_check_repo.py"}
 # History records may name docs that were deleted since; doc-link does not scan them.
@@ -226,6 +232,13 @@ def check_test_list(files: list[Path]) -> int:
     return total
 
 
+def check_no_retracked(tracked: set[str]) -> None:
+    for prefix, why in FORBIDDEN_TRACKED_PREFIXES.items():
+        bad = sorted(t for t in tracked if t.startswith(prefix))
+        if bad:
+            fail("no-retrack", prefix, f"{len(bad)} tracked file(s), e.g. {bad[0]} - {why}")
+
+
 def check_doc_links(files: list[Path], tracked: set[str]) -> int:
     n = 0
     for p in files:
@@ -252,6 +265,7 @@ def main() -> int:
     }
     check_machine_paths(files)
     check_socket_writers(files)
+    check_no_retracked(tracked)
 
     # A check that inspected nothing proves nothing.
     for name, count in counts.items():

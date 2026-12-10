@@ -46,6 +46,7 @@ VIOLATIONS = {
     "test-list-render": ("Source/Game/Private/Tests/T3.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT3, "AshenPIE.New", F)\n'),
     "test-list-prefix-overlap": ("tools/expected_render_tests.txt", "# filter: AshenCombat\nAshenCombat.A.B\n"),
     "doc-link": ("docs/bad.md", "Scope lives in `docs/GONE.md`.\n"),
+    "no-retrack": ("ArtSource/Exports/dump.fbx", "x"),
 }
 
 
