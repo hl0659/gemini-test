@@ -29,8 +29,12 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenGoreTypes.h"
 #include "AshenHUD.h"
+#include "AshenLootTypes.h"
 #include "AshenTestRoomGameMode.h"
+#include "Components/CapsuleComponent.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "BrainComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Components/StateTreeAIComponentSchema.h"
@@ -5392,6 +5396,251 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	}
 	TestFalse(TEXT("Disarmed Shaman exits IsRangedCasterWithTarget"), AshenAIBrain::IsRangedCasterWithTarget(ShamanAI));
 	TestTrue(TEXT("Disarmed Shaman enters ShouldFleeOrRegroup after brief shock stagger (no freeze!)"), AshenAIBrain::ShouldFleeOrRegroup(ShamanAI));
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenHighlandTrollBruteAndShockwaveTest,
+	"AshenCombat.AI.HighlandTrollBruteAndShockwave",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters)
+{
+	// 1. Verify on-disk Highland Troll VisualProfile, Archetype, GoreProfile, LootTable, and Ground-Slam Niagara VFX
+	UAshenEnemyVisualProfile* TrollVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::HighlandTrollPath);
+	UAshenEnemyArchetype* TrollArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::HeavyBrutePath);
+	UAshenGoreProfile* TrollGore = LoadObject<UAshenGoreProfile>(nullptr, UAshenGoreProfile::HighlandTrollPath);
+	UAshenLootTableDataAsset* TrollLoot = LoadObject<UAshenLootTableDataAsset>(nullptr, UAshenLootTableDataAsset::HighlandTrollPath);
+	UNiagaraSystem* ShockwaveVFX = LoadObject<UNiagaraSystem>(nullptr, UAshenCombatVFXSubsystem::GroundSlamShockwavePath);
+	TestNotNull(TEXT("On-disk VP_Ashen_HighlandTroll loads"), TrollVP);
+	TestNotNull(TEXT("On-disk DA_Archetype_HeavyBrute loads"), TrollArch);
+	TestNotNull(TEXT("On-disk DA_Gore_HighlandTroll loads"), TrollGore);
+	TestNotNull(TEXT("On-disk DA_LootTable_HighlandTroll loads"), TrollLoot);
+	TestNotNull(TEXT("On-disk NS_Ashen_GroundSlam_Shockwave loads"), ShockwaveVFX);
+	if (!TrollVP || !TrollArch || !TrollGore || !TrollLoot || !ShockwaveVFX)
+	{
+		return false;
+	}
+
+	FString VpErr, ArchErr, GoreErr;
+	TestTrue(FString::Printf(TEXT("VP_Ashen_HighlandTroll Validate(): %s"), *VpErr), TrollVP->Validate(VpErr));
+	TestTrue(FString::Printf(TEXT("DA_Archetype_HeavyBrute Validate(): %s"), *ArchErr), TrollArch->Validate(ArchErr));
+	TestTrue(FString::Printf(TEXT("DA_Gore_HighlandTroll Validate(): %s"), *GoreErr), TrollGore->Validate(GoreErr));
+	TestEqual(TEXT("Highland Troll archetype role is HeavyBrute"), TrollArch->EnemyRole, EAshenEnemyRole::HeavyBrute);
+	TestFalse(TEXT("Highland Troll resists light-hit flinch (hyper-armor poise)"), TrollArch->PoisePolicy.bFlinchesOnLight);
+	TestTrue(TEXT("VP_Ashen_HighlandTroll enables Overhead Ground-Slam shockwave"), TrollVP->bOverheadGroundSlamShockwave);
+	TestEqual(TEXT("DA_Gore_HighlandTroll defines all 9 plane-cut zones"), TrollGore->Zones.Num(), 9);
+
+	// 1b. Earned brute dismemberment rules (never casual light-hit severs; requires high STR heavy or Posture-Broken/Riposte)
+	{
+		bool bLightLethalSevered = false;
+		bool bLowStrLiveHeavySevered = false;
+		bool bGuardBrokenSevered = false;
+		for (int32 Seed = 0; Seed < 24; ++Seed)
+		{
+			bLightLethalSevered |= TrollGore->EvaluateSeverTrigger(/*bIsLethal=*/true, /*bIsHeavy=*/false, /*bGB=*/false, 18.f, Seed);
+			bLowStrLiveHeavySevered |= TrollGore->EvaluateSeverTrigger(/*bIsLethal=*/false, /*bIsHeavy=*/true, /*bGB=*/false, 12.f, Seed);
+			bGuardBrokenSevered |= TrollGore->EvaluateSeverTrigger(/*bIsLethal=*/false, /*bIsHeavy=*/true, /*bGB=*/true, 18.f, Seed);
+		}
+		TestFalse(TEXT("Highland Troll never severs on light lethal hits (LightLethalSeverChance=0)"), bLightLethalSevered);
+		TestFalse(TEXT("Highland Troll never live-severs below MinStrengthForLiveSever=16"), bLowStrLiveHeavySevered);
+		TestTrue(TEXT("Highland Troll severs on Posture-Broken/Riposte heavy strikes"), bGuardBrokenSevered);
+	}
+
+	// 2. Live test world: spawn Highland Troll + Player + Destructible Crate
+	FTestWorldWrapper WorldWrapper;
+	WorldWrapper.CreateTestWorld(EWorldType::Game);
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestNotNull(TEXT("Highland Troll test world created"), World);
+	if (!World)
+	{
+		return false;
+	}
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 96.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Troll = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), FTransform(FRotator(0.f, 180.f, 0.f), FVector(210.f, 0.f, 118.f)),
+		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	AAshenDestructibleProp* Crate = World->SpawnActor<AAshenDestructibleProp>(
+		AAshenDestructibleProp::StaticClass(), FVector(120.f, 130.f, 35.f), FRotator::ZeroRotator, Params);
+	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>(AAshenTestRoomGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+
+	TestTrue(TEXT("Spawned Player + Troll + Crate + TestGM"), Player && Troll && Crate && TestGM);
+	if (!Player || !Troll || !Crate || !TestGM)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Troll->ApplyArchetype(TrollArch, 0);
+	Troll->FinishSpawning(FTransform(FRotator(0.f, 180.f, 0.f), FVector(210.f, 0.f, 118.f)));
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	WorldWrapper.TickTestWorld(0.05f);
+
+	// 2a. Verify 54-bone SKM, AnimBP, capsule sizing, Mutable teardown, and 2K PBR Maul attachment
+	USkeletalMeshComponent* TrollMesh = Troll->GetMesh();
+	TestNotNull(TEXT("Troll has SkeletalMeshComponent"), TrollMesh);
+	if (TrollMesh && TrollMesh->GetSkeletalMeshAsset())
+	{
+		TestEqual(TEXT("Troll uses SKM_Monster_HighlandTroll"),
+			TrollMesh->GetSkeletalMeshAsset()->GetName(), FString(TEXT("SKM_Monster_HighlandTroll")));
+		const FReferenceSkeleton& RefSkel = TrollMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+		TestEqual(TEXT("Highland Troll skeleton has canonical 54 bones"), RefSkel.GetNum(), 54);
+		TestTrue(TEXT("Highland Troll skeleton includes jaw bone"), RefSkel.FindBoneIndex(TEXT("jaw")) != INDEX_NONE);
+		TestTrue(TEXT("Highland Troll skeleton includes index_02_r finger bone"), RefSkel.FindBoneIndex(TEXT("index_02_r")) != INDEX_NONE);
+		TestTrue(TEXT("Highland Troll skeleton includes weapon_r_socket"), TrollMesh->DoesSocketExist(TEXT("weapon_r_socket")));
+
+		// Measure live 5-finger closed-fist grip distance around weapon_r_socket maul haft
+		const FTransform WepSock = TrollMesh->GetSocketTransform(TEXT("weapon_r_socket"), RTS_World);
+		const FVector GripA = WepSock.TransformPosition(FVector(0.f, 0.f, -8.f));
+		const FVector GripB = WepSock.TransformPosition(FVector(0.f, 0.f, 16.f));
+		static const FName TrollFingers[] = {
+			FName(TEXT("index_02_r")), FName(TEXT("middle_02_r")),
+			FName(TEXT("ring_02_r")),  FName(TEXT("pinky_02_r")),
+			FName(TEXT("thumb_02_r"))
+		};
+		for (FName BoneName : TrollFingers)
+		{
+			const FVector BonePos = TrollMesh->GetSocketLocation(BoneName);
+			const float DistCm = FVector::Dist(BonePos, FMath::ClosestPointOnSegment(BonePos, GripA, GripB));
+			TestTrue(FString::Printf(TEXT("Live ABP_Ashen_HighlandTroll %s wraps maul haft cleanly (dist=%.2f cm <= 7.5)"),
+				*BoneName.ToString(), DistCm), DistCm > 0.5f && DistCm <= 7.5f);
+		}
+	}
+	TestTrue(TEXT("Troll runs native ABP_Ashen_HighlandTroll"), Troll->IsUsingEnemyAnimBP());
+	TestFalse(TEXT("Troll tears down Mutable runtime"), Troll->GetEquipmentComponent() && Troll->GetEquipmentComponent()->IsUsingMutableRuntime());
+	TestEqual(TEXT("Troll capsule radius is 54 cm"), Troll->GetCapsuleComponent()->GetUnscaledCapsuleRadius(), 54.f);
+	TestEqual(TEXT("Troll capsule half-height is 114 cm"), Troll->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), 114.f);
+	TestTrue(TEXT("Troll wields SM_Weapon_TrollMaul_01"),
+		Troll->GetWeaponMeshComp() && Troll->GetWeaponMeshComp()->GetStaticMesh()
+		&& Troll->GetWeaponMeshComp()->GetStaticMesh()->GetName() == TEXT("SM_Weapon_TrollMaul_01"));
+	TestEqual(TEXT("Troll loaded DA_Gore_HighlandTroll"), Troll->GetGoreProfile(), static_cast<const UAshenGoreProfile*>(TrollGore));
+
+	// 2b. Verify VFX subsystem default assets validation passes including NS_Ashen_GroundSlam_Shockwave
+	UAshenCombatVFXSubsystem* VFXSub = World->GetSubsystem<UAshenCombatVFXSubsystem>();
+	TestNotNull(TEXT("CombatVFXSubsystem active"), VFXSub);
+	if (VFXSub)
+	{
+		TArray<FString> VfxErrors;
+		TestTrue(TEXT("VFX subsystem ValidateDefaultAssets() passes with NS_Ashen_GroundSlam_Shockwave"), VFXSub->ValidateDefaultAssets(VfxErrors));
+		VFXSub->SetTelemetryRecordingEnabled(true);
+		VFXSub->ResetTelemetryLog();
+	}
+
+	// 2c. Hyper-armor / Poise: a light player strike during Troll Windup must NOT flinch or interrupt the swing
+	Troll->GetCombatComponent()->CombatTargetActor = Player;
+	Troll->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::Overhead);
+	TestEqual(TEXT("Troll entered Windup phase"), Troll->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Windup);
+	FAshenMeleeHitInfo LightPoke;
+	LightPoke.Attacker = Player;
+	LightPoke.AttackerCombat = Player->GetCombatComponent();
+	LightPoke.BaseDamage = 18.f;
+	LightPoke.PostureDamage = 12.f;
+	LightPoke.bIsHeavy = false;
+	LightPoke.SwingDirection = FVector(1.f, 0.f, 0.f);
+	Troll->GetCombatComponent()->ReceiveMeleeHit(LightPoke);
+	TestEqual(TEXT("Troll hyper-armor keeps Windup uninterrupted on light strike"), Troll->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Windup);
+	TestFalse(TEXT("Troll is not staggered by light strike"), Troll->GetCombatComponent()->IsStaggered());
+
+	// 2d. Overhead Ground-Slam AoE Shockwave: damages & postures nearby Player, shatters Chaos crate, logs VFX telemetry
+	Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+	Player->GetAttributeSet()->SetPosture(Player->GetAttributeSet()->GetMaxPosture());
+	const float PlayerHpBefore = Player->GetAttributeSet()->GetHealth();
+	const float PlayerPostureBefore = Player->GetAttributeSet()->GetPosture();
+	TestFalse(TEXT("Crate starts intact before Ground-Slam"), Crate->IsDestroyed());
+
+	TestTrue(TEXT("TriggerOverheadGroundSlamShockwave() succeeds"), Troll->TriggerOverheadGroundSlamShockwave());
+	TestEqual(TEXT("GroundSlamTriggerCount incremented to 1"), Troll->GetGroundSlamTriggerCount(), 1);
+	TestTrue(TEXT("Ground-Slam shockwave damaged Player inside 245 cm ring"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
+	TestTrue(TEXT("Ground-Slam shockwave reduced Player posture inside 245 cm ring"), Player->GetAttributeSet()->GetPosture() < PlayerPostureBefore);
+	TestTrue(TEXT("Ground-Slam shockwave shattered nearby destructible crate"), Crate->IsDestroyed());
+	if (VFXSub)
+	{
+		bool bLoggedShockwave = false;
+		for (const FAshenVFXTelemetryEvent& Ev : VFXSub->GetTelemetryLog())
+		{
+			if (Ev.Kind == TEXT("GroundSlamShockwave") && Ev.AssetPath.Contains(TEXT("NS_Ashen_GroundSlam_Shockwave")))
+			{
+				bLoggedShockwave = true;
+				break;
+			}
+		}
+		TestTrue(TEXT("Ground-Slam logged GroundSlamShockwave VFX telemetry"), bLoggedShockwave);
+	}
+
+	// 2e. Out-of-radius check: Player standing 500 cm away takes zero shockwave damage
+	Player->SetActorLocation(FVector(-500.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+	const float FarHpBefore = Player->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Second Ground-Slam shockwave fires cleanly"), Troll->TriggerOverheadGroundSlamShockwave());
+	TestEqual(TEXT("Player outside shockwave radius takes zero damage"), Player->GetAttributeSet()->GetHealth(), FarHpBefore);
+
+	// 2f. Right-arm sever drops physical SM_Weapon_TrollMaul_01 with simple collision & enters post-stagger flee
+	bool bFb = false;
+	const int32 ArmIdx = TrollGore->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+	TestTrue(TEXT("Highland Troll UpperArmR sever succeeds"),
+		Troll->TrySeverZone(ArmIdx, Troll->GetActorLocation(), FVector(1.f, 0.f, 0.f), 909));
+	TestTrue(TEXT("Highland Troll dropped physical TrollMaul on right-arm sever"), Troll->HasDroppedWeapon());
+	TestEqual(TEXT("Highland Troll attached 1 bloody stump"), Troll->GetAttachedStumpCount(), 1);
+	AAshenDroppedWeaponPickup* DroppedMaul = Troll->GetLastDroppedWeaponPickup();
+	TestNotNull(TEXT("Highland Troll spawned physical dropped maul pickup"), DroppedMaul);
+	if (DroppedMaul && DroppedMaul->GetPickupMeshComp() && DroppedMaul->GetPickupMeshComp()->GetStaticMesh())
+	{
+		UStaticMesh* MaulSM = DroppedMaul->GetPickupMeshComp()->GetStaticMesh();
+		TestEqual(TEXT("Dropped pickup ID is TrollMaul"), DroppedMaul->GetWeaponId(), FName(TEXT("TrollMaul")));
+		TestEqual(TEXT("Dropped pickup mesh is SM_Weapon_TrollMaul_01"), MaulSM->GetName(), FString(TEXT("SM_Weapon_TrollMaul_01")));
+		TestTrue(TEXT("SM_Weapon_TrollMaul_01 has non-zero collision hulls"),
+			MaulSM->GetBodySetup() && MaulSM->GetBodySetup()->AggGeom.GetElementCount() > 0);
+	}
+
+	AAshenAIController* TrollAI = Cast<AAshenAIController>(Troll->GetController());
+	TestNotNull(TEXT("Troll has AAshenAIController"), TrollAI);
+	for (int32 t = 0; t < 50 && Troll->GetCombatComponent()->IsStaggered(); ++t)
+	{
+		Troll->GetAttributeSet()->SetHealth(Troll->GetAttributeSet()->GetMaxHealth() * 0.5f);
+		WorldWrapper.TickTestWorld(0.05f);
+	}
+	TestTrue(TEXT("Disarmed Highland Troll enters ShouldFleeOrRegroup after shock stagger"), TrollAI && AshenAIBrain::ShouldFleeOrRegroup(TrollAI));
+
+	// 3. TestRoom arena spawners: StartLiveTroll1v1() & StartLiveTrollWarband()
+	TestTrue(TEXT("StartLiveTroll1v1() succeeds"), TestGM->StartLiveTroll1v1(1337));
+	{
+		int32 LiveTrolls = 0;
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			if (*It && *It != Troll && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute && !It->IsDefeated())
+			{
+				LiveTrolls++;
+			}
+		}
+		TestEqual(TEXT("StartLiveTroll1v1 spawned 1 live HeavyBrute"), LiveTrolls, 1);
+	}
+
+	TestTrue(TEXT("StartLiveTrollWarband() succeeds"), TestGM->StartLiveTrollWarband(1337));
+	{
+		int32 WarbandTrolls = 0, WarbandShamans = 0, WarbandSwarmers = 0;
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			if (*It && *It != Troll && !It->IsTrainingDummy() && !It->IsDefeated())
+			{
+				if (It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute) { WarbandTrolls++; }
+				else if (It->GetEnemyRole() == EAshenEnemyRole::Goblin)
+				{
+					if (It->GetArchetype() && It->GetArchetype()->bIsRangedCaster) { WarbandShamans++; }
+					else { WarbandSwarmers++; }
+				}
+			}
+		}
+		TestEqual(TEXT("StartLiveTrollWarband spawned 1 Highland Troll"), WarbandTrolls, 1);
+		TestEqual(TEXT("StartLiveTrollWarband spawned 1 Goblin Shaman"), WarbandShamans, 1);
+		TestEqual(TEXT("StartLiveTrollWarband spawned 3 Goblin Swarmers"), WarbandSwarmers, 3);
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

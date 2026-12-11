@@ -584,6 +584,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	});
 
 	TArray<AAshenEnemyCharacter*> RoomGoblins;
+	TArray<AAshenEnemyCharacter*> DungeonTrolls;
 	TSet<FName> DistinctSquadIds;
 	for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
 	{
@@ -595,6 +596,16 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 			TestTrue(TEXT("Dungeon enemy uses room-scoped squad ID (never AshenEncounter_Default)"),
 				AI->GetSquadId() != AAshenAIController::DefaultSquadId && !AI->GetSquadId().IsNone());
 		}
+		if (E->GetEnemyRole() == EAshenEnemyRole::HeavyBrute)
+		{
+			DungeonTrolls.Add(E);
+			TestTrue(TEXT("Dungeon Highland Troll uses SKM_Monster_HighlandTroll"),
+				E->GetMesh() && E->GetMesh()->GetSkeletalMeshAsset()
+				&& E->GetMesh()->GetSkeletalMeshAsset()->GetName() == TEXT("SKM_Monster_HighlandTroll"));
+			TestTrue(TEXT("Dungeon Highland Troll runs ABP_Ashen_HighlandTroll"), E->IsUsingEnemyAnimBP());
+			TestFalse(TEXT("Dungeon Highland Troll tears down Mutable runtime"),
+				E->GetEquipmentComponent() && E->GetEquipmentComponent()->IsUsingMutableRuntime());
+		}
 		if (E->GetAssignedRoomIndex() == DeepGoblinRoomIdx && E->GetEnemyRole() == EAshenEnemyRole::Goblin)
 		{
 			RoomGoblins.Add(E);
@@ -603,6 +614,7 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 		}
 	}
 	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
+	TestTrue(TEXT("L_MiniDungeon spawned Highland Trolls in Side Alcove and Boss Vault (>= 2 HeavyBrutes)"), DungeonTrolls.Num() >= 2);
 	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
 
 	// Tick briefly so StateTree registers all room goblins with Director, then slay 6 of 12 goblins:
@@ -706,6 +718,8 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	}
 	if (TestTrue(TEXT("Found deterministic dungeon seed with goblin room rolling Flee"), FleeGobRoomIdx != INDEX_NONE))
 	{
+		// Move Knight back to Camp Entrance BEFORE rebuilding FleeSeed so newly spawned room enemies never perceive Knight's prior-dungeon coordinates on BeginPlay!
+		Knight->SetActorLocation(FVector(70.f, 0.f, 98.f), false, nullptr, ETeleportType::TeleportPhysics);
 		TestTrue(TEXT("Rebuild dungeon with FleeSeed succeeds"), Builder->BuildDungeon(FleeSeed));
 		TArray<AAshenEnemyCharacter*> FleeRoomGobs;
 		for (const TWeakObjectPtr<AAshenEnemyCharacter>& EPtr : Builder->GetSpawnedEnemies())
@@ -5274,6 +5288,121 @@ namespace AshenPIETestInternal
 				if (StepTicks == 24)
 				{
 					SnapShot(TEXT("15_TestRoom_GoblinShamanPack.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 15)
+			{
+				// 16: Live DX12 PIE 232 cm Highland Troll (54-bone Golden PBR, ABP_Ashen_HighlandTroll, 2K PBR TrollMaul grip)
+				if (StepTicks == 0)
+				{
+					UWorld* LiveWorld = Char->GetWorld();
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveTroll1v1(1337))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveTroll1v1() failed in live PIE"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					Char->SetActorLocation(FVector(410.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(3.f, 0.f, 0.f));
+				}
+				if (StepTicks == 18)
+				{
+					AAshenEnemyCharacter* LiveTroll = nullptr;
+					if (UWorld* LiveWorld = Char->GetWorld())
+					{
+						for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+						{
+							if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute && !It->IsDefeated())
+							{
+								LiveTroll = *It;
+								break;
+							}
+						}
+					}
+					Test->TestNotNull(TEXT("Live DX12 PIE Highland Troll spawned"), LiveTroll);
+					if (LiveTroll)
+					{
+						Test->TestTrue(TEXT("Live DX12 PIE Highland Troll uses SKM_Monster_HighlandTroll"),
+							LiveTroll->GetMesh() && LiveTroll->GetMesh()->GetSkeletalMeshAsset()
+							&& LiveTroll->GetMesh()->GetSkeletalMeshAsset()->GetName() == TEXT("SKM_Monster_HighlandTroll"));
+						Test->TestTrue(TEXT("Live DX12 PIE Highland Troll runs ABP_Ashen_HighlandTroll"), LiveTroll->IsUsingEnemyAnimBP());
+						Test->TestTrue(TEXT("Live DX12 PIE Highland Troll holds SM_Weapon_TrollMaul_01"),
+							LiveTroll->GetWeaponMeshComp() && LiveTroll->GetWeaponMeshComp()->GetStaticMesh()
+							&& LiveTroll->GetWeaponMeshComp()->GetStaticMesh()->GetName() == TEXT("SM_Weapon_TrollMaul_01"));
+						// Frame clean 1P view ~355 cm in front of the 232 cm Troll so horns, chest, and maul head fit cleanly
+						const FVector TrollLoc = LiveTroll->GetActorLocation();
+						const FVector CamStart(TrollLoc.X - 355.f, TrollLoc.Y, 96.f);
+						Char->SetActorLocation(CamStart, false, nullptr, ETeleportType::TeleportPhysics);
+						const FVector LookTarget(TrollLoc.X, TrollLoc.Y, TrollLoc.Z + 12.f);
+						PC->SetControlRotation((LookTarget - (CamStart + FVector(0.f, 0.f, 76.f))).Rotation());
+					}
+				}
+				if (StepTicks == 24)
+				{
+					SnapShot(TEXT("16_TestRoom_HighlandTroll.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 16)
+			{
+				// 17: Live DX12 PIE Highland Troll Overhead Ground-Slam shockwave (dust VFX + local 1P radial camera shake)
+				//     + UpperArmR plane-cut sever physically dropping SM_Weapon_TrollMaul_01 onto the arena floor!
+				UWorld* LiveWorld = Char->GetWorld();
+				AAshenEnemyCharacter* LiveTroll = nullptr;
+				if (LiveWorld)
+				{
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute && !It->IsDefeated())
+						{
+							LiveTroll = *It;
+							break;
+						}
+					}
+				}
+				if (StepTicks == 0)
+				{
+					if (!LiveTroll || !LiveTroll->GetGoreProfile())
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll or GoreProfile for Step 16"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					const FVector TrollLoc = LiveTroll->GetActorLocation();
+					// Place local 1P player inside the 600 cm radial shake ring (~240 cm back) so shake + shockwave + maul drop frame cleanly
+					const FVector CamLoc(TrollLoc.X - 245.f, TrollLoc.Y - 40.f, 96.f);
+					Char->SetActorLocation(CamLoc, false, nullptr, ETeleportType::TeleportPhysics);
+					const FVector LookTarget(TrollLoc.X, TrollLoc.Y, TrollLoc.Z - 18.f);
+					PC->SetControlRotation((LookTarget - (CamLoc + FVector(0.f, 0.f, 76.f))).Rotation());
+
+					if (UAshenAttributeSet* Attrs = Char->GetAttributeSet())
+					{
+						Attrs->SetHealth(Attrs->GetMaxHealth());
+						Attrs->SetPosture(Attrs->GetMaxPosture());
+					}
+					Test->TestTrue(TEXT("Live DX12 PIE Troll TriggerOverheadGroundSlamShockwave succeeded"),
+						LiveTroll->TriggerOverheadGroundSlamShockwave());
+					Test->TestTrue(TEXT("Live DX12 PIE Ground-Slam triggered local 1P radial camera shake"),
+						Char->GetActiveWorldCameraShakeIntensityDeg() > 0.f);
+
+					bool bFb = false;
+					const int32 ArmIdx = LiveTroll->GetGoreProfile()->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bFb);
+					const FVector CutDir = (TrollLoc - CamLoc).GetSafeNormal2D();
+					Test->TestTrue(TEXT("Live DX12 PIE Troll UpperArmR sever succeeded"),
+						LiveTroll->TrySeverZone(ArmIdx, TrollLoc, CutDir, 917));
+					Test->TestTrue(TEXT("Live DX12 PIE Troll dropped physical TrollMaul"),
+						LiveTroll->HasDroppedWeapon() && LiveTroll->GetLastDroppedWeaponPickup() != nullptr);
+				}
+				if (StepTicks == 14)
+				{
+					SnapShot(TEXT("17_TestRoom_HighlandTroll_SlamAndDrop.png"));
 				}
 				++StepTicks;
 				return false;
