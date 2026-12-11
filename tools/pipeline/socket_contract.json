@@ -182,6 +182,41 @@
       }
     }
   },
+  "sk_ashen_highland_troll_sockets": {
+    "body_mesh_asset": "/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll",
+    "sockets": {
+      "weapon_r_socket": {
+        "archetype": "1H_Primary",
+        "bone": "hand_r",
+        "location_cm": [
+          2.754,
+          -18.745,
+          10.26
+        ],
+        "axis_x": [
+          -0.4699,
+          -0.8746,
+          -0.1191
+        ],
+        "axis_y": [
+          0.2457,
+          0.0,
+          -0.9693
+        ],
+        "axis_z": [
+          0.8478,
+          -0.4848,
+          0.2149
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "notes": "Floor 1 Highland Troll stone maul right-hand grip calibrated from A_HighlandTroll_HandPose_Combat in tools/blender/rig_highland_troll_ue5.py."
+      }
+    }
+  },
   "rpg_accessory_sockets": {
     "scabbard_back": {
       "bone": "spine_04",
