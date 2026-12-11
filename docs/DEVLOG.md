@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-10 — Gemini (Builder) + Claude (Consult/Cold-Review) — A4 Branch 2: Highland Troll Cave Brute, Ground-Slam Shockwave & Plane-Cut Gore   (branch: a4/highland-troll, commits: 5499bae..HEAD)
+
+Status: Checked (pending Hayden live PIE sign-off + `[RULE-5 REVIEW]` approval of test commit & thresholds)
+
+Changed:
+- `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/ASSET_SOURCES.md`, `docs/CODEBASE_MAP.md`: recorded Hayden's Floor 1 ecology call (Goblin Warren in `L_MiniDungeon`, Ash Hound deferred to Milestone C) and Highland Troll design calls.
+- `tools/blender/{build_troll_maul,rig_highland_troll_ue5,build_troll_gore_parts}.py`, `tools/pipeline/socket_contract.json`, `tools/{ue5_apply_socket_contract,ue5_import_troll_assets,ue5_import_troll_gore,ue5_retarget_troll_anims,ue5_build_enemy_ai_assets}.py`, `Config/{Gore/HighlandTroll.json,Animation/HighlandTroll_MontageTimings.json}`, `Content/Art/{Characters/Monsters/SKM_Monster_HighlandTroll/*,Meshes/Weapons/{SM_Weapon_TrollMaul_01,TrollMaul/*},Animations/HighlandTroll/*,VFX/NS_Ashen_GroundSlam_Shockwave}.uasset`, `Content/Data/AI/{VP_Ashen_HighlandTroll,DA_Archetype_HeavyBrute,DA_Gore_HighlandTroll,DA_LootTable_HighlandTroll}.uasset`: built 2K PBR iron-bound basalt `SM_Weapon_TrollMaul_01` (`2,596` tris, `205.5 cm`, `UCX_` + simple drop collision), re-rigged `SKM_Monster_HighlandTroll` onto canonical 54-bone UE5 rig (`232.33 cm`, `unweighted=0`, animated `jaw`, clenched 5-finger maul fist, 13/13 gore PhysicsAsset), built 9-zone plane-cut stumps + gibs, retargeted 35 Fab clips into inertialized `ABP_Ashen_HighlandTroll` + 14 `AM_HighlandTroll_*` montages (contiguous `0.18–0.35 s` active peaks), built 2-layer `NS_Ashen_GroundSlam_Shockwave`, and deleted legacy `A_HighlandTroll_*` clips and `build_pillar3_monsters.py` `"troll"` entry.
+- `Source/AshenCombat/{Public,Private}/Ashen{EnemyVisualProfile,EnemyCharacter,EnemyVisualsComponent,CombatVFXSubsystem,Character,FirstPersonRigComponent,CombatComponent,GoreTypes,LootTypes,TestRoomGameMode,GameMode}.*`, `Source/AshenEditor/Private/Ashen{EnemyAnimBuilder,EnemyAIBuilder,Pillar2AssetBuilder}.cpp`, `Source/AshenWorld/Private/AshenDungeon{LayoutGenerator,Builder}.cpp`: wired `VP_Ashen_HighlandTroll`, server-authoritative Overhead Ground-Slam AoE shockwave (`245 cm` radius, `24` HP / `45` posture, direct-hit dedupe via `WasActorHitThisSwing`, Chaos crate shatter, Timed Parry cancel, `Unreliable` multicast VFX/SFX + local radial 1P camera shake), `UAshenGoreProfile::EvaluateSeverTrigger` zero-chance guards (prevents `StrBonus` or `Roll==0` firing when any sever chance is `0.0`), deleted legacy `ConfigureNativeMonster` `HeavyBrute` branch (Vault Guardian untouched), and wired Trolls into TestRoom `[B]` (1v1 / Warband), `L_DungeonGym` `[B]`, and `L_MiniDungeon` (Side Alcove + Boss Vault).
+- `[RULE-5 REVIEW]` (`tools/expected_tests.txt`, `AshenCombatTests.cpp`, `AshenWorldTests.cpp`): added `AshenCombat.AI.HighlandTrollBruteAndShockwave` (incl. Claude review additions: live Overhead `Windup->Active->Recovery` auto-trigger, direct-sweep dedupe, Timed Parry cancel, earned gore thresholds, right-arm Maul drop + flee, TestRoom spawners), Side Alcove + Boss Vault Troll assertions, and live DX12 PIE captures `16_TestRoom_HighlandTroll.png` & `17_TestRoom_HighlandTroll_SlamAndDrop.png`.
+
+Checked (command → result):
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (37/37 logic tests, 0 automation warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=71.1, Moved=162.2cm, Mutable=True)` & `PASS (7/7 render tests, 0 warnings/errors)` (visually inspected `14_TestRoom_MonsterColorWall.png`, `16_TestRoom_HighlandTroll.png`, `17_TestRoom_HighlandTroll_SlamAndDrop.png`).
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 932 game-path refs, 35 catalog refs, 108 python files, 44 listed tests, 109 doc links, 0 problems`.
+- `python tools/check_lfs_diff.py --base main --head HEAD` → `[CHECK_LFS_DIFF] OK - 91 valid pointer(s), 0 problems`.
+- Claude cold review (`peer_claude.ps1 -Mode review`, 0 Blockers / 6 Should-fixes): fixed SF #1 (live Overhead auto-trigger + Parry cancel), SF #2 (direct-hit dedupe test), SF #6 (Side Alcove + Boss Vault room assertions), and montage active-window sync bug (`1.103s -> 0.351s`); documented SF #3–#5 below.
+
+Not checked:
+- Hayden live PIE sign-off of Highland Troll combat feel, 232 cm scale/readability, maul grip in motion, Ground-Slam dust/shake feel, and earned brute gore; 5–8 s PIE MP4; dedicated-server/multi-client `NM_Client` Ground-Slam multicast; per-frame multi-clip grip distance sweep (tested static pose `<= 7.5 cm`).
+
+Known problems / still broken:
+- `NS_Ashen_GroundSlam_Shockwave` light-grey dust blends subtly into the pure-white `L_CombatTestRoom` floor (reads stronger on darker stone floors in `L_DungeonGym`/`L_MiniDungeon`).
+
+Needs from Hayden:
+- Live PIE visual & feel sign-off on `a4/highland-troll` + `[RULE-5 REVIEW]` approval of test commit, `7.5 cm` Troll grip threshold, and non-stacking Ground-Slam damage/radius (`24` HP / `45` posture / `245 cm`).
+
+Next step:
+- After Hayden sign-off & merge to `main`, start **A4 Branch 3 (`a4/rival-climber-squad`)**.
+
+---
+
 ## 2026-12-09 — Claude Sonnet (Builder) + Gemini (Cold Reviewer) — Infra/Arch Hardening (Tasks 1–3)   (branches: infra/lfs-ci-and-nightly-cook, refactor/character-components, coop/net-contract-and-smoke)
 
 Status: Checked (Tasks 1–3 merged to `main` 2026-12-09; Hayden approved `[RULE-5 REVIEW]` `15fdc73`/`5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist)
@@ -61,33 +91,3 @@ Needs from Hayden:
 
 Next step:
 - Run 3-step Infra/Architecture hardening via Claude (Sonnet) Builder + Gemini Reviewer (diff-based LFS CI + `ArtSource/Exports` untrack + local nightly cook check → Character component split → Co-op networking contract + 2-player PIE test), then **A4 Branch 2 (`a4/ash-hound`)**.
-
----
-
-## 2026-12-09 — Gemini + Claude (Consult/Review) — A4 Branch 1: Reckless Goblin Shaman & Test Room Monster Color Wall   (branch: a4/goblin-shaman, commits: 577091e..HEAD)
-
-Status: Hayden-approved (2026-12-09; `[RULE-5 REVIEW]` commits `20890f2` & `7eeeb07` approved; Claude cold-reviewed 0 Blockers / 6 Should-fixes resolved; staff drop collision fixed; merged to `main`)
-
-Changed:
-- `tools/blender/onboard_goblin_shaman_staff.py`, `tools/ue5_import_goblin_assets.py`, `tools/ue5_retarget_goblin_anims.py`, `tools/ue5_build_combat_test_room.py`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/{Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01,Meshes/Weapons/GoblinShamanStaff/{M_GoblinShamanStaff,T_GoblinShamanStaff_*},Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman,Animations/Goblin/A_Goblin_{CastFireball,ShamanRally},Animations/Goblin/Montages/AM_Goblin_{CastFireball,ShamanRally}}.uasset`, `Content/Maps/L_CombatTestRoom.umap`: onboarded Hayden's Hyper3D sculpted Goblin Shaman Staff (`6,733` tris, `148.0 cm`, leather grip at `(0,0,0)`, violet crystal at `+70.0 cm`, `UCX_`, 2K PBR + `4.2x` emissive `M_GoblinShamanStaff`, deleting replaced procedural staff), created darker burnt-ochre ritual war-paint `MI_Ashen_Goblin_Shaman`, retargeted & root-rotation-grounded Motifect `cast_fireball`/`cast_dark_summon` clips into `AM_Goblin_CastFireball` & `AM_Goblin_ShamanRally`, and added the 4-monster Floor 1 Color-Validation Wall (`ColorWall_*`, `NoCollision`, `can_ever_affect_navigation=false`, `6500K` front fill) along the West wall of `L_CombatTestRoom`.
-- `Source/AshenCombat/{Public,Private}/AshenGameplayTags.{h,cpp}`, `AshenEnemyVisualProfile.{h,cpp}`, `AshenEnemyArchetype.{h,cpp}`, `AshenAIController.h`, `AshenEnemyCharacter.{h,cpp}`, `AshenEnemyStateTree.cpp`, `AshenTestRoomGameMode.cpp`, `AshenGameMode.cpp`, `Source/AshenEditor/Private/AshenEnemyAIBuilder.cpp`, `Source/AshenWorld/{Public/AshenDungeonTypes.h,Private/AshenDungeon{LayoutGenerator,Builder}.cpp}`, `Content/Data/AI/{VP_Ashen_Goblin_Shaman,DA_Archetype_GoblinShaman,ST_Ashen_HumanoidCombat}.uasset`: implemented Reckless Goblin Shaman (`EAshenEnemyRole::Goblin`, `bIsRangedCaster=true`, `bRespectsFriendlyFire=false`, seeded `3.8°` spread, staff-tip muzzle & ember light, cooldown-gated `Skill.Goblin.ShamanRally` Pack Frenzy buff `+22%` move / `+18%` attack speed for `6 s` in `1250 cm` radius, right-arm sever physically drops `GoblinShamanStaff`, disables casting & enters `ShouldFleeOrRegroup`) and wired Shamans into TestRoom `[B]` (`1v3`/`1v8`/`1v12`), `L_DungeonGym`, and deeper `L_MiniDungeon` rooms (preserving room enemy counts).
-- `[RULE-5 REVIEW]` (`20890f2` + review-hardening commit): added `AshenCombat.AI.GoblinShamanRecklessCasterAndRally` (`tools/expected_tests.txt` = 35; verifies assets, validation guards against `RivalSwordsman` & non-caster Goblin VP, reckless `PickClearRangedSpell`, live StateTree Pack Frenzy rally + expiry, friendly-fire Cinderball detonation on Player + Swarmer, right-arm staff drop + post-stagger flee, fail-loud `AddError` guards) and live DX12 PIE captures `14_TestRoom_MonsterColorWall.png` & `15_TestRoom_GoblinShamanPack.png` in `AshenPIE.CombatTestRoomShowcase`.
-- Claude cold-review fixes (0 Blockers, 6/6 Should-fixes + Nits resolved): kept Rival Pyromancer cast play-rate at `1.0x`, restored archetype tint on Frenzy expiry, destroyed broken deferred dungeon spawns on missing `ArchetypePath`, replicated `FrenzyMoveSpeedMult`/`FrenzyAttackSpeedMult` for co-op clients, enforced caster `VisualProfile` staff light + cast/rally montage checks inside `Validate()`, and added `HasRallyableAlliesInRadius`.
-- `tools/ue5_import_goblin_assets.py`, `tools/ue5_import_goblin_gore.py`, `Content/Art/Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01.uasset`: enabled UCX + fail-closed simple collision body generation on weapon imports so the dropped Hyper3D staff rests on the floor instead of falling through on Shaman death/arm-sever.
-
-Checked (command → result):
-- `tools/blender/build_goblin_weapons.py`, `ue5_import_goblin_assets.py --shaman-only`, `ue5_retarget_goblin_anims.py` (`ASHEN_GOBLIN_SHAMAN_CLIPS_ONLY=1`), `ue5_build_combat_test_room.py`, `ue5_build_enemy_ai_assets.py` → `GOBLIN_WEAPONS_OK`, `GOBLIN_SHAMAN_CLIPS_OK clips=2`, `TESTROOM_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 8/8`, `ENEMY_AI_STATETREE_OK states=8 ready=1`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (35/35 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=79.2, Moved=142.2cm, Mutable=True)` & `PASS (6/6 render tests)` (visually inspected `14_TestRoom_MonsterColorWall.png` and `15_TestRoom_GoblinShamanPack.png`).
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 865 game-path refs, 34 catalog refs, 94 python files, 41 listed tests, 101 doc links, 0 problems`.
-
-Not checked:
-- Hayden live PIE sign-off of Monster Color Wall colors (Goblin Swarmer, Goblin Shaman `MI_Ashen_Goblin_Shaman` + Staff, Ash Hound, Highland Troll), live Goblin Shaman cast/rally feel, and friendly-fire balance in `L_CombatTestRoom` / `L_MiniDungeon`; multi-client `NM_Client` co-op; 5–8 s PIE MP4.
-
-Known problems / still broken:
-- Shaman rally chant reuses pitched-up `FeralRoarSFX` (`1.48..1.72x`) as a `$0` placeholder; `ColorWall_GoblinShaman_StaffDisplay` stands next to the A-pose Shaman on the Color Wall rather than gripped in its A-pose hand (held in-hand on live Shamans).
-
-Needs from Hayden:
-- Nothing — A4 Branch 1 (`a4/goblin-shaman`) signed off and merged to `main`; Ash Hound & Highland Troll colors validated on the Test Room wall.
-
-Next step:
-- In a new chat, start **A4 Branch 2: Ash Hound upgrade + plane-cut gore** (using validated Ash Hound colors).
