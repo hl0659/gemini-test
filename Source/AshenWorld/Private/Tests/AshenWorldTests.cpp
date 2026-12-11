@@ -615,6 +615,22 @@ bool FAshenDungeonGoblinPackRoomsAndReinforcementsTest::RunTest(const FString& P
 	}
 	TestEqual(TEXT("Deep Crypt Chamber spawned 12 Floor 1 Goblins"), RoomGoblins.Num(), 12);
 	TestTrue(TEXT("L_MiniDungeon spawned Highland Trolls in Side Alcove and Boss Vault (>= 2 HeavyBrutes)"), DungeonTrolls.Num() >= 2);
+	{
+		bool bSideAlcoveHasTroll = false;
+		bool bBossVaultHasTroll = false;
+		const TArray<FAshenPlacedRoomNode>& LayoutRooms = Builder->GetLayout().Rooms;
+		for (const AAshenEnemyCharacter* T : DungeonTrolls)
+		{
+			const int32 RIdx = T ? T->GetAssignedRoomIndex() : INDEX_NONE;
+			if (LayoutRooms.IsValidIndex(RIdx))
+			{
+				bSideAlcoveHasTroll |= LayoutRooms[RIdx].bIsSideBranch;
+				bBossVaultHasTroll |= (LayoutRooms[RIdx].Archetype == EAshenRoomArchetype::BossVault);
+			}
+		}
+		TestTrue(TEXT("Side Alcove spawns a Highland Troll"), bSideAlcoveHasTroll);
+		TestTrue(TEXT("Boss Vault spawns a Highland Troll"), bBossVaultHasTroll);
+	}
 	TestTrue(TEXT("Dungeon assigns distinct squad IDs across multiple encounter rooms"), DistinctSquadIds.Num() >= 3);
 
 	// Tick briefly so StateTree registers all room goblins with Director, then slay 6 of 12 goblins:

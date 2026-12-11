@@ -5468,7 +5468,7 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 		AAshenEnemyCharacter::StaticClass(), FTransform(FRotator(0.f, 180.f, 0.f), FVector(210.f, 0.f, 118.f)),
 		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	AAshenDestructibleProp* Crate = World->SpawnActor<AAshenDestructibleProp>(
-		AAshenDestructibleProp::StaticClass(), FVector(120.f, 130.f, 35.f), FRotator::ZeroRotator, Params);
+		AAshenDestructibleProp::StaticClass(), FVector(75.f, 135.f, 45.f), FRotator::ZeroRotator, Params);
 	AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>(AAshenTestRoomGameMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
 
 	TestTrue(TEXT("Spawned Player + Troll + Crate + TestGM"), Player && Troll && Crate && TestGM);
@@ -5548,17 +5548,40 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 	TestEqual(TEXT("Troll hyper-armor keeps Windup uninterrupted on light strike"), Troll->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Windup);
 	TestFalse(TEXT("Troll is not staggered by light strike"), Troll->GetCombatComponent()->IsStaggered());
 
-	// 2d. Overhead Ground-Slam AoE Shockwave: damages & postures nearby Player, shatters Chaos crate, logs VFX telemetry
+	// 2d. Real Overhead Windup -> Active -> Recovery auto-trigger + direct-hit dedupe (WasActorHitThisSwing) + AoE shockwave!
+	// Place Player directly in front of Troll (inside direct maul sweep) and RingVictim off to the flank (outside sweep, inside 245 cm shockwave ring).
+	Player->SetActorLocation(FVector(70.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
 	Player->GetAttributeSet()->SetPosture(Player->GetAttributeSet()->GetMaxPosture());
-	const float PlayerHpBefore = Player->GetAttributeSet()->GetHealth();
-	const float PlayerPostureBefore = Player->GetAttributeSet()->GetPosture();
+	AAshenCharacter* RingVictim = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(75.f, -185.f, 96.f), FRotator::ZeroRotator, Params);
+	TestNotNull(TEXT("Spawned flank RingVictim inside 245 cm Ground-Slam radius"), RingVictim);
+	if (!RingVictim)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const float RingVictimHpBefore = RingVictim->GetAttributeSet()->GetHealth();
+	const float RingVictimPostureBefore = RingVictim->GetAttributeSet()->GetPosture();
 	TestFalse(TEXT("Crate starts intact before Ground-Slam"), Crate->IsDestroyed());
 
-	TestTrue(TEXT("TriggerOverheadGroundSlamShockwave() succeeds"), Troll->TriggerOverheadGroundSlamShockwave());
-	TestEqual(TEXT("GroundSlamTriggerCount incremented to 1"), Troll->GetGroundSlamTriggerCount(), 1);
-	TestTrue(TEXT("Ground-Slam shockwave damaged Player inside 245 cm ring"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
-	TestTrue(TEXT("Ground-Slam shockwave reduced Player posture inside 245 cm ring"), Player->GetAttributeSet()->GetPosture() < PlayerPostureBefore);
+	bool bSawDirectSweepHit = false;
+	float PlayerHpAfterDirectSweep = Player->GetAttributeSet()->GetHealth();
+	for (int32 TickIdx = 0; TickIdx < 240 && Troll->GetGroundSlamTriggerCount() == 0; ++TickIdx)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+		if (!bSawDirectSweepHit && Troll->GetCombatComponent()->WasActorHitThisSwing(Player))
+		{
+			bSawDirectSweepHit = true;
+			PlayerHpAfterDirectSweep = Player->GetAttributeSet()->GetHealth();
+		}
+	}
+	TestEqual(TEXT("Unparried Overhead Recovery automatically fired Ground-Slam shockwave (count=1)"), Troll->GetGroundSlamTriggerCount(), 1);
+	TestTrue(TEXT("Direct Overhead sweep hit front Player during Active window"), bSawDirectSweepHit);
+	TestEqual(TEXT("Ground-Slam shockwave deduped Player already hit by direct maul sweep (no double-hit)"),
+		Player->GetAttributeSet()->GetHealth(), PlayerHpAfterDirectSweep);
+	TestTrue(TEXT("Ground-Slam shockwave damaged flank RingVictim inside 245 cm ring"), RingVictim->GetAttributeSet()->GetHealth() < RingVictimHpBefore);
+	TestTrue(TEXT("Ground-Slam shockwave reduced flank RingVictim posture inside 245 cm ring"), RingVictim->GetAttributeSet()->GetPosture() < RingVictimPostureBefore);
 	TestTrue(TEXT("Ground-Slam shockwave shattered nearby destructible crate"), Crate->IsDestroyed());
 	if (VFXSub)
 	{
@@ -5574,11 +5597,33 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 		TestTrue(TEXT("Ground-Slam logged GroundSlamShockwave VFX telemetry"), bLoggedShockwave);
 	}
 
-	// 2e. Out-of-radius check: Player standing 500 cm away takes zero shockwave damage
+	// 2d-ii. Timed Parry cancel: parrying an Overhead during Active transitions to Staggered and MUST NOT fire Ground-Slam!
+	for (int32 t = 0; t < 180 && Troll->GetCombatComponent()->GetPhase() != EAshenCombatPhase::Idle; ++t)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	Troll->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::Overhead);
+	bool bReachedActiveForParry = false;
+	for (int32 t = 0; t < 180; ++t)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+		if (Troll->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Active)
+		{
+			bReachedActiveForParry = true;
+			Troll->GetCombatComponent()->TriggerStagger(1.2f, true, TEXT("PARRY CANCEL TEST"), /*bFromParry=*/true);
+			break;
+		}
+	}
+	TestTrue(TEXT("Second Overhead reached Active before Timed Parry cancel"), bReachedActiveForParry);
+	for (int32 t = 0; t < 120; ++t) { WorldWrapper.TickTestWorld(1.f / 60.f); }
+	TestEqual(TEXT("Timed Parry canceled Overhead Ground-Slam shockwave (count stayed 1)"), Troll->GetGroundSlamTriggerCount(), 1);
+
+	// 2e. Out-of-radius check: Player & RingVictim standing 500 cm away take zero shockwave damage
 	Player->SetActorLocation(FVector(-500.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+	RingVictim->SetActorLocation(FVector(-500.f, -200.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
 	const float FarHpBefore = Player->GetAttributeSet()->GetHealth();
-	TestTrue(TEXT("Second Ground-Slam shockwave fires cleanly"), Troll->TriggerOverheadGroundSlamShockwave());
+	TestTrue(TEXT("Explicit Ground-Slam shockwave fires cleanly"), Troll->TriggerOverheadGroundSlamShockwave());
 	TestEqual(TEXT("Player outside shockwave radius takes zero damage"), Player->GetAttributeSet()->GetHealth(), FarHpBefore);
 
 	// 2f. Right-arm sever drops physical SM_Weapon_TrollMaul_01 with simple collision & enters post-stagger flee
