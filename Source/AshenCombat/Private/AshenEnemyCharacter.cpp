@@ -1188,7 +1188,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetWindupDur = FMath::Max(0.05f, CombatComponent->GetPhaseDuration());
-				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetWindupDuration(), TargetWindupDur, *FString::Printf(TEXT("%s:Windup"), *GetNameSafe(Montage)));
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
 				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
 				const float StartPos = Timings->WindupStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
@@ -1218,7 +1218,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			if (Montage && Timings && Timings->bValid)
 			{
 				const float TargetActiveDur = FMath::Max(0.04f, CombatComponent->GetPhaseDuration());
-				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetActiveDuration(), TargetActiveDur, *FString::Printf(TEXT("%s:Active"), *GetNameSafe(Montage)));
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
 				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
 				const float DesiredPos = Timings->ActiveStartSec + CombatComponent->GetPhaseElapsed() * BasePhaseMontageRate;
@@ -1251,7 +1251,7 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			if (Montage && Timings && Timings->bValid && EnemyAnim->Montage_IsPlaying(Montage))
 			{
 				const float TargetRecoveryDur = FMath::Max(0.08f, CombatComponent->GetPhaseDuration());
-				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur);
+				BasePhaseMontageRate = UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(Timings->GetRecoveryDuration(), TargetRecoveryDur, *FString::Printf(TEXT("%s:Recovery"), *GetNameSafe(Montage)));
 				bWasChilledDuringMontage = CombatComponent->IsChilled();
 				const float EffectiveRate = bWasChilledDuringMontage ? (BasePhaseMontageRate * 0.75f) : BasePhaseMontageRate;
 				EnemyAnim->SetEnemyMontagePlayRate(Montage, EffectiveRate);

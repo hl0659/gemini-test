@@ -98,7 +98,7 @@ bool UAshenANS_AttackPhaseWindow::ExtractMontagePhaseTimings(const UAnimMontage*
 	return OutTimings.bValid;
 }
 
-float UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(float AuthoredSegmentSec, float TargetDurationSec)
+float UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(float AuthoredSegmentSec, float TargetDurationSec, const TCHAR* Context)
 {
 	if (AuthoredSegmentSec <= KINDA_SMALL_NUMBER || TargetDurationSec <= KINDA_SMALL_NUMBER)
 	{
@@ -109,8 +109,8 @@ float UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate(float AuthoredSegmentSe
 	if (!FMath::IsNearlyEqual(RawRate, ClampedRate, 1e-3f))
 	{
 		UE_LOG(LogAshenCombat, Error,
-			TEXT("UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate clamped out-of-range rate %.3f -> %.3f (authored=%.3fs, target=%.3fs)."),
-			RawRate, ClampedRate, AuthoredSegmentSec, TargetDurationSec);
+			TEXT("UAshenANS_AttackPhaseWindow::ComputeSyncedPlayRate clamped out-of-range rate %.3f -> %.3f (authored=%.3fs, target=%.3fs, ctx=%s)."),
+			RawRate, ClampedRate, AuthoredSegmentSec, TargetDurationSec, Context ? Context : TEXT("unknown"));
 	}
 	return ClampedRate;
 }

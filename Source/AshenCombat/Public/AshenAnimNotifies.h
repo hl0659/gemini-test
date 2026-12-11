@@ -80,5 +80,5 @@ public:
 	 * Computes exact montage PlayRate so an authored segment of length AuthoredSegmentSec spans TargetDurationSec.
 	 * Clamped safely to [0.25, 3.0] to prevent degenerate zero/infinite rates.
 	 */
-	static float ComputeSyncedPlayRate(float AuthoredSegmentSec, float TargetDurationSec);
+	static float ComputeSyncedPlayRate(float AuthoredSegmentSec, float TargetDurationSec, const TCHAR* Context = nullptr);
 };

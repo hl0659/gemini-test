@@ -371,6 +371,7 @@ namespace AshenEnemyAnimBuilderInternal
 		Montage->CompositeSections.Add(DefaultSec);
 
 		Montage->SetCompositeLength(SeqLen);
+		Montage->CalculateSequenceLength();
 		Montage->BlendIn.SetBlendTime(Spec.BlendInSec);
 		Montage->BlendIn.SetBlendOption(EAlphaBlendOption::HermiteCubic);
 		Montage->BlendOut.SetBlendTime(Spec.BlendOutSec);

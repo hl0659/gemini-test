@@ -295,26 +295,26 @@ namespace AshenEnemyAIBuilderInternal
 		A->PreferredSlot = EAshenSlotKind::Front;
 		A->PreferredSpacingMinCm = 175.f;
 		A->PreferredSpacingMaxCm = 250.f;
-		SetTemperament(A, 0.74f, 0.f, 0.55f, 2, 0.f, 0.72f, 0.f, 0.f, 0.f);
-		A->ReactionDelayMinSec = 0.24f;
-		A->ReactionDelayMaxSec = 0.38f;
+		SetTemperament(A, 0.86f, 0.f, 0.58f, 2, 0.f, 0.78f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.22f;
+		A->ReactionDelayMaxSec = 0.34f;
 		A->Courage = 1.0f;
 		A->bUsesHumanSquadBarks = false;
 		A->bUsesFeralPackRoar = true;
 		A->bChecksPackMorale = false;
 		A->TellLeadSec = 0.56f;
 		SetPoise(A, false, 0, 2.0f, 1.4f); // only heavies, guard-breaks and posture breaks stagger a troll
-		SetVitals(A, 210.f, 150.f, 9.f, 140.f, 18.f, 9.f, 170.f, 290.f, 0.88f, 1.45f, 1.55f, 2.5f);
+		SetVitals(A, 210.f, 150.f, 9.f, 140.f, 18.f, 9.f, 145.f, 275.f, 0.88f, 1.45f, 1.55f, 2.5f);
 		A->MeshScale = 1.0f; // 232 cm native scale
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
+		// Pure rage-bound beast kit: crushing ground-slam, brutal wide maul haymakers, and leaping smash gap-closer (ZERO human fencing thrust!).
 		A->Attacks = {
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f,   255.f, 1.35f, false, false, 50.f, 1.4f),
-			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f,   245.f, 1.05f, false, false, 55.f, 1.0f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f,   255.f, 1.50f, false, false, 50.f, 1.4f),
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f,   245.f, 1.15f, false, false, 55.f, 1.0f),
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f,   245.f, 1.05f, false, false, 55.f, 1.0f),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f,   240.f, 0.75f, false, false, 40.f, 1.6f),
-			// Heavy forward maul-lunge gap-closer (250..460 cm)
-			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Heavy, 250.f, 460.f, 1.00f, true,  false, 45.f, 5.2f)
+			// Ferocious leaping overhead maul smash gap-closer (250..460 cm)
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Heavy, 250.f, 460.f, 1.15f, true,  false, 45.f, 4.8f)
 		};
 	}
 
@@ -511,7 +511,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->CapsuleHalfHeightCm = 114.f;
 		VP->MeshZOffsetCm = -114.f;
 		VP->MeshYawDeg = -90.f;
-		VP->NaturalWalkSpeedCmS = 165.f;
+		VP->NaturalWalkSpeedCmS = 200.f;
 		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01.SM_Weapon_TrollMaul_01")));
 		VP->AlternateWeaponMeshes.Reset();
 		VP->WeaponSocketName = TEXT("weapon_r_socket");

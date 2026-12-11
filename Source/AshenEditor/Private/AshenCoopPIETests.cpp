@@ -346,6 +346,7 @@ namespace AshenCoopPIE
 				Settings->SetPlayNumberOfClients(SavedNumClients);
 				Settings->SetRunUnderOneProcess(SavedRunUnderOneProcess);
 				Settings->bLaunchSeparateServer = SavedLaunchSeparateServer;
+				Settings->SaveConfig();
 			}
 		}
 
