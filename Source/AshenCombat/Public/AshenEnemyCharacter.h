@@ -131,6 +131,14 @@ public:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayFeralRoar(bool bPlayMontage, int32 SoundSeed);
 
+	/** Unreliable multicast heavy ground-slam shockwave VFX, slam SFX, and local radial camera shake (dedicated-server safe). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayGroundSlamFX(FVector_NetQuantize ImpactLocation, float RadiusCm, float ShakeRadiusCm, float ShakeIntensityDeg);
+
+	/** Server-authoritative Heavy Brute Overhead Ground-Slam AoE shockwave (damage/posture/crate-shatter + multicast FX). */
+	bool TriggerOverheadGroundSlamShockwave();
+	int32 GetGroundSlamTriggerCount() const { return GroundSlamTriggerCount; }
+
 	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */
 	void SetWeaponVariantIndex(int32 InVariantIndex);
 	int32 GetWeaponVariantIndex() const { return WeaponVariantIndex; }
@@ -307,6 +315,14 @@ protected:
 	TMap<TObjectPtr<UAnimMontage>, FAshenMontagePhaseTimings> MontagePhaseTimingsByAsset;
 	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> CachedFeralRoarSFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> CachedAttackWindupSFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> CachedHeavyImpactSFX;
+
+	int32 GroundSlamTriggerCount = 0;
 
 	UPROPERTY(ReplicatedUsing = OnRep_WeaponVariantIndex)
 	int32 WeaponVariantIndex = 0;

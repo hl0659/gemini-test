@@ -167,6 +167,10 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
 
+	/** Applies a local-viewer-only decaying radial camera jolt (e.g. Highland Troll Overhead Ground-Slam). */
+	void TriggerWorldCameraShake(const FVector& Epicenter, float MaxRadiusCm, float MaxIntensityDeg, float DurationSec = 0.38f);
+	float GetActiveWorldCameraShakeIntensityDeg() const { return WorldCameraShakeRemainingSec > 0.f ? WorldCameraShakeIntensityDeg : 0.f; }
+
 protected:
 	void BuildDefaultInputBindings();
 	void ConfigurePlayerWeapon();
@@ -488,6 +492,11 @@ protected:
 	float KickCameraPitchDipDeg = 7.5f;
 	/** Smoothed active dip (deg) so an interrupted Kick eases back to 0 smoothly instead of snapping in one frame. */
 	float SmoothedKickCameraPitchDipDeg = 0.f;
+	/** Local-viewer radial world camera shake (e.g. Highland Troll Ground-Slam shockwave). */
+	float WorldCameraShakeIntensityDeg = 0.f;
+	float WorldCameraShakeDurationSec = 0.38f;
+	float WorldCameraShakeRemainingSec = 0.f;
+	float WorldCameraShakeElapsedSec = 0.f;
 
 	float BlockBlendAlpha = 0.f;
 	/** S2 (Hayden 2026-12-07): eases all passive 1P pivot offsets (sway/bob/breath/dip/bank) to 0 over ~40ms during Active swings. */

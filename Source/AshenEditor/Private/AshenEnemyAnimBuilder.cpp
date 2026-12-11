@@ -1140,6 +1140,94 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 	return true;
 }
 
+bool UAshenEnemyAnimBuilder::BuildHighlandTrollAnimFoundation()
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+
+	static constexpr const TCHAR* TrollBaseDir    = TEXT("/Game/Art/Animations/HighlandTroll");
+	static constexpr const TCHAR* TrollMontageDir = TEXT("/Game/Art/Animations/HighlandTroll/Montages");
+	static constexpr const TCHAR* TrollMeshPath   = TEXT("/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll.SKM_Monster_HighlandTroll");
+
+	USkeletalMesh* PreviewMesh = LoadObject<USkeletalMesh>(nullptr, TrollMeshPath);
+	USkeleton* Skel = PreviewMesh ? PreviewMesh->GetSkeleton() : nullptr;
+	if (!Skel || !PreviewMesh)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildHighlandTrollAnimFoundation: missing Highland Troll SkeletalMesh or Skeleton (%s)"), TrollMeshPath);
+		return false;
+	}
+
+	const TArray<FBlendSampleSpec> TrollLocoSpecs = {
+		// Speed 0: hulking Highland Troll combat idle across heading ring
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"), -180.f, 0.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"),  -90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"),    0.f, 0.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"),   90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"),  180.f, 0.f },
+		// Speed 170: heavy stalking 8-dir brute walk
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_B"),  -180.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_BL"), -135.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_L"),   -90.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_FL"),  -45.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_F"),     0.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_FR"),   45.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_R"),    90.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_BR"),  135.f, 170.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_B"),   180.f, 170.f },
+		// Speed 290: lumbering relentless 8-dir brute charge
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_B"),  -180.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_BL"), -135.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_L"),   -90.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_FL"),  -45.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_F"),     0.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_FR"),   45.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_R"),    90.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_BR"),  135.f, 290.f },
+		{ TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_B"),   180.f, 290.f },
+	};
+
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(TrollBaseDir, TEXT("BS_HighlandTroll_CombatLocomotion"), Skel, PreviewMesh, 290.f, TrollLocoSpecs);
+	if (!LocoBS)
+	{
+		return false;
+	}
+
+	TArray<FMontageSpec> MontageSpecs;
+	if (!LoadMontageSpecsFromJsonFile(TEXT("HighlandTroll_MontageTimings.json"), MontageSpecs))
+	{
+		return false;
+	}
+
+	for (const FMontageSpec& Spec : MontageSpecs)
+	{
+		if (!BuildSingleMontageInDir(TrollMontageDir, Spec, Skel, PreviewMesh))
+		{
+			return false;
+		}
+	}
+
+	UAnimSequence* HandPoseSeq = LoadClip(TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_HandPose_Combat"));
+	if (!HandPoseSeq)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildHighlandTrollAnimFoundation: missing A_HighlandTroll_HandPose_Combat"));
+		return false;
+	}
+
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprintFromSpec(
+		TrollBaseDir, TEXT("ABP_Ashen_HighlandTroll"),
+		Skel, PreviewMesh, LocoBS, HandPoseSeq,
+		TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Guard_Loop"),
+		TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Groggy_Loop"),
+		TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle"),
+		/*bArmOnlyUpperReadyBlend=*/true);
+	if (!AnimBP)
+	{
+		return false;
+	}
+
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("TROLL_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
 bool UAshenEnemyAnimBuilder::BuildGoblinPhysicsAssetAndVerifyGoreBones(USkeletalMesh* SkelMesh)
 {
 	using namespace AshenEnemyAnimBuilderInternal;

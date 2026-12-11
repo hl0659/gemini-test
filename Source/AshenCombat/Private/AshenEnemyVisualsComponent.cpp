@@ -148,27 +148,30 @@ void UAshenEnemyVisualsComponent::SetupEnemyWeaponProfiles()
 
 	E.CombatComponent->SetUseMontageRootMotion(bUseModernMontageTimings && (!ActiveVisualProfile || ActiveVisualProfile->bUsesRootMotionMontages));
 
-	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
+	if (!ActiveVisualProfile)
 	{
-		EnemyWeapon->SlashRightProfile.ReachCm = 235.f;
-		EnemyWeapon->SlashLeftProfile.ReachCm = 235.f;
-		EnemyWeapon->OverheadProfile.ReachCm = 250.f;
-		EnemyWeapon->OverheadProfile.SweepRadiusCm = 38.f;
-	}
-	else if (E.EnemyRole == EAshenEnemyRole::DungeonMiniBoss)
-	{
-		EnemyWeapon->SlashRightProfile.ReachCm = 260.f;
-		EnemyWeapon->SlashLeftProfile.ReachCm = 260.f;
-		EnemyWeapon->ThrustProfile.ReachCm = 280.f;
-		EnemyWeapon->OverheadProfile.ReachCm = 270.f;
-		EnemyWeapon->OverheadProfile.SweepRadiusCm = 40.f;
-	}
-	else if (E.EnemyRole == EAshenEnemyRole::PackSwarmer)
-	{
-		EnemyWeapon->SlashRightProfile.ReachCm = 155.f;
-		EnemyWeapon->SlashLeftProfile.ReachCm = 155.f;
-		EnemyWeapon->OverheadProfile.ReachCm = 175.f;
-		EnemyWeapon->ThrustProfile.ReachCm = 170.f;
+		if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
+		{
+			EnemyWeapon->SlashRightProfile.ReachCm = 235.f;
+			EnemyWeapon->SlashLeftProfile.ReachCm = 235.f;
+			EnemyWeapon->OverheadProfile.ReachCm = 250.f;
+			EnemyWeapon->OverheadProfile.SweepRadiusCm = 38.f;
+		}
+		else if (E.EnemyRole == EAshenEnemyRole::DungeonMiniBoss)
+		{
+			EnemyWeapon->SlashRightProfile.ReachCm = 260.f;
+			EnemyWeapon->SlashLeftProfile.ReachCm = 260.f;
+			EnemyWeapon->ThrustProfile.ReachCm = 280.f;
+			EnemyWeapon->OverheadProfile.ReachCm = 270.f;
+			EnemyWeapon->OverheadProfile.SweepRadiusCm = 40.f;
+		}
+		else if (E.EnemyRole == EAshenEnemyRole::PackSwarmer)
+		{
+			EnemyWeapon->SlashRightProfile.ReachCm = 155.f;
+			EnemyWeapon->SlashLeftProfile.ReachCm = 155.f;
+			EnemyWeapon->OverheadProfile.ReachCm = 175.f;
+			EnemyWeapon->ThrustProfile.ReachCm = 170.f;
+		}
 	}
 
 	E.CombatComponent->SetEquippedWeapon(EnemyWeapon);
@@ -196,6 +199,8 @@ void UAshenEnemyVisualsComponent::LoadEnemy3PMontagesAndAnimBP()
 	E.MontagePhaseTimingsByAsset.Reset();
 	E.AttackMontageTimings.Reset();
 	E.CachedFeralRoarSFX = nullptr;
+	E.CachedAttackWindupSFX = nullptr;
+	E.CachedHeavyImpactSFX = nullptr;
 
 	auto LoadRequiredMontage = [](const TCHAR* AssetPath) -> UAnimMontage*
 	{
@@ -443,6 +448,8 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 	E.MontagePhaseTimingsByAsset.Reset();
 	E.AttackMontageTimings.Reset();
 	E.CachedFeralRoarSFX = nullptr;
+	E.CachedAttackWindupSFX = nullptr;
+	E.CachedHeavyImpactSFX = nullptr;
 
 	if (!Profile || !E.GetMesh())
 	{
@@ -491,6 +498,7 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 	}
 	E.RoleMeshBaseZ = Profile->MeshZOffsetCm;
 	E.RoleMeshBaseYaw = Profile->MeshYawDeg;
+	E.NaturalWalkSpeedCmS = Profile->NaturalWalkSpeedCmS;
 	E.GetMesh()->SetSkeletalMeshAsset(SkelMesh);
 	E.GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, E.RoleMeshBaseZ));
 	E.GetMesh()->SetRelativeRotation(FRotator(0.f, E.RoleMeshBaseYaw, 0.f));
@@ -635,8 +643,10 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 	E.MontageGroggyStart = LoadOptionalReact(Profile->MontageGroggyStart, TEXT("GroggyStart"));
 	E.MontageShout       = LoadOptionalReact(Profile->MontageShout,       TEXT("Shout"));
 	E.MontageCastEmber   = LoadOptionalReact(Profile->MontageCastSpell,   TEXT("CastSpell"));
-	E.MontageRally       = LoadOptionalReact(Profile->MontageRally,       TEXT("Rally"));
-	E.CachedFeralRoarSFX = !Profile->FeralRoarSFX.IsNull() ? Profile->FeralRoarSFX.LoadSynchronous() : nullptr;
+	E.MontageRally          = LoadOptionalReact(Profile->MontageRally,       TEXT("Rally"));
+	E.CachedFeralRoarSFX    = !Profile->FeralRoarSFX.IsNull()    ? Profile->FeralRoarSFX.LoadSynchronous()    : nullptr;
+	E.CachedAttackWindupSFX = !Profile->AttackWindupSFX.IsNull() ? Profile->AttackWindupSFX.LoadSynchronous() : nullptr;
+	E.CachedHeavyImpactSFX  = !Profile->HeavyImpactSFX.IsNull()  ? Profile->HeavyImpactSFX.LoadSynchronous()  : nullptr;
 
 	if (E.CombatComponent)
 	{
@@ -728,6 +738,15 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 		if (!LoadVisualProfileAssets(DefaultGoblinProfile))
 		{
 			HandleProfileLoadFailure(TEXT("default Goblin VisualProfile failed to load"));
+		}
+		return;
+	}
+	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
+	{
+		UAshenEnemyVisualProfile* DefaultTrollProfile = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::HighlandTrollPath);
+		if (!LoadVisualProfileAssets(DefaultTrollProfile))
+		{
+			HandleProfileLoadFailure(TEXT("default Highland Troll VisualProfile failed to load"));
 		}
 		return;
 	}
@@ -865,25 +884,6 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 			TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound"),
 			TEXT("/Game/Art/Animations/Monsters/SKM_Monster_AshHound"), TEXT("A_AshHound"),
 			46.f, 52.f, nullptr, nullptr, FRotator::ZeroRotator, FVector::ZeroVector, -90.f);
-		return;
-	}
-
-	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
-	{
-		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar.MS_Ashen_TrollRoar"),
-			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar"));
-		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam.MS_Ashen_TrollSlam"),
-			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam"));
-		ConfigureNativeMonster(
-			TEXT("/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll"),
-			TEXT("/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll.SKM_Monster_HighlandTroll"),
-			TEXT("/Game/Art/Animations/Monsters/SKM_Monster_HighlandTroll"), TEXT("A_HighlandTroll"),
-			54.f, 114.f,
-			TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01"),
-			TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01.SM_Weapon_TrollMaul_01"),
-			FRotator(32.f, 0.f, -90.f),
-			FVector::ZeroVector,
-			-90.f);
 		return;
 	}
 
@@ -1051,7 +1051,8 @@ void UAshenEnemyVisualsComponent::StopFeralRoarMontage(float BlendOutSec)
 void UAshenEnemyVisualsComponent::ApplyPreAggroAmbientPose(int32 PoseSeed, int32 RoomSlotIndex)
 {
 	AAshenEnemyCharacter* Owner = GetEnemyOwner();
-	if (!Owner || !Owner->bUseEnemyAnimBP || Owner->bIsDefeated || Owner->EnemyRole != EAshenEnemyRole::Goblin)
+	if (!Owner || !Owner->bUseEnemyAnimBP || Owner->bIsDefeated
+		|| (Owner->EnemyRole != EAshenEnemyRole::Goblin && Owner->EnemyRole != EAshenEnemyRole::HeavyBrute))
 	{
 		return;
 	}
@@ -1087,11 +1088,24 @@ void UAshenEnemyVisualsComponent::ApplyPreAggroAmbientPose(int32 PoseSeed, int32
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop.A_Goblin_Guard_Loop"),
 	};
 	constexpr int32 PoolCount = UE_ARRAY_COUNT(PreAggroPool);
-	// Coprime stride (gcd(4, 9) == 1) guarantees zero duplicate poses in any room of <= 9 goblins!
-	const int32 PoolIdx = (RoomSlotIndex >= 0)
-		? ((static_cast<int32>(static_cast<uint32>(PoseSeed) % PoolCount) + RoomSlotIndex * 4) % PoolCount)
-		: Rng.RandRange(0, PoolCount - 1);
-	const TCHAR* ClipPath = PreAggroPool[PoolIdx];
+	const TCHAR* ClipPath = nullptr;
+	if (Owner->EnemyRole == EAshenEnemyRole::HeavyBrute)
+	{
+		static const TCHAR* TrollPreAggroPool[] = {
+			TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Ambient_Rest.A_HighlandTroll_Ambient_Rest"),
+			TEXT("/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Ambient_LookAround.A_HighlandTroll_Ambient_LookAround"),
+		};
+		const int32 TrollIdx = Rng.RandRange(0, UE_ARRAY_COUNT(TrollPreAggroPool) - 1);
+		ClipPath = TrollPreAggroPool[TrollIdx];
+	}
+	else
+	{
+		// Coprime stride (gcd(4, 9) == 1) guarantees zero duplicate poses in any room of <= 9 goblins!
+		const int32 PoolIdx = (RoomSlotIndex >= 0)
+			? ((static_cast<int32>(static_cast<uint32>(PoseSeed) % PoolCount) + RoomSlotIndex * 4) % PoolCount)
+			: Rng.RandRange(0, PoolCount - 1);
+		ClipPath = PreAggroPool[PoolIdx];
+	}
 	const float PlayRate = Rng.FRandRange(0.84f, 1.14f);
 	if (UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, ClipPath))
 	{

@@ -108,6 +108,7 @@ public:
 	static const TCHAR* GoblinFloor1Path;
 	static const TCHAR* RivalClimberPath;
 	static const TCHAR* Floor1BeastPath;
+	static const TCHAR* HighlandTrollPath;
 
 	static const TCHAR* GetDefaultPathForRole(EAshenEnemyRole Role);
 	static UAshenLootTableDataAsset* LoadDefaultForRole(EAshenEnemyRole Role);

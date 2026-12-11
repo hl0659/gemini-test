@@ -9,9 +9,10 @@
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 
-const TCHAR* UAshenLootTableDataAsset::GoblinFloor1Path = TEXT("/Game/Data/AI/DA_LootTable_Goblin_Floor1.DA_LootTable_Goblin_Floor1");
-const TCHAR* UAshenLootTableDataAsset::RivalClimberPath = TEXT("/Game/Data/AI/DA_LootTable_RivalClimber.DA_LootTable_RivalClimber");
-const TCHAR* UAshenLootTableDataAsset::Floor1BeastPath  = TEXT("/Game/Data/AI/DA_LootTable_Floor1Beast.DA_LootTable_Floor1Beast");
+const TCHAR* UAshenLootTableDataAsset::GoblinFloor1Path  = TEXT("/Game/Data/AI/DA_LootTable_Goblin_Floor1.DA_LootTable_Goblin_Floor1");
+const TCHAR* UAshenLootTableDataAsset::RivalClimberPath  = TEXT("/Game/Data/AI/DA_LootTable_RivalClimber.DA_LootTable_RivalClimber");
+const TCHAR* UAshenLootTableDataAsset::Floor1BeastPath   = TEXT("/Game/Data/AI/DA_LootTable_Floor1Beast.DA_LootTable_Floor1Beast");
+const TCHAR* UAshenLootTableDataAsset::HighlandTrollPath = TEXT("/Game/Data/AI/DA_LootTable_HighlandTroll.DA_LootTable_HighlandTroll");
 
 bool UAshenLootTableDataAsset::Validate(FString& OutError) const
 {
@@ -54,6 +55,8 @@ const TCHAR* UAshenLootTableDataAsset::GetDefaultPathForRole(EAshenEnemyRole Rol
 	{
 	case EAshenEnemyRole::Goblin:
 		return GoblinFloor1Path;
+	case EAshenEnemyRole::HeavyBrute:
+		return HighlandTrollPath;
 	case EAshenEnemyRole::RivalSwordsman:
 	case EAshenEnemyRole::RivalPyromancer:
 		return RivalClimberPath;

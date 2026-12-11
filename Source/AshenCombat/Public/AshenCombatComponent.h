@@ -219,6 +219,7 @@ public:
 	void SetDead(bool bInDead);
 	void SetDisarmed(bool bInDisarmed);
 	bool IsDisarmed() const { return bIsDisarmed; }
+	bool WasActorHitThisSwing(const AActor* Actor) const { return Actor && HitActorsThisSwing.Contains(Actor); }
 	void ResetCombatState();
 	/** Cleanly cancels any active melee windup/recovery/block so an active GAS skill can take priority. */
 	void ForceCancelActionForSkill();

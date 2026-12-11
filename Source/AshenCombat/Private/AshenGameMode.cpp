@@ -122,7 +122,15 @@ void AAshenGameMode::HandleGymInputAction(EAshenDungeonInputAction Action)
 {
 	if (Action == EAshenDungeonInputAction::GoblinPreview)
 	{
-		SpawnDungeonGymGoblinPack(10, 2026);
+		if (bGymNextSpawnIsTroll)
+		{
+			SpawnDungeonGymTrollWarband(2027);
+		}
+		else
+		{
+			SpawnDungeonGymGoblinPack(10, 2026);
+		}
+		bGymNextSpawnIsTroll = !bGymNextSpawnIsTroll;
 	}
 	else if (Action == EAshenDungeonInputAction::QuickReset)
 	{
@@ -247,6 +255,93 @@ bool AAshenGameMode::SpawnDungeonGymGoblinPack(int32 PackSize, int32 EncounterSe
 		GymGoblinPack.Add(Goblin);
 	}
 	return GymGoblinPack.Num() == ClampedSize;
+}
+
+bool AAshenGameMode::SpawnDungeonGymTrollWarband(int32 EncounterSeed)
+{
+	ClearDungeonGymGoblinPack();
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	UAshenEnemyArchetype* TrollArch  = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::HeavyBrutePath);
+	UAshenEnemyArchetype* GoblinArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinSwarmerPath);
+	UAshenEnemyArchetype* ShamanArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::GoblinShamanPath);
+	if (!TrollArch || !GoblinArch || !ShamanArch)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenGameMode::SpawnDungeonGymTrollWarband: missing Troll/Goblin/Shaman archetype."));
+		return false;
+	}
+
+	AAshenCharacter* TargetPlayer = nullptr;
+	for (const TWeakObjectPtr<AAshenCharacter>& P : GymBoundPlayers)
+	{
+		if (P.IsValid()) { TargetPlayer = P.Get(); break; }
+	}
+	if (!TargetPlayer)
+	{
+		for (TActorIterator<AAshenCharacter> It(World); It; ++It)
+		{
+			TargetPlayer = *It;
+			break;
+		}
+	}
+
+	FAshenSquadConfig SquadCfg;
+	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	SquadCfg.SharedEncounterCapSolo = 2;
+	SquadCfg.SharedEncounterCapCoop = 3;
+	SquadCfg.EncounterSeed = EncounterSeed;
+
+	const float BaseZ = TargetPlayer ? TargetPlayer->GetActorLocation().Z : 75.f;
+	const FVector RawAnchor = TargetPlayer
+		? (TargetPlayer->GetActorLocation() + TargetPlayer->GetActorForwardVector().GetSafeNormal2D() * 520.f)
+		: FVector(-360.f, 2605.f, BaseZ);
+	const FVector Anchor = ResolveGymFloorSpawnLocation(World, RawAnchor, BaseZ);
+	LastGymPackAnchor = Anchor;
+	const FRotator FacePlayer = TargetPlayer
+		? (TargetPlayer->GetActorLocation() - Anchor).GetSafeNormal2D().Rotation()
+		: FRotator::ZeroRotator;
+
+	struct FSlotSpec { UAshenEnemyArchetype* Arch; FVector2D Offset; float CapsuleZ; };
+	const FSlotSpec Slots[] = {
+		{ TrollArch,  FVector2D(   0.f,    0.f), 118.f },
+		{ GoblinArch, FVector2D(-130.f, -180.f),  75.f },
+		{ GoblinArch, FVector2D(-130.f,  180.f),  75.f },
+		{ GoblinArch, FVector2D( 120.f, -210.f),  75.f },
+		{ ShamanArch, FVector2D( 200.f,  150.f),  75.f },
+	};
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Slots); ++i)
+	{
+		const FVector RawPos = Anchor + FVector(Slots[i].Offset.X, Slots[i].Offset.Y, 0.f);
+		const FVector FloorPos = ResolveGymFloorSpawnLocation(World, RawPos, BaseZ);
+		const FVector SpawnPos(FloorPos.X, FloorPos.Y, FloorPos.Z + (Slots[i].CapsuleZ - 75.f));
+		const FTransform SpawnTM(FacePlayer, SpawnPos);
+		AAshenEnemyCharacter* Enemy = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+			AAshenEnemyCharacter::StaticClass(),
+			SpawnTM,
+			nullptr,
+			nullptr,
+			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		if (!Enemy)
+		{
+			continue;
+		}
+		Enemy->SetWeaponVariantIndex(i);
+		Enemy->ApplyArchetype(Slots[i].Arch, 0);
+		Enemy->FinishSpawning(SpawnTM);
+		if (AAshenAIController* AI = Cast<AAshenAIController>(Enemy->GetController()))
+		{
+			AI->SetAISeed(EncounterSeed + i * 31);
+			AI->SetHomeArea(Anchor, 780.f);
+			AI->SetRequireLineOfSightToAggro(false);
+			AI->SetSquad(GymGoblinSquadId, SquadCfg);
+			AI->AlertAggro(false, TargetPlayer);
+		}
+		GymGoblinPack.Add(Enemy);
+	}
+	return GymGoblinPack.Num() == UE_ARRAY_COUNT(Slots);
 }
 
 void AAshenGameMode::HandleGymSquadReinforcements(FName SquadId, const FVector& RallyLocation, int32 RequestedCount, int32 EncounterSeed)

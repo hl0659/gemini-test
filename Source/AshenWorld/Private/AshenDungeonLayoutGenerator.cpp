@@ -309,14 +309,13 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 	case EAshenRoomArchetype::CombatChamber:
 		if (Room.bIsSideBranch)
 		{
-			// Side alcove goblin treasury raiders (legacy Highland Troll held until A4)
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f, -240.f, 0.f), 160.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f,  -80.f, 0.f), 175.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 130.f,   80.f, 0.f), 185.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(  90.f,  240.f, 0.f), 200.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f, -140.f, 0.f), 170.f, 0 });
-			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 280.f,  140.f, 0.f), 190.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
-			Room.RoomClearShardBonus = 75;
+			// Side alcove elite Highland Troll treasure guardian + goblin retinue (Hayden 2026-12-10)
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute, FVector( 260.f,    0.f, 0.f), 180.f, 0, UAshenEnemyArchetype::HeavyBrutePath });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector(  90.f, -210.f, 0.f), 165.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector(  90.f,  210.f, 0.f), 195.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 160.f, -150.f, 0.f), 175.f, 0 });
+			Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 310.f,  170.f, 0.f), 190.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
+			Room.RoomClearShardBonus = 95;
 		}
 		else if (Room.InjectableVignette == EAshenRoomInjectable::RivalClimberAmbush)
 		{
@@ -363,20 +362,17 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		break;
 
 	case EAshenRoomArchetype::BossVault:
-		// Boss Vault Goblin Nest horde (pure Goblin A3.5 vertical slice; legacy Vault Guardian held until A4)
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( -40.f, -360.f, 0.f), 150.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f, -130.f, 0.f), 170.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f,  130.f, 0.f), 190.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( -40.f,  360.f, 0.f), 210.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f, -340.f, 0.f), 160.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f, -110.f, 0.f), 175.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f,  110.f, 0.f), 185.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  340.f, 0.f), 200.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f, -300.f, 0.f), 165.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f, -100.f, 0.f), 178.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f,  100.f, 0.f), 182.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,  300.f, 0.f), 195.f, 0 });
-		Room.RoomClearShardBonus = 150;
+		// Boss Vault Highland Troll centerpiece + nocturnal Goblin warren retinue (Hayden 2026-12-10)
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::HeavyBrute, FVector( 220.f,    0.f, 0.f), 180.f, 1, UAshenEnemyArchetype::HeavyBrutePath });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( -40.f, -340.f, 0.f), 150.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector(   0.f, -150.f, 0.f), 170.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector(   0.f,  150.f, 0.f), 190.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( -40.f,  340.f, 0.f), 210.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 180.f, -310.f, 0.f), 160.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 180.f,  310.f, 0.f), 200.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 350.f, -180.f, 0.f), 175.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin,     FVector( 350.f,  180.f, 0.f), 185.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
+		Room.RoomClearShardBonus = 175;
 		break;
 	}
 
@@ -412,9 +408,21 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 
 		TArray<FVector2D> Placed;
 		Placed.Reserve(Room.EncounterSpawns.Num());
+		// Reserve fixed centerpiece positions for HeavyBrute trolls first so goblin huddles never overlap their 54 cm capsules.
+		for (const FAshenEncounterSpawnSpec& S : Room.EncounterSpawns)
+		{
+			if (S.Role == EAshenEnemyRole::HeavyBrute)
+			{
+				Placed.Add(FVector2D(S.LocalOffset.X, FMath::Clamp(S.LocalOffset.Y, -SafeHalfY, SafeHalfY)));
+			}
+		}
 		for (int32 i = 0; i < Room.EncounterSpawns.Num(); ++i)
 		{
 			FAshenEncounterSpawnSpec& Spec = Room.EncounterSpawns[i];
+			if (Spec.Role == EAshenEnemyRole::HeavyBrute)
+			{
+				continue;
+			}
 			const bool bIsScout = (i == 0 && Room.EncounterSpawns.Num() >= 5);
 			const FVector2D Hub = ClusterCenters[i % NumClusters];
 			FVector2D BestPos(Spec.LocalOffset.X, FMath::Clamp(Spec.LocalOffset.Y, -SafeHalfY, SafeHalfY));

@@ -31,6 +31,9 @@ public:
 	bool SpawnDungeonGymGoblinPack(int32 PackSize = 8, int32 EncounterSeed = 2026);
 
 	UFUNCTION(BlueprintCallable, Category = "Gym")
+	bool SpawnDungeonGymTrollWarband(int32 EncounterSeed = 2027);
+
+	UFUNCTION(BlueprintCallable, Category = "Gym")
 	void ClearDungeonGymGoblinPack();
 
 protected:
@@ -46,5 +49,6 @@ protected:
 
 	FDelegateHandle GymReinforceHandle;
 	FVector LastGymPackAnchor = FVector(-360.f, 2605.f, 75.f);
+	bool bGymNextSpawnIsTroll = true;
 	static const FName GymGoblinSquadId;
 };

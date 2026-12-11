@@ -19,7 +19,9 @@ enum class EAshenTestRoomArenaMode : uint8
 	Goblin1v1,
 	Goblin1v3,
 	GoblinPack8,
-	GoblinPack12
+	GoblinPack12,
+	Troll1v1,
+	TrollWarband
 };
 
 /**
@@ -61,6 +63,14 @@ public:
 	/** Spawns a full nocturnal Goblin pack (default 8) with Cleaver/Shiv mix, Director tokens, and seeded 50/50 morale break. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	bool StartLiveGoblinPack(int32 PackSize = 8, int32 EncounterSeed = 1337);
+
+	/** Spawns a 1v1 Floor 1 Highland Troll Heavy Brute on the Test Room arena ring. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveTroll1v1(int32 EncounterSeed = 1343);
+
+	/** Spawns a Highland Troll + Goblin Warband (1 Troll + 3 Swarmers + 1 Shaman) on the Test Room arena ring. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveTrollWarband(int32 EncounterSeed = 1347);
 
 	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")

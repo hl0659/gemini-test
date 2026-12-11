@@ -2,8 +2,9 @@
 
 #include "AshenEnemyVisualProfile.h"
 
-const TCHAR* UAshenEnemyVisualProfile::GoblinFloor1Path = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Floor1.VP_Ashen_Goblin_Floor1");
-const TCHAR* UAshenEnemyVisualProfile::GoblinShamanPath = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Shaman.VP_Ashen_Goblin_Shaman");
+const TCHAR* UAshenEnemyVisualProfile::GoblinFloor1Path  = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Floor1.VP_Ashen_Goblin_Floor1");
+const TCHAR* UAshenEnemyVisualProfile::GoblinShamanPath  = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Shaman.VP_Ashen_Goblin_Shaman");
+const TCHAR* UAshenEnemyVisualProfile::HighlandTrollPath = TEXT("/Game/Data/AI/VP_Ashen_HighlandTroll.VP_Ashen_HighlandTroll");
 
 bool UAshenEnemyVisualProfile::Validate(FString& OutError) const
 {

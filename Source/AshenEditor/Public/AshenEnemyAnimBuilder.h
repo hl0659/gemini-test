@@ -26,6 +26,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinAnimFoundation();
 
+	/** Builds Floor 1 Highland Troll BS_HighlandTroll_CombatLocomotion, AM_HighlandTroll_* montages (from Config/Animation/HighlandTroll_MontageTimings.json), and ABP_Ashen_HighlandTroll. */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BuildHighlandTrollAnimFoundation();
+
 	/** Generates SKM_Monster_Goblin_Floor1_PhysicsAsset with MinBoneSize=2cm, locks Skeleton translation retargeting, and fails closed if any of the 13 core/gore bones lacks a physics body or parent constraint. */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinPhysicsAssetAndVerifyGoreBones(class USkeletalMesh* SkelMesh);

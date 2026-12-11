@@ -41,6 +41,7 @@ public:
 	static const TCHAR* BloodDecalPoolPath;
 	static const TCHAR* BloodDecalTrailPath;
 	static const TCHAR* PushAirWavePath;
+	static const TCHAR* GroundSlamShockwavePath;
 	static constexpr int32 MaxActiveBloodDecals = 48;
 	static constexpr int32 MaxActiveImpactFlashes = 3;
 	static constexpr float BloodDecalLifetimeSeconds = 60.0f;
@@ -70,6 +71,9 @@ public:
 
 	/** Spawns a brief 2-frame (~35 ms) zero-shadow amber impact flash light for Parry/Block/Armor sparks. */
 	void SpawnImpactFlashLight(const FVector& WorldLocation, float Intensity, float RadiusCm, float DurationSeconds = 0.042f);
+
+	/** Spawns an expanding ground-slam dust & debris shockwave ring at ImpactLocation (dedicated-server safe). */
+	bool SpawnGroundSlamShockwave(const FVector& ImpactLocation, float RadiusCm = 245.f);
 
 	/** Spawns full cosmetic impact VFX + persistent blood decal for a replicable FAshenImpactCue. */
 	void PlayImpactVFX(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue, const AActor* IgnoredActor = nullptr);
@@ -126,6 +130,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> PushAirWaveSystem = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> GroundSlamShockwaveSystem = nullptr;
 
 	TArray<TWeakObjectPtr<UDecalComponent>> ActiveBloodDecals;
 	TArray<TWeakObjectPtr<class UPointLightComponent>> ActiveImpactFlashes;

@@ -16,8 +16,9 @@
 
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalSplatterPath = TEXT("/Game/BloodDecals/Materials/MI_Blood_Splatter.MI_Blood_Splatter");
 const TCHAR* UAshenCombatVFXSubsystem::BloodDecalPoolPath     = TEXT("/Game/BloodDecals/Materials/MI_Blood_PoolFootprints.MI_Blood_PoolFootprints");
-const TCHAR* UAshenCombatVFXSubsystem::BloodDecalTrailPath    = TEXT("/Game/BloodDecals/Materials/MI_Blood_Trail.MI_Blood_Trail");
-const TCHAR* UAshenCombatVFXSubsystem::PushAirWavePath        = TEXT("/Game/Art/VFX/NS_Ashen_Push_AirWave.NS_Ashen_Push_AirWave");
+const TCHAR* UAshenCombatVFXSubsystem::BloodDecalTrailPath     = TEXT("/Game/BloodDecals/Materials/MI_Blood_Trail.MI_Blood_Trail");
+const TCHAR* UAshenCombatVFXSubsystem::PushAirWavePath         = TEXT("/Game/Art/VFX/NS_Ashen_Push_AirWave.NS_Ashen_Push_AirWave");
+const TCHAR* UAshenCombatVFXSubsystem::GroundSlamShockwavePath = TEXT("/Game/Art/VFX/NS_Ashen_GroundSlam_Shockwave.NS_Ashen_GroundSlam_Shockwave");
 
 void UAshenCombatVFXSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -49,6 +50,7 @@ void UAshenCombatVFXSubsystem::Deinitialize()
 	BloodDecalPoolMat = nullptr;
 	BloodDecalTrailMat = nullptr;
 	PushAirWaveSystem = nullptr;
+	GroundSlamShockwaveSystem = nullptr;
 	bDefaultsLoaded = false;
 	bSuppressVFXForTest = false;
 	bRecordTelemetry = false;
@@ -82,6 +84,11 @@ void UAshenCombatVFXSubsystem::LoadDefaultDecalMaterials()
 	{
 		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing PushAirWave system '%s'."), PushAirWavePath);
 	}
+	GroundSlamShockwaveSystem = LoadObject<UNiagaraSystem>(nullptr, GroundSlamShockwavePath);
+	if (!GroundSlamShockwaveSystem)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem: Missing GroundSlamShockwave system '%s'."), GroundSlamShockwavePath);
+	}
 }
 
 bool UAshenCombatVFXSubsystem::ValidateDefaultAssets(TArray<FString>& OutErrors) const
@@ -105,6 +112,11 @@ bool UAshenCombatVFXSubsystem::ValidateDefaultAssets(TArray<FString>& OutErrors)
 	if (!PushAirWaveSystem)
 	{
 		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), PushAirWavePath));
+		bOk = false;
+	}
+	if (!GroundSlamShockwaveSystem)
+	{
+		OutErrors.Add(FString::Printf(TEXT("UAshenCombatVFXSubsystem missing '%s'"), GroundSlamShockwavePath));
 		bOk = false;
 	}
 	return bOk;
@@ -282,6 +294,41 @@ FVector UAshenCombatVFXSubsystem::ClampClearOfLocalCamera(const FVector& WorldLo
 		break;
 	}
 	return SafeLoc;
+}
+
+bool UAshenCombatVFXSubsystem::SpawnGroundSlamShockwave(const FVector& ImpactLocation, float RadiusCm)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return false;
+	}
+	LoadDefaultDecalMaterials();
+	if (!GroundSlamShockwaveSystem)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("UAshenCombatVFXSubsystem::SpawnGroundSlamShockwave: missing '%s' (fail-closed Rule 6)."), GroundSlamShockwavePath);
+		return false;
+	}
+	if (bRecordTelemetry)
+	{
+		RecordExternalVFXEvent(TEXT("GroundSlamShockwave"), GroundSlamShockwavePath, ImpactLocation, FVector::UpVector, bSuppressVFXForTest);
+	}
+	if (bSuppressVFXForTest)
+	{
+		return true;
+	}
+	const float UniformScale = FMath::Clamp(RadiusCm / 240.f, 0.5f, 2.5f);
+	UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		World,
+		GroundSlamShockwaveSystem,
+		ImpactLocation + FVector(0.f, 0.f, 6.f),
+		FRotator::ZeroRotator,
+		FVector(UniformScale),
+		/*bAutoDestroy=*/true,
+		/*bAutoActivate=*/true,
+		ENCPoolMethod::None,
+		/*bPreCullCheck=*/false);
+	return Comp != nullptr;
 }
 
 bool UAshenCombatVFXSubsystem::SpawnNiagaraBurst(

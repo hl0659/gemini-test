@@ -102,7 +102,8 @@ class ASHENCOMBAT_API UAshenGoreProfile : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	static constexpr const TCHAR* GoblinFloor1Path = TEXT("/Game/Data/AI/DA_Gore_Goblin_Floor1.DA_Gore_Goblin_Floor1");
+	static constexpr const TCHAR* GoblinFloor1Path  = TEXT("/Game/Data/AI/DA_Gore_Goblin_Floor1.DA_Gore_Goblin_Floor1");
+	static constexpr const TCHAR* HighlandTrollPath = TEXT("/Game/Data/AI/DA_Gore_HighlandTroll.DA_Gore_HighlandTroll");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gore|Rules", meta = (ClampMin = "0.0"))
 	float MinStrengthForLiveSever = 12.0f;

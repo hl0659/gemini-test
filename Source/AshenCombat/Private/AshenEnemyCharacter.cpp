@@ -14,6 +14,7 @@
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenCombatModule.h"
 #include "AshenCombatVFXSubsystem.h"
+#include "AshenDestructibleProp.h"
 #include "AshenEnemyAnimInstance.h"
 #include "AshenEnemyVisualProfile.h"
 #include "AshenEquipmentComponent.h"
@@ -247,7 +248,8 @@ void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMonta
 		{
 			if (MontageShout)
 			{
-				EnemyAnim->PlayEnemyMontage(MontageShout, 1.80f, 0.f);
+				const float RoarRate = (EnemyRole == EAshenEnemyRole::HeavyBrute) ? 1.15f : 1.80f;
+				EnemyAnim->PlayEnemyMontage(MontageShout, RoarRate, 0.f);
 			}
 		}
 	}
@@ -260,6 +262,135 @@ void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMonta
 				const float PMin = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMin : 1.28f;
 				const float PMax = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMax : 1.48f;
 				Audio->PlaySpatialSoundDirect(CachedFeralRoarSFX, GetActorLocation() + FVector(0.f, 0.f, 65.f), 0.92f, PMin, PMax, SoundSeed);
+			}
+		}
+	}
+}
+
+bool AAshenEnemyCharacter::TriggerOverheadGroundSlamShockwave()
+{
+	if (!HasAuthority() || bIsDefeated || !ActiveVisualProfile || !ActiveVisualProfile->bOverheadGroundSlamShockwave)
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const float ForwardOff = ActiveVisualProfile->GroundSlamForwardOffsetCm;
+	const float SlamRadius = FMath::Max(60.f, ActiveVisualProfile->GroundSlamRadiusCm);
+	const float HalfH = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 114.f;
+	const FVector RawImpact = GetActorLocation() + GetActorForwardVector().GetSafeNormal2D() * ForwardOff;
+	FVector ImpactLoc(RawImpact.X, RawImpact.Y, GetActorLocation().Z - HalfH + 4.f);
+
+	FHitResult FloorHit;
+	FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(AshenTrollGroundSlamFloor), false, this);
+	if (World->LineTraceSingleByChannel(
+		FloorHit,
+		FVector(RawImpact.X, RawImpact.Y, GetActorLocation().Z + 40.f),
+		FVector(RawImpact.X, RawImpact.Y, GetActorLocation().Z - HalfH - 120.f),
+		ECC_WorldStatic,
+		FloorParams))
+	{
+		ImpactLoc = FloorHit.ImpactPoint + FVector(0.f, 0.f, 4.f);
+	}
+
+	const float RadiusSq = FMath::Square(SlamRadius);
+	const float DmgScale = ActiveArchetype ? ActiveArchetype->DamageMultiplier : 1.f;
+	const float PostScale = ActiveArchetype ? ActiveArchetype->PostureDamageMultiplier : 1.f;
+
+	// Server-authoritative radial shockwave impact against players inside the ring
+	for (TActorIterator<AAshenCharacter> It(World); It; ++It)
+	{
+		AAshenCharacter* PlayerTarget = *It;
+		if (!PlayerTarget || !PlayerTarget->GetCombatComponent() || PlayerTarget->GetCombatComponent()->IsDead())
+		{
+			continue;
+		}
+		if (CombatComponent && CombatComponent->WasActorHitThisSwing(PlayerTarget))
+		{
+			continue;
+		}
+		const FVector Delta = PlayerTarget->GetActorLocation() - ImpactLoc;
+		if (Delta.SizeSquared2D() > RadiusSq || FMath::Abs(Delta.Z) > 175.f)
+		{
+			continue;
+		}
+		const float Dist2D = Delta.Size2D();
+		const float Falloff = FMath::Clamp(1.f - (Dist2D / SlamRadius) * 0.45f, 0.55f, 1.0f);
+		const FVector PushDir = Delta.GetSafeNormal2D().IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : Delta.GetSafeNormal2D();
+
+		FAshenMeleeHitInfo ShockHit;
+		ShockHit.Attacker = this;
+		ShockHit.AttackerCombat = CombatComponent;
+		ShockHit.AttackVector = EAshenAttackVector::Overhead;
+		ShockHit.BaseDamage = ActiveVisualProfile->GroundSlamDamage * DmgScale * Falloff;
+		ShockHit.PostureDamage = ActiveVisualProfile->GroundSlamPostureDamage * PostScale * Falloff;
+		ShockHit.bIsHeavy = true;
+		ShockHit.bBreaksGuard = false;
+		ShockHit.bCanKnockdownRagdoll = false;
+		ShockHit.HitLocation = PlayerTarget->GetActorLocation();
+		ShockHit.SwingDirection = PushDir;
+		PlayerTarget->GetCombatComponent()->ReceiveMeleeHit(ShockHit);
+	}
+
+	// Shatter nearby Chaos destructible crates inside the shockwave radius
+	for (TActorIterator<AAshenDestructibleProp> It(World); It; ++It)
+	{
+		AAshenDestructibleProp* Prop = *It;
+		if (!Prop || Prop->IsDestroyed())
+		{
+			continue;
+		}
+		const FVector Delta = Prop->GetActorLocation() - ImpactLoc;
+		if (Delta.SizeSquared2D() <= RadiusSq && FMath::Abs(Delta.Z) <= 180.f)
+		{
+			const FVector Dir = Delta.GetSafeNormal().IsNearlyZero() ? FVector::UpVector : Delta.GetSafeNormal();
+			Prop->ApplyMeleeImpact(ImpactLoc, Dir, 120.f, 22000.f, /*bIsHeavy=*/true);
+		}
+	}
+
+	GroundSlamTriggerCount++;
+	MulticastPlayGroundSlamFX(
+		ImpactLoc,
+		SlamRadius,
+		ActiveVisualProfile->GroundSlamShakeRadiusCm,
+		ActiveVisualProfile->GroundSlamShakeIntensityDeg);
+	return true;
+}
+
+void AAshenEnemyCharacter::MulticastPlayGroundSlamFX_Implementation(
+	FVector_NetQuantize ImpactLocation,
+	float RadiusCm,
+	float ShakeRadiusCm,
+	float ShakeIntensityDeg)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const FVector Loc(ImpactLocation);
+	if (CachedHeavyImpactSFX)
+	{
+		if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+		{
+			Audio->PlaySpatialSoundDirect(CachedHeavyImpactSFX, Loc + FVector(0.f, 0.f, 24.f), 1.0f, 0.90f, 1.04f);
+		}
+	}
+	if (UAshenCombatVFXSubsystem* VFX = World->GetSubsystem<UAshenCombatVFXSubsystem>())
+	{
+		VFX->SpawnGroundSlamShockwave(Loc, RadiusCm);
+	}
+	for (TActorIterator<AAshenCharacter> It(World); It; ++It)
+	{
+		if (AAshenCharacter* LocalChar = *It)
+		{
+			if (LocalChar->IsLocallyOwnedCharacter())
+			{
+				LocalChar->TriggerWorldCameraShake(Loc, ShakeRadiusCm, ShakeIntensityDeg, 0.42f);
 			}
 		}
 	}
@@ -290,14 +421,19 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 	const FVector Dir = ToTarget / Dist;
 	const bool bIsDashAttack = (CombatComponent->GetCurrentAttack() == EAshenAttackVector::DashAttack);
 	const bool bIsGoblin = (EnemyRole == EAshenEnemyRole::Goblin);
+	const bool bIsHeavyBrute = (EnemyRole == EAshenEnemyRole::HeavyBrute);
 	// Humanoid DashAttack has 259cm Windup root motion; Goblins use grounded forward BeastPounce/Thrust lunges
-	// capped to 155cm so opening gap-closers never teleport across the room.
-	const float IdealStopDistCm = bIsDashAttack ? (bIsGoblin ? 120.f : 195.f) : 130.f;
+	// capped to 155cm; Highland Trolls stop further out (195 cm) so their 54 cm capsule + 205 cm maul don't crowd the camera.
+	const float IdealStopDistCm = bIsDashAttack
+		? (bIsGoblin ? 120.f : 195.f)
+		: (bIsHeavyBrute ? 195.f : 130.f);
 	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
 	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick)
 	FVector TotalDelta = RawStopLoc - WindupStartLocation;
 	TotalDelta.Z = 0.f;
-	const float MaxTotalWarpCm = bIsDashAttack ? (bIsGoblin ? 155.f : 360.f) : (bIsGoblin ? 155.f : 220.f);
+	const float MaxTotalWarpCm = bIsDashAttack
+		? (bIsGoblin ? 155.f : 360.f)
+		: (bIsGoblin ? 155.f : (bIsHeavyBrute ? 205.f : 220.f));
 	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
 	{
 		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
@@ -506,6 +642,7 @@ void AAshenEnemyCharacter::ApplyRoleIdentity(EAshenEnemyRole InRole, int32 Diffi
 		break;
 
 	case EAshenEnemyRole::HeavyBrute:
+		NaturalWalkSpeedCmS = 165.f;
 		KnockdownResistanceThreshold = 820.f;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
@@ -1058,6 +1195,13 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 				EnemyAnim->PlayEnemyMontage(Montage, EffectiveRate, StartPos);
 				ActiveAttackMontage = Montage;
 				ActiveMontageVector = AttackVector;
+				if (CachedAttackWindupSFX && (AttackVector == EAshenAttackVector::Overhead || EnemyRole == EAshenEnemyRole::HeavyBrute))
+				{
+					if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+					{
+						AudioSub->PlaySpatialSoundDirect(CachedAttackWindupSFX, GetActorLocation() + FVector(0.f, 0.f, 75.f), 0.92f, 0.88f, 1.04f);
+					}
+				}
 			}
 			else
 			{
@@ -1096,6 +1240,11 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		else if (NewPhase == EAshenCombatPhase::Recovery)
 		{
 			ClearAttackMotionWarpTarget();
+			// Fire Overhead Ground-Slam AoE shockwave right as the heavy maul slams the floor (cancelled if Timed Parried!).
+			if (AttackVector == EAshenAttackVector::Overhead && ActiveVisualProfile && ActiveVisualProfile->bOverheadGroundSlamShockwave && HasAuthority())
+			{
+				TriggerOverheadGroundSlamShockwave();
+			}
 			UAnimMontage* Montage = ActiveAttackMontage.Get();
 			const FAshenMontagePhaseTimings* Timings = Montage ? MontagePhaseTimingsByAsset.Find(Montage) : nullptr;
 			if (!Timings) { Timings = GetAttackMontageTimings(ActiveMontageVector); }

@@ -121,7 +121,15 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 	}
 	else if (Action == EAshenDungeonInputAction::GoblinPreview)
 	{
-		if (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1)
+		if (ActiveArenaMode == EAshenTestRoomArenaMode::Troll1v1)
+		{
+			StartLiveTrollWarband(1347);
+		}
+		else if (ActiveArenaMode == EAshenTestRoomArenaMode::TrollWarband)
+		{
+			StartLiveGoblinPreview(false);
+		}
+		else if (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1)
 		{
 			StartLiveGoblinPreview(true);
 		}
@@ -135,7 +143,7 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 		}
 		else
 		{
-			StartLiveGoblinPreview(false);
+			StartLiveTroll1v1(1343);
 		}
 	}
 	else if (Action == EAshenDungeonInputAction::ShrineInteract)
@@ -412,6 +420,62 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 	return true;
 }
 
+bool AAshenTestRoomGameMode::StartLiveTroll1v1(int32 EncounterSeed)
+{
+	ClearLiveArenaEnemies();
+	AAshenCharacter* Player = FindPrimaryTestRoomPlayer();
+
+	FAshenSquadConfig SquadCfg;
+	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	SquadCfg.MaxConcurrentAttackers = 1;
+	SquadCfg.MaxConcurrentHeavy = 1;
+	SquadCfg.MaxConcurrentSpecial = 1;
+	SquadCfg.EncounterSeed = EncounterSeed;
+
+	const FName SquadId(TEXT("TestRoom_Troll1v1"));
+	ActiveArenaSquadId = SquadId;
+	const FRotator FaceWest(0.f, 180.f, 0.f);
+	AAshenEnemyCharacter* Troll = SpawnArenaEnemy(UAshenEnemyArchetype::HeavyBrutePath, FVector(840.f, 0.f, 118.f), FaceWest, SquadId, SquadCfg, Player, 0, EncounterSeed);
+	if (!Troll)
+	{
+		ActiveArenaSquadId = NAME_None;
+		return false;
+	}
+	ActiveArenaMode = EAshenTestRoomArenaMode::Troll1v1;
+	return true;
+}
+
+bool AAshenTestRoomGameMode::StartLiveTrollWarband(int32 EncounterSeed)
+{
+	ClearLiveArenaEnemies();
+	AAshenCharacter* Player = FindPrimaryTestRoomPlayer();
+
+	FAshenSquadConfig SquadCfg;
+	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	SquadCfg.MaxConcurrentAttackers = 2;
+	SquadCfg.MaxConcurrentHeavy = 1;
+	SquadCfg.MaxConcurrentSpecial = 1;
+	SquadCfg.SharedEncounterCapSolo = 2;
+	SquadCfg.SharedEncounterCapCoop = 3;
+	SquadCfg.EncounterSeed = EncounterSeed;
+
+	const FName SquadId(TEXT("TestRoom_TrollWarband"));
+	ActiveArenaSquadId = SquadId;
+	const FRotator FaceWest(0.f, 180.f, 0.f);
+	AAshenEnemyCharacter* Troll = SpawnArenaEnemy(UAshenEnemyArchetype::HeavyBrutePath,    FVector(820.f,    0.f, 118.f), FaceWest, SquadId, SquadCfg, Player, 0, EncounterSeed);
+	AAshenEnemyCharacter* G1    = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(700.f, -230.f,  75.f), FaceWest, SquadId, SquadCfg, Player, 0, EncounterSeed + 17);
+	AAshenEnemyCharacter* G2    = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(700.f,  230.f,  75.f), FaceWest, SquadId, SquadCfg, Player, 1, EncounterSeed + 34);
+	AAshenEnemyCharacter* G3    = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinSwarmerPath, FVector(920.f, -210.f,  75.f), FaceWest, SquadId, SquadCfg, Player, 0, EncounterSeed + 51);
+	AAshenEnemyCharacter* Sham  = SpawnArenaEnemy(UAshenEnemyArchetype::GoblinShamanPath,  FVector(1040.f, 160.f,  75.f), FaceWest, SquadId, SquadCfg, Player, 0, EncounterSeed + 68);
+	if (!Troll || !G1 || !G2 || !G3 || !Sham)
+	{
+		ClearLiveArenaEnemies();
+		return false;
+	}
+	ActiveArenaMode = EAshenTestRoomArenaMode::TrollWarband;
+	return true;
+}
+
 int32 AAshenTestRoomGameMode::GetSpawnedArenaEnemyCount() const
 {
 	int32 Count = 0;
@@ -454,6 +518,15 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 	{
 		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: 1v3 RPG PARTY (%d/%d ALIVE)  |  [V] 1v1  [N] 1v3 Party  [B] Goblin  [G] Reset"), Alive, Total);
 	}
+	else if ((ActiveArenaMode == EAshenTestRoomArenaMode::Troll1v1
+		|| ActiveArenaMode == EAshenTestRoomArenaMode::TrollWarband) && Total > 0)
+	{
+		const TCHAR* ModeLabel = (ActiveArenaMode == EAshenTestRoomArenaMode::TrollWarband)
+			? TEXT("TROLL + GOBLIN WARBAND (1 TROLL + 3 SWARMERS + 1 SHAMAN)")
+			: TEXT("1v1 HIGHLAND TROLL (HEAVY BRUTE)");
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle Troll/Goblins  [V] Knight  [N] Party  [G] Reset"),
+			ModeLabel, Alive, Total);
+	}
 	else if ((ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v1
 		|| ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3
 		|| ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8
@@ -464,12 +537,12 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 			: ((ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
 				? TEXT("1v8 GOBLIN PACK (7 SWARMERS + 1 SHAMAN)")
 				: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK (2 SWARMERS + 1 SHAMAN)") : TEXT("1v1 GOBLIN")));
-		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8/1v12  [V] Knight  [N] Party  [G] Reset"),
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle Troll/Goblins  [V] Knight  [N] Party  [G] Reset"),
 			ModeLabel, Alive, Total);
 	}
 	else
 	{
-		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Floor 1 Goblin (1v1/1v3/1v8/1v12)  |  [G] Reset");
+		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Highland Troll / Goblins  |  [G] Reset");
 	}
 
 	if (Knight)

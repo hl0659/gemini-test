@@ -622,9 +622,39 @@ void UAshenFirstPersonRigComponent::ApplyCombatCameraFeel(float DeltaTime, FMini
 	{
 		OutResult.Location += OutResult.Rotation.Vector() * C.SmoothedCombatCamLungeCm;
 	}
-	if (FMath::Abs(C.SmoothedCombatCamFOVDeg) > KINDA_SMALL_NUMBER)
+	if (C.SmoothedCombatCamFOVDeg > KINDA_SMALL_NUMBER || C.SmoothedCombatCamFOVDeg < -KINDA_SMALL_NUMBER)
 	{
 		OutResult.FOV = FMath::Clamp(OutResult.FOV + C.SmoothedCombatCamFOVDeg, 75.f, 115.f);
+	}
+
+	// Decaying radial world camera shake (local 1P viewer only — e.g. Highland Troll Overhead Ground-Slam)
+	if (C.WorldCameraShakeRemainingSec > 0.f)
+	{
+		if (!C.IsLocalFirstPersonViewer())
+		{
+			C.WorldCameraShakeRemainingSec = 0.f;
+			C.WorldCameraShakeIntensityDeg = 0.f;
+		}
+		else
+		{
+			C.WorldCameraShakeElapsedSec += ClampedDt;
+			C.WorldCameraShakeRemainingSec = FMath::Max(0.f, C.WorldCameraShakeRemainingSec - ClampedDt);
+			const float Decay = (C.WorldCameraShakeDurationSec > KINDA_SMALL_NUMBER)
+				? (C.WorldCameraShakeRemainingSec / C.WorldCameraShakeDurationSec)
+				: 0.f;
+			const float Env = Decay * Decay;
+			const float T = C.WorldCameraShakeElapsedSec;
+			const float ShakePitch = FMath::Sin(T * 52.f) * C.WorldCameraShakeIntensityDeg * Env;
+			const float ShakeRoll  = FMath::Cos(T * 43.f) * (C.WorldCameraShakeIntensityDeg * 0.72f) * Env;
+			const float ShakeZCm   = FMath::Sin(T * 48.f) * (C.WorldCameraShakeIntensityDeg * 1.4f) * Env;
+			OutResult.Rotation.Pitch = FMath::Clamp(OutResult.Rotation.Pitch + ShakePitch, -89.f, 89.f);
+			OutResult.Rotation.Roll  = FMath::Clamp(OutResult.Rotation.Roll  + ShakeRoll,  -12.f, 12.f);
+			OutResult.Location.Z    += ShakeZCm;
+			if (C.WorldCameraShakeRemainingSec <= KINDA_SMALL_NUMBER)
+			{
+				C.WorldCameraShakeIntensityDeg = 0.f;
+			}
+		}
 	}
 }
 

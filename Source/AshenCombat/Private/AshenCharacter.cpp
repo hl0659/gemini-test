@@ -1188,6 +1188,29 @@ void AAshenCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	FirstPersonRig->ApplyCombatCameraFeel(DeltaTime, OutResult);
 }
 
+void AAshenCharacter::TriggerWorldCameraShake(const FVector& Epicenter, float MaxRadiusCm, float MaxIntensityDeg, float DurationSec)
+{
+	if (!IsLocallyOwnedCharacter() || MaxRadiusCm <= 1.f || MaxIntensityDeg <= 0.f)
+	{
+		return;
+	}
+	const float Dist = FVector::Dist(GetActorLocation(), Epicenter);
+	if (Dist >= MaxRadiusCm)
+	{
+		return;
+	}
+	const float Alpha = 1.f - (Dist / MaxRadiusCm);
+	const float ScaledIntensity = FMath::Clamp(MaxIntensityDeg * Alpha * Alpha, 0.f, 6.0f);
+	if (ScaledIntensity <= 0.05f)
+	{
+		return;
+	}
+	WorldCameraShakeIntensityDeg = FMath::Max(WorldCameraShakeIntensityDeg, ScaledIntensity);
+	WorldCameraShakeDurationSec = FMath::Clamp(DurationSec, 0.12f, 1.0f);
+	WorldCameraShakeRemainingSec = WorldCameraShakeDurationSec;
+	WorldCameraShakeElapsedSec = 0.f;
+}
+
 void AAshenCharacter::OnInspectWeaponPressed()
 {
 	TriggerWeaponInspect();

@@ -1336,6 +1336,34 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		PushWave.GravityZ = 0.f; PushWave.Drag = 4.6f; PushWave.VelocityStretchY = 1.0f;
 		if (BuildSingleNiagaraSystem(PushWave)) { ++Built; }
 	}
+	// 3c. Highland Troll Overhead Ground-Slam Shockwave (2-layer expanding dust plume + dark flying stone/grit chunks)
+	{
+		FNiagaraVfxSpec DustWave;
+		DustWave.AssetName = TEXT("NS_Ashen_GroundSlam_Shockwave");
+		DustWave.TemplateEmitterPath = TplDirBurst;
+		DustWave.SpriteMaterial = MatDust;
+		DustWave.bVelocityAligned = false;
+		DustWave.Color = FLinearColor(0.52f, 0.49f, 0.45f, 0.68f);
+		DustWave.SpawnCountOrRate = 38.f;
+		DustWave.LifetimeMin = 0.34f; DustWave.LifetimeMax = 0.62f;
+		DustWave.SpriteSizeMin = 28.0f; DustWave.SpriteSizeMax = 58.0f;
+		DustWave.SpeedMin = 240.f; DustWave.SpeedMax = 460.f; DustWave.ConeAngle = 165.f;
+		DustWave.GravityZ = -90.f; DustWave.Drag = 3.2f; DustWave.VelocityStretchY = 1.0f;
+
+		FNiagaraVfxSpec Debris;
+		Debris.AssetName = TEXT("StoneDebris");
+		Debris.TemplateEmitterPath = TplDirBurst;
+		Debris.SpriteMaterial = MatDust;
+		Debris.bVelocityAligned = true;
+		Debris.Color = FLinearColor(0.24f, 0.23f, 0.22f, 0.92f);
+		Debris.SpawnCountOrRate = 32.f;
+		Debris.LifetimeMin = 0.32f; Debris.LifetimeMax = 0.58f;
+		Debris.SpriteSizeMin = 5.0f; Debris.SpriteSizeMax = 11.0f;
+		Debris.SpeedMin = 220.f; Debris.SpeedMax = 490.f; Debris.ConeAngle = 110.f;
+		Debris.GravityZ = -980.f; Debris.Drag = 1.2f; Debris.VelocityStretchY = 1.6f;
+
+		if (BuildSingleNiagaraSystem(DustWave, &Debris)) { ++Built; }
+	}
 	// 4. Posture-Break / Guard-Shatter Burst — 2-layer star flash + razor shock needles
 	{
 		FNiagaraVfxSpec Flash;

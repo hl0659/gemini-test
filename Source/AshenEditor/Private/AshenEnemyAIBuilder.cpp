@@ -290,23 +290,31 @@ namespace AshenEnemyAIBuilderInternal
 		A->DisplayName = TEXT("HIGHLAND TROLL");
 		A->EnemyRole = EAshenEnemyRole::HeavyBrute;
 		A->RoleTag = AI_Role_Frontliner;
+		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::HighlandTrollPath));
+		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::HighlandTrollPath));
 		A->PreferredSlot = EAshenSlotKind::Front;
-		A->PreferredSpacingMinCm = 170.f;
-		A->PreferredSpacingMaxCm = 245.f;
-		SetTemperament(A, 0.70f, 0.f, 0.55f, 2, 0.f, 0.f, 0.f, 0.f, 0.f);
-		A->ReactionDelayMinSec = 0.25f;
-		A->ReactionDelayMaxSec = 0.40f;
+		A->PreferredSpacingMinCm = 175.f;
+		A->PreferredSpacingMaxCm = 250.f;
+		SetTemperament(A, 0.74f, 0.f, 0.55f, 2, 0.f, 0.72f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.24f;
+		A->ReactionDelayMaxSec = 0.38f;
 		A->Courage = 1.0f;
-		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
-		A->TellLeadSec = 0.55f;
-		SetPoise(A, false, 0, 2.0f, 1.2f); // only heavies, guard-breaks and posture breaks stagger a troll
-		SetVitals(A, 185.f, 145.f, 9.f, 140.f, 17.f, 9.f, 165.f, 265.f, 0.88f, 1.65f, 1.75f, 2.4f);
+		A->bUsesHumanSquadBarks = false;
+		A->bUsesFeralPackRoar = true;
+		A->bChecksPackMorale = false;
+		A->TellLeadSec = 0.56f;
+		SetPoise(A, false, 0, 2.0f, 1.4f); // only heavies, guard-breaks and posture breaks stagger a troll
+		SetVitals(A, 210.f, 150.f, 9.f, 140.f, 18.f, 9.f, 170.f, 290.f, 0.88f, 1.45f, 1.55f, 2.5f);
+		A->MeshScale = 1.0f; // 232 cm native scale
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
 		A->Attacks = {
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 250.f, 1.2f),
-			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 245.f, 1.0f),
-			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 245.f, 1.0f)
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f,   255.f, 1.35f, false, false, 50.f, 1.4f),
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f,   245.f, 1.05f, false, false, 55.f, 1.0f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f,   245.f, 1.05f, false, false, 55.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f,   240.f, 0.75f, false, false, 40.f, 1.6f),
+			// Heavy forward maul-lunge gap-closer (250..460 cm)
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Heavy, 250.f, 460.f, 1.00f, true,  false, 45.f, 5.2f)
 		};
 	}
 
@@ -484,6 +492,94 @@ namespace AshenEnemyAIBuilderInternal
 			return false;
 		}
 		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_VISUAL_PROFILE_OK VP_Ashen_Goblin_Shaman attacks=%d"), VP->AttackMontages.Num());
+		return true;
+	}
+
+	bool BuildHighlandTrollVisualProfile()
+	{
+		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_HighlandTroll"));
+		if (!VP)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_HighlandTroll"));
+			return false;
+		}
+		VP->Modify();
+		VP->SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll.SKM_Monster_HighlandTroll")));
+		VP->AnimBlueprintClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/ABP_Ashen_HighlandTroll.ABP_Ashen_HighlandTroll_C")));
+		VP->MaterialOverride.Reset();
+		VP->CapsuleRadiusCm = 54.f;
+		VP->CapsuleHalfHeightCm = 114.f;
+		VP->MeshZOffsetCm = -114.f;
+		VP->MeshYawDeg = -90.f;
+		VP->NaturalWalkSpeedCmS = 165.f;
+		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01.SM_Weapon_TrollMaul_01")));
+		VP->AlternateWeaponMeshes.Reset();
+		VP->WeaponSocketName = TEXT("weapon_r_socket");
+		VP->WeaponBladeLengthCm = 148.f;
+		VP->WeaponReachCm = 240.f;
+		VP->WeaponSweepRadiusCm = 38.f;
+		VP->BaseLightDamage = 26.f;
+		VP->BaseHeavyDamage = 40.f;
+		VP->BasePostureDamage = 36.f;
+		VP->MinReadableWindupSec = 0.58f;
+		VP->bUsesRootMotionMontages = true;
+		VP->bHasMetalArmor = false;
+		VP->bHasMetalHelm = false;
+		VP->bHasStaffTipEmberLight = false;
+
+		// Overhead Ground-Slam AoE shockwave + dust VFX + radial 1P camera shake (Hayden 2026-12-10)
+		VP->bOverheadGroundSlamShockwave = true;
+		VP->GroundSlamForwardOffsetCm = 148.f;
+		VP->GroundSlamRadiusCm = 245.f;
+		VP->GroundSlamDamage = 18.f;
+		VP->GroundSlamPostureDamage = 44.f;
+		VP->GroundSlamShakeRadiusCm = 900.f;
+		VP->GroundSlamShakeIntensityDeg = 3.2f;
+
+		VP->AttackMontages.Reset();
+		VP->AttackMontages.Add(EAshenAttackVector::SlashRight, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_SlashRight.AM_HighlandTroll_SlashRight"))));
+		VP->AttackMontages.Add(EAshenAttackVector::SlashLeft,  TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_SlashLeft.AM_HighlandTroll_SlashLeft"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Overhead,   TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Overhead.AM_HighlandTroll_Overhead"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Thrust.AM_HighlandTroll_Thrust"))));
+		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_DashAttack.AM_HighlandTroll_DashAttack"))));
+
+		VP->AdditionalAttackMontages.Reset();
+		auto TryBindTrollVar = [&](EAshenAttackVector Vec, const TCHAR* PkgPath, const TCHAR* ObjPath)
+		{
+			if (FPackageName::DoesPackageExist(PkgPath))
+			{
+				VP->AdditionalAttackMontages.FindOrAdd(Vec).Variants.Add(TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(ObjPath)));
+			}
+		};
+		TryBindTrollVar(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Overhead_Alt"),   TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Overhead_Alt.AM_HighlandTroll_Overhead_Alt"));
+		TryBindTrollVar(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_SlashRight_Alt"), TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_SlashRight_Alt.AM_HighlandTroll_SlashRight_Alt"));
+
+		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Hit_Front.AM_HighlandTroll_Hit_Front")));
+		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Hit_Back.AM_HighlandTroll_Hit_Back")));
+		VP->MontageHitLeft     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Hit_Left.AM_HighlandTroll_Hit_Left")));
+		VP->MontageHitRight    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Hit_Right.AM_HighlandTroll_Hit_Right")));
+		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Parry.AM_HighlandTroll_Parry")));
+		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Groggy_Start.AM_HighlandTroll_Groggy_Start")));
+		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/HighlandTroll/Montages/AM_HighlandTroll_Shout.AM_HighlandTroll_Shout")));
+
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar")));
+		VP->FeralRoarPitchMin  = 0.88f;
+		VP->FeralRoarPitchMax  = 1.04f;
+		VP->AttackWindupSFX    = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar")));
+		VP->HeavyImpactSFX     = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam")));
+		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::HighlandTrollPath));
+
+		FString Err;
+		if (!VP->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_HighlandTroll: %s"), *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(VP))
+		{
+			return false;
+		}
+		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_VISUAL_PROFILE_OK VP_Ashen_HighlandTroll attacks=%d"), VP->AttackMontages.Num());
 		return true;
 	}
 
@@ -672,7 +768,15 @@ bool UAshenEnemyAIBuilder::BuildLootTables()
 		MakeEntry(TEXT("Beast_Hide"),   TEXT("Tough Hide"),   EAshenLootCategory::Material,    1,  1,  8, 1.00f)
 	});
 
-	return bGoblin && bRival && bBeast;
+	const bool bTroll = SaveTable(TEXT("DA_LootTable_HighlandTroll"), {
+		MakeEntry(TEXT("Troll_Core"),         TEXT("Dense Troll Core"),     EAshenLootCategory::MonsterCore, 2,  3, 28, 1.00f),
+		MakeEntry(TEXT("Floor1_Coin"),        TEXT("Floor 1 Coin"),         EAshenLootCategory::Coin,       18, 34,  1, 1.00f),
+		MakeEntry(TEXT("Spire_CrystalShard"), TEXT("Spire Crystal Shard"),  EAshenLootCategory::Crystal,     1,  2, 18, 0.55f),
+		MakeEntry(TEXT("Troll_Horn"),         TEXT("Curved Troll Horn"),    EAshenLootCategory::Trophy,      1,  1, 24, 0.85f),
+		MakeEntry(TEXT("Troll_Hide"),         TEXT("Thick Troll Hide"),     EAshenLootCategory::Material,    1,  2, 14, 0.90f)
+	});
+
+	return bGoblin && bRival && bBeast && bTroll;
 }
 
 bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
@@ -682,7 +786,7 @@ bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 	{
 		return false;
 	}
-	if (!BuildGoblinVisualProfile() || !BuildGoblinShamanVisualProfile())
+	if (!BuildGoblinVisualProfile() || !BuildGoblinShamanVisualProfile() || !BuildHighlandTrollVisualProfile())
 	{
 		return false;
 	}

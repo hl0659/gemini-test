@@ -61,6 +61,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement")
 	float MeshYawDeg = -90.f;
 
+	/** Authored natural walk clip ground speed (cm/s) used to scale locomotion stride rate without foot sliding. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement", meta = (ClampMin = "50.0"))
+	float NaturalWalkSpeedCmS = 185.f;
+
 	// --- Attached Physical Weapon (also used for Branch 2 physical in-hand drops) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	TSoftObjectPtr<UStaticMesh> PrimaryWeaponMesh;
@@ -160,7 +164,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Caster", meta = (ClampMin = "0.15"))
 	float CastReleaseTimeSec = 0.68f;
 
-	// --- Species-specific Feral Vocal Cue (routed via UAshenAudioSubsystem 3D attenuation) ---
+	// --- Species-specific Feral Vocal & Heavy Brute Impact Cues (routed via UAshenAudioSubsystem 3D attenuation) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
 	TSoftObjectPtr<USoundBase> FeralRoarSFX;
 
@@ -170,9 +174,40 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.5", ClampMax = "2.0"))
 	float FeralRoarPitchMax = 1.48f;
 
+	/** Optional heavy windup vocal/grunt cue (e.g. Highland Troll deep roar on Overhead/heavy swings). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> AttackWindupSFX;
+
+	/** Optional heavy ground-slam / shockwave impact cue (e.g. Highland Troll maul earth-slam). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+	TSoftObjectPtr<USoundBase> HeavyImpactSFX;
+
+	// --- Heavy Brute Overhead Ground-Slam Shockwave (server-authoritative AoE + replicated VFX/shake) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam")
+	bool bOverheadGroundSlamShockwave = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "30.0"))
+	float GroundSlamForwardOffsetCm = 145.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "60.0"))
+	float GroundSlamRadiusCm = 245.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "0.0"))
+	float GroundSlamDamage = 18.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "0.0"))
+	float GroundSlamPostureDamage = 42.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "100.0"))
+	float GroundSlamShakeRadiusCm = 900.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GroundSlam", meta = (EditCondition = "bOverheadGroundSlamShockwave", ClampMin = "0.0", ClampMax = "8.0"))
+	float GroundSlamShakeIntensityDeg = 3.2f;
+
 	bool Validate(FString& OutError) const;
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 
 	static const TCHAR* GoblinFloor1Path;
 	static const TCHAR* GoblinShamanPath;
+	static const TCHAR* HighlandTrollPath;
 };
