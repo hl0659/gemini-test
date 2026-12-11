@@ -5415,7 +5415,52 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 17)
 			{
-				// 18: Live DX12 PIE Highland Troll Overhead Ground-Slam shockwave (dust VFX + local 1P radial camera shake)
+				// 18: Live DX12 PIE Highland Troll Foot Stomp apex pose (proves high clawed foot lift + clear maul hold!)
+				UWorld* LiveWorld = Char->GetWorld();
+				AAshenEnemyCharacter* LiveTroll = nullptr;
+				if (LiveWorld)
+				{
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute && !It->IsDefeated())
+						{
+							LiveTroll = *It;
+							break;
+						}
+					}
+				}
+				if (StepTicks == 0)
+				{
+					if (!LiveTroll)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll for Step 17 Foot Stomp capture"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					if (UAshenEnemyAnimInstance* TrollAnim = LiveTroll->GetEnemy3PAnimInstance())
+					{
+						if (UAnimMontage* StompM = LiveTroll->GetAttackMontageForVector(EAshenAttackVector::Thrust))
+						{
+							TrollAnim->PlayEnemyMontage(StompM, 0.001f, 0.86f);
+						}
+					}
+					const FVector TrollLoc = LiveTroll->GetActorLocation();
+					const FVector CamLoc(TrollLoc.X - 320.f, TrollLoc.Y - 190.f, 96.f);
+					Char->SetActorLocation(CamLoc, false, nullptr, ETeleportType::TeleportPhysics);
+					const FVector LookTarget(TrollLoc.X, TrollLoc.Y, TrollLoc.Z - 15.f);
+					PC->SetControlRotation((LookTarget - (CamLoc + FVector(0.f, 0.f, 76.f))).Rotation());
+				}
+				if (StepTicks == 10)
+				{
+					SnapShot(TEXT("18_TestRoom_HighlandTroll_FootStomp.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 18)
+			{
+				// 19: Live DX12 PIE Highland Troll Overhead Ground-Slam shockwave (dust VFX + local 1P radial camera shake)
 				//     + UpperArmR plane-cut sever physically dropping SM_Weapon_TrollMaul_01 onto the arena floor!
 				UWorld* LiveWorld = Char->GetWorld();
 				AAshenEnemyCharacter* LiveTroll = nullptr;
@@ -5434,7 +5479,7 @@ namespace AshenPIETestInternal
 				{
 					if (!LiveTroll || !LiveTroll->GetGoreProfile())
 					{
-						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll or GoreProfile for Step 17"));
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll or GoreProfile for Step 18"));
 						Step++;
 						StepTicks = 0;
 						return false;
@@ -5466,7 +5511,7 @@ namespace AshenPIETestInternal
 				}
 				if (StepTicks == 14)
 				{
-					SnapShot(TEXT("18_TestRoom_HighlandTroll_SlamAndDrop.png"));
+					SnapShot(TEXT("19_TestRoom_HighlandTroll_SlamAndDrop.png"));
 				}
 				++StepTicks;
 				return false;

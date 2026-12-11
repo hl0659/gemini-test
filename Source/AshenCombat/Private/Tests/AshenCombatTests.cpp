@@ -5433,12 +5433,17 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 	TestFalse(TEXT("Highland Troll resists light-hit flinch (hyper-armor poise)"), TrollArch->PoisePolicy.bFlinchesOnLight);
 	TestEqual(TEXT("Rage-bound Highland Troll has zero civilized guard/block defense"), TrollArch->Defense, 0.f);
 	{
-		bool bHasHumanFencingThrust = false;
+		bool bHasCloseRangeHeavyFootStomp = false;
 		for (const FAshenArchetypeAttack& Atk : TrollArch->Attacks)
 		{
-			bHasHumanFencingThrust |= (Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust);
+			if (Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust
+				&& Atk.TokenKind == EAshenTokenKind::Heavy
+				&& Atk.RangeMaxCm <= 220.f)
+			{
+				bHasCloseRangeHeavyFootStomp = true;
+			}
 		}
-		TestFalse(TEXT("Rage-bound Highland Troll never uses human fencing Thrust attack"), bHasHumanFencingThrust);
+		TestTrue(TEXT("Highland Troll has close-range Heavy Foot Stomp shockwave attack"), bHasCloseRangeHeavyFootStomp);
 	}
 	TestTrue(TEXT("VP_Ashen_HighlandTroll enables Overhead Ground-Slam shockwave"), TrollVP->bOverheadGroundSlamShockwave);
 	TestEqual(TEXT("DA_Gore_HighlandTroll defines all 9 plane-cut zones"), TrollGore->Zones.Num(), 9);
@@ -5624,8 +5629,32 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 		}
 	}
 	TestTrue(TEXT("Second Overhead reached Active before Timed Parry cancel"), bReachedActiveForParry);
-	for (int32 t = 0; t < 120; ++t) { WorldWrapper.TickTestWorld(1.f / 60.f); }
+	// Tick through the full 1.2s Timed Parry stagger + settle without giving live AI extra idle ticks to steal the next swing
+	for (int32 t = 0; t < 120 && Troll->GetCombatComponent()->GetPhase() == EAshenCombatPhase::Staggered; ++t)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
 	TestEqual(TEXT("Timed Parry canceled Overhead Ground-Slam shockwave (count stayed 1)"), Troll->GetGroundSlamTriggerCount(), 1);
+
+	// 2d-iii. Close-range Foot Stomp (Thrust vector): auto-fires AoE shockwave on Recovery!
+	for (int32 t = 0; t < 180 && Troll->GetCombatComponent()->GetPhase() != EAshenCombatPhase::Idle; ++t)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	Troll->GetAttributeSet()->SetStamina(Troll->GetAttributeSet()->GetMaxStamina());
+	RingVictim->SetActorLocation(FVector(165.f, -150.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+	RingVictim->GetAttributeSet()->SetHealth(RingVictim->GetAttributeSet()->GetMaxHealth());
+	const float StompVictimHpBefore = RingVictim->GetAttributeSet()->GetHealth();
+	Troll->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::Thrust);
+	TestEqual(TEXT("Troll entered Windup for Foot Stomp"), Troll->GetCombatComponent()->GetPhase(), EAshenCombatPhase::Windup);
+	TestEqual(TEXT("Troll active attack is Thrust (Foot Stomp)"), Troll->GetCombatComponent()->GetCurrentAttack(), EAshenAttackVector::Thrust);
+	for (int32 t = 0; t < 240 && Troll->GetGroundSlamTriggerCount() < 2; ++t)
+	{
+		WorldWrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestEqual(TEXT("Highland Troll Foot Stomp automatically fired AoE shockwave on Recovery (count=2)"), Troll->GetGroundSlamTriggerCount(), 2);
+	TestTrue(TEXT("Highland Troll Foot Stomp shockwave damaged nearby ankle-hugging victim"),
+		RingVictim->GetAttributeSet()->GetHealth() < StompVictimHpBefore);
 
 	// 2e. Out-of-radius check: Player & RingVictim standing 500 cm away take zero shockwave damage
 	Player->SetActorLocation(FVector(-500.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
