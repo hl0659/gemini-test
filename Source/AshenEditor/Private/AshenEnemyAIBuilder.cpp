@@ -304,13 +304,14 @@ namespace AshenEnemyAIBuilderInternal
 		A->bChecksPackMorale = false;
 		A->TellLeadSec = 0.56f;
 		SetPoise(A, false, 0, 2.0f, 1.4f); // only heavies, guard-breaks and posture breaks stagger a troll
-		SetVitals(A, 210.f, 150.f, 9.f, 140.f, 18.f, 9.f, 145.f, 275.f, 0.88f, 1.45f, 1.55f, 2.5f);
+		SetVitals(A, 210.f, 150.f, 9.f, 140.f, 18.f, 9.f, 195.f, 315.f, 0.88f, 1.45f, 1.55f, 2.5f);
 		A->MeshScale = 1.0f; // 232 cm native scale
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
-		// Pure rage-bound beast kit: crushing ground-slam, brutal wide maul haymakers, and leaping smash gap-closer (ZERO human fencing thrust!).
+		// Pure rage-bound beast kit: crushing maul ground-slam, close-range earth-shaking Foot Stomp, wide maul haymakers, and leaping smash gap-closer.
 		A->Attacks = {
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f,   255.f, 1.50f, false, false, 50.f, 1.4f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f,   255.f, 1.45f, false, false, 50.f, 1.6f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Heavy, 0.f,   205.f, 1.25f, false, false, 95.f, 3.4f), // Close-range Foot Stomp (shockwave + shake!)
 			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f,   245.f, 1.15f, false, false, 55.f, 1.0f),
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f,   245.f, 1.05f, false, false, 55.f, 1.0f),
 			// Ferocious leaping overhead maul smash gap-closer (250..460 cm)
@@ -511,7 +512,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->CapsuleHalfHeightCm = 114.f;
 		VP->MeshZOffsetCm = -114.f;
 		VP->MeshYawDeg = -90.f;
-		VP->NaturalWalkSpeedCmS = 200.f;
+		VP->NaturalWalkSpeedCmS = 195.f;
 		VP->PrimaryWeaponMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_TrollMaul_01.SM_Weapon_TrollMaul_01")));
 		VP->AlternateWeaponMeshes.Reset();
 		VP->WeaponSocketName = TEXT("weapon_r_socket");

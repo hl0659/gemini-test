@@ -135,8 +135,8 @@ public:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayGroundSlamFX(FVector_NetQuantize ImpactLocation, float RadiusCm, float ShakeRadiusCm, float ShakeIntensityDeg);
 
-	/** Server-authoritative Heavy Brute Overhead Ground-Slam AoE shockwave (damage/posture/crate-shatter + multicast FX). */
-	bool TriggerOverheadGroundSlamShockwave();
+	/** Server-authoritative Heavy Brute Overhead Ground-Slam / Foot-Stomp AoE shockwave (damage/posture/crate-shatter + multicast FX). */
+	bool TriggerOverheadGroundSlamShockwave(bool bFootStomp = false);
 	int32 GetGroundSlamTriggerCount() const { return GroundSlamTriggerCount; }
 
 	/** Selects which VisualProfile weapon mesh variant to hold (0 = Primary Cleaver, 1+ = AlternateWeaponMeshes e.g. Shiv). */

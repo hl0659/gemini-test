@@ -267,7 +267,7 @@ void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMonta
 	}
 }
 
-bool AAshenEnemyCharacter::TriggerOverheadGroundSlamShockwave()
+bool AAshenEnemyCharacter::TriggerOverheadGroundSlamShockwave(bool bFootStomp)
 {
 	if (!HasAuthority() || bIsDefeated || !ActiveVisualProfile || !ActiveVisualProfile->bOverheadGroundSlamShockwave)
 	{
@@ -279,8 +279,8 @@ bool AAshenEnemyCharacter::TriggerOverheadGroundSlamShockwave()
 		return false;
 	}
 
-	const float ForwardOff = ActiveVisualProfile->GroundSlamForwardOffsetCm;
-	const float SlamRadius = FMath::Max(60.f, ActiveVisualProfile->GroundSlamRadiusCm);
+	const float ForwardOff = bFootStomp ? 48.f : ActiveVisualProfile->GroundSlamForwardOffsetCm;
+	const float SlamRadius = FMath::Max(60.f, ActiveVisualProfile->GroundSlamRadiusCm * (bFootStomp ? 0.92f : 1.0f));
 	const float HalfH = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 114.f;
 	const FVector RawImpact = GetActorLocation() + GetActorForwardVector().GetSafeNormal2D() * ForwardOff;
 	FVector ImpactLoc(RawImpact.X, RawImpact.Y, GetActorLocation().Z - HalfH + 4.f);
@@ -325,9 +325,9 @@ bool AAshenEnemyCharacter::TriggerOverheadGroundSlamShockwave()
 		FAshenMeleeHitInfo ShockHit;
 		ShockHit.Attacker = this;
 		ShockHit.AttackerCombat = CombatComponent;
-		ShockHit.AttackVector = EAshenAttackVector::Overhead;
+		ShockHit.AttackVector = bFootStomp ? EAshenAttackVector::Thrust : EAshenAttackVector::Overhead;
 		ShockHit.BaseDamage = ActiveVisualProfile->GroundSlamDamage * DmgScale * Falloff;
-		ShockHit.PostureDamage = ActiveVisualProfile->GroundSlamPostureDamage * PostScale * Falloff;
+		ShockHit.PostureDamage = ActiveVisualProfile->GroundSlamPostureDamage * PostScale * Falloff * (bFootStomp ? 1.15f : 1.0f);
 		ShockHit.bIsHeavy = true;
 		ShockHit.bBreaksGuard = false;
 		ShockHit.bCanKnockdownRagdoll = false;
@@ -642,7 +642,7 @@ void AAshenEnemyCharacter::ApplyRoleIdentity(EAshenEnemyRole InRole, int32 Diffi
 		break;
 
 	case EAshenEnemyRole::HeavyBrute:
-		NaturalWalkSpeedCmS = 165.f;
+		NaturalWalkSpeedCmS = 195.f;
 		KnockdownResistanceThreshold = 820.f;
 		bHyperArmorAttacks = true;
 		bIsRivalClimber = false;
@@ -1240,10 +1240,12 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 		else if (NewPhase == EAshenCombatPhase::Recovery)
 		{
 			ClearAttackMotionWarpTarget();
-			// Fire Overhead Ground-Slam AoE shockwave right as the heavy maul slams the floor (cancelled if Timed Parried!).
-			if (AttackVector == EAshenAttackVector::Overhead && ActiveVisualProfile && ActiveVisualProfile->bOverheadGroundSlamShockwave && HasAuthority())
+			// Fire Overhead Ground-Slam or HeavyBrute Foot-Stomp AoE shockwave on floor impact (cancelled if Timed Parried!).
+			const bool bIsOverheadSlam = (AttackVector == EAshenAttackVector::Overhead);
+			const bool bIsTrollFootStomp = (EnemyRole == EAshenEnemyRole::HeavyBrute && AttackVector == EAshenAttackVector::Thrust);
+			if ((bIsOverheadSlam || bIsTrollFootStomp) && ActiveVisualProfile && ActiveVisualProfile->bOverheadGroundSlamShockwave && HasAuthority())
 			{
-				TriggerOverheadGroundSlamShockwave();
+				TriggerOverheadGroundSlamShockwave(bIsTrollFootStomp);
 			}
 			UAnimMontage* Montage = ActiveAttackMontage.Get();
 			const FAshenMontagePhaseTimings* Timings = Montage ? MontagePhaseTimingsByAsset.Find(Montage) : nullptr;

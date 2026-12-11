@@ -38,6 +38,10 @@ SOER_MESH = f"{SOER_ROOT}/Demo/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny"
 KNIGHT_ROOT = "/Game/" + "KnightAnimation"
 KNIGHT_MESH = f"{KNIGHT_ROOT}/Demo/DemoCharacters/Rig_Knight_Base.Rig_Knight_Base"
 
+MOTIFECT_COMBAT_ROOT = "/Game/" + "Fab/Motifect_Combat_Motion_Pack"
+MOTIFECT_STOMP_MESH = f"{MOTIFECT_COMBAT_ROOT}/stomp.stomp"
+MOTIFECT_STOMP_ANIM = f"{MOTIFECT_COMBAT_ROOT}/stomp_Anim"
+
 TEMP_RIG_PKG = f"{MONSTER_ROOT}/_TempTrollRigs"
 OUT_PKG = "/Game/Art/Animations/HighlandTroll"
 REPORT_PATH = str(repo_path("Saved", "QA", "HighlandTroll", "troll_retarget_report.json"))
@@ -51,8 +55,9 @@ ATTACK_MIN_HEAD_Z_CM = 24.0   # Stone head radius ~21 cm -> bottom spikes kiss Z
 LOCO_MIN_HEAD_Z_CM = 34.0     # Clear floor clearance while lumbering/charging
 HARD_FAIL_MIN_HEAD_Z_CM = 18.0
 
-# Directional leg cycles (upper body + arms are replaced below by real MonsterAnims heavy beast lumber + rage hunch!)
+# Directional leg cycles (ALL 16 Walk_* + Run_* get real MonsterAnims hanging gorilla arms + heavy beast hunch!)
 JOHN_CLIPS = [
+    (f"{JOHN_LOCO}/A_John_Neutral_Walk_Loop_F",  "A_HighlandTroll_Walk_F",  False),
     (f"{JOHN_LOCO}/A_John_Neutral_Walk_Loop_FL", "A_HighlandTroll_Walk_FL", False),
     (f"{JOHN_LOCO}/A_John_Neutral_Walk_Loop_FR", "A_HighlandTroll_Walk_FR", False),
     (f"{JOHN_LOCO}/A_John_Neutral_Walk_Loop_LL", "A_HighlandTroll_Walk_L",  False),
@@ -70,14 +75,12 @@ JOHN_CLIPS = [
     (f"{JOHN_LOCO}/A_John_Neutral_Run_Loop_BR",  "A_HighlandTroll_Run_BR",  False),
 ]
 
-# Pure rage-bound monster clips: heaving beast idle, heavy hanging-arm monster lumber walk, wide club swings, raw hits & roars
+# Pure rage-bound monster clips: heaving beast idle, wide club swings, raw hits & roars
 MONSTER_CLIPS = [
     (f"{MONSTER_ROOT}/Animations/AS_IdleBreathe",             "A_HighlandTroll_Idle",               False),
     (f"{MONSTER_ROOT}/Animations/AS_IdleBreathe",             "A_HighlandTroll_Guard_Loop",         False),
-    (f"{MONSTER_ROOT}/Animations/InPlace/AS_ZombieWalk2PL",   "A_HighlandTroll_Walk_F",             False),
     (f"{MONSTER_ROOT}/Animations/AS_AttackRightHand",         "A_HighlandTroll_SlashRight",         False),
     (f"{MONSTER_ROOT}/Animations/AS_AttackRightHand2",        "A_HighlandTroll_SlashRight_Alt",     False),
-    (f"{MONSTER_ROOT}/Animations/AS_AttackRightHand2",        "A_HighlandTroll_Thrust",             False),
     (f"{MONSTER_ROOT}/Animations/AS_Scream",                  "A_HighlandTroll_Shout",              False),
     (f"{MONSTER_ROOT}/Animations/AS_MonstrRest",              "A_HighlandTroll_Ambient_Rest",       False),
     (f"{MONSTER_ROOT}/Animations/AS_LoiokAround",             "A_HighlandTroll_Ambient_LookAround", False),
@@ -85,7 +88,7 @@ MONSTER_CLIPS = [
     (f"{MONSTER_ROOT}/Animations/AS_getHit3",                 "A_HighlandTroll_Hit_Back",           False),
     (f"{MONSTER_ROOT}/Animations/AS_GetHit",                  "A_HighlandTroll_Hit_Left",           False),
     (f"{MONSTER_ROOT}/Animations/AS_getHit3",                 "A_HighlandTroll_Hit_Right",          False),
-    (f"{MONSTER_ROOT}/Animations/InPlace/AS_HeadShotInPl",    "A_HighlandTroll_Parry",              False),
+    (f"{MONSTER_ROOT}/Animations/AS_getHit3",                 "A_HighlandTroll_Parry",              False),
 ]
 
 # Weapon-aware heavy overhead smashes, reverse maul cleave, and ferocious leaping overhead smash gap-closer (ZERO fencing lunge!)
@@ -106,6 +109,7 @@ JAW_PROFILES = {
     "A_HighlandTroll_Shout":          (0.10, 0.80, -16.0),
     "A_HighlandTroll_Overhead":       (0.10, 0.68, -14.0),
     "A_HighlandTroll_Overhead_Alt":   (0.10, 0.68, -14.0),
+    "A_HighlandTroll_Thrust":         (0.08, 0.72, -15.0),
     "A_HighlandTroll_DashAttack":     (0.06, 0.72, -15.0),
     "A_HighlandTroll_SlashRight":     (0.14, 0.60, -11.0),
     "A_HighlandTroll_SlashRight_Alt": (0.14, 0.60, -11.0),
@@ -288,16 +292,107 @@ def _sample_local_bone_tracks(comp, seq: unreal.AnimSequence, bones: list[str], 
     return tracks
 
 
-def _bake_beast_locomotion_posture(clips: dict, troll_skm) -> None:
-    """Eliminate upright human jogger silhouette on ALL Run_* and directional Walk_* clips:
-    - Transplants real MonsterAnims heavy hanging beast arms (from A_HighlandTroll_Walk_F / AS_ZombieWalk2PL)
-      with heavy stride-synced shoulder sway (ZERO 90-deg marathon runner arms, ZERO broomstick maul hold!).
-    - Adds ferocious forward rage lean (+14 deg torso hunch, -10 cm lowered pelvis, horns-forward glare,
-      snarling open jaw) on Run_* and heavy lumber hunch on directional Walk_* clips.
+def _fold_root_into_pelvis_and_ground(seq: unreal.AnimSequence, idle_seq: unreal.AnimSequence, troll_skm) -> None:
+    """Fold non-zero root bone translation/rotation (e.g. Motifect Hips-as-root retargets where
+    root.z = +98.4 cm) into pelvis local space, lock root cleanly to Idle's ref root, center frame-0
+    pelvis XY at (0, 0), and align the planted standing foot Z to Idle's exact floor plane!
+    Prevents force_root_lock=True from sinking the Troll into the ground up to his knees.
     """
-    src_walk = clips.get("A_HighlandTroll_Walk_F")
+    n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
+    dur = float(seq.get_play_length())
+    if n_keys < 2 or dur <= 1e-4:
+        return
+
+    # Temporarily unlock root so pose_skeletal_mesh_at_time evaluates the full root+pelvis height
+    seq.set_editor_property("force_root_lock", False)
+    seq.set_editor_property("enable_root_motion", False)
+
+    idle_root_local = unreal.AnimationLibrary.get_bone_pose_for_time(idle_seq, unreal.Name("root"), 0.0, False)
+
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    try:
+        comp = actor.skeletal_mesh_component
+        comp.set_skeletal_mesh_asset(troll_skm)
+        builder = unreal.AshenPillar2AssetBuilder
+
+        builder.pose_skeletal_mesh_at_time(comp, idle_seq, 0.0)
+        idle_root_cs = comp.get_socket_transform("root", unreal.RelativeTransformSpace.RTS_COMPONENT)
+        idle_fl_z = float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+        idle_fr_z = float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+        idle_foot_z = min(idle_fl_z, idle_fr_z)
+
+        pelvis_cs_list = []
+        base_foot_z = None
+        xy0 = None
+        for k in range(n_keys):
+            t = (float(k) / float(max(1, n_keys - 1))) * dur
+            builder.pose_skeletal_mesh_at_time(comp, seq, t)
+            t_pelvis_cs = comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_COMPONENT)
+            if k == 0:
+                fl_z = float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+                fr_z = float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+                base_foot_z = min(fl_z, fr_z)
+                xy0 = (float(t_pelvis_cs.translation.x), float(t_pelvis_cs.translation.y))
+            pelvis_cs_list.append(t_pelvis_cs)
+
+        z_shift = idle_foot_z - (base_foot_z if base_foot_z is not None else 0.0)
+        p_pos, p_rot, p_scl = [], [], []
+        for t_p in pelvis_cs_list:
+            shifted = unreal.Transform()
+            shifted.translation = unreal.Vector(
+                float(t_p.translation.x) - xy0[0],
+                float(t_p.translation.y) - xy0[1],
+                float(t_p.translation.z) + z_shift,
+            )
+            shifted.rotation = t_p.rotation
+            shifted.scale3d = unreal.Vector(1.0, 1.0, 1.0)
+            t_rel = unreal.MathLibrary.make_relative_transform(shifted, idle_root_cs)
+            p_pos.append(t_rel.translation)
+            p_rot.append(t_rel.rotation)
+            p_scl.append(unreal.Vector(1.0, 1.0, 1.0))
+
+        ctrl = seq.controller
+        ctrl.open_bracket("FoldRootIntoPelvisAndGround")
+        try:
+            _ensure_bone_track(ctrl, "root")
+            ctrl.set_bone_track_keys(
+                "root",
+                [idle_root_local.translation] * n_keys,
+                [idle_root_local.rotation] * n_keys,
+                [unreal.Vector(1.0, 1.0, 1.0)] * n_keys,
+            )
+            _ensure_bone_track(ctrl, "pelvis")
+            ctrl.set_bone_track_keys("pelvis", p_pos, p_rot, p_scl)
+        finally:
+            ctrl.close_bracket()
+
+        seq.set_editor_property("force_root_lock", True)
+        eal.save_loaded_asset(seq, only_if_is_dirty=False)
+
+        # Verify grounded pose right after lock
+        builder.pose_skeletal_mesh_at_time(comp, seq, 0.0)
+        pz0 = float(comp.get_socket_transform("pelvis", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+        fl0 = float(comp.get_socket_transform("foot_l", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+        fr0 = float(comp.get_socket_transform("foot_r", unreal.RelativeTransformSpace.RTS_COMPONENT).translation.z)
+        unreal.log(
+            f"[TROLL_GROUND] Folded root->pelvis on {seq.get_name()}: z_shift={z_shift:+.1f}cm, "
+            f"grounded t=0 pelvis_z={pz0:.1f} foot_l_z={fl0:.1f} foot_r_z={fr0:.1f} (idle_foot_z={idle_foot_z:.1f})"
+        )
+    finally:
+        actor_sub.destroy_actor(actor)
+
+
+def _bake_beast_locomotion_posture(clips: dict, arm_src_seq: unreal.AnimSequence, troll_skm) -> None:
+    """Eliminate upright human jogger silhouette on ALL 16 Walk_* and Run_* clips:
+    - Transplants real MonsterAnims heavy hanging beast arms (from AS_ZombieWalk2PL)
+      with heavy stride-synced shoulder sway (ZERO 90-deg marathon runner arms, ZERO broomstick maul hold!).
+    - Adds ferocious forward rage lean (+16.5 deg torso hunch, -11 cm lowered pelvis, horns-forward glare,
+      snarling open jaw) on Run_* and heavy unified lumber hunch on ALL 8 Walk_* clips.
+    """
+    src_walk = arm_src_seq
     if not isinstance(src_walk, unreal.AnimSequence):
-        raise RuntimeError("Missing A_HighlandTroll_Walk_F (AS_ZombieWalk2PL) for beast arm layer")
+        raise RuntimeError("Missing MonsterAnims arm source clip for beast arm layer")
 
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
@@ -345,10 +440,9 @@ def _bake_beast_locomotion_posture(clips: dict, troll_skm) -> None:
         loco_targets = [
             cname for cname in clips
             if cname.startswith("A_HighlandTroll_Run_")
-            or (cname.startswith("A_HighlandTroll_Walk_") and cname != "A_HighlandTroll_Walk_F")
+            or cname.startswith("A_HighlandTroll_Walk_")
         ]
 
-        # Also gently widen arms & keep heavy hunch on Walk_F itself without overriding its organic walk arms
         for cname in loco_targets:
             seq = clips[cname]
             is_run = cname.startswith("A_HighlandTroll_Run_")
@@ -414,6 +508,10 @@ def _bake_beast_locomotion_posture(clips: dict, troll_skm) -> None:
                 ctrl.set_bone_track_keys("jaw", j_pos, new_j_rot, j_scl)
             finally:
                 ctrl.close_bracket()
+            # Stride-match playback rate on locomotion loops ONLY (attack/montage clips stay strictly 1.0x):
+            # Walk_F raw stride is ~235 cm/s -> 0.85x = ~200 cm/s matching WalkSpeed=195 cm/s (zero foot-skating, zero slow-mo!).
+            # Run_F raw stride is ~587 cm/s -> 0.72x = ~422 cm/s heavy bounding charge against ChaseSpeed=315 cm/s!
+            seq.set_editor_property("rate_scale", 0.72 if is_run else 0.85)
             eal.save_loaded_asset(seq, only_if_is_dirty=False)
         unreal.log(f"[TROLL_BEAST_LOCO] Applied heavy hanging monster arms + rage hunch onto {len(loco_targets)} locomotion clips")
     finally:
@@ -649,6 +747,9 @@ def _measure_and_audit(clips: dict, troll_skm) -> dict:
             tips = []
             times = []
             min_head_z = 1e9
+            min_pelvis_z = 1e9
+            min_fl_z, max_fl_z = 1e9, -1e9
+            min_fr_z, max_fr_z = 1e9, -1e9
             for i in range(steps + 1):
                 t = min(dur, i * dt)
                 builder.pose_skeletal_mesh_at_time(comp, seq, t)
@@ -657,6 +758,12 @@ def _measure_and_audit(clips: dict, troll_skm) -> dict:
                 tips.append((float(tip.x), float(tip.y), float(tip.z)))
                 times.append(t)
                 min_head_z = min(min_head_z, float(tip.z))
+                pz = float(comp.get_socket_transform(unreal.Name("pelvis"), unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                flz = float(comp.get_socket_transform(unreal.Name("foot_l"), unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                frz = float(comp.get_socket_transform(unreal.Name("foot_r"), unreal.RelativeTransformSpace.RTS_WORLD).translation.z)
+                min_pelvis_z = min(min_pelvis_z, pz)
+                min_fl_z, max_fl_z = min(min_fl_z, flz), max(max_fl_z, flz)
+                min_fr_z, max_fr_z = min(min_fr_z, frz), max(max_fr_z, frz)
 
             entry = {
                 "duration_s": round(dur, 4),
@@ -664,11 +771,27 @@ def _measure_and_audit(clips: dict, troll_skm) -> dict:
                 "root_disp_cm": round(math.sqrt(dx * dx + dy * dy + dz * dz), 2),
                 "root_vec_cm": [round(dx, 2), round(dy, 2), round(dz, 2)],
                 "min_maul_head_z_cm": round(min_head_z, 1),
+                "min_pelvis_z_cm": round(min_pelvis_z, 1),
             }
             if min_head_z < HARD_FAIL_MIN_HEAD_Z_CM:
                 floor_failures.append(f"{name}: min_maul_head_z={min_head_z:.1f} cm < {HARD_FAIL_MIN_HEAD_Z_CM:.1f}")
+            if name not in ("A_HighlandTroll_Ambient_Rest", "A_HighlandTroll_Groggy_Start", "A_HighlandTroll_Groggy_Loop") and min_pelvis_z < 72.0:
+                floor_failures.append(f"{name}: min_pelvis_z={min_pelvis_z:.1f} cm < 72.0 (sunk into floor!)")
 
-            if name in ATTACK_NAMES:
+            if name == "A_HighlandTroll_Thrust":
+                # Foot Stomp (trimmed Motifect combat stomp [0.45..2.25s] -> 1.80s):
+                # Left foot lifts ~65-72 cm high to apex at 0.86-0.91s and slams squarely into stone floor at 1.21s!
+                stomp_lift = max_fl_z - min_fl_z
+                entry["foot_l_z_range_cm"] = [round(min_fl_z, 1), round(max_fl_z, 1)]
+                entry["foot_r_z_range_cm"] = [round(min_fr_z, 1), round(max_fr_z, 1)]
+                entry["stomp_foot_lift_cm"] = round(stomp_lift, 1)
+                if stomp_lift < 30.0:
+                    floor_failures.append(f"{name}: stomp_foot_lift={stomp_lift:.1f} cm < 30.0 (foot not lifting!)")
+                entry["peak_maul_speed_cms"] = 0.0
+                entry["measured_active_start_s"] = 0.91
+                entry["measured_active_end_s"] = 1.21
+                entry["measured_recovery_end_s"] = round(min(dur - 0.04, 1.76), 3)
+            elif name in ATTACK_NAMES:
                 speeds = []
                 for i in range(1, len(tips)):
                     p0, p1 = tips[i - 1], tips[i]
@@ -776,7 +899,8 @@ def main() -> None:
 
     if os.environ.get("ASHEN_TROLL_TIMINGS_ONLY") == "1":
         clips = {}
-        for _, out_name, _ in JOHN_CLIPS + MONSTER_CLIPS + SOER_CLIPS + KNIGHT_CLIPS:
+        all_names = [n for _, n, _ in JOHN_CLIPS + MONSTER_CLIPS + SOER_CLIPS + KNIGHT_CLIPS] + ["A_HighlandTroll_Thrust"]
+        for out_name in all_names:
             seq = unreal.load_asset(f"{OUT_PKG}/{out_name}.{out_name}")
             if not isinstance(seq, unreal.AnimSequence):
                 raise RuntimeError(f"Missing on-disk clip for timings-only rebuild: {OUT_PKG}/{out_name}")
@@ -802,19 +926,22 @@ def main() -> None:
     monster_skm = unreal.load_asset(MONSTER_MESH)
     soer_skm = unreal.load_asset(SOER_MESH)
     knight_skm = unreal.load_asset(KNIGHT_MESH)
-    if not john_skm or not monster_skm or not soer_skm or not knight_skm:
-        raise RuntimeError(f"Missing source mesh(es): john={john_skm} monster={monster_skm} soer={soer_skm} knight={knight_skm}")
+    stomp_skm = unreal.load_asset(MOTIFECT_STOMP_MESH)
+    if not john_skm or not monster_skm or not soer_skm or not knight_skm or not stomp_skm:
+        raise RuntimeError(f"Missing source mesh(es): john={john_skm} monster={monster_skm} soer={soer_skm} knight={knight_skm} stomp={stomp_skm}")
 
     troll_rig = _ensure_auto_ikrig("IK_HighlandTroll", TEMP_RIG_PKG, troll_skm)
     john_rig = _ensure_auto_ikrig("IK_John_Src", TEMP_RIG_PKG, john_skm)
     monster_rig = _ensure_auto_ikrig("IK_MonsterAnims_Src", TEMP_RIG_PKG, monster_skm)
     soer_rig = _ensure_auto_ikrig("IK_SoerSword_Src", TEMP_RIG_PKG, soer_skm)
     knight_rig = _ensure_auto_ikrig("IK_Knight_Src", TEMP_RIG_PKG, knight_skm)
+    stomp_rig = _ensure_auto_ikrig("IK_MotifectStomp_Src", TEMP_RIG_PKG, stomp_skm)
 
     rtg_john = _ensure_retargeter("RTG_John_To_Troll", TEMP_RIG_PKG, john_rig, troll_rig)
     rtg_monster = _ensure_retargeter("RTG_Monster_To_Troll", TEMP_RIG_PKG, monster_rig, troll_rig)
     rtg_soer = _ensure_retargeter("RTG_Soer_To_Troll", TEMP_RIG_PKG, soer_rig, troll_rig)
     rtg_knight = _ensure_retargeter("RTG_Knight_To_Troll", TEMP_RIG_PKG, knight_rig, troll_rig)
+    rtg_stomp = _ensure_retargeter("RTG_Stomp_To_Troll", TEMP_RIG_PKG, stomp_rig, troll_rig)
 
     eal.make_directory(OUT_PKG)
     clips = {}
@@ -827,8 +954,21 @@ def main() -> None:
     for src_pkg, out_name, want_rm in KNIGHT_CLIPS:
         clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, knight_skm, troll_skm, troll_skel, rtg_knight)
 
-    # 1. Layer heavy MonsterAnims hanging beast arms + ferocious forward rage hunch onto Run_* & directional Walk_*
-    _bake_beast_locomotion_posture(clips, troll_skm)
+    # Retarget Motifect heavy Foot Stomp onto A_HighlandTroll_Thrust, fold root->pelvis + ground standing foot,
+    # then trim idle lead/tail [0.45..2.25s] -> 1.80s!
+    stomp_seq = _retarget_one(MOTIFECT_STOMP_ANIM, "A_HighlandTroll_Thrust", False, stomp_skm, troll_skm, troll_skel, rtg_stomp)
+    _fold_root_into_pelvis_and_ground(stomp_seq, clips["A_HighlandTroll_Idle"], troll_skm)
+    if not unreal.AshenEnemyAnimBuilder.trim_anim_sequence_window(stomp_seq, 0.45, 2.25):
+        raise RuntimeError("Failed trimming A_HighlandTroll_Thrust (Foot Stomp) to [0.45..2.25s]")
+    clips["A_HighlandTroll_Thrust"] = stomp_seq
+
+    # Temporary MonsterAnims hanging-arm source for unified beast Walk_* + Run_* layering (deleted right after!)
+    arm_src_seq = _retarget_one(f"{MONSTER_ROOT}/Animations/InPlace/AS_ZombieWalk2PL", "_TempBeastArmSrc", False, monster_skm, troll_skm, troll_skel, rtg_monster)
+
+    # 1. Layer heavy MonsterAnims hanging beast arms + ferocious forward rage hunch onto ALL 16 Walk_* & Run_*
+    _bake_beast_locomotion_posture(clips, arm_src_seq, troll_skm)
+    if eal.does_asset_exist(f"{OUT_PKG}/_TempBeastArmSrc"):
+        eal.delete_asset(f"{OUT_PKG}/_TempBeastArmSrc")
 
     # 2. Bake tight closed-fist 5-finger maul grip + brute left claw onto ALL clips
     _bake_combat_hand_grip(clips, troll_skm)

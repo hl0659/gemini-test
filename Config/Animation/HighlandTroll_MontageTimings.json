@@ -61,9 +61,9 @@
       "clip": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Thrust",
       "is_attack": true,
       "motion_warp_windup": false,
-      "windup_end_s": 1.296,
-      "active_end_s": 1.471,
-      "recovery_end_s": 2.721,
+      "windup_end_s": 0.91,
+      "active_end_s": 1.21,
+      "recovery_end_s": 1.76,
       "blend_in_s": 0.14,
       "blend_out_s": 0.34
     },
