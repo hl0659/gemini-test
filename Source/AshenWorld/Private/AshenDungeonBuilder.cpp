@@ -270,11 +270,14 @@ bool AAshenDungeonBuilder::BuildDungeon(int32 Seed)
 			for (int32 SpawnIdx = 0; SpawnIdx < Node.EncounterSpawns.Num(); ++SpawnIdx)
 			{
 				const FAshenEncounterSpawnSpec& EnemySpec = Node.EncounterSpawns[SpawnIdx];
-				const float SpawnZOffset = (EnemySpec.Role == EAshenEnemyRole::Goblin)
-					? 75.f
-					: ((EnemySpec.Role == EAshenEnemyRole::HeavyBrute)
-						? 118.f
-						: ((EnemySpec.Role == EAshenEnemyRole::DungeonMiniBoss) ? 130.f : 96.f));
+				float SpawnZOffset = 96.f;
+				switch (EnemySpec.Role)
+				{
+				case EAshenEnemyRole::Goblin:          SpawnZOffset = 75.f;  break;
+				case EAshenEnemyRole::HeavyBrute:      SpawnZOffset = 118.f; break;
+				case EAshenEnemyRole::DungeonMiniBoss: SpawnZOffset = 130.f; break;
+				default:                               SpawnZOffset = 96.f;  break;
+				}
 				const FVector WorldPos = Node.WorldTransform.TransformPosition(EnemySpec.LocalOffset + FVector(0.f, 0.f, SpawnZOffset));
 				const float WorldYaw = Node.WorldTransform.GetRotation().Rotator().Yaw + EnemySpec.LocalYaw;
 				const FRotator WorldRot(0.f, WorldYaw, 0.f);

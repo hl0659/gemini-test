@@ -399,17 +399,28 @@ def _measure_and_audit(clips: dict, troll_skm) -> dict:
                     p0, p1 = tips[i - 1], tips[i]
                     d = math.sqrt((p1[0] - p0[0]) ** 2 + (p1[1] - p0[1]) ** 2 + (p1[2] - p0[2]) ** 2)
                     speeds.append((times[i], d / max(1e-4, dt)))
-                peak_t, peak_v = max(speeds, key=lambda x: x[1])
-                thresh = peak_v * 0.42
-                active_ts = [t for t, v in speeds if v >= thresh and abs(t - peak_t) <= dur * 0.35]
-                a_start = max(0.18, min(active_ts) if active_ts else peak_t - 0.12)
-                a_end = min(dur - 0.12, max(active_ts) if active_ts else peak_t + 0.12)
-                if a_end - a_start < 0.12:
-                    a_start = max(0.18, peak_t - 0.08)
-                    a_end = min(dur - 0.10, peak_t + 0.10)
+                peak_i = max(range(len(speeds)), key=lambda idx: speeds[idx][1])
+                peak_t, peak_v = speeds[peak_i]
+                thresh = peak_v * 0.48
+                # Expand strictly contiguously around the fastest maul-swing peak so windup lifts never merge into active!
+                lo_i = peak_i
+                while lo_i > 0 and speeds[lo_i - 1][1] >= thresh and (peak_t - speeds[lo_i - 1][0]) <= 0.18:
+                    lo_i -= 1
+                hi_i = peak_i
+                while hi_i + 1 < len(speeds) and speeds[hi_i + 1][1] >= thresh and (speeds[hi_i + 1][0] - peak_t) <= 0.18:
+                    hi_i += 1
+                a_start = max(0.22, speeds[lo_i][0])
+                a_end = min(dur - 0.14, speeds[hi_i][0])
+                if a_end - a_start < 0.16:
+                    a_start = max(0.22, peak_t - 0.09)
+                    a_end = min(dur - 0.12, peak_t + 0.09)
+                if a_end - a_start > 0.36:
+                    mid = 0.5 * (a_start + a_end)
+                    a_start = max(0.22, mid - 0.18)
+                    a_end = min(dur - 0.12, mid + 0.18)
                 if a_start >= a_end:
                     a_start = dur * 0.36
-                    a_end = dur * 0.56
+                    a_end = min(dur - 0.12, a_start + 0.24)
                 entry["peak_maul_speed_cms"] = round(peak_v, 1)
                 entry["measured_active_start_s"] = round(a_start, 3)
                 entry["measured_active_end_s"] = round(a_end, 3)
@@ -482,6 +493,23 @@ def main() -> None:
     if not isinstance(troll_skm, unreal.SkeletalMesh) or not troll_skm.skeleton:
         raise RuntimeError(f"Missing Highland Troll SkeletalMesh/Skeleton: {TROLL_MESH_PATH}")
     troll_skel = troll_skm.skeleton
+
+    if os.environ.get("ASHEN_TROLL_TIMINGS_ONLY") == "1":
+        clips = {}
+        for _, out_name, _ in JOHN_CLIPS + MONSTER_CLIPS + SOER_CLIPS + KNIGHT_CLIPS:
+            seq = unreal.load_asset(f"{OUT_PKG}/{out_name}.{out_name}")
+            if not isinstance(seq, unreal.AnimSequence):
+                raise RuntimeError(f"Missing on-disk clip for timings-only rebuild: {OUT_PKG}/{out_name}")
+            clips[out_name] = seq
+        report = _measure_and_audit(clips, troll_skm)
+        _write_timings_json(report)
+        os.makedirs(os.path.dirname(REPORT_PATH), exist_ok=True)
+        with open(REPORT_PATH, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+        if not unreal.AshenEnemyAnimBuilder.build_highland_troll_anim_foundation():
+            raise RuntimeError("BuildHighlandTrollAnimFoundation failed!")
+        unreal.log("=== TROLL_TIMINGS_ONLY_REBUILD_DONE ===")
+        return
 
     john_skm = unreal.load_asset(JOHN_MESH)
     monster_skm = unreal.load_asset(MONSTER_MESH)

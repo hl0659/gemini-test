@@ -48,7 +48,6 @@ MONSTERS = {
         "rig_type": "quadruped",
         "weapon_glb": None,
     },
-    # Note: Highland Troll migrated to canonical 54-bone UE5 rig in tools/blender/rig_highland_troll_ue5.py (A4 Branch 2).
     "guardian": {
         "asset_name": "SKM_Monster_VaultGuardian",
         "mat_name": "MI_Ashen_VaultGuardian",
