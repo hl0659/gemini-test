@@ -67,18 +67,22 @@ bool UAshenGoreProfile::EvaluateSeverTrigger(
 
 	if (bTargetGuardBrokenOrRiposte)
 	{
-		return Roll <= GuardBrokenOrRiposteSeverChance;
+		return GuardBrokenOrRiposteSeverChance > 0.0f && Roll <= GuardBrokenOrRiposteSeverChance;
 	}
 
 	if (bIsLethal)
 	{
 		const float LethalChance = bIsHeavy ? HeavyLethalSeverChance : LightLethalSeverChance;
+		if (LethalChance <= 0.0f)
+		{
+			return false;
+		}
 		const float StrBonus = (AttackerStrength >= MinStrengthForLiveSever) ? 0.12f : 0.0f;
 		return Roll <= FMath::Clamp(LethalChance + StrBonus, 0.0f, 0.95f);
 	}
 
 	// Non-lethal live dismemberment (without guard-break/riposte) is earned via heavy strike + sufficient Strength
-	if (bIsHeavy && AttackerStrength >= MinStrengthForLiveSever)
+	if (bIsHeavy && AttackerStrength >= MinStrengthForLiveSever && HeavyLiveSeverChance > 0.0f)
 	{
 		const float StrBonus = FMath::Clamp((AttackerStrength - MinStrengthForLiveSever) * 0.02f, 0.0f, 0.25f);
 		return Roll <= FMath::Clamp(HeavyLiveSeverChance + StrBonus, 0.0f, 0.85f);
