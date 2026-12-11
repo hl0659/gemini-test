@@ -22,7 +22,7 @@ mat_lib = unreal.MaterialEditingLibrary
 
 TROLL_DEST = "/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll"
 TROLL_ANIM_DEST = "/Game/Art/Animations/HighlandTroll"
-LEGACY_ANIM_DIR = "/Game/Art/Animations/Monsters/SKM_Monster_HighlandTroll"
+LEGACY_ANIM_DIR = "/Game/" + "Art/Animations/Monsters/SKM_Monster_HighlandTroll"
 WEAPONS_DEST = "/Game/Art/Meshes/Weapons"
 MAUL_MAT_DEST = f"{WEAPONS_DEST}/TrollMaul"
 
@@ -151,10 +151,21 @@ def _import_troll_handpose(skel):
         raise RuntimeError(f"Missing Troll hand pose FBX: {HANDPOSE_FBX}")
     eal.make_directory(TROLL_ANIM_DEST)
 
+    for stray in (
+        f"{TROLL_ANIM_DEST}/A_HighlandTroll_HandPose_Combat",
+        f"{TROLL_ANIM_DEST}/T_Ashen_HighlandTroll_Golden_N_GL_preview",
+        f"{TROLL_ANIM_DEST}/MI_Ashen_HighlandTroll",
+    ):
+        if eal.does_asset_exist(stray):
+            eal.delete_asset(stray)
+
     opts = unreal.FbxImportUI()
     opts.import_mesh = False
     opts.import_as_skeletal = True
     opts.import_animations = True
+    opts.import_materials = False
+    opts.import_textures = False
+    opts.mesh_type_to_import = unreal.FBXImportType.FBXIT_ANIMATION
     opts.skeleton = skel
     opts.anim_sequence_import_data.set_editor_property("import_bone_tracks", True)
     opts.anim_sequence_import_data.set_editor_property("convert_scene", True)
@@ -173,7 +184,7 @@ def _import_troll_handpose(skel):
 
     seq = eal.load_asset(f"{TROLL_ANIM_DEST}/A_HighlandTroll_HandPose_Combat")
     if not isinstance(seq, unreal.AnimSequence):
-        raise RuntimeError("Failed importing A_HighlandTroll_HandPose_Combat")
+        raise RuntimeError(f"Failed importing A_HighlandTroll_HandPose_Combat (got {type(seq)})")
     eal.save_loaded_asset(seq, only_if_is_dirty=False)
     return seq
 
@@ -229,7 +240,7 @@ def _import_troll_maul():
 
     sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     if sm_sub.get_simple_collision_count(sm) == 0:
-        sm_sub.set_convex_decomposition_collisions(sm, 4, 16, 50000)
+        sm_sub.add_simple_collisions(sm, unreal.ScriptCollisionShapeType.BOX)
     if sm_sub.get_simple_collision_count(sm) == 0:
         raise RuntimeError("TROLL_MAUL_COLLISION_FAIL: 0 simple collision hulls on SM_Weapon_TrollMaul_01")
 

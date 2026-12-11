@@ -81,7 +81,8 @@ def _import_static_mesh(fbx_rel: str, asset_name: str, with_collision: bool, mi_
     if with_collision:
         sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         if sm_sub.get_simple_collision_count(sm) == 0:
-            sm_sub.set_convex_decomposition_collisions(sm, 2, 12, 30000)
+            shape = unreal.ScriptCollisionShapeType.SPHERE if "Head" in asset_name else unreal.ScriptCollisionShapeType.BOX
+            sm_sub.add_simple_collisions(sm, shape)
         if sm_sub.get_simple_collision_count(sm) == 0:
             raise RuntimeError(f"TROLL_GORE_COLLISION_FAIL: 0 hulls on {asset_name}")
 

@@ -1479,8 +1479,8 @@ bool UAshenPillar2AssetBuilder::BuildAllNiagaraVFX()
 		if (BuildSingleNiagaraSystem(S)) { ++Built; }
 	}
 
-	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/9"), Built);
-	return Built == 9;
+	UE_LOG(LogAshenPillar2Builder, Display, TEXT("PILLAR2_NIAGARA_BUILT=%d/10"), Built);
+	return Built == 10;
 }
 
 bool UAshenPillar2AssetBuilder::BuildAllMetaSounds()

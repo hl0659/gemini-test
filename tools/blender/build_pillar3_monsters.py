@@ -48,18 +48,7 @@ MONSTERS = {
         "rig_type": "quadruped",
         "weapon_glb": None,
     },
-    "troll": {
-        "asset_name": "SKM_Monster_HighlandTroll",
-        "mat_name": "MI_Ashen_HighlandTroll",
-        "fbx_in": REPO_ROOT / "ArtSource/Meshy/highland_troll_v1/Meshy_AI_model_20261204_image-to-3d-texture_fbx/Meshy_AI_model_20261204_image-to-3d-texture.fbx",
-        "tex_dir": REPO_ROOT / "ArtSource/Textures/Packed/HighlandTroll",
-        "tex_prefix": "T_Ashen_HighlandTroll",
-        "target_height_m": 2.32,
-        "target_tris": 22000,
-        "rot_z_deg": 180.0,  # All Meshy models face -Y; rotate 180 deg so face/chest face +Y!
-        "rig_type": "biped",
-        "weapon_glb": REPO_ROOT / "ArtSource/Forma/Pillar3/SM_Weapon_TrollMaul_01.glb",
-    },
+    # Note: Highland Troll migrated to canonical 54-bone UE5 rig in tools/blender/rig_highland_troll_ue5.py (A4 Branch 2).
     "guardian": {
         "asset_name": "SKM_Monster_VaultGuardian",
         "mat_name": "MI_Ashen_VaultGuardian",
