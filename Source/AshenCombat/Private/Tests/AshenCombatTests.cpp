@@ -5431,6 +5431,15 @@ bool FAshenHighlandTrollBruteAndShockwaveTest::RunTest(const FString& Parameters
 	TestTrue(FString::Printf(TEXT("DA_Gore_HighlandTroll Validate(): %s"), *GoreErr), TrollGore->Validate(GoreErr));
 	TestEqual(TEXT("Highland Troll archetype role is HeavyBrute"), TrollArch->EnemyRole, EAshenEnemyRole::HeavyBrute);
 	TestFalse(TEXT("Highland Troll resists light-hit flinch (hyper-armor poise)"), TrollArch->PoisePolicy.bFlinchesOnLight);
+	TestEqual(TEXT("Rage-bound Highland Troll has zero civilized guard/block defense"), TrollArch->Defense, 0.f);
+	{
+		bool bHasHumanFencingThrust = false;
+		for (const FAshenArchetypeAttack& Atk : TrollArch->Attacks)
+		{
+			bHasHumanFencingThrust |= (Atk.AttackTag == AshenGameplayTags::Combat_Attack_Thrust);
+		}
+		TestFalse(TEXT("Rage-bound Highland Troll never uses human fencing Thrust attack"), bHasHumanFencingThrust);
+	}
 	TestTrue(TEXT("VP_Ashen_HighlandTroll enables Overhead Ground-Slam shockwave"), TrollVP->bOverheadGroundSlamShockwave);
 	TestEqual(TEXT("DA_Gore_HighlandTroll defines all 9 plane-cut zones"), TrollGore->Zones.Num(), 9);
 

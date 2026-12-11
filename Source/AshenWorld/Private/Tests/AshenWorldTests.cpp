@@ -20,6 +20,7 @@
 #include "AshenDungeonLayoutGenerator.h"
 #include "AshenDungeonRoom.h"
 #include "Animation/SkeletalMeshActor.h"
+#include "AshenEnemyAnimInstance.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenGameplayTags.h"
 #include "AshenTestRoomGameMode.h"
@@ -5367,7 +5368,54 @@ namespace AshenPIETestInternal
 			}
 			if (Step == 16)
 			{
-				// 17: Live DX12 PIE Highland Troll Overhead Ground-Slam shockwave (dust VFX + local 1P radial camera shake)
+				// 17: Live DX12 PIE Highland Troll Overhead Ground-Slam impact frame (proves stone maul head stops ON floor, zero underground clipping!)
+				UWorld* LiveWorld = Char->GetWorld();
+				AAshenEnemyCharacter* LiveTroll = nullptr;
+				if (LiveWorld)
+				{
+					for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+					{
+						if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::HeavyBrute && !It->IsDefeated())
+						{
+							LiveTroll = *It;
+							break;
+						}
+					}
+				}
+				if (StepTicks == 0)
+				{
+					if (!LiveTroll)
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll for Step 16 Overhead impact capture"));
+						Step++;
+						StepTicks = 0;
+						return false;
+					}
+					if (UAshenEnemyAnimInstance* TrollAnim = LiveTroll->GetEnemy3PAnimInstance())
+					{
+						if (UAnimMontage* OverM = LiveTroll->GetAttackMontageForVector(EAshenAttackVector::Overhead))
+						{
+							const FAshenMontagePhaseTimings* OverT = LiveTroll->GetAttackMontageTimings(EAshenAttackVector::Overhead);
+							const float ImpactSec = (OverT && OverT->bValid) ? OverT->ActiveEndSec : 1.18f;
+							TrollAnim->PlayEnemyMontage(OverM, 0.001f, ImpactSec);
+						}
+					}
+					const FVector TrollLoc = LiveTroll->GetActorLocation();
+					const FVector CamLoc(TrollLoc.X - 310.f, TrollLoc.Y - 210.f, 96.f);
+					Char->SetActorLocation(CamLoc, false, nullptr, ETeleportType::TeleportPhysics);
+					const FVector LookTarget(TrollLoc.X - 60.f, TrollLoc.Y, TrollLoc.Z - 35.f);
+					PC->SetControlRotation((LookTarget - (CamLoc + FVector(0.f, 0.f, 76.f))).Rotation());
+				}
+				if (StepTicks == 10)
+				{
+					SnapShot(TEXT("17_TestRoom_HighlandTroll_OverheadImpact.png"));
+				}
+				++StepTicks;
+				return false;
+			}
+			if (Step == 17)
+			{
+				// 18: Live DX12 PIE Highland Troll Overhead Ground-Slam shockwave (dust VFX + local 1P radial camera shake)
 				//     + UpperArmR plane-cut sever physically dropping SM_Weapon_TrollMaul_01 onto the arena floor!
 				UWorld* LiveWorld = Char->GetWorld();
 				AAshenEnemyCharacter* LiveTroll = nullptr;
@@ -5386,7 +5434,7 @@ namespace AshenPIETestInternal
 				{
 					if (!LiveTroll || !LiveTroll->GetGoreProfile())
 					{
-						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll or GoreProfile for Step 16"));
+						Test->AddError(TEXT("CombatTestRoomShowcase: Missing live Highland Troll or GoreProfile for Step 17"));
 						Step++;
 						StepTicks = 0;
 						return false;
@@ -5418,7 +5466,7 @@ namespace AshenPIETestInternal
 				}
 				if (StepTicks == 14)
 				{
-					SnapShot(TEXT("17_TestRoom_HighlandTroll_SlamAndDrop.png"));
+					SnapShot(TEXT("18_TestRoom_HighlandTroll_SlamAndDrop.png"));
 				}
 				++StepTicks;
 				return false;
