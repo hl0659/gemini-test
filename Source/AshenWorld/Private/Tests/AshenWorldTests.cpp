@@ -5278,6 +5278,49 @@ namespace AshenPIETestInternal
 				++StepTicks;
 				return false;
 			}
+			if (Step == 15)
+			{
+				// 16: Live DX12 PIE 1v3 Ash Hound Pack (41-bone UE5 IKRetarget anims, ABP_Ashen_AshHound, 1P gameplay view!)
+				if (StepTicks == 0)
+				{
+					UWorld* LiveWorld = Char->GetWorld();
+					AAshenTestRoomGameMode* TestGM = LiveWorld ? Cast<AAshenTestRoomGameMode>(LiveWorld->GetAuthGameMode()) : nullptr;
+					if (!TestGM || !TestGM->StartLiveAshHoundPreview(/*bPackOfThree=*/true))
+					{
+						Test->AddError(TEXT("CombatTestRoomShowcase: StartLiveAshHoundPreview(true) failed for Ash Hound pack"));
+					}
+					Char->SetActorLocation(FVector(360.f, 0.f, 96.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetViewTarget(Char);
+					PC->SetControlRotation(FRotator(-8.f, 0.f, 0.f));
+				}
+				if (StepTicks == 14)
+				{
+					int32 HoundCount = 0;
+					int32 ModernABPCount = 0;
+					if (UWorld* LiveWorld = Char->GetWorld())
+					{
+						for (TActorIterator<AAshenEnemyCharacter> It(LiveWorld); It; ++It)
+						{
+							if (*It && !It->IsTrainingDummy() && It->GetEnemyRole() == EAshenEnemyRole::PackSwarmer && !It->IsDefeated())
+							{
+								HoundCount++;
+								if (It->IsUsingEnemyAnimBP())
+								{
+									ModernABPCount++;
+								}
+							}
+						}
+					}
+					Test->TestEqual(TEXT("Live DX12 PIE 1v3 Ash Hound pack spawns 3 hounds"), HoundCount, 3);
+					Test->TestEqual(TEXT("Live DX12 PIE Ash Hounds all run modern ABP_Ashen_AshHound"), ModernABPCount, 3);
+				}
+				if (StepTicks == 22)
+				{
+					SnapShot(TEXT("16_TestRoom_AshHoundPack.png"));
+				}
+				++StepTicks;
+				return false;
+			}
 			if (Char->IsLootMenuOpen())
 			{
 				Char->CloseCorpseLootMenu();

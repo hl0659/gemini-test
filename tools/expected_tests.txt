@@ -3,6 +3,7 @@
 # Changing this file changes what judges the work: flag it for Reviewer + Hayden (AGENTS honesty rule 5).
 # filter: AshenCombat+AshenWorld
 AshenCombat.AI.ArchetypeTemperamentAndDataAssets
+AshenCombat.AI.AshHoundVisualProfileAnimAndTestRoom
 AshenCombat.AI.CombosFeintsAndReactiveBlock
 AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot
 AshenCombat.AI.GoblinShamanRecklessCasterAndRally

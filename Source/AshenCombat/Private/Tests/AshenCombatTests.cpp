@@ -3719,16 +3719,16 @@ bool FAshenEnemyAnimFoundationTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// 2b. Verify legacy Floor-1 monsters (Ash Hound) preserve their legacy anim path, timings & non-zero ForwardLungeImpulse
+	// 2b. Verify remaining legacy Floor-1 monster (Highland Troll until A4 Branch 3) preserves legacy anim path & non-zero ForwardLungeImpulse
 	AAshenEnemyCharacter* LegacyMonster = World->SpawnActor<AAshenEnemyCharacter>(FVector(600.f, 0.f, 96.f), FRotator(0.f, 180.f, 0.f));
 	TestNotNull(TEXT("Spawned legacy monster for regression check"), LegacyMonster);
 	if (LegacyMonster)
 	{
-		LegacyMonster->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer);
-		TestFalse(TEXT("Legacy PackSwarmer stays off humanoid AnimBP until A3/A4"), LegacyMonster->IsUsingEnemyAnimBP());
-		TestFalse(TEXT("Legacy PackSwarmer keeps LaunchCharacter lunge path"), LegacyMonster->GetCombatComponent()->IsUsingMontageRootMotion());
+		LegacyMonster->ApplyEnemyRole(EAshenEnemyRole::HeavyBrute);
+		TestFalse(TEXT("Legacy HeavyBrute stays off modern AnimBP until A4 Branch 3"), LegacyMonster->IsUsingEnemyAnimBP());
+		TestFalse(TEXT("Legacy HeavyBrute keeps LaunchCharacter lunge path"), LegacyMonster->GetCombatComponent()->IsUsingMontageRootMotion());
 		const UWeaponDataAsset* MonsterWep = LegacyMonster->GetCombatComponent()->GetEquippedWeapon();
-		TestTrue(TEXT("Legacy PackSwarmer keeps non-zero ForwardLungeImpulse"),
+		TestTrue(TEXT("Legacy HeavyBrute keeps non-zero ForwardLungeImpulse"),
 			MonsterWep && MonsterWep->SlashRightProfile.ForwardLungeImpulse > 50.f);
 	}
 
@@ -4432,6 +4432,94 @@ bool FAshenGoblinVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parame
 			TestTrue(TEXT("StartLiveGoblinPreview(true) spawns 1v3 Goblin pack"), TestGM->StartLiveGoblinPreview(true));
 			TestEqual(TEXT("1v3 Goblin preview mode active"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::Goblin1v3);
 			TestEqual(TEXT("1v3 Goblin spawns 3 enemies"), TestGM->GetSpawnedArenaEnemyCount(), 3);
+
+			TestGM->ClearLiveArenaEnemies();
+		}
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenAshHoundVisualProfileAnimAndTestRoomTest,
+	"AshenCombat.AI.AshHoundVisualProfileAnimAndTestRoom",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenAshHoundVisualProfileAnimAndTestRoomTest::RunTest(const FString& Parameters)
+{
+	UAshenEnemyVisualProfile* HoundVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::AshHoundPath);
+	TestNotNull(TEXT("VP_Ashen_AshHound loaded"), HoundVP);
+	UAshenEnemyArchetype* HoundArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::PackSwarmerPath);
+	TestNotNull(TEXT("DA_Archetype_PackSwarmer loaded"), HoundArch);
+	USkeletalMesh* HoundSKM = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound"));
+	TestNotNull(TEXT("SKM_Monster_AshHound loaded"), HoundSKM);
+	if (!HoundVP || !HoundArch || !HoundSKM)
+	{
+		return false;
+	}
+
+	FString VPErr;
+	TestTrue(TEXT("VP_Ashen_AshHound passes Validate()"), HoundVP->Validate(VPErr));
+	TestTrue(TEXT("DA_Archetype_PackSwarmer binds VP_Ashen_AshHound"), !HoundArch->VisualProfile.IsNull());
+
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Game))
+	{
+		AddError(TEXT("Failed creating test world for AshHoundVisualProfileAnimAndTestRoom"));
+		return false;
+	}
+	WorldWrapper.BeginPlayInTestWorld();
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	AAshenEnemyCharacter* Hound = World->SpawnActor<AAshenEnemyCharacter>(FVector(400.f, 0.f, 65.f), FRotator(0.f, 180.f, 0.f));
+	TestNotNull(TEXT("Spawned AAshenEnemyCharacter for Ash Hound"), Hound);
+	if (Hound)
+	{
+		Hound->ApplyArchetype(HoundArch, 0);
+		TestEqual(TEXT("Ash Hound uses SKM_Monster_AshHound"), Hound->GetMesh()->GetSkeletalMeshAsset(), HoundSKM);
+		TestTrue(TEXT("Ash Hound uses modern AnimBP (ABP_Ashen_AshHound)"), Hound->IsUsingEnemyAnimBP());
+		TestTrue(TEXT("Ash Hound uses root-motion attack montages"), Hound->GetCombatComponent()->IsUsingMontageRootMotion());
+
+		const EAshenAttackVector Vectors[] = {
+			EAshenAttackVector::SlashRight, EAshenAttackVector::SlashLeft,
+			EAshenAttackVector::Overhead, EAshenAttackVector::Thrust, EAshenAttackVector::DashAttack
+		};
+		for (EAshenAttackVector Vec : Vectors)
+		{
+			UAnimMontage* M = Hound->GetAttackMontageForVector(Vec);
+			const FAshenMontagePhaseTimings* T = Hound->GetAttackMontageTimings(Vec);
+			TestNotNull(FString::Printf(TEXT("Ash Hound attack montage valid for vector %d"), static_cast<int32>(Vec)), M);
+			if (M)
+			{
+				TestEqual(FString::Printf(TEXT("Ash Hound montage '%s' uses Ash Hound skeleton"), *M->GetName()),
+					M->GetSkeleton(), HoundSKM->GetSkeleton());
+			}
+			TestTrue(FString::Printf(TEXT("Ash Hound montage timings valid for vector %d"), static_cast<int32>(Vec)), T != nullptr && T->bValid);
+			if (T && T->bValid && T->bHasMotionWarpWindup)
+			{
+				TestTrue(FString::Printf(TEXT("Ash Hound MotionWarp ends <= WindupEndSec on vector %d"), static_cast<int32>(Vec)),
+					T->MotionWarpEndSec <= T->WindupEndSec + 0.005f);
+			}
+		}
+
+		AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>();
+		TestNotNull(TEXT("Spawned AAshenTestRoomGameMode for Ash Hound"), TestGM);
+		if (TestGM)
+		{
+			TestTrue(TEXT("StartLiveAshHoundPreview(false) spawns 1v1 Ash Hound"), TestGM->StartLiveAshHoundPreview(false));
+			TestEqual(TEXT("1v1 Ash Hound mode active"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::AshHound1v1);
+			TestEqual(TEXT("1v1 Ash Hound spawns 1 enemy"), TestGM->GetSpawnedArenaEnemyCount(), 1);
+
+			TestTrue(TEXT("StartLiveAshHoundPreview(true) spawns 1v3 Ash Hound pack"), TestGM->StartLiveAshHoundPreview(true));
+			TestEqual(TEXT("1v3 Ash Hound mode active"), TestGM->GetActiveArenaMode(), EAshenTestRoomArenaMode::AshHound1v3);
+			TestEqual(TEXT("1v3 Ash Hound spawns 3 enemies"), TestGM->GetSpawnedArenaEnemyCount(), 3);
 
 			TestGM->ClearLiveArenaEnemies();
 		}
