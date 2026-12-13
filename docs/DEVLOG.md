@@ -4,34 +4,34 @@
 
 ---
 
-## 2026-12-13 — Gemini — Multi-Skeleton UE5 Retargeter & A4 Ash Hound Anim/PIE Foundation   (branch: a4/ash-hound, commits: 3c2f23f..452dbe2)
+## 2026-12-13 — Gemini — Multi-Skeleton UE5 Retargeter & A4 Ash Hound Anim/PIE Combat Fixes   (branch: a4/ash-hound, commits: 3c2f23f..4606074)
 
-Status: Checked (awaiting Hayden live PIE sign-off; `[RULE-5 REVIEW]` commit `452dbe2` flagged)
+Status: Checked (awaiting Hayden live PIE sign-off; `[RULE-5 REVIEW]` commits `452dbe2` & `4606074` flagged)
 
 Changed:
 - `tools/ue5_retarget_rig.py`, `tools/run_retarget_rig.ps1`, `tools/test_retarget_rig_profiles.py`, `Config/Animation/RigProfiles/{ash_hound,fab_wolf,fab_fox,fab_barghest}.json`, `Config/Animation/RetargetManifests/ash_hound_fab_wolf.json`: built reusable data-driven UE 5.9 `IKRig` (FBIK) + `IKRetargeter` batch pipeline supporting arbitrary topologies (fixed `SKM_Monster_AshHound` front-leg `clavicle_L/R` humerus chain, `purebind_armature` non-zero ref-pose root lock, and `SK_Wolf` `+30°` open-mouth bind-pose jaw hinge alignment).
-- `Content/Art/Animations/AshHound/*` (18 clips + `BS_AshHound_Locomotion` + 8 `AM_AshHound_*` + `ABP_Ashen_AshHound`), `Config/Animation/AshHound_MontageTimings.json`, `Content/Data/AI/{VP_Ashen_AshHound,DA_Archetype_PackSwarmer}.uasset`: batch-retargeted Ash Hound moveset from owned Fab Wolf (after comparing Wolf/Fox/Barghest runs), deleted 8 replaced legacy placeholder clips under `Content/Art/Animations/Monsters/SKM_Monster_AshHound/`.
-- `Source/AshenEditor/{Public,Private}/AshenEnemyAnimBuilder.{h,cpp}`, `Source/AshenEditor/Private/AshenEnemyAIBuilder.cpp`, `Source/AshenCombat/{Public,Private}/{AshenEnemyVisualProfile,AshenEnemyVisualsComponent,AshenCharacter,AshenTestRoomGameMode}.{h,cpp}`: made biped `HandPoseSeq` optional in `BuildEnemyAnimBlueprintFromSpec`, added `BuildAshHoundAnimFoundation()` & `BuildAshHoundVisualProfile()` (unarmed beast with `MS_Ashen_HoundSnarl`/`MS_Ashen_HoundBite`), upgraded `DA_Archetype_PackSwarmer` to `VP_Ashen_AshHound`, and added `[M]` Test Room hotkey (1v1 / 1v3 Ash Hound pack).
-- `[RULE-5 REVIEW]` (`452dbe2`): shifted legacy-monster regression check in `AshenCombatTests.cpp` from upgraded `PackSwarmer` to still-legacy `HeavyBrute`, added `AshenCombat.AI.AshHoundVisualProfileAnimAndTestRoom` (`tools/expected_tests.txt` = 37), and added live 1P DX12 PIE shot `16_TestRoom_AshHoundPack.png` to `AshenPIE.CombatTestRoomShowcase`.
+- `Content/Art/Animations/AshHound/*` (18 clips + `BS_AshHound_Locomotion` + 8 `AM_AshHound_*` + `ABP_Ashen_AshHound`), `Config/Animation/AshHound_MontageTimings.json`, `Content/Data/AI/{VP_Ashen_AshHound,DA_Archetype_PackSwarmer}.uasset`: batch-retargeted Ash Hound moveset from owned Fab Wolf, deleted 8 replaced legacy placeholder clips under `Content/Art/Animations/Monsters/SKM_Monster_AshHound/`, and wired `[M]` Test Room hotkey (1v1 / 1v3 Ash Hound pack).
+- **Hayden PIE feedback fixes (`88553d2`):** added `bOrientBodyToMovement` on `UAshenEnemyVisualProfile` (`VP_Ashen_AshHound=true`) so `PositionForSlot` turns quadrupeds along their orbit tangent and `UAshenEnemyAnimInstance` drives `DirectionDeg` from yaw turn rate (`Walk_L`/`Walk_R`/`Run_L`/`Run_R`, zero sideways crab-walk) while `MeleeAttack` still snaps onto target at `14.0` during windup; added `UAshenEnemyAnimBuilder::PrependQuadrupedCoilWindup` (0.34–0.42s crouched predator bow + folded elbows/hocks + bared `+28°` jaw + 0 cm root drift before explosive uncoil) on `Bite` (`75 cm` RM), `RunBite` (`253.5 cm` RM), and `JumpBite` (`246.5 cm` RM) with `motion_warp_windup=false` and `MinReadableWindupSec=0.52s`; wired `RoleWindupSFX` (`MS_Ashen_HoundSnarl`) and `RoleImpactSFX` (`MS_Ashen_HoundBite`) into the `bUseEnemyAnimBP` phase branch; tuned `PackSwarmer` spacing/weights (`140..240 cm`) and `IdealStopDistCm=85 cm`.
+- `[RULE-5 REVIEW]` (`452dbe2`, `4606074`): shifted legacy-monster regression check in `AshenCombatTests.cpp` to `HeavyBrute`, added `AshenCombat.AI.AshHoundVisualProfileAnimAndTestRoom` (`tools/expected_tests.txt` = 37) with live-world coil-hold (`0.0 cm` at `0.30s`) + physical RM capsule lunge (`177.2 cm` across `AM_AshHound_JumpBite`) assertions, and added live 1P DX12 PIE shot `16_TestRoom_AshHoundPack.png` to `AshenPIE.CombatTestRoomShowcase`.
 
 Checked (command → result):
 - `python tools/test_retarget_rig_profiles.py` → `TEST_RETARGET_RIG_PROFILES_OK (8/8 checks)`.
 - `.\tools\run_retarget_rig.ps1 -Manifest Config/Animation/RetargetManifests/ash_hound_fab_wolf.json` → `RETARGET_RIG_ALL_OK manifest=ash_hound_fab_wolf clips=18`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (37/37 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=57.6, Moved=253.9cm, Mutable=True)` & `PASS (7/7 render tests, 0 warnings/errors)`; visually inspected `Saved/QA/CombatTestRoom/16_TestRoom_AshHoundPack.png`.
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 908 game-path refs, 34 catalog refs, 105 python files, 44 listed tests, 109 doc links, 0 problems`.
+- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (37/37 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=57.3, Moved=212.6cm, Mutable=True)` & `PASS (7/7 render tests, 0 warnings/errors)`; visually inspected 8-frame `JumpBite`/`Bite` coil sheet (`minPawZ=-3.2/-1.7 cm`) and `Saved/QA/CombatTestRoom/16_TestRoom_AshHoundPack.png`.
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 910 game-path refs, 34 catalog refs, 105 python files, 44 listed tests, 109 doc links, 0 problems`.
 
 Not checked:
-- Hayden live PIE combat feel / animation sign-off in `/Game/Maps/L_CombatTestRoom` (`[M]`), 5–8 s PIE MP4 capture, plane-cut gore profile for Ash Hound, or dungeon room pack placement (`L_MiniDungeon`).
+- Hayden live PIE combat feel / animation re-test in `/Game/Maps/L_CombatTestRoom` (`[M]`), 5–8 s PIE MP4 capture, plane-cut gore profile for Ash Hound, or dungeon room pack placement (`L_MiniDungeon`).
 
 Known problems / still broken:
 - `A_AshHound_Idle` front toes dip `-3.0 cm` and `A_AshHound_Run_F` front paws hover `+6.9 cm` min Z (stopped at 2-attempt cap on UE5 FBIK tuning; source Fab Wolf run is indie-grade).
 - Ash Hound plane-cut gore (`DA_Gore_AshHound`) not authored yet (queued next on `a4/ash-hound` after Hayden PIE animation sign-off).
 
 Needs from Hayden:
-- Live PIE sign-off in `/Game/Maps/L_CombatTestRoom` (press `[M]` for 1v1 / 1v3 Ash Hound pack) + `[RULE-5 REVIEW]` approval of `452dbe2`.
+- Live PIE re-test in `/Game/Maps/L_CombatTestRoom` (press `[M]` for 1v1 / 1v3 Ash Hound pack) + `[RULE-5 REVIEW]` approval of `452dbe2` & `4606074`.
 
 Next step:
-- After Hayden PIE feedback on Ash Hound combat/motion feel, add Ash Hound plane-cut gore & wire packs into `L_MiniDungeon` / `L_DungeonGym` (or swap in a higher-grade canine donor pack via one JSON profile if desired).
+- After Hayden PIE sign-off on Ash Hound circling/windup/lunge feel, add Ash Hound plane-cut gore & wire packs into `L_MiniDungeon` / `L_DungeonGym`.
 
 ---
 
