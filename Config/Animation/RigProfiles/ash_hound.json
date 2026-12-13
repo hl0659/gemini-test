@@ -1,0 +1,39 @@
+{
+  "profile_name": "ash_hound",
+  "topology": "quadruped",
+  "mesh_path": "/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound",
+  "retarget_root": "root",
+  "root_motion_bone": "purebind_armature",
+  "force_root_lock_for_inplace": false,
+  "fbik_root_bone": "root",
+  "fbik_stiff_bones": ["spine_06", "spine_07", "hips"],
+  "reset_pose_bones_after_align": ["jaw_01", "jaw", "head_02", "head_01"],
+  "jaw_hinge": {
+    "bone": "jaw_01",
+    "tip_local_vec": [0.0, 6.15, 11.62],
+    "down_axis": "y",
+    "bind_open_deg": 0.0
+  },
+  "chains": [
+    { "name": "Spine",         "start": "spine2",       "end": "chest" },
+    { "name": "Neck",          "start": "neck1",        "end": "neck2" },
+    { "name": "Head",          "start": "head",         "end": "head" },
+    { "name": "Jaw",           "start": "jaw_01",       "end": "jaw_01" },
+    { "name": "Tail",          "start": "tail2",        "end": "tail_06" },
+    { "name": "FrontLeftLeg",  "start": "clavicle_L",   "end": "frontToe_L",  "ik_goal": "FrontLeft_Goal" },
+    { "name": "FrontRightLeg", "start": "clavicle_R",   "end": "frontToe_R",  "ik_goal": "FrontRight_Goal" },
+    { "name": "BackLeftLeg",   "start": "rearLeg_L_01", "end": "rearFoot_L",  "ik_goal": "BackLeft_Goal" },
+    { "name": "BackRightLeg",  "start": "rearLeg_R_01", "end": "rearFoot_R",  "ik_goal": "BackRight_Goal" }
+  ],
+  "audit": {
+    "pelvis_bone": "root",
+    "head_bone": "head",
+    "jaw_bone": "jaw_01",
+    "strike_bone": "jaw",
+    "front_paws": ["frontToe_L", "frontToe_R"],
+    "rear_paws": ["rearFoot_L", "rearFoot_R"],
+    "min_pelvis_z_cm": 25.0,
+    "min_head_z_cm": 20.0,
+    "min_paw_z_cm": -10.0
+  }
+}

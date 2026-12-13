@@ -261,26 +261,31 @@ namespace AshenEnemyAIBuilderInternal
 		A->DisplayName = TEXT("ASH HOUND");
 		A->EnemyRole = EAshenEnemyRole::PackSwarmer;
 		A->RoleTag = AI_Role_Skirmisher;
+		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::AshHoundPath));
 		A->PreferredSlot = EAshenSlotKind::Flank;
-		A->PreferredSpacingMinCm = 110.f;
-		A->PreferredSpacingMaxCm = 180.f;
-		SetTemperament(A, 0.95f, 0.10f, 0.60f, 2, 0.f, 0.40f, 0.f, 0.f, 0.f);
+		A->PreferredSpacingMinCm = 115.f;
+		A->PreferredSpacingMaxCm = 200.f;
+		SetTemperament(A, 0.92f, 0.0f, 0.60f, 2, 0.f, 0.85f, 0.f, 0.f, 0.f);
 		A->ReactionDelayMinSec = 0.18f;
 		A->ReactionDelayMaxSec = 0.30f;
-		A->Courage = 0.55f;
+		A->Courage = 0.65f;
+		A->bUsesHumanSquadBarks = false;
+		A->bUseWideFlankOrbit = true;
 		A->bCanUseFrontSlotsAsFallback = true;
+		A->bUsesFeralPackRoar = true;
 		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
-		A->TellLeadSec = 0.38f;
-		SetPoise(A, true, 3, 2.0f, 1.2f);
-		SetVitals(A, 52.f, 38.f, 6.f, 100.f, 9.f, 15.f, 350.f, 475.f, 1.08f, 0.90f, 0.85f, 2.1f);
+		A->TellLeadSec = 0.36f;
+		SetPoise(A, true, 3, 2.0f, 1.0f);
+		SetVitals(A, 68.f, 45.f, 6.f, 100.f, 10.f, 16.f, 240.f, 580.f, 1.08f, 0.95f, 0.90f, 2.0f);
+		A->MeshScale = 1.0f;
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
 		A->Attacks = {
-			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
-			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 178.f, 1.0f),
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 0.f, 178.f, 0.5f),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 178.f, 300.f, 1.0f, true)
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 175.f, 1.1f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 175.f, 1.0f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 155.f, 320.f, 1.05f, true, false, 45.f, 2.8f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 145.f, 290.f, 0.85f, true, false, 45.f, 3.2f),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 210.f, 440.f, 1.15f, true, false, 45.f, 3.4f)
 		};
 	}
 
@@ -487,6 +492,73 @@ namespace AshenEnemyAIBuilderInternal
 		return true;
 	}
 
+	bool BuildAshHoundVisualProfile()
+	{
+		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_AshHound"));
+		if (!VP)
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_AshHound"));
+			return false;
+		}
+		VP->Modify();
+		VP->SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound")));
+		VP->AnimBlueprintClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/ABP_Ashen_AshHound.ABP_Ashen_AshHound_C")));
+		VP->MaterialOverride = nullptr;
+		VP->CapsuleRadiusCm = 42.f;
+		VP->CapsuleHalfHeightCm = 56.f;
+		VP->MeshZOffsetCm = -56.f;
+		VP->MeshYawDeg = -90.f;
+		VP->PrimaryWeaponMesh = nullptr;
+		VP->AlternateWeaponMeshes.Reset();
+		VP->WeaponSocketName = NAME_None;
+		VP->WeaponBladeLengthCm = 45.f;
+		VP->WeaponReachCm = 155.f;
+		VP->WeaponSweepRadiusCm = 30.f;
+		VP->BaseLightDamage = 14.f;
+		VP->BaseHeavyDamage = 24.f;
+		VP->BasePostureDamage = 18.f;
+		VP->MinReadableWindupSec = 0.34f;
+		VP->bUsesRootMotionMontages = true;
+		VP->bHasMetalArmor = false;
+		VP->bHasMetalHelm = false;
+
+		VP->AttackMontages.Reset();
+		VP->AttackMontages.Add(EAshenAttackVector::SlashRight, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Bite.AM_AshHound_Bite"))));
+		VP->AttackMontages.Add(EAshenAttackVector::SlashLeft,  TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Bite.AM_AshHound_Bite"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Thrust,     TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_RunBite.AM_AshHound_RunBite"))));
+		VP->AttackMontages.Add(EAshenAttackVector::Overhead,   TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_JumpBite.AM_AshHound_JumpBite"))));
+		VP->AttackMontages.Add(EAshenAttackVector::DashAttack, TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_JumpBite.AM_AshHound_JumpBite"))));
+
+		VP->AdditionalAttackMontages.Reset();
+		VP->AdditionalAttackMontages.FindOrAdd(EAshenAttackVector::DashAttack).Variants.Add(
+			TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_RunBite.AM_AshHound_RunBite"))));
+
+		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Hit_Front.AM_AshHound_Hit_Front")));
+		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Hit_Front.AM_AshHound_Hit_Front")));
+		VP->MontageHitLeft     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Hit_Left.AM_AshHound_Hit_Left")));
+		VP->MontageHitRight    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Hit_Right.AM_AshHound_Hit_Right")));
+		VP->MontageParry       = nullptr;
+		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Groggy_Start.AM_AshHound_Groggy_Start")));
+		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/AshHound/Montages/AM_AshHound_Howl.AM_AshHound_Howl")));
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundSnarl.MS_Ashen_HoundSnarl")));
+		VP->FeralRoarPitchMin  = 0.94f;
+		VP->FeralRoarPitchMax  = 1.08f;
+		VP->GoreProfile        = nullptr;
+
+		FString Err;
+		if (!VP->Validate(Err))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("ENEMY_AI_VISUAL_PROFILE_FAIL VP_Ashen_AshHound: %s"), *Err);
+			return false;
+		}
+		if (!SaveAssetPackage(VP))
+		{
+			return false;
+		}
+		UE_LOG(LogAshenEnemyAIBuilder, Display, TEXT("ENEMY_AI_VISUAL_PROFILE_OK VP_Ashen_AshHound attacks=%d"), VP->AttackMontages.Num());
+		return true;
+	}
+
 	void ConfigureGoblinShaman(UAshenEnemyArchetype* A)
 	{
 		using namespace AshenGameplayTags;
@@ -682,7 +754,7 @@ bool UAshenEnemyAIBuilder::BuildEnemyArchetypes()
 	{
 		return false;
 	}
-	if (!BuildGoblinVisualProfile() || !BuildGoblinShamanVisualProfile())
+	if (!BuildGoblinVisualProfile() || !BuildGoblinShamanVisualProfile() || !BuildAshHoundVisualProfile())
 	{
 		return false;
 	}

@@ -138,6 +138,17 @@ void AAshenTestRoomGameMode::HandleTestRoomInputAction(EAshenDungeonInputAction 
 			StartLiveGoblinPreview(false);
 		}
 	}
+	else if (Action == EAshenDungeonInputAction::AshHoundPreview)
+	{
+		if (ActiveArenaMode == EAshenTestRoomArenaMode::AshHound1v1)
+		{
+			StartLiveAshHoundPreview(true);
+		}
+		else
+		{
+			StartLiveAshHoundPreview(false);
+		}
+	}
 	else if (Action == EAshenDungeonInputAction::ShrineInteract)
 	{
 		const AAshenCharacter* Knight = ActingKnight.IsValid() ? ActingKnight.Get() : FindPrimaryTestRoomPlayer();
@@ -412,6 +423,47 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 	return true;
 }
 
+bool AAshenTestRoomGameMode::StartLiveAshHoundPreview(bool bPackOfThree)
+{
+	ClearLiveArenaEnemies();
+	AAshenCharacter* Player = FindPrimaryTestRoomPlayer();
+
+	FAshenSquadConfig SquadCfg;
+	SquadCfg.Policy = EAshenTokenPolicy::PerTargetPool;
+	SquadCfg.MaxConcurrentAttackers = 2;
+	SquadCfg.MaxConcurrentHeavy = 1;
+	SquadCfg.MaxConcurrentSpecial = 1;
+	SquadCfg.SharedEncounterCapSolo = 2;
+	SquadCfg.SharedEncounterCapCoop = 3;
+	SquadCfg.EncounterSeed = bPackOfThree ? 2339 : 2337;
+
+	const FName SquadId(bPackOfThree ? TEXT("TestRoom_AshHound1v3") : TEXT("TestRoom_AshHound1v1"));
+	ActiveArenaSquadId = SquadId;
+	const FRotator FaceWest(0.f, 180.f, 0.f);
+	if (bPackOfThree)
+	{
+		AAshenEnemyCharacter* H1 = SpawnArenaEnemy(UAshenEnemyArchetype::PackSwarmerPath, FVector(760.f, -210.f, 65.f), FaceWest, SquadId, SquadCfg, Player, 0, 2337);
+		AAshenEnemyCharacter* H2 = SpawnArenaEnemy(UAshenEnemyArchetype::PackSwarmerPath, FVector(760.f,  210.f, 65.f), FaceWest, SquadId, SquadCfg, Player, 0, 2354);
+		AAshenEnemyCharacter* H3 = SpawnArenaEnemy(UAshenEnemyArchetype::PackSwarmerPath, FVector(940.f,    0.f, 65.f), FaceWest, SquadId, SquadCfg, Player, 0, 2371);
+		if (!H1 || !H2 || !H3)
+		{
+			ClearLiveArenaEnemies();
+			return false;
+		}
+		ActiveArenaMode = EAshenTestRoomArenaMode::AshHound1v3;
+		return true;
+	}
+
+	AAshenEnemyCharacter* Hound = SpawnArenaEnemy(UAshenEnemyArchetype::PackSwarmerPath, FVector(820.f, -140.f, 65.f), FaceWest, SquadId, SquadCfg, Player, 0, 2337);
+	if (!Hound)
+	{
+		ActiveArenaSquadId = NAME_None;
+		return false;
+	}
+	ActiveArenaMode = EAshenTestRoomArenaMode::AshHound1v1;
+	return true;
+}
+
 int32 AAshenTestRoomGameMode::GetSpawnedArenaEnemyCount() const
 {
 	int32 Count = 0;
@@ -464,12 +516,21 @@ void AAshenTestRoomGameMode::GetArenaHUDLines(const AAshenCharacter* Knight, FSt
 			: ((ActiveArenaMode == EAshenTestRoomArenaMode::GoblinPack8)
 				? TEXT("1v8 GOBLIN PACK (7 SWARMERS + 1 SHAMAN)")
 				: (ActiveArenaMode == EAshenTestRoomArenaMode::Goblin1v3 ? TEXT("1v3 GOBLIN PACK (2 SWARMERS + 1 SHAMAN)") : TEXT("1v1 GOBLIN")));
-		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8/1v12  [V] Knight  [N] Party  [G] Reset"),
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [B] Cycle 1v1/1v3/1v8/1v12  [M] Ash Hound  [V] Knight  [N] Party  [G] Reset"),
+			ModeLabel, Alive, Total);
+	}
+	else if ((ActiveArenaMode == EAshenTestRoomArenaMode::AshHound1v1
+		|| ActiveArenaMode == EAshenTestRoomArenaMode::AshHound1v3) && Total > 0)
+	{
+		const TCHAR* ModeLabel = (ActiveArenaMode == EAshenTestRoomArenaMode::AshHound1v3)
+			? TEXT("1v3 ASH HOUND PACK")
+			: TEXT("1v1 ASH HOUND");
+		OutHeaderLine = FString::Printf(TEXT("TEST ROOM ARENA: %s (%d/%d ALIVE)  |  [M] Cycle 1v1/1v3  [B] Goblin  [V] Knight  [N] Party  [G] Reset"),
 			ModeLabel, Alive, Total);
 	}
 	else
 	{
-		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Floor 1 Goblin (1v1/1v3/1v8/1v12)  |  [G] Reset");
+		OutHeaderLine = TEXT("TEST ROOM ARENAS:  [V] 1v1 Knight  |  [N] 1v3 Party  |  [B] Goblin  |  [M] Ash Hound (1v1/1v3)  |  [G] Reset");
 	}
 
 	if (Knight)

@@ -26,6 +26,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinAnimFoundation();
 
+	/** Builds Floor 1 Ash Hound BS_AshHound_Locomotion, AM_AshHound_* montages (from Config/Animation/AshHound_MontageTimings.json), and ABP_Ashen_AshHound. */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool BuildAshHoundAnimFoundation();
+
 	/** Generates SKM_Monster_Goblin_Floor1_PhysicsAsset with MinBoneSize=2cm, locks Skeleton translation retargeting, and fails closed if any of the 13 core/gore bones lacks a physics body or parent constraint. */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool BuildGoblinPhysicsAssetAndVerifyGoreBones(class USkeletalMesh* SkelMesh);

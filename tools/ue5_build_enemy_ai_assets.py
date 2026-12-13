@@ -12,6 +12,7 @@ EXPECTED_ASSETS = (
     "/Game/Data/AI/DA_Archetype_DungeonMiniBoss",
     "/Game/Data/AI/DA_Archetype_GoblinSwarmer",
     "/Game/Data/AI/VP_Ashen_Goblin_Floor1",
+    "/Game/Data/AI/VP_Ashen_AshHound",
     "/Game/Data/AI/DA_LootTable_Goblin_Floor1",
     "/Game/Data/AI/DA_LootTable_RivalClimber",
     "/Game/Data/AI/DA_LootTable_Floor1Beast",

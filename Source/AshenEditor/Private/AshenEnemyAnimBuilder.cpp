@@ -628,7 +628,7 @@ namespace AshenEnemyAnimBuilderInternal
 		UAnimSequence* GuardLoop = LoadClip(GuardLoopPkg);
 		UAnimSequence* GroggyLoop = LoadClip(GroggyLoopPkg);
 		UAnimSequence* SwordReadyIdle = OptionalUpperReadyIdlePkg ? LoadClip(OptionalUpperReadyIdlePkg) : nullptr;
-		if (!LocoBS || !GuardLoop || !GroggyLoop || !HandPoseSeq || (OptionalUpperReadyIdlePkg && !SwordReadyIdle))
+		if (!LocoBS || !GuardLoop || !GroggyLoop || (OptionalUpperReadyIdlePkg && !SwordReadyIdle))
 		{
 			return nullptr;
 		}
@@ -900,53 +900,69 @@ namespace AshenEnemyAnimBuilderInternal
 		SlotCreator.Finalize();
 		SlotNode->ReconstructNode();
 
-		// 7. Combat Hand Pose Sequence Player (A_Enemy3P_HandPose_Combat: right SwordGrip + left OffhandReady)
-		FGraphNodeCreator<UAnimGraphNode_SequencePlayer> HandPoseCreator(*AnimGraph);
-		UAnimGraphNode_SequencePlayer* HandPoseNode = HandPoseCreator.CreateNode();
-		HandPoseNode->SetAnimationAsset(HandPoseSeq);
-		HandPoseNode->NodePosX = 480;
-		HandPoseNode->NodePosY = 220;
-		HandPoseCreator.Finalize();
-		HandPoseNode->ReconstructNode();
-
-		// 8. LayeredBoneBlend (strictly finger/metacarpal children under hand_r & hand_l; wrists stay 100% animation-driven) -> OutputPose
-		FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> HandBlendCreator(*AnimGraph);
-		UAnimGraphNode_LayeredBoneBlend* HandBlend = HandBlendCreator.CreateNode();
-		HandBlend->NodePosX = 820;
-		HandBlend->NodePosY = 0;
-		HandBlendCreator.Finalize();
-
-		HandBlend->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
-		HandBlend->Node.bMeshSpaceRotationBlend = false;
-		HandBlend->Node.bMeshSpaceScaleBlend = false;
-		HandBlend->Node.bBlendRootMotionBasedOnRootBone = true;
-		HandBlend->Node.CurveBlendOption = ECurveBlendOption::UseBasePose;
-		HandBlend->Node.LayerSetup.SetNum(1);
-		HandBlend->Node.LayerSetup[0].BranchFilters.Reset();
-
-		const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
-		const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
-		const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
-		for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
+		// 7-8. Optional Combat Hand Pose + LayeredBoneBlend (bipeds with hand_r/hand_l only; quadrupeds/beasts pass HandPoseSeq=nullptr)
+		UEdGraphNode* PreInertialOutNode = SlotNode;
+		if (HandPoseSeq)
 		{
-			const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
-			if (ParentIdx == HandRIdx || ParentIdx == HandLIdx)
+			FGraphNodeCreator<UAnimGraphNode_SequencePlayer> HandPoseCreator(*AnimGraph);
+			UAnimGraphNode_SequencePlayer* HandPoseNode = HandPoseCreator.CreateNode();
+			HandPoseNode->SetAnimationAsset(HandPoseSeq);
+			HandPoseNode->NodePosX = 480;
+			HandPoseNode->NodePosY = 220;
+			HandPoseCreator.Finalize();
+			HandPoseNode->ReconstructNode();
+
+			FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> HandBlendCreator(*AnimGraph);
+			UAnimGraphNode_LayeredBoneBlend* HandBlend = HandBlendCreator.CreateNode();
+			HandBlend->NodePosX = 820;
+			HandBlend->NodePosY = 0;
+			HandBlendCreator.Finalize();
+
+			HandBlend->Node.BlendMode = ELayeredBoneBlendMode::BranchFilter;
+			HandBlend->Node.bMeshSpaceRotationBlend = false;
+			HandBlend->Node.bMeshSpaceScaleBlend = false;
+			HandBlend->Node.bBlendRootMotionBasedOnRootBone = true;
+			HandBlend->Node.CurveBlendOption = ECurveBlendOption::UseBasePose;
+			HandBlend->Node.LayerSetup.SetNum(1);
+			HandBlend->Node.LayerSetup[0].BranchFilters.Reset();
+
+			const FReferenceSkeleton& RefSkel = PreviewMesh->GetRefSkeleton();
+			const int32 HandRIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_r")));
+			const int32 HandLIdx = RefSkel.FindBoneIndex(FName(TEXT("hand_l")));
+			for (int32 BoneIdx = 0; BoneIdx < RefSkel.GetNum(); ++BoneIdx)
 			{
-				FBranchFilter Filter;
-				Filter.BoneName = RefSkel.GetBoneName(BoneIdx);
-				Filter.BlendDepth = 0;
-				HandBlend->Node.LayerSetup[0].BranchFilters.Add(Filter);
+				const int32 ParentIdx = RefSkel.GetParentIndex(BoneIdx);
+				if (ParentIdx == HandRIdx || ParentIdx == HandLIdx)
+				{
+					FBranchFilter Filter;
+					Filter.BoneName = RefSkel.GetBoneName(BoneIdx);
+					Filter.BlendDepth = 0;
+					HandBlend->Node.LayerSetup[0].BranchFilters.Add(Filter);
+				}
 			}
+			if (HandBlend->Node.LayerSetup[0].BranchFilters.Num() < 10)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Expected >=10 hand child branch filters, got %d"),
+					HandBlend->Node.LayerSetup[0].BranchFilters.Num());
+				return nullptr;
+			}
+			HandBlend->Node.BlendWeights = { 1.0f };
+			HandBlend->Node.InvalidatePerBoneBlendWeights();
+			HandBlend->ReconstructNode();
+
+			UEdGraphPin* HandBlendBaseIn = FindPosePin(HandBlend, EGPD_Input, 0);
+			UEdGraphPin* HandBlendLayerIn = FindPosePin(HandBlend, EGPD_Input, 1);
+			UEdGraphPin* HandPoseOut = FindPosePin(HandPoseNode, EGPD_Output, 0);
+			UEdGraphPin* SlotOut = FindPosePin(SlotNode, EGPD_Output, 0);
+			if (!SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandPoseOut)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating HandBlend pose pins"));
+				return nullptr;
+			}
+			SlotOut->MakeLinkTo(HandBlendBaseIn);
+			HandPoseOut->MakeLinkTo(HandBlendLayerIn);
+			PreInertialOutNode = HandBlend;
 		}
-		if (HandBlend->Node.LayerSetup[0].BranchFilters.Num() < 10)
-		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Expected >=10 hand child branch filters, got %d"),
-				HandBlend->Node.LayerSetup[0].BranchFilters.Num());
-			return nullptr;
-		}
-		HandBlend->Node.BlendWeights = { 1.0f };
-		HandBlend->Node.InvalidatePerBoneBlendWeights();
-		HandBlend->ReconstructNode();
 
 		// 9. Single top-level Inertialization node right before Root (handles all upstream BlendListByBool + Montage inertial requests!)
 		FGraphNodeCreator<UAnimGraphNode_Inertialization> InertialCreator(*AnimGraph);
@@ -960,23 +976,17 @@ namespace AshenEnemyAnimBuilderInternal
 		RootNode->NodePosY = 0;
 
 		UEdGraphPin* SlotIn = FindPosePin(SlotNode, EGPD_Input, 0);
-		UEdGraphPin* SlotOut = FindPosePin(SlotNode, EGPD_Output, 0);
-		UEdGraphPin* HandBlendBaseIn = FindPosePin(HandBlend, EGPD_Input, 0);
-		UEdGraphPin* HandBlendLayerIn = FindPosePin(HandBlend, EGPD_Input, 1);
-		UEdGraphPin* HandBlendOut = FindPosePin(HandBlend, EGPD_Output, 0);
-		UEdGraphPin* HandPoseOut = FindPosePin(HandPoseNode, EGPD_Output, 0);
+		UEdGraphPin* PreInertialOut = FindPosePin(PreInertialOutNode, EGPD_Output, 0);
 		UEdGraphPin* InertialIn = FindPosePin(InertialNode, EGPD_Input, 0);
 		UEdGraphPin* InertialOut = FindPosePin(InertialNode, EGPD_Output, 0);
 		UEdGraphPin* RootIn = FindPosePin(RootNode, EGPD_Input, 0);
-		if (!SlotIn || !SlotOut || !HandBlendBaseIn || !HandBlendLayerIn || !HandBlendOut || !HandPoseOut || !InertialIn || !InertialOut || !RootIn)
+		if (!SlotIn || !PreInertialOut || !InertialIn || !InertialOut || !RootIn)
 		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/LayeredBoneBlend/Inertialization/Root pose pins"));
+			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating DefaultSlot/Inertialization/Root pose pins"));
 			return nullptr;
 		}
 		FindPosePin(GroggyBlend, EGPD_Output, 0)->MakeLinkTo(SlotIn);
-		SlotOut->MakeLinkTo(HandBlendBaseIn);
-		HandPoseOut->MakeLinkTo(HandBlendLayerIn);
-		HandBlendOut->MakeLinkTo(InertialIn);
+		PreInertialOut->MakeLinkTo(InertialIn);
 		InertialOut->MakeLinkTo(RootIn);
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBP);
@@ -1137,6 +1147,79 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 	}
 
 	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	return true;
+}
+
+bool UAshenEnemyAnimBuilder::BuildAshHoundAnimFoundation()
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+
+	static constexpr const TCHAR* HoundBaseDir    = TEXT("/Game/Art/Animations/AshHound");
+	static constexpr const TCHAR* HoundMontageDir = TEXT("/Game/Art/Animations/AshHound/Montages");
+	static constexpr const TCHAR* HoundMeshPath   = TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound");
+
+	USkeletalMesh* PreviewMesh = LoadObject<USkeletalMesh>(nullptr, HoundMeshPath);
+	USkeleton* Skel = PreviewMesh ? PreviewMesh->GetSkeleton() : nullptr;
+	if (!Skel || !PreviewMesh)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildAshHoundAnimFoundation: missing AshHound SkeletalMesh or Skeleton (%s)"), HoundMeshPath);
+		return false;
+	}
+
+	const TArray<FBlendSampleSpec> HoundLocoSpecs = {
+		// Speed 0: snarling aggressive idle across heading ring
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"), -180.f, 0.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"),  -90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"),    0.f, 0.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"),   90.f, 0.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"),  180.f, 0.f },
+		// Speed 240: stalking prowling walk + turn banking
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Walk_F"), -180.f, 240.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Walk_L"),  -90.f, 240.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Walk_F"),    0.f, 240.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Walk_R"),   90.f, 240.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Walk_F"),  180.f, 240.f },
+		// Speed 580: fast bounding gallop + turn leans
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Run_F"), -180.f, 580.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Run_L"),  -90.f, 580.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Run_F"),    0.f, 580.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Run_R"),   90.f, 580.f },
+		{ TEXT("/Game/Art/Animations/AshHound/A_AshHound_Run_F"),  180.f, 580.f },
+	};
+
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(HoundBaseDir, TEXT("BS_AshHound_Locomotion"), Skel, PreviewMesh, 580.f, HoundLocoSpecs);
+	if (!LocoBS)
+	{
+		return false;
+	}
+
+	TArray<FMontageSpec> MontageSpecs;
+	if (!LoadMontageSpecsFromJsonFile(TEXT("AshHound_MontageTimings.json"), MontageSpecs))
+	{
+		return false;
+	}
+
+	for (const FMontageSpec& Spec : MontageSpecs)
+	{
+		if (!BuildSingleMontageInDir(HoundMontageDir, Spec, Skel, PreviewMesh))
+		{
+			return false;
+		}
+	}
+
+	UAnimBlueprint* AnimBP = BuildEnemyAnimBlueprintFromSpec(
+		HoundBaseDir, TEXT("ABP_Ashen_AshHound"),
+		Skel, PreviewMesh, LocoBS, /*HandPoseSeq=*/nullptr,
+		TEXT("/Game/Art/Animations/AshHound/A_AshHound_Idle"),
+		TEXT("/Game/Art/Animations/AshHound/A_AshHound_Groggy_Loop"),
+		/*OptionalUpperReadyIdlePkg=*/nullptr,
+		/*bArmOnlyUpperReadyBlend=*/false);
+	if (!AnimBP)
+	{
+		return false;
+	}
+
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("ASHHOUND_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
 	return true;
 }
 

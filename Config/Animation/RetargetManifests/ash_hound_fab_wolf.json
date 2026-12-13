@@ -1,0 +1,176 @@
+{
+  "manifest_name": "ash_hound_fab_wolf",
+  "target_profile": "ash_hound",
+  "out_package_dir": "/Game/Art/Animations/AshHound",
+  "montage_package_dir": "/Game/Art/Animations/AshHound/Montages",
+  "report_path": "Saved/QA/AshHound/ashhound_retarget_report.json",
+  "timings_config_path": "Config/Animation/AshHound_MontageTimings.json",
+  "clips": [
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_IdleAggressive",
+      "out_name": "A_AshHound_Idle",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_IdleBreathe",
+      "out_name": "A_AshHound_IdleBreathe",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_IdleLookAround",
+      "out_name": "A_AshHound_Ambient_LookAround",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_Walk",
+      "out_name": "A_AshHound_Walk_F",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_WalkTurnL",
+      "out_name": "A_AshHound_Walk_L",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_WalkTurnR",
+      "out_name": "A_AshHound_Walk_R",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_Run",
+      "out_name": "A_AshHound_Run_F",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_RunTurnL",
+      "out_name": "A_AshHound_Run_L",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_RunTurnR",
+      "out_name": "A_AshHound_Run_R",
+      "enable_root_motion": false
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_Bite",
+      "out_name": "A_AshHound_Bite",
+      "enable_root_motion": false,
+      "montage": {
+        "name": "AM_AshHound_Bite",
+        "is_attack": true,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.10,
+        "blend_out_s": 0.22
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_RunBite_RM",
+      "out_name": "A_AshHound_RunBite",
+      "enable_root_motion": true,
+      "montage": {
+        "name": "AM_AshHound_RunBite",
+        "is_attack": true,
+        "motion_warp_windup": true,
+        "blend_in_s": 0.08,
+        "blend_out_s": 0.22
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_JumpBite_RM",
+      "out_name": "A_AshHound_JumpBite",
+      "enable_root_motion": true,
+      "montage": {
+        "name": "AM_AshHound_JumpBite",
+        "is_attack": true,
+        "motion_warp_windup": true,
+        "blend_in_s": 0.08,
+        "blend_out_s": 0.24
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_Howl",
+      "out_name": "A_AshHound_Howl",
+      "enable_root_motion": false,
+      "montage": {
+        "name": "AM_AshHound_Howl",
+        "is_attack": false,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.12,
+        "blend_out_s": 0.24
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_GetHitFront",
+      "out_name": "A_AshHound_Hit_Front",
+      "enable_root_motion": false,
+      "montage": {
+        "name": "AM_AshHound_Hit_Front",
+        "is_attack": false,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.06,
+        "blend_out_s": 0.16
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_GetHitLeft",
+      "out_name": "A_AshHound_Hit_Left",
+      "enable_root_motion": false,
+      "montage": {
+        "name": "AM_AshHound_Hit_Left",
+        "is_attack": false,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.06,
+        "blend_out_s": 0.16
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_GetHitRight",
+      "out_name": "A_AshHound_Hit_Right",
+      "enable_root_motion": false,
+      "montage": {
+        "name": "AM_AshHound_Hit_Right",
+        "is_attack": false,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.06,
+        "blend_out_s": 0.16
+      }
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_Rest",
+      "out_name": "A_AshHound_Groggy_Loop",
+      "enable_root_motion": false,
+      "skip_standing_ground_gate": true
+    },
+    {
+      "source_profile": "fab_wolf",
+      "source_clip_rel": "Animations/ANIM_Wolf_GoToRest",
+      "out_name": "A_AshHound_Groggy_Start",
+      "enable_root_motion": false,
+      "skip_standing_ground_gate": true,
+      "montage": {
+        "name": "AM_AshHound_Groggy_Start",
+        "is_attack": false,
+        "motion_warp_windup": false,
+        "blend_in_s": 0.10,
+        "blend_out_s": 0.16
+      }
+    }
+  ]
+}

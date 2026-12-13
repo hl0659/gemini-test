@@ -175,4 +175,5 @@ public:
 
 	static const TCHAR* GoblinFloor1Path;
 	static const TCHAR* GoblinShamanPath;
+	static const TCHAR* AshHoundPath;
 };

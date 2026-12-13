@@ -713,6 +713,17 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 			E.WeaponMeshComp->SetVisibility(false);
 		}
 	};
+	if (E.EnemyRole == EAshenEnemyRole::PackSwarmer)
+	{
+		E.RoleWindupSFX = FPackageName::DoesPackageExist(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundSnarl"))
+			? LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundSnarl.MS_Ashen_HoundSnarl"))
+			: (FPackageName::DoesPackageExist(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl"))
+				? LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl")) : nullptr);
+		E.RoleImpactSFX = FPackageName::DoesPackageExist(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundBite"))
+			? LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundBite.MS_Ashen_HoundBite"))
+			: (FPackageName::DoesPackageExist(TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Bite"))
+				? LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Bite.SFX_Monster_Hound_Bite")) : nullptr);
+	}
 	if (E.ActiveArchetype && !E.ActiveArchetype->VisualProfile.IsNull())
 	{
 		UAshenEnemyVisualProfile* Profile = E.ActiveArchetype->VisualProfile.LoadSynchronous();
@@ -728,6 +739,15 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 		if (!LoadVisualProfileAssets(DefaultGoblinProfile))
 		{
 			HandleProfileLoadFailure(TEXT("default Goblin VisualProfile failed to load"));
+		}
+		return;
+	}
+	if (E.EnemyRole == EAshenEnemyRole::PackSwarmer)
+	{
+		UAshenEnemyVisualProfile* DefaultAshHoundProfile = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::AshHoundPath);
+		if (!LoadVisualProfileAssets(DefaultAshHoundProfile))
+		{
+			HandleProfileLoadFailure(TEXT("default Ash Hound VisualProfile failed to load"));
 		}
 		return;
 	}
@@ -853,20 +873,6 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 		}
 		return true;
 	};
-
-	if (E.EnemyRole == EAshenEnemyRole::PackSwarmer)
-	{
-		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundSnarl"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundSnarl.MS_Ashen_HoundSnarl"),
-			TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl"), TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Snarl.SFX_Monster_Hound_Snarl"));
-		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundBite"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_HoundBite.MS_Ashen_HoundBite"),
-			TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Bite"), TEXT("/Game/Audio/Combat/SFX_Monster_Hound_Bite.SFX_Monster_Hound_Bite"));
-		ConfigureNativeMonster(
-			TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound"),
-			TEXT("/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound.SKM_Monster_AshHound"),
-			TEXT("/Game/Art/Animations/Monsters/SKM_Monster_AshHound"), TEXT("A_AshHound"),
-			46.f, 52.f, nullptr, nullptr, FRotator::ZeroRotator, FVector::ZeroVector, -90.f);
-		return;
-	}
 
 	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{

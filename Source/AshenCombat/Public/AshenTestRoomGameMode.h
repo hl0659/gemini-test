@@ -19,7 +19,9 @@ enum class EAshenTestRoomArenaMode : uint8
 	Goblin1v1,
 	Goblin1v3,
 	GoblinPack8,
-	GoblinPack12
+	GoblinPack12,
+	AshHound1v1,
+	AshHound1v3
 };
 
 /**
@@ -61,6 +63,10 @@ public:
 	/** Spawns a full nocturnal Goblin pack (default 8) with Cleaver/Shiv mix, Director tokens, and seeded 50/50 morale break. */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	bool StartLiveGoblinPack(int32 PackSize = 8, int32 EncounterSeed = 1337);
+
+	/** Spawns live Floor 1 Ash Hound preview (1v1 or 1v3 pack) on the arena ring via [M]. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveAshHoundPreview(bool bPackOfThree = false);
 
 	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")

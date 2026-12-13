@@ -706,6 +706,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	IA_ShrineSwapLoadout = MakeAction(TEXT("IA_Ashen_ShrineSwapLoadout"), EInputActionValueType::Boolean);
 	IA_ShrineRerollSeed  = MakeAction(TEXT("IA_Ashen_ShrineRerollSeed"),  EInputActionValueType::Boolean);
 	IA_GoblinPreview     = MakeAction(TEXT("IA_Ashen_GoblinPreview"),     EInputActionValueType::Boolean);
+	IA_AshHoundPreview   = MakeAction(TEXT("IA_Ashen_AshHoundPreview"),   EInputActionValueType::Boolean);
 	IA_CycleChestAB      = MakeAction(TEXT("IA_Ashen_CycleChestAB"),      EInputActionValueType::Boolean);
 	IA_ToggleFullArmor   = MakeAction(TEXT("IA_Ashen_ToggleFullArmor"),   EInputActionValueType::Boolean);
 	IA_ToggleSheatheWeapon = MakeAction(TEXT("IA_Ashen_ToggleSheatheWeapon"), EInputActionValueType::Boolean);
@@ -751,6 +752,7 @@ void AAshenCharacter::BuildDefaultInputBindings()
 	DefaultMappingContext->MapKey(IA_ShrineSwapLoadout, EKeys::V);
 	DefaultMappingContext->MapKey(IA_ShrineRerollSeed, EKeys::N);
 	DefaultMappingContext->MapKey(IA_GoblinPreview, EKeys::B);
+	DefaultMappingContext->MapKey(IA_AshHoundPreview, EKeys::M);
 	// Live Mutable Armor A/B & Physical Hip Scabbard Controls
 	DefaultMappingContext->MapKey(IA_CycleChestAB, EKeys::J);
 	DefaultMappingContext->MapKey(IA_ToggleFullArmor, EKeys::K);
@@ -801,6 +803,7 @@ void AAshenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		EIC->BindAction(IA_ShrineSwapLoadout, ETriggerEvent::Started, this, &AAshenCharacter::OnShrineSwapLoadoutPressed);
 		EIC->BindAction(IA_ShrineRerollSeed, ETriggerEvent::Started, this, &AAshenCharacter::OnShrineRerollSeedPressed);
 		EIC->BindAction(IA_GoblinPreview, ETriggerEvent::Started, this, &AAshenCharacter::OnGoblinPreviewPressed);
+		EIC->BindAction(IA_AshHoundPreview, ETriggerEvent::Started, this, &AAshenCharacter::OnAshHoundPreviewPressed);
 		EIC->BindAction(IA_CycleChestAB, ETriggerEvent::Started, this, &AAshenCharacter::OnCycleChestABPressed);
 		EIC->BindAction(IA_ToggleFullArmor, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleFullArmorPressed);
 		EIC->BindAction(IA_ToggleSheatheWeapon, ETriggerEvent::Started, this, &AAshenCharacter::OnToggleSheatheWeaponPressed);
@@ -1089,6 +1092,11 @@ void AAshenCharacter::OnShrineRerollSeedPressed()
 void AAshenCharacter::OnGoblinPreviewPressed()
 {
 	OnDungeonInputAction.Broadcast(EAshenDungeonInputAction::GoblinPreview);
+}
+
+void AAshenCharacter::OnAshHoundPreviewPressed()
+{
+	OnDungeonInputAction.Broadcast(EAshenDungeonInputAction::AshHoundPreview);
 }
 
 void AAshenCharacter::OnToggleSwordABPressed()

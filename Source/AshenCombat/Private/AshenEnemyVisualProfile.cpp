@@ -4,6 +4,7 @@
 
 const TCHAR* UAshenEnemyVisualProfile::GoblinFloor1Path = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Floor1.VP_Ashen_Goblin_Floor1");
 const TCHAR* UAshenEnemyVisualProfile::GoblinShamanPath = TEXT("/Game/Data/AI/VP_Ashen_Goblin_Shaman.VP_Ashen_Goblin_Shaman");
+const TCHAR* UAshenEnemyVisualProfile::AshHoundPath     = TEXT("/Game/Data/AI/VP_Ashen_AshHound.VP_Ashen_AshHound");
 
 bool UAshenEnemyVisualProfile::Validate(FString& OutError) const
 {
