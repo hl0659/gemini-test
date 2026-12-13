@@ -265,6 +265,11 @@ void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMonta
 	}
 }
 
+bool AAshenEnemyCharacter::ShouldOrientBodyToMovement() const
+{
+	return ActiveVisualProfile && ActiveVisualProfile->bOrientBodyToMovement;
+}
+
 void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 {
 	if (!bUseEnemyAnimBP || IsTrainingDummy() || !MotionWarpingComponent || !CombatComponent)
@@ -290,14 +295,16 @@ void AAshenEnemyCharacter::UpdateAttackMotionWarpTarget()
 	const FVector Dir = ToTarget / Dist;
 	const bool bIsDashAttack = (CombatComponent->GetCurrentAttack() == EAshenAttackVector::DashAttack);
 	const bool bIsGoblin = (EnemyRole == EAshenEnemyRole::Goblin);
-	// Humanoid DashAttack has 259cm Windup root motion; Goblins use grounded forward BeastPounce/Thrust lunges
-	// capped to 155cm so opening gap-closers never teleport across the room.
-	const float IdealStopDistCm = bIsDashAttack ? (bIsGoblin ? 120.f : 195.f) : 130.f;
+	const bool bIsAshHound = (EnemyRole == EAshenEnemyRole::PackSwarmer);
+	// Humanoid DashAttack has 259cm Windup root motion; Goblins cap to 155cm; Ash Hounds lunge right into bite range (85cm).
+	const float IdealStopDistCm = bIsAshHound ? 85.f : (bIsDashAttack ? (bIsGoblin ? 120.f : 195.f) : 130.f);
 	const FVector RawStopLoc = Target->GetActorLocation() - Dir * IdealStopDistCm;
 	// Clamp total displacement across the ENTIRE Windup (relative to WindupStartLocation, not per-tick)
 	FVector TotalDelta = RawStopLoc - WindupStartLocation;
 	TotalDelta.Z = 0.f;
-	const float MaxTotalWarpCm = bIsDashAttack ? (bIsGoblin ? 155.f : 360.f) : (bIsGoblin ? 155.f : 220.f);
+	const float MaxTotalWarpCm = bIsAshHound
+		? (bIsDashAttack ? 290.f : 210.f)
+		: (bIsDashAttack ? (bIsGoblin ? 155.f : 360.f) : (bIsGoblin ? 155.f : 220.f));
 	if (TotalDelta.SizeSquared() > FMath::Square(MaxTotalWarpCm))
 	{
 		TotalDelta = TotalDelta.GetSafeNormal() * MaxTotalWarpCm;
@@ -1063,11 +1070,25 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 			{
 				UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter: No valid attack montage/timings for AttackVector %d."), static_cast<int32>(AttackVector));
 			}
+			if (RoleWindupSFX)
+			{
+				if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+				{
+					AudioSub->PlaySpatialSoundDirect(RoleWindupSFX, GetActorLocation() + FVector(0.f, 0.f, 45.f), 0.95f, 0.94f, 1.06f);
+				}
+			}
 		}
 		else if (NewPhase == EAshenCombatPhase::Active)
 		{
 			// Lock target: zero MotionWarping or tracking during Active so sidesteps stay honest!
 			ClearAttackMotionWarpTarget();
+			if (RoleImpactSFX && EnemyRole == EAshenEnemyRole::PackSwarmer)
+			{
+				if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+				{
+					AudioSub->PlaySpatialSoundDirect(RoleImpactSFX, GetActorLocation() + GetActorForwardVector() * 75.f, 0.90f, 0.94f, 1.06f);
+				}
+			}
 			UAnimMontage* Montage = ActiveAttackMontage.Get();
 			const FAshenMontagePhaseTimings* Timings = Montage ? MontagePhaseTimingsByAsset.Find(Montage) : nullptr;
 			if (!Timings) { Timings = GetAttackMontageTimings(ActiveMontageVector); }

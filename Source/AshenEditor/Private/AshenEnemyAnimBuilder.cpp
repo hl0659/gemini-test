@@ -1646,3 +1646,251 @@ bool UAshenEnemyAnimBuilder::OffsetBoneTrackZ(UAnimSequence* Sequence, FName Bon
 		*GetNameSafe(Sequence), *BoneName.ToString(), DeltaZCm, NumKeys);
 	return true;
 }
+
+bool UAshenEnemyAnimBuilder::PrependQuadrupedCoilWindup(
+	UAnimSequence* Sequence,
+	FName RootMotionBone,
+	FName PelvisBone,
+	FName JawBone,
+	float CoilDurationSec,
+	float PelvisDropCm,
+	float PelvisPullBackCm,
+	float RootMotionScale,
+	float MinForwardLungeCm)
+{
+	using namespace AshenEnemyAnimBuilderInternal;
+	if (!Sequence || RootMotionBone.IsNone() || PelvisBone.IsNone() || CoilDurationSec < 0.10f)
+	{
+		UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("PrependQuadrupedCoilWindup: invalid arguments"));
+		return false;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModel();
+	if (!Model)
+	{
+		return false;
+	}
+	const int32 OrigKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	if (OrigKeys < 3 || Rate.AsDecimal() <= 0.0)
+	{
+		return false;
+	}
+
+	const int32 CoilKeys = FMath::Max(4, FMath::RoundToInt(static_cast<double>(CoilDurationSec) * Rate.AsDecimal()));
+	const int32 NewNumKeys = CoilKeys + OrigKeys;
+
+	// Measure existing forward (+Y) root motion on RootMotionBone so we can scale or inject explosive lunge travel cleanly
+	const bool bHasRM = Model->IsValidBoneTrackName(RootMotionBone);
+	FVector RmStart = FVector::ZeroVector;
+	FVector RmEnd = FVector::ZeroVector;
+	if (bHasRM)
+	{
+		RmStart = Model->GetBoneTrackTransform(RootMotionBone, FFrameNumber(0)).GetTranslation();
+		RmEnd   = Model->GetBoneTrackTransform(RootMotionBone, FFrameNumber(OrigKeys - 1)).GetTranslation();
+	}
+	const float OrigFwdY = RmEnd.Y - RmStart.Y;
+	const bool bInjectLunge = (MinForwardLungeCm > 1.f && OrigFwdY < 10.f);
+
+	// Compute frame-0 component-space rotation for every bone in the skeleton so sagittal (+X) crouch-coil
+	// rotations convert cleanly into each bone's parent space regardless of mirrored L/R joint orientations.
+	const FReferenceSkeleton& RefSkel = Sequence->GetSkeleton()->GetReferenceSkeleton();
+	const int32 NumRefBones = RefSkel.GetNum();
+	TArray<FTransform> RefCS0;
+	RefCS0.SetNum(NumRefBones);
+	for (int32 BIdx = 0; BIdx < NumRefBones; ++BIdx)
+	{
+		const FName BName = RefSkel.GetBoneName(BIdx);
+		const FTransform Local0 = Model->IsValidBoneTrackName(BName)
+			? Model->GetBoneTrackTransform(BName, FFrameNumber(0))
+			: RefSkel.GetRefBonePose()[BIdx];
+		const int32 ParentIdx = RefSkel.GetParentIndex(BIdx);
+		RefCS0[BIdx] = (ParentIdx != INDEX_NONE) ? (Local0 * RefCS0[ParentIdx]) : Local0;
+	}
+	auto MakeLocalSagittalPitch = [&RefSkel, &RefCS0](FName BoneName, float DegAroundCompX) -> FQuat
+	{
+		const int32 BIdx = RefSkel.FindBoneIndex(BoneName);
+		const int32 ParentIdx = (BIdx != INDEX_NONE) ? RefSkel.GetParentIndex(BIdx) : INDEX_NONE;
+		const FQuat ParentCSRot = (ParentIdx != INDEX_NONE) ? RefCS0[ParentIdx].GetRotation().GetNormalized() : FQuat::Identity;
+		const FQuat DeltaCS(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(DegAroundCompX));
+		return (ParentCSRot.Inverse() * DeltaCS * ParentCSRot).GetNormalized();
+	};
+
+	// Determine Pelvis parent frame-0 rotation so pelvis local offset maps accurately into component space (+Y fwd, +Z up)
+	const int32 PelvisIdx = RefSkel.FindBoneIndex(PelvisBone);
+	const int32 PelvisParentIdx = (PelvisIdx != INDEX_NONE) ? RefSkel.GetParentIndex(PelvisIdx) : INDEX_NONE;
+	const FQuat PelvisParentCSRot = (PelvisParentIdx != INDEX_NONE)
+		? RefCS0[PelvisParentIdx].GetRotation().GetNormalized()
+		: FQuat::Identity;
+	const FVector PelvisCoilDeltaLocal = PelvisParentCSRot.UnrotateVector(FVector(0.f, -PelvisPullBackCm, -PelvisDropCm));
+
+	TArray<FName> TrackNames;
+	Model->GetBoneTrackNames(TrackNames);
+	struct FBuiltTrack
+	{
+		FName Name;
+		TArray<FVector> Pos;
+		TArray<FQuat> Rot;
+		TArray<FVector> Scl;
+	};
+	TArray<FBuiltTrack> Built;
+	Built.Reserve(TrackNames.Num());
+
+	for (const FName& TName : TrackNames)
+	{
+		FBuiltTrack BT;
+		BT.Name = TName;
+		BT.Pos.Reserve(NewNumKeys);
+		BT.Rot.Reserve(NewNumKeys);
+		BT.Scl.Reserve(NewNumKeys);
+
+		const FTransform Xf0 = Model->GetBoneTrackTransform(TName, FFrameNumber(0));
+		const FString BStr = TName.ToString().ToLower();
+
+		// 1. Prepended predatory crouch-coil windup [0 .. CoilKeys-1]
+		for (int32 K = 0; K < CoilKeys; ++K)
+		{
+			const float U = static_cast<float>(K) / static_cast<float>(CoilKeys); // [0 .. <1]
+			// Smooth ramp into deep crouch (0..0.38), tense hold (0.38..0.76), explosive uncoil release (0.76..1.0)
+			float Env = 0.f;
+			if (U < 0.38f)
+			{
+				const float T = U / 0.38f;
+				Env = T * T * (3.f - 2.f * T);
+			}
+			else if (U < 0.76f)
+			{
+				Env = 1.f;
+			}
+			else
+			{
+				const float T = (U - 0.76f) / 0.24f;
+				Env = 1.f - (T * T * (3.f - 2.f * T));
+			}
+
+			FVector P = Xf0.GetTranslation();
+			FQuat R = Xf0.GetRotation().GetNormalized();
+			if (TName == RootMotionBone)
+			{
+				// Zero forward drift during coil (rock-solid anticipation read!)
+				P = Xf0.GetTranslation();
+			}
+			else if (TName == PelvisBone)
+			{
+				P = Xf0.GetTranslation() + PelvisCoilDeltaLocal * Env;
+				// Predatory pounce-bow: bow shoulders down while pulling weight back onto haunches
+				R = (MakeLocalSagittalPitch(TName, -4.f * Env) * R).GetNormalized();
+			}
+			else if (!JawBone.IsNone() && TName == JawBone)
+			{
+				// Bare fangs wide open during the snarl windup (positive local Roll opens jaw_01 on AshHound)
+				const FQuat OpenQ = FRotator(0.f, 0.f, 28.f * Env).Quaternion();
+				R = (R * OpenQ).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("spine2")) || BStr.Contains(TEXT("spine_03")) || BStr.Contains(TEXT("chest")))
+			{
+				// Bow shoulders low into a coiled predator crouch without slamming chest into the floor
+				R = (MakeLocalSagittalPitch(TName, -3.5f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("neck1")) || BStr.Contains(TEXT("head")))
+			{
+				// Lock eyes and snarling muzzle UP onto the player while shoulders crouch low
+				R = (MakeLocalSagittalPitch(TName, 14.f * Env) * R).GetNormalized();
+			}
+			else if (BStr == TEXT("tail2") || BStr == TEXT("tail_02"))
+			{
+				// Flare tail upward for an aggressive predator silhouette (-X rotates -Y backward toward +Z up)
+				R = (MakeLocalSagittalPitch(TName, -18.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("clavicle_")))
+			{
+				// Swing elbows far back so front legs compress cleanly to match the bowed shoulder height
+				R = (MakeLocalSagittalPitch(TName, -46.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("frontupr_")))
+			{
+				// Deep elbow bend forward so paws stay planted near Z=0
+				R = (MakeLocalSagittalPitch(TName, 86.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("frontlwr_")))
+			{
+				// Counter-rotate wrist/carpus so front paws rest flat on the floor
+				R = (MakeLocalSagittalPitch(TName, -40.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("rearleg_")) || BStr.Contains(TEXT("rearupr_")))
+			{
+				// Fold hind thighs forward under coiled haunches
+				R = (MakeLocalSagittalPitch(TName, 26.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("rearlwr_")))
+			{
+				// Compress hind shins/hocks back like a spring ready to launch
+				R = (MakeLocalSagittalPitch(TName, -48.f * Env) * R).GetNormalized();
+			}
+			else if (BStr.Contains(TEXT("rearhorselink_")))
+			{
+				// Keep hind paws planted near Z=0
+				R = (MakeLocalSagittalPitch(TName, 22.f * Env) * R).GetNormalized();
+			}
+
+			BT.Pos.Add(P);
+			BT.Rot.Add(R);
+			BT.Scl.Add(Xf0.GetScale3D());
+		}
+
+		// 2. Original animation frames [CoilKeys .. NewNumKeys-1] with scaled or injected explosive forward lunge
+		for (int32 K = 0; K < OrigKeys; ++K)
+		{
+			const FTransform Xf = Model->GetBoneTrackTransform(TName, FFrameNumber(K));
+			FVector P = Xf.GetTranslation();
+			if (TName == RootMotionBone)
+			{
+				if (bInjectLunge)
+				{
+					const float Frac = static_cast<float>(K) / static_cast<float>(FMath::Max(1, OrigKeys - 1));
+					const float LungeAlpha = FMath::Clamp((Frac - 0.05f) / 0.55f, 0.f, 1.f);
+					const float Smooth = LungeAlpha * LungeAlpha * (3.f - 2.f * LungeAlpha);
+					P = Xf0.GetTranslation() + FVector(0.f, MinForwardLungeCm * Smooth, 0.f);
+				}
+				else if (!FMath::IsNearlyEqual(RootMotionScale, 1.f, 0.001f))
+				{
+					const FVector Delta = P - RmStart;
+					P = RmStart + FVector(Delta.X * RootMotionScale, Delta.Y * RootMotionScale, Delta.Z);
+				}
+			}
+			BT.Pos.Add(P);
+			BT.Rot.Add(Xf.GetRotation().GetNormalized());
+			BT.Scl.Add(Xf.GetScale3D());
+		}
+		Built.Add(MoveTemp(BT));
+	}
+
+	Sequence->Modify();
+	Sequence->Notifies.Reset();
+	IAnimationDataController& Ctrl = Sequence->GetController();
+	Ctrl.OpenBracket(FText::FromString(TEXT("Prepend Quadruped Coil Windup")), false);
+	Ctrl.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, false);
+	Ctrl.SetNumberOfFrames(FFrameNumber(NewNumKeys - 1), false);
+	for (const FBuiltTrack& BT : Built)
+	{
+		Ctrl.SetBoneTrackKeys(BT.Name, BT.Pos, BT.Rot, BT.Scl, false);
+	}
+	Ctrl.CloseBracket(false);
+
+	if (bInjectLunge || OrigFwdY > 10.f)
+	{
+		Sequence->bEnableRootMotion = true;
+		Sequence->bForceRootLock = false;
+		Sequence->RootMotionRootLock = ERootMotionRootLock::AnimFirstFrame;
+	}
+	Sequence->PostEditChange();
+
+	if (!SaveAssetPackage(Sequence))
+	{
+		return false;
+	}
+	const float FinalFwdY = bInjectLunge ? MinForwardLungeCm : (OrigFwdY * RootMotionScale);
+	UE_LOG(LogAshenEnemyAnimBuilder, Display,
+		TEXT("QUADRUPED_COIL_WINDUP_OK %s coil=%.2fs total_dur=%.3fs keys=%d fwd_rm=%.1fcm"),
+		*GetNameSafe(Sequence), CoilDurationSec, Sequence->GetPlayLength(), NewNumKeys, FinalFwdY);
+	return true;
+}

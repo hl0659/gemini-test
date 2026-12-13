@@ -64,11 +64,20 @@
       "source_profile": "fab_wolf",
       "source_clip_rel": "Animations/ANIM_Wolf_Bite",
       "out_name": "A_AshHound_Bite",
-      "enable_root_motion": false,
+      "enable_root_motion": true,
+      "coil_windup": {
+        "coil_sec": 0.34,
+        "pelvis_drop_cm": 3.5,
+        "pelvis_pull_back_cm": 13.0,
+        "root_motion_scale": 1.0,
+        "min_forward_lunge_cm": 75.0
+      },
       "montage": {
         "name": "AM_AshHound_Bite",
         "is_attack": true,
         "motion_warp_windup": false,
+        "windup_end_s": 0.46,
+        "active_end_s": 0.72,
         "blend_in_s": 0.10,
         "blend_out_s": 0.22
       }
@@ -78,10 +87,19 @@
       "source_clip_rel": "Animations/ANIM_Wolf_RunBite_RM",
       "out_name": "A_AshHound_RunBite",
       "enable_root_motion": true,
+      "coil_windup": {
+        "coil_sec": 0.38,
+        "pelvis_drop_cm": 4.0,
+        "pelvis_pull_back_cm": 15.0,
+        "root_motion_scale": 1.0,
+        "min_forward_lunge_cm": 0.0
+      },
       "montage": {
         "name": "AM_AshHound_RunBite",
         "is_attack": true,
-        "motion_warp_windup": true,
+        "motion_warp_windup": false,
+        "windup_end_s": 0.48,
+        "active_end_s": 0.84,
         "blend_in_s": 0.08,
         "blend_out_s": 0.22
       }
@@ -91,10 +109,19 @@
       "source_clip_rel": "Animations/ANIM_Wolf_JumpBite_RM",
       "out_name": "A_AshHound_JumpBite",
       "enable_root_motion": true,
+      "coil_windup": {
+        "coil_sec": 0.42,
+        "pelvis_drop_cm": 5.0,
+        "pelvis_pull_back_cm": 18.0,
+        "root_motion_scale": 1.35,
+        "min_forward_lunge_cm": 0.0
+      },
       "montage": {
         "name": "AM_AshHound_JumpBite",
         "is_attack": true,
-        "motion_warp_windup": true,
+        "motion_warp_windup": false,
+        "windup_end_s": 0.56,
+        "active_end_s": 0.96,
         "blend_in_s": 0.08,
         "blend_out_s": 0.24
       }

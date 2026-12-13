@@ -49,4 +49,20 @@ public:
 	/** Shifts a single bone track's Z translation by DeltaZCm across all frames (e.g. grounding a prone crawl clip to floor Z). */
 	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
 	static bool OffsetBoneTrackZ(class UAnimSequence* Sequence, FName BoneName, float DeltaZCm);
+
+	/**
+	 * Prepends a predatory quadruped crouch-coil windup onto an attack AnimSequence (zero forward root drift during coil,
+	 * pelvis dropped back/down onto haunches, fangs bared) and optionally scales post-coil forward root-motion travel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Ashen|Editor|EnemyAnim")
+	static bool PrependQuadrupedCoilWindup(
+		class UAnimSequence* Sequence,
+		FName RootMotionBone,
+		FName PelvisBone,
+		FName JawBone,
+		float CoilDurationSec = 0.42f,
+		float PelvisDropCm = 16.f,
+		float PelvisPullBackCm = 12.f,
+		float RootMotionScale = 1.0f,
+		float MinForwardLungeCm = 0.f);
 };

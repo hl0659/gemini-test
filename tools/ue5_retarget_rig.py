@@ -317,6 +317,24 @@ def _run_ue5_retarget(manifest_path: Path) -> None:
             seq.set_editor_property("force_root_lock", (not want_rm) and force_lock_inplace)
             seq.set_editor_property("root_motion_root_lock", unreal.RootMotionRootLock.ANIM_FIRST_FRAME)
             eal.save_loaded_asset(seq, only_if_is_dirty=False)
+
+            coil = clip.get("coil_windup")
+            if coil:
+                jaw_bone = (tprof.get("jaw_hinge") or {}).get("bone", "")
+                ok_coil = unreal.AshenEnemyAnimBuilder.prepend_quadruped_coil_windup(
+                    seq,
+                    tprof["root_motion_bone"],
+                    tprof["retarget_root"],
+                    jaw_bone,
+                    float(coil.get("coil_sec", 0.42)),
+                    float(coil.get("pelvis_drop_cm", 16.0)),
+                    float(coil.get("pelvis_pull_back_cm", 12.0)),
+                    float(coil.get("root_motion_scale", 1.0)),
+                    float(coil.get("min_forward_lunge_cm", 0.0)),
+                )
+                if not ok_coil:
+                    raise RuntimeError(f"[RETARGET_RIG] prepend_quadruped_coil_windup failed on {out_name}")
+
             retargeted_seqs[out_name] = (seq, clip)
 
         # Audit all retargeted clips & compute data-driven montage phase timings
@@ -394,8 +412,8 @@ def _run_ue5_retarget(manifest_path: Path) -> None:
                             a0 -= 1
                         while a1 + 1 < len(speeds) and speeds[a1 + 1][1] >= thresh:
                             a1 += 1
-                        active_start = max(0.14, min(dur * 0.55, round(speeds[a0][0], 3)))
-                        active_end = min(dur - 0.08, round(max(active_start + 0.12, speeds[a1][0] + dt), 3))
+                        active_start = float(mont["windup_end_s"]) if "windup_end_s" in mont else max(0.14, min(dur * 0.55, round(speeds[a0][0], 3)))
+                        active_end = float(mont["active_end_s"]) if "active_end_s" in mont else min(dur - 0.08, round(max(active_start + 0.12, speeds[a1][0] + dt), 3))
                         rec_end = min(dur, round(max(active_end + 0.12, dur), 3))
                         entry.update({
                             "peak_strike_speed_cms": round(peak_spd, 1),

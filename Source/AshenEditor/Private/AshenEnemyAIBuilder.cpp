@@ -263,29 +263,29 @@ namespace AshenEnemyAIBuilderInternal
 		A->RoleTag = AI_Role_Skirmisher;
 		A->VisualProfile = TSoftObjectPtr<UAshenEnemyVisualProfile>(FSoftObjectPath(UAshenEnemyVisualProfile::AshHoundPath));
 		A->PreferredSlot = EAshenSlotKind::Flank;
-		A->PreferredSpacingMinCm = 115.f;
-		A->PreferredSpacingMaxCm = 200.f;
-		SetTemperament(A, 0.92f, 0.0f, 0.60f, 2, 0.f, 0.85f, 0.f, 0.f, 0.f);
-		A->ReactionDelayMinSec = 0.18f;
-		A->ReactionDelayMaxSec = 0.30f;
+		A->PreferredSpacingMinCm = 140.f;
+		A->PreferredSpacingMaxCm = 240.f;
+		SetTemperament(A, 0.92f, 0.0f, 0.55f, 2, 0.f, 0.90f, 0.f, 0.f, 0.f);
+		A->ReactionDelayMinSec = 0.20f;
+		A->ReactionDelayMaxSec = 0.32f;
 		A->Courage = 0.65f;
 		A->bUsesHumanSquadBarks = false;
 		A->bUseWideFlankOrbit = true;
 		A->bCanUseFrontSlotsAsFallback = true;
 		A->bUsesFeralPackRoar = true;
 		A->LootTable = TSoftObjectPtr<UAshenLootTableDataAsset>(FSoftObjectPath(UAshenLootTableDataAsset::Floor1BeastPath));
-		A->TellLeadSec = 0.36f;
+		A->TellLeadSec = 0.52f;
 		SetPoise(A, true, 3, 2.0f, 1.0f);
-		SetVitals(A, 68.f, 45.f, 6.f, 100.f, 10.f, 16.f, 240.f, 580.f, 1.08f, 0.95f, 0.90f, 2.0f);
+		SetVitals(A, 68.f, 45.f, 6.f, 100.f, 10.f, 16.f, 250.f, 590.f, 1.08f, 0.95f, 0.90f, 2.0f);
 		A->MeshScale = 1.0f;
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;
 		A->Attacks = {
-			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 175.f, 1.1f),
-			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 175.f, 1.0f),
-			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 155.f, 320.f, 1.05f, true, false, 45.f, 2.8f),
-			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 145.f, 290.f, 0.85f, true, false, 45.f, 3.2f),
-			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 210.f, 440.f, 1.15f, true, false, 45.f, 3.4f)
+			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 165.f, 0.95f),
+			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 165.f, 0.85f),
+			MakeAttack(Combat_Attack_Overhead,   EAshenTokenKind::Heavy, 130.f, 290.f, 1.15f, true, false, 45.f, 2.6f),
+			MakeAttack(Combat_Attack_Thrust,     EAshenTokenKind::Light, 165.f, 360.f, 1.25f, true, false, 45.f, 2.6f),
+			MakeAttack(Combat_Attack_DashAttack, EAshenTokenKind::Light, 185.f, 440.f, 1.45f, true, false, 45.f, 2.8f)
 		};
 	}
 
@@ -517,8 +517,9 @@ namespace AshenEnemyAIBuilderInternal
 		VP->BaseLightDamage = 14.f;
 		VP->BaseHeavyDamage = 24.f;
 		VP->BasePostureDamage = 18.f;
-		VP->MinReadableWindupSec = 0.34f;
+		VP->MinReadableWindupSec = 0.52f;
 		VP->bUsesRootMotionMontages = true;
+		VP->bOrientBodyToMovement = true;
 		VP->bHasMetalArmor = false;
 		VP->bHasMetalHelm = false;
 

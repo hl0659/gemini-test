@@ -70,4 +70,6 @@ public:
 
 private:
 	bool bHasSmoothedLocomotion = false;
+	float PrevActorYawDeg = 0.f;
+	bool bHasPrevActorYaw = false;
 };

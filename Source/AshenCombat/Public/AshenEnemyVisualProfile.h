@@ -100,6 +100,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	bool bUsesRootMotionMontages = true;
 
+	/** True for quadrupeds/beasts whose body must orient along their movement tangent while circling/chasing (never sideways crab-walk). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion")
+	bool bOrientBodyToMovement = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	bool bHasMetalArmor = false;
 

@@ -169,6 +169,7 @@ public:
 
 	/** A2 Enemy 3P AnimBP + Montage + MotionWarping queries. */
 	bool IsUsingEnemyAnimBP() const { return bUseEnemyAnimBP; }
+	bool ShouldOrientBodyToMovement() const;
 	UAshenEnemyAnimInstance* GetEnemy3PAnimInstance() const;
 	UAnimMontage* GetAttackMontageForVector(EAshenAttackVector Vector) const { return VisualsComponent->GetAttackMontageForVector(Vector); }
 	const FAshenMontagePhaseTimings* GetAttackMontageTimings(EAshenAttackVector Vector) const { return VisualsComponent->GetAttackMontageTimings(Vector); }

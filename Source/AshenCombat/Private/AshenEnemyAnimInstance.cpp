@@ -33,9 +33,26 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	// Hysteresis prevents rapid moving/idle chatter around a hard 8 cm/s cutoff
 	bIsMoving = bIsMoving ? (RawSpeed > 10.f) : (RawSpeed > 18.f);
 
-	// Wrap-safe shortest-angle interpolation; hold last heading when nearly stationary instead of snapping to 0 deg!
-	if (RawSpeed > 18.f)
+	const AAshenEnemyCharacter* EnemyOwner = Cast<AAshenEnemyCharacter>(OwnerPawn);
+	const bool bOrientToMove = (EnemyOwner && EnemyOwner->ShouldOrientBodyToMovement());
+	const float CurYawDeg = OwnerPawn->GetActorRotation().Yaw;
+	if (bOrientToMove)
 	{
+		// Quadrupeds/beasts orient body along their travel tangent: drive BlendSpace X-axis from yaw turn rate
+		// so circling left banks into Walk_L/Run_L and circling right banks into Walk_R/Run_R (zero sideways crab-walk).
+		float TargetTurnDeg = 0.f;
+		if (bHasPrevActorYaw && SafeDt > KINDA_SMALL_NUMBER && RawSpeed > 25.f)
+		{
+			const float YawRateDegPerSec = FMath::FindDeltaAngleDegrees(PrevActorYawDeg, CurYawDeg) / SafeDt;
+			TargetTurnDeg = FMath::Clamp(YawRateDegPerSec * 0.85f, -90.f, 90.f);
+		}
+		DirectionDeg = (!bHasSmoothedLocomotion || SafeDt <= 0.f)
+			? TargetTurnDeg
+			: FMath::FInterpTo(DirectionDeg, TargetTurnDeg, SafeDt, 8.0f);
+	}
+	else if (RawSpeed > 18.f)
+	{
+		// Bipeds with 8-way strafe loops: wrap-safe shortest-angle interpolation relative to actor facing.
 		const FVector LocalVel = OwnerPawn->GetActorTransform().InverseTransformVectorNoScale(Vel2D);
 		const float TargetDir = FMath::RadiansToDegrees(FMath::Atan2(LocalVel.Y, LocalVel.X));
 		if (!bHasSmoothedLocomotion || SafeDt <= 0.f)
@@ -49,10 +66,13 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 			DirectionDeg = FRotator::NormalizeAxis(DirectionDeg + DeltaAng * Alpha);
 		}
 	}
+	PrevActorYawDeg = CurYawDeg;
+	bHasPrevActorYaw = true;
 	bHasSmoothedLocomotion = true;
 
-	if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(OwnerPawn))
+	if (EnemyOwner)
 	{
+		const AAshenEnemyCharacter* Enemy = EnemyOwner;
 		bIsDead = Enemy->IsDefeated();
 		if (const UAshenCombatComponent* Combat = Enemy->GetCombatComponent())
 		{

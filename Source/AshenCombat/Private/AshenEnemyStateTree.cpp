@@ -1363,7 +1363,12 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		return YieldStatus;
 	}
 
-	AI->FaceActorSmoothly(Target, DeltaTime);
+	const AAshenEnemyCharacter* EnemyPawn = AI->GetEnemyPawn();
+	const bool bOrientBodyToMove = (EnemyPawn && EnemyPawn->ShouldOrientBodyToMovement());
+	if (!bOrientBodyToMove)
+	{
+		AI->FaceActorSmoothly(Target, DeltaTime);
+	}
 
 	const FVector TargetLoc = Target->GetActorLocation();
 	const FVector ToSelf2D = (MyLoc - TargetLoc).GetSafeNormal2D();
@@ -1412,6 +1417,10 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		const float OrbitRadiusCm = FMath::Clamp(Ctx.DistanceCm, 270.f, 360.f);
 		Goal = TargetLoc + OrbitDir * OrbitRadiusCm;
 		Goal.Z = MyLoc.Z;
+		if (bOrientBodyToMove)
+		{
+			AI->FaceDirectionSmoothly(Goal - MyLoc, DeltaTime, 8.5f);
+		}
 		AI->MoveTowardLocation(Goal, 30.f, Arch->ChaseSpeed);
 		return YieldStatus;
 	}
@@ -1483,6 +1492,21 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	const float Speed = bActiveProwl
 		? Arch->WalkSpeed
 		: ((DistToGoal > ChaseThresh || Ctx.bPeeling) ? Arch->ChaseSpeed : Arch->WalkSpeed);
+	if (bOrientBodyToMove)
+	{
+		// Quadrupeds turn their whole body along their travel/orbit tangent while moving, and pivot cleanly
+		// toward the player only when slowing/stopping at their strike position.
+		const FVector Vel2D = EnemyPawn ? FVector(EnemyPawn->GetVelocity().X, EnemyPawn->GetVelocity().Y, 0.f) : FVector::ZeroVector;
+		if (DistToGoal > 60.f)
+		{
+			const FVector TravelDir = (Vel2D.SizeSquared() > FMath::Square(65.f)) ? Vel2D : (Goal - MyLoc);
+			AI->FaceDirectionSmoothly(TravelDir, DeltaTime, 8.5f);
+		}
+		else
+		{
+			AI->FaceActorSmoothly(Target, DeltaTime, 11.f);
+		}
+	}
 	AI->MoveTowardLocation(Goal, 35.f, Speed);
 	return YieldStatus;
 }
@@ -1613,9 +1637,12 @@ EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Conte
 	}
 
 	// Track the target except during Active follow-through, so sidesteps stay honest.
+	// Quadrupeds/beasts orient to travel while orbiting, so during Windup/Recovery snap faster onto the player before lunging.
 	if (Phase != EAshenCombatPhase::Active)
 	{
-		AI->FaceActorSmoothly(Target, DeltaTime);
+		const AAshenEnemyCharacter* EnemyPawn = AI->GetEnemyPawn();
+		const float TurnRate = (EnemyPawn && EnemyPawn->ShouldOrientBodyToMovement()) ? 14.f : 10.f;
+		AI->FaceActorSmoothly(Target, DeltaTime, TurnRate);
 	}
 
 	// Feint follow-up strike after the readable cancel (token still held: the cancelled swing never reached Recovery).
