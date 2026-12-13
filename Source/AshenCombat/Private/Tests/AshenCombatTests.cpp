@@ -4486,6 +4486,8 @@ bool FAshenAshHoundVisualProfileAnimAndTestRoomTest::RunTest(const FString& Para
 		TestEqual(TEXT("Ash Hound uses SKM_Monster_AshHound"), Hound->GetMesh()->GetSkeletalMeshAsset(), HoundSKM);
 		TestTrue(TEXT("Ash Hound uses modern AnimBP (ABP_Ashen_AshHound)"), Hound->IsUsingEnemyAnimBP());
 		TestTrue(TEXT("Ash Hound uses root-motion attack montages"), Hound->GetCombatComponent()->IsUsingMontageRootMotion());
+		TestTrue(TEXT("Ash Hound orients body along travel/orbit tangent (no sideways crab-walk)"), Hound->ShouldOrientBodyToMovement());
+		TestTrue(TEXT("VP_Ashen_AshHound enforces >=0.50s readable attack windup"), HoundVP->MinReadableWindupSec >= 0.50f);
 
 		const EAshenAttackVector Vectors[] = {
 			EAshenAttackVector::SlashRight, EAshenAttackVector::SlashLeft,
@@ -4502,12 +4504,64 @@ bool FAshenAshHoundVisualProfileAnimAndTestRoomTest::RunTest(const FString& Para
 					M->GetSkeleton(), HoundSKM->GetSkeleton());
 			}
 			TestTrue(FString::Printf(TEXT("Ash Hound montage timings valid for vector %d"), static_cast<int32>(Vec)), T != nullptr && T->bValid);
-			if (T && T->bValid && T->bHasMotionWarpWindup)
+			if (T && T->bValid)
 			{
-				TestTrue(FString::Printf(TEXT("Ash Hound MotionWarp ends <= WindupEndSec on vector %d"), static_cast<int32>(Vec)),
-					T->MotionWarpEndSec <= T->WindupEndSec + 0.005f);
+				TestTrue(FString::Printf(TEXT("Ash Hound attack vector %d has >=0.44s readable coil windup (got %.3fs)"),
+					static_cast<int32>(Vec), T->GetWindupDuration()), T->GetWindupDuration() >= 0.44f);
+				if (T->bHasMotionWarpWindup)
+				{
+					TestTrue(FString::Printf(TEXT("Ash Hound MotionWarp ends <= WindupEndSec on vector %d"), static_cast<int32>(Vec)),
+						T->MotionWarpEndSec <= T->WindupEndSec + 0.005f);
+				}
 			}
 		}
+
+		// Live-world root-motion propulsion + coil hold check: JumpBite must hold coil (<=5cm drift in first 0.30s)
+		// and physically propel the AAshenEnemyCharacter capsule >=150cm forward during the leap!
+		if (UAnimSequence* JumpSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/AshHound/A_AshHound_JumpBite.A_AshHound_JumpBite")))
+		{
+			TestTrue(TEXT("A_AshHound_JumpBite enables root motion"), JumpSeq->bEnableRootMotion);
+			const FTransform CoilRM = JumpSeq->ExtractRootMotionFromRange(0.0, 0.32, FAnimExtractContext());
+			const FTransform FullRM = JumpSeq->ExtractRootMotionFromRange(0.0, JumpSeq->GetPlayLength(), FAnimExtractContext());
+			TestTrue(FString::Printf(TEXT("A_AshHound_JumpBite holds coil <=5cm in first 0.32s (got %.1fcm)"),
+				CoilRM.GetTranslation().Size2D()), CoilRM.GetTranslation().Size2D() <= 5.f);
+			TestTrue(FString::Printf(TEXT("A_AshHound_JumpBite extracts >=180cm full RM leap (got %.1fcm)"),
+				FullRM.GetTranslation().Size2D()), FullRM.GetTranslation().Size2D() >= 180.f);
+		}
+		else
+		{
+			AddError(TEXT("Missing /Game/Art/Animations/AshHound/A_AshHound_JumpBite"));
+		}
+
+		if (UCharacterMovementComponent* Move = Hound->GetCharacterMovement())
+		{
+			Move->bRunPhysicsWithNoController = true;
+			Move->GravityScale = 0.f;
+			Move->BrakingDecelerationFlying = 4000.f;
+			Move->SetMovementMode(MOVE_Flying);
+		}
+		if (USkeletalMeshComponent* MeshComp = Hound->GetMesh())
+		{
+			MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		}
+		const FVector LungeStartLoc = Hound->GetActorLocation();
+		const FVector LungeFwd = Hound->GetActorForwardVector().GetSafeNormal2D();
+		Hound->GetCombatComponent()->RequestAttackVector(EAshenAttackVector::DashAttack);
+		float DriftAt030s = 0.f;
+		for (int32 Step = 0; Step < 40; ++Step)
+		{
+			WorldWrapper.TickTestWorld(1.f / 30.f);
+			if (Step == 8) // ~0.30s (mid-coil)
+			{
+				DriftAt030s = FVector::DotProduct(Hound->GetActorLocation() - LungeStartLoc, LungeFwd);
+			}
+		}
+		const float LiveLungeCm = FVector::DotProduct(Hound->GetActorLocation() - LungeStartLoc, LungeFwd);
+		AddInfo(FString::Printf(TEXT("ASHHOUND_LIVE_LUNGE coil_0.30s=%.1fcm total_1.33s=%.1fcm"), DriftAt030s, LiveLungeCm));
+		TestTrue(FString::Printf(TEXT("Ash Hound holds coil at 0.30s (<=15cm forward drift, got %.1fcm)"), DriftAt030s),
+			FMath::Abs(DriftAt030s) <= 15.f);
+		TestTrue(FString::Printf(TEXT("Ash Hound live DashAttack physically propels capsule 160..320cm forward (got %.1fcm)"), LiveLungeCm),
+			LiveLungeCm >= 160.f && LiveLungeCm <= 320.f);
 
 		AAshenTestRoomGameMode* TestGM = World->SpawnActor<AAshenTestRoomGameMode>();
 		TestNotNull(TEXT("Spawned AAshenTestRoomGameMode for Ash Hound"), TestGM);
