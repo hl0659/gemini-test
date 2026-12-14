@@ -1,0 +1,23 @@
+{
+  "profile_name": "fab_fox",
+  "topology": "quadruped",
+  "vault_content_subdir": "AnimalVarietyPack/Fox",
+  "mesh_rel_path": "Meshes/SK_Fox.SK_Fox",
+  "retarget_root": "Fox_-Pelvis",
+  "root_motion_bone": "root",
+  "jaw_hinge": {
+    "bone": "Fox_-Queue-de-cheval-1",
+    "bind_open_deg": 24.0
+  },
+  "chains": [
+    { "name": "Spine",         "start": "Fox_-Spine",      "end": "Fox_-Spine1" },
+    { "name": "Neck",          "start": "Fox_-Neck",       "end": "Fox_-Neck2" },
+    { "name": "Head",          "start": "Fox_-Head",       "end": "Fox_-Head" },
+    { "name": "Jaw",           "start": "Fox_-Queue-de-cheval-1", "end": "Fox_-Queue-de-cheval-1" },
+    { "name": "Tail",          "start": "Fox_-Tail",       "end": "Fox_-Tail5" },
+    { "name": "FrontLeftLeg",  "start": "Fox_-L-UpperArm", "end": "Fox_-L-Finger0" },
+    { "name": "FrontRightLeg", "start": "Fox_-R-UpperArm", "end": "Fox_-R-Finger0" },
+    { "name": "BackLeftLeg",   "start": "Fox_-L-Thigh",    "end": "Fox_-L-Foot" },
+    { "name": "BackRightLeg",  "start": "Fox_-R-Thigh",    "end": "Fox_-R-Foot" }
+  ]
+}
