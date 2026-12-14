@@ -43,21 +43,24 @@ struct ASHENWORLD_API FAshenLookDevPreset
 	float ExposureBias = 0.10f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
-	float FilmSlope = 0.90f;
+	float FilmSlope = 0.86f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
-	float FilmToe = 0.56f;
+	float FilmToe = 0.46f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
-	float AmbientOcclusionIntensity = 0.78f;
+	float AmbientOcclusionIntensity = 0.72f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
-	float BloomIntensity = 0.30f;
+	float BloomIntensity = 0.34f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
-	float VignetteIntensity = 0.36f;
+	float BloomThreshold = 1.25f;
 
-	// --- Color Grading (Cool-Slate vs. Warm-Fire DNA) ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Exposure")
+	float VignetteIntensity = 0.32f;
+
+	// --- Color Grading (Notch B Warm/Cool Complement DNA) ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
 	float WhiteTempK = 6500.f;
 
@@ -65,26 +68,33 @@ struct ASHENWORLD_API FAshenLookDevPreset
 	float WhiteTint = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
-	float GlobalSaturation = 0.96f;
+	float GlobalSaturation = 0.98f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
 	float GlobalContrast = 1.02f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
-	float ShadowCoolness = 0.05f;
+	float ShadowCoolness = 0.10f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
 	float HighlightWarmth = 0.02f;
 
+	// Chromatic shadow lift applied via ColorOffsetShadows (never multiplies dead-black 0.0 to zero)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
+	FLinearColor ShadowTintColor = FLinearColor(0.286f, 0.571f, 1.000f, 1.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Color")
+	float ShadowOffsetStrength = 0.0f;
+
 	// --- Atmosphere & Volumetric Fog ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
-	float FogDensity = 0.019f;
+	float FogDensity = 0.014f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
-	float FogStartDistanceCm = 90.f;
+	float FogStartDistanceCm = 110.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
-	float VolumetricExtinction = 1.80f;
+	float VolumetricExtinction = 1.55f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
 	float VolumetricScattering = 0.66f;
@@ -92,18 +102,36 @@ struct ASHENWORLD_API FAshenLookDevPreset
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
 	float FogInscatterBrightness = 0.016f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	FLinearColor FogInscatterColor = FLinearColor(0.008f, 0.016f, 0.024f, 1.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	FLinearColor DirectionalInscatterColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	float DirectionalInscatterExponent = 6.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	float DirectionalInscatterStartDistCm = 900.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	float SkyMieScatteringScale = 0.003996f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Fog")
+	float SkyMieAnisotropy = 0.80f;
+
 	// --- Key Lights (Mood B Torches & Seepage / Mood A Sun & Sky) ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
 	float TorchIntensityScale = 1.00f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
-	float TorchTemperatureK = 2040.f;
+	float TorchTemperatureK = 2400.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
 	float TorchVolScatterScale = 1.00f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
-	float ColdSeepageCd = 0.0f;
+	float ColdSeepageCd = 6.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
 	float SunIntensityLux = 0.0f;
@@ -118,7 +146,10 @@ struct ASHENWORLD_API FAshenLookDevPreset
 	float SunTemperatureK = 5800.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
-	float SkyLightIntensity = 0.0f;
+	float SkyLightIntensity = 0.14f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
+	FLinearColor SkyLightColor = FLinearColor(0.84f, 0.91f, 1.0f, 1.f);
 
 	static TArray<FAshenLookDevPreset> MakeBuiltInDefaults();
 };
