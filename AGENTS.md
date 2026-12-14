@@ -25,8 +25,8 @@
 3. **Two-attempt cap.** If the same root problem survives two honest hypothesis → change → check cycles, stop and report
    what was tried and what you think the real cause is. Don't tune numbers for rounds 3–5.
 4. **No new tools, models, plugins, or paid spend** without Hayden's approval (generate free concept previews before
-   spending Meshy tokens). Lane gates may merge Gate-approved branches into `dev`; anything reaching `main`
-   (incl. new player-visible assets) needs Hayden's approval.
+   spending Meshy tokens). Lane gates mark branches Gate-approved; John puts them on `dev` (rule 12). Anything
+   reaching `main` (incl. new player-visible assets) needs Hayden's approval.
 5. **Art and motion:** Agents may prototype/author any asset, character motion included, with whatever approved tool fits
    (Blender via MCP, Forma-Pipe, Meshy, mocap, code). Authoring isn't approval: Tychus clears visual defects first,
    then Hayden judges every visual result in live PIE (Honesty rule 1). Rival Climbers wear/wield real shared player
@@ -51,10 +51,11 @@
 11. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
     (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; randomness that affects what
     players see comes from a replicated seed.
-12. **Branches and `dev`.** `dev` is a throwaway integration branch, rebuilt from `main` + every Gate-approved branch
-    for each Review Build. Later branches may build on `dev` and rebase if something underneath is rejected. `main`
+12. **Branches and `dev`.** `dev` is a throwaway integration branch. John rebuilds it for each Review Build from
+    `main` + every Gate-approved branch. Later branches may build on `dev` and rebase if something underneath is rejected. `main`
     takes each branch on its own, only after Hayden approves it.
-13. **Collisions.** One owner at a time per shared `.umap` and master material (`git lfs lock`). Rebuild maps with
+13. **Collisions.** One owner at a time per shared `.umap`, master material, and the shared Mutable hero asset
+    `CO_Ashen_Hero_Base.uasset` (`git lfs lock`). Rebuild maps with
     Python builders where possible. John sequences branches that touch the same C++ hotspots.
 14. **Fast lane.** Foundational style locks (master shader, new biome lighting rig, art-style shift) get one quick
     Hayden check before other work fans out on top of them.
@@ -63,8 +64,9 @@
 1. **Status words are fixed.** Use only:
    - **Unverified** — changed, not checked.
    - **Checked** — a check that *can fail* ran and passed. Must cite the exact command and the result line.
-   - **Gate-approved** — passed `tools/run_checks.ps1` plus the lane gate(s) (Kael, Tychus, or both). Eligible for a
-     Review Build. Every visual item needs at least one measurement that can fail before it can be Gate-approved.
+   - **Gate-approved** — passed `tools/run_checks.ps1` (`-Logic` for code-only branches; `-All` for anything that
+     changes what renders: visuals, animation, materials, maps) plus the lane gate(s) (Kael, Tychus, or both).
+     Eligible for a Review Build. Every visual item needs at least one measurement that can fail before it can be Gate-approved.
    - **Hayden-approved** — Hayden signed off. The only status that closes a visual task.
    Never write "fixed", "done", "verified", "clean" or "PASS" for visual work without Hayden-approved.
 2. **Always list what was NOT checked.** Every report has a "Not checked" line, even if it is "nothing".
@@ -72,9 +74,10 @@
 4. **Checks must be able to fail.** No unconditional `PASS` prints. Missing asset, skipped shot, exception or 0 results
    → non-zero exit. Delete old outputs before a run so stale files can't be graded.
 5. **The Builder may not weaken the check that judges its own work** (thresholds, `tools/expected_tests.txt`, test
-   assertions, skipped cases) without flagging it as a separate `[RULE-5 REVIEW]` commit. Kael gates those onto `dev`;
-   each is listed for Hayden in the Review Build, and Hayden signs off before it reaches `main`. A CI changed-paths
-   step (or `CODEOWNERS`) flags them — not `check_repo.py`, which only sees repo state, not diffs.
+   assertions, skipped cases) without flagging it as a separate `[RULE-5 REVIEW]` commit. Kael (plus Tychus for visual
+   thresholds) gates those onto `dev`; each is listed for Hayden in the Review Build, and Hayden signs off before it
+   reaches `main`. A CI changed-paths step (or `CODEOWNERS`) flags them — not `check_repo.py`, which only sees repo
+   state, not diffs.
 6. **Runtime code doesn't hide broken assets.** A missing socket/mesh/anim logs an error (and in tests, fails). No
    silent fallback to a raw bone, a different mesh, or Manny.
 
@@ -86,7 +89,8 @@
    comparable. For animation/combat/grip/cloth changes, include a short 5–8 s PIE MP4; stills suffice for static
    material, lighting, or silhouette changes.
 3. Where possible, **measure**: gear↔body penetration depth, hand↔grip distance (mm), per frame across the anim set,
-   against a threshold Hayden agreed to. Numbers beat adjectives.
+   against a threshold. Lane gates set thresholds; each new or changed threshold is listed once in the next Review
+   Build for Hayden, the same way `[RULE-5 REVIEW]` changes are. Numbers beat adjectives.
 4. The Builder **may describe defects** it sees. It **may not declare a visual pass**. Tychus reviews screenshots +
    measurements first and sends defects back; only then do they go to Hayden in the Review Build with a Test Card:
    - `Judge ONLY:` …
@@ -105,7 +109,7 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
 3. **Three kinds of signal, in order of trust:**
    - **Measurements (can gate overnight work):** gear↔body penetration depth, hand↔grip distance, weapon/shield
      socket drift vs `socket_contract.json`, foot slide, missing/invalid assets, frame time. Per frame over the anim
-     set, against thresholds Hayden approved. Agents may iterate overnight to drive these down.
+     set, against the lane-gate thresholds (Visual evidence rule 3). Agents may iterate overnight to drive these down.
    - **Golden-image diffs (catch regressions):** each preset compared to its last **Hayden-approved** reference image
      using perceptual similarity (e.g., SSIM) on deterministic paused/fixed-exposure frames (not raw pixel diffs over
      Lumen/TSR/flickering torches). A change beyond tolerance is flagged "changed, needs Hayden", never auto-approved.
@@ -114,7 +118,7 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
      timestamp. She can add problems to the list; she can never close one. Tychus's gate comes first.
 4. **Review Build** (daily for now; one page built from the harness morning report, assembled by John): test cards,
    contact sheets (before | after), measurement table vs thresholds, golden-diff flags, Mira's notes, open
-   `[RULE-5 REVIEW]` changes, and "try this / known broken". Shots are captured in matching environments (never
+   `[RULE-5 REVIEW]` changes and new/changed thresholds, and "try this / known broken". Shots are captured in matching environments (never
    exterior lighting moods in a dungeon gym). Hayden signs off or sends back per branch.
 5. **Overnight scope rule:** unattended work may only target problems that have a measurement. Taste problems
    ("the gambeson looks muddy") wait for Hayden. Two-attempt cap still applies; on hitting it, stop and write it up.
