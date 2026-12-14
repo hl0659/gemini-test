@@ -35,6 +35,12 @@ CLEAN = {
     "docs/DEVLOG.md": "- Deleted `docs/OLD_SPEC.md` (git history keeps it).\n",
     # per-branch devlog entries (ALLOW_DOC_LINK_HISTORY_PREFIXES) may also name a doc their branch deleted.
     "docs/devlog/a4-example.md": "- Deleted `docs/OLD_BRANCH_SPEC.md`.\n",
+    # codebase-map: tracked file, folder, backslash path, the checker itself, a /Game asset, placeholders, and the
+    # one public header named by stem must all pass.
+    "Source/Game/Public/Thing.h": "",
+    "docs/CODEBASE_MAP.md": "- `Source/Game/Private/Thing.cpp` + `Thing.h` - a thing.\n"
+                            "- `tools\\ok.py`, `tools/pipeline/`, `tools/check_repo.py`, `Config/<name>.json`, `tools/*.py`.\n"
+                            "- `/Game/Art/SM_Rock`, `/Game/Art/SM_{Name}`.\n",
 }
 
 # rule label -> (file, content) that must make exactly that rule fire
@@ -51,6 +57,9 @@ VIOLATIONS = {
     # the prefix allowlist must not leak to look-alike paths outside docs/devlog/
     "doc-link-prefix": ("docs/devlog_notes.md", "Scope lives in `docs/GONE.md`.\n"),
     "no-retrack": ("ArtSource/Exports/dump.fbx", "x"),
+    "codebase-map-dead-path": ("docs/CODEBASE_MAP.md", "- `Thing.h`; runner `tools/gone_runner.ps1 -All`.\n"),
+    "codebase-map-dead-game-path": ("docs/CODEBASE_MAP.md", "- `Thing.h`; mesh `/Game/Art/SM_Missing`.\n"),
+    "codebase-map-unnamed-header": ("Source/Game/Public/ThingTwo.h", ""),
 }
 
 
@@ -75,7 +84,7 @@ def main() -> int:
     if code != 0:
         problems.append(f"clean fake repo should pass, got exit {code}:\n{out}")
     for rule, (path, text) in VIOLATIONS.items():
-        expected_rule = "test-list" if rule.startswith("test-list") else "doc-link" if rule == "doc-link-prefix" else rule
+        expected_rule = next((r for r in ("test-list", "codebase-map", "doc-link") if rule.startswith(r)), rule)
         code, out = run_in_fake_repo({path: text})
         fired = {line.split("]")[0].strip(" [") for line in out.splitlines() if line.strip().startswith("[")}
         fired.discard("CHECK_REPO")
