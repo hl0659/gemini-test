@@ -9,6 +9,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -74,157 +75,160 @@ TArray<FAshenLookDevPreset> FAshenLookDevPreset::MakeBuiltInDefaults()
 {
 	TArray<FAshenLookDevPreset> Out;
 
-	// 0. Mood B: Subterranean Dungeon (Default in L_DungeonGym — Notch B 2400K amber + Prussian-slate shadow bounce)
+	// 0. Mood B: Subterranean Dungeon (Default in L_DungeonGym — Notch B 2300K amber + physical Prussian-slate crypt fill, zero black lift)
 	{
 		FAshenLookDevPreset P;
 		P.PresetId = TEXT("Floor1_MoodB_SubterraneanDungeon");
 		P.DisplayName = TEXT("Mood B: Subterranean Dungeon");
 		P.MoodLayer = TEXT("MoodB_Dungeon");
 		P.bOpenSkyRoof = false;
-		P.ExposureBias = 0.10f;
-		P.FilmSlope = 0.86f;
-		P.FilmToe = 0.46f;
-		P.AmbientOcclusionIntensity = 0.72f;
-		P.BloomIntensity = 0.34f;
-		P.BloomThreshold = 1.25f;
-		P.VignetteIntensity = 0.32f;
+		P.ExposureBias = -0.18f;
+		P.FilmSlope = 0.88f;
+		P.FilmToe = 0.52f;
+		P.AmbientOcclusionIntensity = 0.76f;
+		P.BloomIntensity = 0.28f;
+		P.BloomThreshold = 1.35f;
+		P.VignetteIntensity = 0.30f;
 		P.WhiteTempK = 6500.f;
 		P.WhiteTint = 0.00f;
-		P.GlobalSaturation = 0.98f;
-		P.GlobalContrast = 1.02f;
-		P.ShadowCoolness = 0.10f;
+		P.GlobalSaturation = 1.00f;
+		P.GlobalContrast = 1.03f;
+		P.ShadowCoolness = 0.16f;
 		P.HighlightWarmth = 0.02f;
 		P.ShadowTintColor = FLinearColor(0.286f, 0.571f, 1.000f, 1.f);
-		P.ShadowOffsetStrength = 0.003f;
-		P.FogDensity = 0.014f;
-		P.FogStartDistanceCm = 110.f;
-		P.VolumetricExtinction = 1.55f;
-		P.VolumetricScattering = 0.66f;
-		P.FogInscatterBrightness = 0.016f;
-		P.FogInscatterColor = FLinearColor(0.008f, 0.016f, 0.024f, 1.f);
+		P.ShadowOffsetStrength = 0.0f;
+		P.FogDensity = 0.016f;
+		P.FogStartDistanceCm = 100.f;
+		P.VolumetricExtinction = 1.45f;
+		P.VolumetricScattering = 0.62f;
+		P.FogInscatterBrightness = 0.022f;
+		P.FogInscatterColor = FLinearColor(0.006f, 0.022f, 0.044f, 1.f);
 		P.DirectionalInscatterColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
 		P.DirectionalInscatterExponent = 6.0f;
 		P.DirectionalInscatterStartDistCm = 900.f;
 		P.SkyMieScatteringScale = 0.003996f;
 		P.SkyMieAnisotropy = 0.80f;
-		P.TorchIntensityScale = 1.00f;
-		P.TorchTemperatureK = 2400.f;
-		P.TorchVolScatterScale = 1.00f;
-		P.ColdSeepageCd = 6.0f;
+		P.TorchIntensityScale = 0.52f;
+		P.TorchTemperatureK = 2300.f;
+		P.TorchVolScatterScale = 0.85f;
+		P.ColdSeepageCd = 62.0f;
+		P.ColdSeepageColor = FLinearColor(0.14f, 0.44f, 0.82f, 1.f);
 		P.SunIntensityLux = 0.0f;
 		P.SunPitchDeg = -26.f;
 		P.SunYawDeg = -38.f;
 		P.SunTemperatureK = 5800.f;
-		P.SkyLightIntensity = 0.14f;
+		P.SkyLightIntensity = 0.0f;
 		P.SkyLightColor = FLinearColor(0.38f, 0.54f, 0.68f, 1.f);
 		Out.Add(P);
 	}
 
-	// 1. Mood A1: Highland Sunset (Notch B Overland Default — grazing 3400K golden sunset + dusky violet-slate shadows)
+	// 1. Mood A1: Highland Sunset (Notch B Overland Default — rich 3150K golden sunset + sculptural cool-slate sky bounce, zero black lift)
 	{
 		FAshenLookDevPreset P;
 		P.PresetId = TEXT("Floor1_MoodA_HighlandSunset");
 		P.DisplayName = TEXT("Mood A: Highland Sunset");
 		P.MoodLayer = TEXT("MoodA_HighlandSunset");
 		P.bOpenSkyRoof = true;
-		P.ExposureBias = 0.15f;
-		P.FilmSlope = 0.84f;
-		P.FilmToe = 0.42f;
+		P.ExposureBias = -0.10f;
+		P.FilmSlope = 0.86f;
+		P.FilmToe = 0.48f;
 		P.AmbientOcclusionIntensity = 0.58f;
-		P.BloomIntensity = 0.52f;
-		P.BloomThreshold = 0.90f;
-		P.VignetteIntensity = 0.22f;
+		P.BloomIntensity = 0.42f;
+		P.BloomThreshold = 1.05f;
+		P.VignetteIntensity = 0.18f;
 		P.WhiteTempK = 6400.f;
 		P.WhiteTint = 0.00f;
-		P.GlobalSaturation = 0.98f;
+		P.GlobalSaturation = 1.00f;
 		P.GlobalContrast = 1.04f;
-		P.ShadowCoolness = 0.12f;
+		P.ShadowCoolness = 0.16f;
 		P.HighlightWarmth = 0.08f;
 		P.ShadowTintColor = FLinearColor(0.500f, 0.375f, 1.000f, 1.f);
-		P.ShadowOffsetStrength = 0.0035f;
-		P.FogDensity = 0.0065f;
-		P.FogStartDistanceCm = 320.f;
-		P.VolumetricExtinction = 0.85f;
-		P.VolumetricScattering = 0.68f;
-		P.FogInscatterBrightness = 0.055f;
-		P.FogInscatterColor = FLinearColor(0.055f, 0.052f, 0.088f, 1.f);
-		P.DirectionalInscatterColor = FLinearColor(0.95f, 0.58f, 0.22f, 1.f);
+		P.ShadowOffsetStrength = 0.0f;
+		P.FogDensity = 0.0050f;
+		P.FogStartDistanceCm = 300.f;
+		P.VolumetricExtinction = 0.75f;
+		P.VolumetricScattering = 0.65f;
+		P.FogInscatterBrightness = 0.045f;
+		P.FogInscatterColor = FLinearColor(0.036f, 0.046f, 0.098f, 1.f);
+		P.DirectionalInscatterColor = FLinearColor(0.36f, 0.19f, 0.05f, 1.f);
 		P.DirectionalInscatterExponent = 6.0f;
-		P.DirectionalInscatterStartDistCm = 900.f;
-		P.SkyMieScatteringScale = 0.012f;
+		P.DirectionalInscatterStartDistCm = 550.f;
+		P.SkyMieScatteringScale = 0.0085f;
 		P.SkyMieAnisotropy = 0.82f;
-		P.TorchIntensityScale = 0.55f;
+		P.TorchIntensityScale = 0.15f;
 		P.TorchTemperatureK = 2250.f;
-		P.TorchVolScatterScale = 0.45f;
+		P.TorchVolScatterScale = 0.25f;
 		P.ColdSeepageCd = 0.0f;
-		P.SunIntensityLux = 9.5f;
-		P.SunPitchDeg = -8.0f;
-		P.SunYawDeg = -148.f;
-		P.SunTemperatureK = 3400.f;
-		P.SkyLightIntensity = 0.85f;
-		P.SkyLightColor = FLinearColor(0.52f, 0.50f, 0.72f, 1.f);
+		P.ColdSeepageColor = FLinearColor(0.14f, 0.44f, 0.82f, 1.f);
+		P.SunIntensityLux = 7.5f;
+		P.SunPitchDeg = -11.5f;
+		P.SunYawDeg = -152.f;
+		P.SunTemperatureK = 3150.f;
+		P.SkyLightIntensity = 4.20f;
+		P.SkyLightColor = FLinearColor(0.36f, 0.52f, 1.00f, 1.f);
 		Out.Add(P);
 	}
 
-	// 2. Mood A2: Village Hearth / Highland Dusk
+	// 2. Mood A2: Village Hearth / Highland Dusk (Crisp cobalt-slate twilight sky fill vs. warm 2200K hearth pools, zero black lift)
 	{
 		FAshenLookDevPreset P;
 		P.PresetId = TEXT("Floor1_MoodA_VillageDusk");
 		P.DisplayName = TEXT("Mood A: Village Hearth / Dusk");
 		P.MoodLayer = TEXT("MoodA_VillageDusk");
 		P.bOpenSkyRoof = true;
-		P.ExposureBias = 0.15f;
-		P.FilmSlope = 0.86f;
-		P.FilmToe = 0.46f;
-		P.AmbientOcclusionIntensity = 0.65f;
-		P.BloomIntensity = 0.34f;
-		P.BloomThreshold = 1.05f;
-		P.VignetteIntensity = 0.26f;
-		P.WhiteTempK = 6200.f;
-		P.WhiteTint = 0.01f;
-		P.GlobalSaturation = 0.96f;
+		P.ExposureBias = -0.05f;
+		P.FilmSlope = 0.88f;
+		P.FilmToe = 0.50f;
+		P.AmbientOcclusionIntensity = 0.64f;
+		P.BloomIntensity = 0.30f;
+		P.BloomThreshold = 1.15f;
+		P.VignetteIntensity = 0.22f;
+		P.WhiteTempK = 6300.f;
+		P.WhiteTint = 0.00f;
+		P.GlobalSaturation = 1.00f;
 		P.GlobalContrast = 1.04f;
-		P.ShadowCoolness = 0.14f;
-		P.HighlightWarmth = 0.08f;
+		P.ShadowCoolness = 0.18f;
+		P.HighlightWarmth = 0.04f;
 		P.ShadowTintColor = FLinearColor(0.300f, 0.450f, 1.000f, 1.f);
-		P.ShadowOffsetStrength = 0.0025f;
-		P.FogDensity = 0.010f;
+		P.ShadowOffsetStrength = 0.0f;
+		P.FogDensity = 0.009f;
 		P.FogStartDistanceCm = 220.f;
-		P.VolumetricExtinction = 1.20f;
-		P.VolumetricScattering = 0.64f;
-		P.FogInscatterBrightness = 0.024f;
-		P.FogInscatterColor = FLinearColor(0.018f, 0.024f, 0.048f, 1.f);
-		P.DirectionalInscatterColor = FLinearColor(0.65f, 0.36f, 0.16f, 1.f);
+		P.VolumetricExtinction = 1.10f;
+		P.VolumetricScattering = 0.60f;
+		P.FogInscatterBrightness = 0.032f;
+		P.FogInscatterColor = FLinearColor(0.012f, 0.032f, 0.088f, 1.f);
+		P.DirectionalInscatterColor = FLinearColor(0.0f, 0.0f, 0.0f, 1.f);
 		P.DirectionalInscatterExponent = 8.0f;
 		P.DirectionalInscatterStartDistCm = 1200.f;
-		P.SkyMieScatteringScale = 0.008f;
-		P.SkyMieAnisotropy = 0.78f;
-		P.TorchIntensityScale = 1.05f;
-		P.TorchTemperatureK = 2250.f;
-		P.TorchVolScatterScale = 1.15f;
+		P.SkyMieScatteringScale = 0.006f;
+		P.SkyMieAnisotropy = 0.76f;
+		P.TorchIntensityScale = 0.45f;
+		P.TorchTemperatureK = 2200.f;
+		P.TorchVolScatterScale = 0.80f;
 		P.ColdSeepageCd = 0.0f;
-		P.SunIntensityLux = 2.2f;
-		P.SunPitchDeg = -14.f;
-		P.SunYawDeg = -142.f;
-		P.SunTemperatureK = 3500.f;
-		P.SkyLightIntensity = 0.85f;
-		P.SkyLightColor = FLinearColor(0.38f, 0.46f, 0.78f, 1.f);
+		P.ColdSeepageColor = FLinearColor(0.14f, 0.44f, 0.82f, 1.f);
+		P.SunIntensityLux = 2.8f;
+		P.SunPitchDeg = -22.f;
+		P.SunYawDeg = -148.f;
+		P.SunTemperatureK = 8500.f;
+		P.SkyLightIntensity = 6.00f;
+		P.SkyLightColor = FLinearColor(0.22f, 0.46f, 1.00f, 1.f);
 		Out.Add(P);
 	}
 
-	// 3. Reference: Neutral 6500K PBR Studio
+	// 3. Reference: Neutral 6500K PBR Studio (calibrated EV so Manny grey & Layer 1 slate never clip)
 	{
 		FAshenLookDevPreset P;
 		P.PresetId = TEXT("Floor1_Neutral_6500K");
 		P.DisplayName = TEXT("Ref: Neutral 6500K Studio");
 		P.MoodLayer = TEXT("Neutral_Studio");
 		P.bOpenSkyRoof = false;
-		P.ExposureBias = 0.00f;
+		P.ExposureBias = -1.55f;
 		P.FilmSlope = 0.88f;
-		P.FilmToe = 0.50f;
-		P.AmbientOcclusionIntensity = 0.40f;
-		P.BloomIntensity = 0.10f;
-		P.BloomThreshold = 1.50f;
+		P.FilmToe = 0.52f;
+		P.AmbientOcclusionIntensity = 0.42f;
+		P.BloomIntensity = 0.05f;
+		P.BloomThreshold = 1.60f;
 		P.VignetteIntensity = 0.00f;
 		P.WhiteTempK = 6500.f;
 		P.WhiteTint = 0.00f;
@@ -246,9 +250,10 @@ TArray<FAshenLookDevPreset> FAshenLookDevPreset::MakeBuiltInDefaults()
 		P.SkyMieScatteringScale = 0.003996f;
 		P.SkyMieAnisotropy = 0.80f;
 		P.TorchIntensityScale = 1.00f;
-		P.TorchTemperatureK = 2400.f;
+		P.TorchTemperatureK = 2300.f;
 		P.TorchVolScatterScale = 0.0f;
 		P.ColdSeepageCd = 0.0f;
+		P.ColdSeepageColor = FLinearColor(0.14f, 0.44f, 0.82f, 1.f);
 		P.SunIntensityLux = 0.0f;
 		P.SunPitchDeg = -26.f;
 		P.SunYawDeg = -38.f;
@@ -373,6 +378,7 @@ namespace AshenLookDevJson
 		ReadFloat(Obj, TEXT("torch_temperature_k"), P.TorchTemperatureK);
 		ReadFloat(Obj, TEXT("torch_vol_scatter_scale"), P.TorchVolScatterScale);
 		ReadFloat(Obj, TEXT("cold_seepage_cd"), P.ColdSeepageCd);
+		ReadLinearColorRGB(Obj, TEXT("cold_seepage_color"), P.ColdSeepageColor);
 		ReadFloat(Obj, TEXT("sun_intensity_lux"), P.SunIntensityLux);
 		ReadFloat(Obj, TEXT("sun_pitch_deg"), P.SunPitchDeg);
 		ReadFloat(Obj, TEXT("sun_yaw_deg"), P.SunYawDeg);
@@ -423,6 +429,7 @@ namespace AshenLookDevJson
 		Obj->SetNumberField(TEXT("torch_temperature_k"), FMath::RoundToDouble(P.TorchTemperatureK * 10.0) / 10.0);
 		Obj->SetNumberField(TEXT("torch_vol_scatter_scale"), FMath::RoundToDouble(P.TorchVolScatterScale * 1000.0) / 1000.0);
 		Obj->SetNumberField(TEXT("cold_seepage_cd"), FMath::RoundToDouble(P.ColdSeepageCd * 100.0) / 100.0);
+		WriteLinearColorRGB(Obj, TEXT("cold_seepage_color"), P.ColdSeepageColor);
 		Obj->SetNumberField(TEXT("sun_intensity_lux"), FMath::RoundToDouble(P.SunIntensityLux * 1000.0) / 1000.0);
 		Obj->SetNumberField(TEXT("sun_pitch_deg"), FMath::RoundToDouble(P.SunPitchDeg * 10.0) / 10.0);
 		Obj->SetNumberField(TEXT("sun_yaw_deg"), FMath::RoundToDouble(P.SunYawDeg * 10.0) / 10.0);
@@ -614,7 +621,7 @@ public:
 		AddFloatRow(SlidersBox, TEXT("Sun Temp (K)"), 2400.f, 7500.f, 50.f,
 			[](const FAshenLookDevPreset& P) { return P.SunTemperatureK; },
 			[](FAshenLookDevPreset& P, float V) { P.SunTemperatureK = V; });
-		AddFloatRow(SlidersBox, TEXT("SkyLight Intensity"), 0.00f, 3.00f, 0.02f,
+		AddFloatRow(SlidersBox, TEXT("SkyLight Intensity"), 0.00f, 8.00f, 0.05f,
 			[](const FAshenLookDevPreset& P) { return P.SkyLightIntensity; },
 			[](FAshenLookDevPreset& P, float V) { P.SkyLightIntensity = V; });
 		AddFloatRow(SlidersBox, TEXT("SkyLight Color R"), 0.00f, 1.50f, 0.02f,
@@ -1001,6 +1008,25 @@ AAshenLookDevRig::AAshenLookDevRig()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	RigRoot = CreateDefaultSubobject<USceneComponent>(TEXT("RigRoot"));
+	SetRootComponent(RigRoot);
+
+	// Physical Prussian-slate crypt ambient fill fallback (used when no explicit ColdSeepage PointLight actor exists in level)
+	BuiltInColdSeepageLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BuiltInColdSeepageLight"));
+	BuiltInColdSeepageLight->SetupAttachment(RigRoot);
+	BuiltInColdSeepageLight->SetMobility(EComponentMobility::Movable);
+	BuiltInColdSeepageLight->SetIntensityUnits(ELightUnits::Candelas);
+	BuiltInColdSeepageLight->SetIntensity(0.f);
+	BuiltInColdSeepageLight->SetAttenuationRadius(2800.f);
+	BuiltInColdSeepageLight->SetSourceRadius(260.f);
+	BuiltInColdSeepageLight->SetSoftSourceRadius(320.f);
+	BuiltInColdSeepageLight->SetCastShadows(false);
+	BuiltInColdSeepageLight->SetUseTemperature(false);
+	BuiltInColdSeepageLight->SetLightColor(FLinearColor(0.14f, 0.44f, 0.82f, 1.f));
+	BuiltInColdSeepageLight->SetVolumetricScatteringIntensity(1.15f);
+	BuiltInColdSeepageLight->SetRelativeLocation(FVector(-140.f, 40.f, 130.f));
+	BuiltInColdSeepageLight->SetVisibility(false);
 
 	Presets = FAshenLookDevPreset::MakeBuiltInDefaults();
 	ActivePresetIndex = 0;
@@ -1500,15 +1526,33 @@ void AAshenLookDevRig::ApplyLightsAndRoof(const FAshenLookDevPreset& P)
 		}
 	}
 
-	// 2. Cold subterranean seepage fill light
+	// 2. Cold subterranean seepage fill light (drives map-placed ColdSeepage actor or rig's built-in non-shadowing fill)
+	UPointLightComponent* SeepageComp = nullptr;
 	if (CachedColdSeepageLight.IsValid())
 	{
-		if (UPointLightComponent* PLC = CachedColdSeepageLight->PointLightComponent)
+		SeepageComp = CachedColdSeepageLight->PointLightComponent;
+		if (BuiltInColdSeepageLight)
 		{
-			const bool bOn = P.ColdSeepageCd > 0.05f;
-			PLC->SetVisibility(bOn);
-			PLC->SetIntensity(FMath::Max(0.f, P.ColdSeepageCd));
+			BuiltInColdSeepageLight->SetVisibility(false);
+			BuiltInColdSeepageLight->SetIntensity(0.f);
 		}
+	}
+	else
+	{
+		SeepageComp = BuiltInColdSeepageLight;
+	}
+	if (SeepageComp)
+	{
+		const bool bOn = P.ColdSeepageCd > 0.05f;
+		SeepageComp->SetVisibility(bOn, true);
+		SeepageComp->SetIntensity(bOn ? FMath::Max(0.f, P.ColdSeepageCd) : 0.f);
+		SeepageComp->SetUseTemperature(false);
+		SeepageComp->SetLightColor(FLinearColor(
+			FMath::Max(0.f, P.ColdSeepageColor.R),
+			FMath::Max(0.f, P.ColdSeepageColor.G),
+			FMath::Max(0.f, P.ColdSeepageColor.B),
+			1.f));
+		SeepageComp->MarkRenderStateDirty();
 	}
 
 	// 3. Exterior Roof Lift (enables true Highland Overland sun + sky bounce inside Bay B without custom meshes!)

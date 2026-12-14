@@ -16,6 +16,8 @@ class ASkyAtmosphere;
 class ASkyLight;
 class AStaticMeshActor;
 class SWidget;
+class UPointLightComponent;
+class USceneComponent;
 
 /**
  * Single Floor 1 lighting & post-process preset (Layer 2 of the Color & Value Bible).
@@ -131,7 +133,10 @@ struct ASHENWORLD_API FAshenLookDevPreset
 	float TorchVolScatterScale = 1.00f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
-	float ColdSeepageCd = 6.0f;
+	float ColdSeepageCd = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
+	FLinearColor ColdSeepageColor = FLinearColor(0.22f, 0.48f, 0.74f, 1.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LookDev|Lights")
 	float SunIntensityLux = 0.0f;
@@ -227,6 +232,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|LookDev")
 	bool bMountViewportUI = true;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ashen|LookDev")
+	TObjectPtr<USceneComponent> RigRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ashen|LookDev")
+	TObjectPtr<UPointLightComponent> BuiltInColdSeepageLight;
 
 	FAshenLookDevPreset* GetActivePresetMutable();
 	const FAshenLookDevPreset* GetActivePreset() const;
