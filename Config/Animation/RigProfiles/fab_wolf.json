@@ -1,0 +1,23 @@
+{
+  "profile_name": "fab_wolf",
+  "topology": "quadruped",
+  "vault_content_subdir": "AnimalVarietyPack/Wolf",
+  "mesh_rel_path": "Meshes/SK_Wolf.SK_Wolf",
+  "retarget_root": "Wolf_-Pelvis",
+  "root_motion_bone": "root",
+  "jaw_hinge": {
+    "bone": "Wolf_-Ponytail1",
+    "bind_open_deg": 30.0
+  },
+  "chains": [
+    { "name": "Spine",         "start": "Wolf_-Spine",      "end": "Wolf_-Spine1" },
+    { "name": "Neck",          "start": "Wolf_-Neck",       "end": "Wolf_-Neck2" },
+    { "name": "Head",          "start": "Wolf_-Head",       "end": "Wolf_-Head" },
+    { "name": "Jaw",           "start": "Wolf_-Ponytail1",  "end": "Wolf_-Ponytail1" },
+    { "name": "Tail",          "start": "Wolf_-Tail",       "end": "Wolf_-Tail5" },
+    { "name": "FrontLeftLeg",  "start": "Wolf_-L-UpperArm", "end": "Wolf_-L-Finger0" },
+    { "name": "FrontRightLeg", "start": "Wolf_-R-UpperArm", "end": "Wolf_-R-Finger0" },
+    { "name": "BackLeftLeg",   "start": "Wolf_-L-Thigh",    "end": "Wolf_-L-Foot" },
+    { "name": "BackRightLeg",  "start": "Wolf_-R-Thigh",    "end": "Wolf_-R-Foot" }
+  ]
+}
