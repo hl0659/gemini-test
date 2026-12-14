@@ -10,21 +10,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ue5_retarget_rig as rr
 
 
+def check(cond: bool, msg: str) -> None:
+    """Explicit check that still fails under python -O (bare asserts are stripped)."""
+    if not cond:
+        raise SystemExit(f"TEST_RETARGET_RIG_PROFILES_FAIL: {msg}")
+
+
 def main() -> None:
     profiles = {p.stem: rr.load_json(p) for p in sorted(rr.PROFILES_DIR.glob("*.json"))}
-    assert len(profiles) >= 2, f"Expected >=2 rig profiles, got {len(profiles)}"
+    check(len(profiles) >= 2, f"Expected >=2 rig profiles, got {len(profiles)}")
 
     checks = 0
     for pname, prof in profiles.items():
         errs = rr.validate_rig_profile(prof)
-        assert not errs, f"Profile '{pname}' invalid: {errs}"
+        check(not errs, f"Profile '{pname}' invalid: {errs}")
         checks += 1
 
     # Every manifest on disk must validate (none ship yet: the Ash Hound manifest is parked on a4/ash-hound).
     for mp in sorted(rr.MANIFESTS_DIR.glob("*.json")):
         m = rr.load_json(mp)
         errs = rr.validate_manifest(m, profiles)
-        assert not errs, f"Manifest '{mp.name}' invalid: {errs}"
+        check(not errs, f"Manifest '{mp.name}' invalid: {errs}")
         checks += 1
 
     # Fixture manifest built from the real profiles, so validate_manifest is always exercised.
@@ -44,29 +50,29 @@ def main() -> None:
         ],
     }
     errs = rr.validate_manifest(m0, profiles)
-    assert not errs, f"Fixture manifest invalid: {errs}"
+    check(not errs, f"Fixture manifest invalid: {errs}")
     checks += 1
 
     # Planted-defect fail-closed checks
     bad_prof = copy.deepcopy(profiles["ash_hound"])
     bad_prof["chains"].append(bad_prof["chains"][0])
-    assert rr.validate_rig_profile(bad_prof), "Planted duplicate chain must fail"
+    check(rr.validate_rig_profile(bad_prof), "Planted duplicate chain must fail")
     checks += 1
 
     bad_topo = copy.deepcopy(profiles)
     bad_topo["fab_wolf"] = copy.deepcopy(profiles["fab_wolf"])
     bad_topo["fab_wolf"]["topology"] = "biped"
-    assert rr.validate_manifest(m0, bad_topo), "Planted topology mismatch must fail"
+    check(rr.validate_manifest(m0, bad_topo), "Planted topology mismatch must fail")
     checks += 1
 
     bad_dup = copy.deepcopy(m0)
     bad_dup["clips"].append(bad_dup["clips"][0])
-    assert rr.validate_manifest(bad_dup, profiles), "Planted duplicate out_name must fail"
+    check(rr.validate_manifest(bad_dup, profiles), "Planted duplicate out_name must fail")
     checks += 1
 
     bad_src = copy.deepcopy(m0)
     bad_src["clips"][0]["source_profile"] = "no_such_profile"
-    assert rr.validate_manifest(bad_src, profiles), "Planted unknown source_profile must fail"
+    check(rr.validate_manifest(bad_src, profiles), "Planted unknown source_profile must fail")
     checks += 1
 
     print(f"TEST_RETARGET_RIG_PROFILES_OK ({checks}/{checks} checks)")
