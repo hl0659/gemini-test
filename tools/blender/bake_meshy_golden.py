@@ -66,6 +66,10 @@ def parse_args():
     p.add_argument("--out-tex-dir", default=None)
     p.add_argument("--out-fbx", default=None)
     p.add_argument("--out-qa-dir", default=None)
+    p.add_argument("--notch-b", action="store_true",
+                   help="Run Notch B 60/30/10 post-bake pass (bilateral normal calming, curvature/cavity, grouped roughness)")
+    p.add_argument("--material-class", default=None,
+                   help="Layer 1 material class from Config/LookDev/Floor1_ArtDirection_Presets.json (e.g. creature_tissue, woven_cloth)")
     return p.parse_args(argv)
 
 
@@ -783,18 +787,57 @@ def main():
 
     # Pack UE5 ARM (R=AO, G=Roughness, B=Metallic)
     arm_u8 = np.stack([ao_u8, r_u8, m_u8], axis=-1)
-    save_png(arm_u8, arm_path)
 
-    # Mechanical PBR Health Gate (computed strictly over valid baked texels!)
+    # Compute valid UV ray-hit coverage BEFORE optional Notch B post-bake pass
     valid = hit_u8 > 128
     valid_pct = float(valid.mean() * 100.0)
-    # Detect missed rays inside UV islands by comparing hit_u8 against normal-map non-flat UV coverage
     n_non_bg = (np.abs(n_dx_u8[..., 0].astype(np.int32) - 128) + np.abs(n_dx_u8[..., 1].astype(np.int32) - 128) + np.abs(n_dx_u8[..., 2].astype(np.int32) - 255)) > 3
     uv_covered = valid | n_non_bg
     ray_miss_pct = float(((~valid) & uv_covered).sum() / max(1, uv_covered.sum()) * 100.0)
 
+    # Load Layer 1 anchors (shared with tools/pipeline/pack_pbr.py)
+    pipeline_dir = str(REPO_ROOT / "tools" / "pipeline")
+    if pipeline_dir not in sys.path:
+        sys.path.insert(0, pipeline_dir)
+    import pack_pbr as _pack_pbr
+
+    notch_b_stats = None
+    mat_class = args.material_class
+    layer1_anchors = _pack_pbr.load_layer1_anchors()
+    if args.notch_b:
+        preset_key = mat_class if (mat_class and mat_class in _pack_pbr.PRESETS) else "creature_tissue"
+        nb_cfg = _pack_pbr.resolve_preset_config(preset_key, material_class=mat_class)
+        print(f"[NOTCH-B] Running post-bake pass (preset={preset_key}, material_class={nb_cfg.get('material_class')})...")
+        d_f, n_f, ao_f2, r_f2, m_f2, notch_b_stats = _pack_pbr.apply_notch_b_maps(
+            d_u8.astype(np.float32) / 255.0,
+            n_dx_u8.astype(np.float32) / 255.0,
+            ao_u8.astype(np.float32) / 255.0,
+            r_u8.astype(np.float32) / 255.0,
+            m_u8.astype(np.float32) / 255.0,
+            nb_cfg,
+            valid_mask=valid,
+            has_metal_input=True,
+            style="notch_b",
+        )
+        d_u8 = np.clip(np.round(d_f * 255.0), 0, 255).astype(np.uint8)
+        n_dx_u8 = np.clip(np.round(n_f * 255.0), 0, 255).astype(np.uint8)
+        ao_u8 = np.clip(np.round(ao_f2 * 255.0), 0, 255).astype(np.uint8)
+        r_u8 = np.clip(np.round(r_f2 * 255.0), 0, 255).astype(np.uint8)
+        m_u8 = np.clip(np.round(m_f2 * 255.0), 0, 255).astype(np.uint8)
+        arm_u8 = np.stack([ao_u8, r_u8, m_u8], axis=-1)
+
+        save_png(d_u8, d_path)
+        save_png(n_dx_u8, n_dx_path)
+        n_gl_u8 = n_dx_u8.copy()
+        n_gl_u8[..., 1] = 255 - n_gl_u8[..., 1]
+        save_png(n_gl_u8, n_gl_path)
+
+    save_png(arm_u8, arm_path)
+
+    # Mechanical PBR Health Gate (computed strictly over valid baked texels!)
     ao_v = ao_u8[valid] if valid.any() else ao_u8.ravel()
     r_v = r_u8[valid] if valid.any() else r_u8.ravel()
+    m_v = m_u8[valid] if valid.any() else m_u8.ravel()
     d_v = d_u8[valid] if valid.any() else d_u8.reshape(-1, 3)
     n_v = n_dx_u8[valid] if valid.any() else n_dx_u8.reshape(-1, 3)
 
@@ -805,18 +848,34 @@ def main():
     r_mean = float(r_v.mean() / 255.0)
     r_std = float(r_v.std() / 255.0)
     d_mean = float(d_v.mean() / 255.0)
+    m_max = int(m_v.max())
+
+    if mat_class and mat_class in layer1_anchors:
+        anchor = layer1_anchors[mat_class]
+        r_band_min = float(anchor["roughness_min"])
+        r_band_max = float(anchor["roughness_max"])
+        is_non_metal = float(anchor.get("metallic_max", 1.0)) <= 0.01
+    else:
+        r_band_min, r_band_max = 0.25, 0.85
+        is_non_metal = False
 
     checks = {
         "ray_miss_under_1pct": ray_miss_pct < 1.0 and valid_pct > 25.0,
         "ao_not_flat": ao_std >= 12.0 and ao_p05 < 180.0,
         "normal_has_highpoly_detail": n_xy_std >= 18.0,
-        "roughness_in_physical_range": 0.25 <= r_mean <= 0.85 and r_std >= 0.03,
+        "normal_not_noisy": n_xy_std <= 42.0,
+        "roughness_in_class_band": r_band_min <= r_mean <= r_band_max and r_std >= 0.03,
         "albedo_not_crushed": d_mean >= 0.12,
     }
+    if is_non_metal:
+        checks["non_metal_no_stray_metallic"] = (m_max <= 16)
     all_pass = all(checks.values())
 
     report = {
         "asset_name": args.name,
+        "notch_b_enabled": bool(args.notch_b),
+        "material_class": mat_class,
+        "roughness_band": [r_band_min, r_band_max],
         "high_tris": len(high_obj.data.polygons),
         "low_tris": len(low_obj.data.polygons),
         "low_verts": len(low_obj.data.vertices),
@@ -831,8 +890,9 @@ def main():
             "normal_xy_std": round(n_xy_std, 2),
             "roughness_mean": round(r_mean, 4),
             "roughness_std": round(r_std, 4),
-            "metallic_max": int(m_u8.max()),
+            "metallic_max": m_max,
         },
+        "notch_b_stats": notch_b_stats,
         "checks": checks,
         "gate_pass": all_pass,
         "outputs": {
