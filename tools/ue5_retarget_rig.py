@@ -144,6 +144,16 @@ def _run_ue5_retarget(manifest_path: Path) -> None:
     if merrs:
         raise RuntimeError(f"[RETARGET_RIG] Invalid manifest '{manifest_path.name}': {merrs}")
 
+    # Fail before any asset is written if a clip needs C++ that is not in this build.
+    coil_clips = [c["out_name"] for c in manifest["clips"] if c.get("coil_windup")]
+    anim_builder = getattr(unreal, "AshenEnemyAnimBuilder", None)
+    if coil_clips and (anim_builder is None or not hasattr(anim_builder, "prepend_quadruped_coil_windup")):
+        raise RuntimeError(
+            f"[RETARGET_RIG] Clips {coil_clips} ask for coil_windup, but "
+            "UAshenEnemyAnimBuilder::PrependQuadrupedCoilWindup is not in this build "
+            "(parked with the Ash Hound on branch a4/ash-hound)."
+        )
+
     tprof = profiles[manifest["target_profile"]]
     out_pkg = manifest["out_package_dir"].rstrip("/")
     temp_rig_pkg = f"{out_pkg}/_TempRigs"
@@ -320,13 +330,6 @@ def _run_ue5_retarget(manifest_path: Path) -> None:
 
             coil = clip.get("coil_windup")
             if coil:
-                anim_builder = getattr(unreal, "AshenEnemyAnimBuilder", None)
-                if anim_builder is None or not hasattr(anim_builder, "prepend_quadruped_coil_windup"):
-                    raise RuntimeError(
-                        f"[RETARGET_RIG] Clip '{out_name}' asks for coil_windup, but "
-                        "UAshenEnemyAnimBuilder::PrependQuadrupedCoilWindup is not in this build "
-                        "(parked with the Ash Hound on branch a4/ash-hound)."
-                    )
                 jaw_bone = (tprof.get("jaw_hinge") or {}).get("bone", "")
                 ok_coil = anim_builder.prepend_quadruped_coil_windup(
                     seq,
