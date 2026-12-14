@@ -31,7 +31,7 @@ def main() -> None:
     m0 = {
         "manifest_name": "test_fixture_fab_wolf_to_ash_hound",
         "target_profile": "ash_hound",
-        "out_package_dir": "/Game/__RetargetTestFixture",
+        "out_package_dir": "/Game/Art/Animations/Monsters",  # never written: validation only
         "report_path": "Saved/QA/Retarget/test_fixture_report.json",
         "clips": [
             {"source_profile": "fab_wolf", "source_clip_rel": "Animations/ANIM_Wolf_Walk", "out_name": "A_Fixture_Walk"},
