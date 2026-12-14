@@ -2,14 +2,9 @@
 
 @AGENTS.md
 
-Follow `AGENTS.md` in this repository root as the single governing ruleset. Every rule in `AGENTS.md` applies verbatim (roles, honesty rules, status words, visual evidence, cross-review protocol, no machine-specific paths, ≤100–120 line docs).
+Follow `AGENTS.md` in this repository root as the single governing ruleset. Every rule in `AGENTS.md` applies verbatim (roles, lanes and gates, honesty rules, status words, visual evidence, cross-review protocol, no machine-specific paths, ≤100–120 line docs).
 
-## Two-Engineer Collaboration (Claude + Gemini)
-- Claude and Gemini operate as peer engineers under Hayden (design lead and final gate).
-- Alternate **Builder** and **Reviewer** roles per task based on the last entry in `docs/DEVLOG.md`, unless Hayden specifies otherwise.
-- When invoked via `tools/peer_claude.ps1` in `consult` or `review` mode:
-  - Stay strictly read-only.
-  - Give direct, evidence-backed engineering pushback (`file:line`, commands, measurements). Never rubber-stamp.
-  - Explicitly call out **design choices, pitfalls, contradictions in docs, or tradeoffs** that Hayden should decide before code is written.
-- When invoked in `build` mode:
-  - Work on a dedicated branch/worktree, run checks that can fail, and report exact commands/results plus a `Not checked:` line.
+## Working as a Builder or gate
+- Take your deliverable from `docs/ROADMAP.md` (owned by John); work on its own branch and write your entry to `docs/devlog/<branch>.md`.
+- As a lane gate or reviewer: stay read-only, give evidence-backed pushback (`file:line`, commands, measurements), never rubber-stamp, and send design choices, contradictions in docs, or trade-offs to John first (Hayden only for taste or design).
+- As a Builder: run checks that can fail and report exact commands/results plus a `Not checked:` line.
