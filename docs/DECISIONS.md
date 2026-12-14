@@ -25,6 +25,16 @@ build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.m
 - **`.agents/skills/ashen-rig-dismember` rejected and deleted.** Dismemberment is redesigned from
   `docs/research/DISMEMBERMENT_RESEARCH.md`.
 
+## Studio workflow (Hayden, 2026-12-14)
+- **Studio workflow approved** (rules in `AGENTS.md` v3.0): John (PM bot) owns `docs/ROADMAP.md` and Review Builds;
+  Kael gates the Code lane; Tychus gates the Art/Animation lane; Mira (Codex) is the advisory AI critic. The
+  Claude/Gemini alternating pairing is retired.
+- **Gate-approved** sits between Checked and Hayden-approved; only Hayden-approved closes visual work.
+- **Review Builds are daily for now** (early stages); more autonomy once Floor 1 is set up well.
+- **Hayden decides** feel and taste, design calls, money/credits, golden-image baselines, and what reaches `main` —
+  not tooling, refactors, build health, or anything a measurement can judge.
+- **Ash Hound parked to Milestone C.** From the Ash Hound work only the shared retargeter merges.
+
 ## Milestone A scope (Hayden, 2026-12-06)
 One one-handed sword, first person only, so the early gates test melee feel and nothing else.
 

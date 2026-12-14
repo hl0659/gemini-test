@@ -13,10 +13,11 @@
 All of Hayden's scope and design calls live in `docs/DECISIONS.md` (Milestone A scope, base warrior kit, co-op,
 non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 
-## Work lanes
-- **Collaborative hub (Gemini + Claude via `tools/peer_claude.ps1` + `CLAUDE.md`):** Both agents operate as peer engineers
-  under one control hub, consulting on design/pitfalls before coding and alternating Builder/Reviewer per task. Both can
-  access the local repo, Blender, and UE/PIE workflows on Hayden's machine; cloud-only sessions remain git/design/C++ only.
+## Work lanes (studio workflow, Hayden-approved 2026-12-14; rules in `AGENTS.md` v3.0)
+- **Owner of this file:** John (project manager bot). Builders report in `docs/devlog/<branch>.md`, not here.
+- **Code lane — gate: Kael.** **Art/Animation lane — gate: Tychus.** Animation branches need both gates.
+- Gate-approved branches go into the throwaway `dev` branch for the **daily Review Build**; `main` takes each branch
+  on its own after Hayden approves it.
 
 ---
 
@@ -35,6 +36,8 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 
 ## Process
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; old `.agents/rules/*` retired, kept in git history).
+- [ ] Adopt `AGENTS.md` v3.0 studio workflow (`docs/studio-workflow`; workflow Hayden-approved 2026-12-14, doc text
+      awaiting Kael + Tychus review).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
 - [x] Infra #2: `run_checks.ps1` Logic (`-Logic`, `-NullRHI`, `tools/expected_tests.txt`, 25/25 exact names) vs Render (`-Render`, real DX12 PIE, `tools/expected_render_tests.txt`, 3/3 exact names incl. `VisualHarnessTier1` + shared PIE telemetry) split + fail-closed self-test (`tools/test_run_checks.ps1`) + `check_repo.py` dual-manifest enforcement; `tools/run_pie_verify.ps1` retired (Hayden-approved & merged 2026-12-07). Also merged: Tier 1 Visual Harness (`tools/visual_harness.py`, pure-numpy SSIM; follow-up: add well-lit test room presets).
@@ -125,20 +128,40 @@ slice (A3.5).
       - [x] **Branch 2 (`a3/live-dismemberment-and-drops`, Hayden-approved & merged via Branch 3 2026-12-08):** `Config/Gore/Goblin.json` 9-zone plane-cut stumps & limb-only PhysicsAsset gibs (`DA_Gore_Goblin_Floor1`), survivable limb loss (right arm drops cleaver & disarms + bleed, leg = downed bleed-out, head = instant kill), physical in-hand weapon drops (`AAshenDroppedWeaponPickup`), Skyrim-style `[X]` Slate corpse loot menu (click/`[R]` Take All/`[Z]` quick-loot currencies, atomic `EntryId` co-op), plus Rule-5 commits `5729598`, `cca1b8d`.
       - [x] **Branch 3 (`a3/goblin-pack-ai-and-slice`, Hayden-approved & merged to `main` 2026-12-08):** nocturnal Goblin horde AI (4 mid-fight stall causes fixed, laser-locked chase gaze via `clavicle_r`/`clavicle_l` arm-only blend + stabilized `A_Goblin_Idle`, smooth `WalkSpeed` continuous prowling + mid-brawl wait-ring feral taunts, species-gated no human comms, bounded `0.80 s` feral roar, `455/690 cm/s`, `Aggression=0.92`, `0` block, 7 combat/loco + 8 grounded ambient owned-vault clips at `$0` spend, Cleaver/Shiv mix), sole-source `UAshenLootTableDataAsset`s with auto-collected Monster Cores on kill, partial Goblin physical loot (~55% lootable / ~45% empty) & replicated corpse ash-dissolve (empty corpses dissolve after `1.5 s` settle; lootable corpses sleep at `2.6 s` and dissolve after `[X]` open+close or `[Z]` empty), Director co-op shared cap (`2` solo / `3` duo per squad), zero dungeon pop-in spawns (fleeing survivors sprint at `610 cm/s` to the next uncleared room's real `FAshenDoorSocketDef` doorway to alert & tuck behind NavMesh-validated doorway cheeks), HUD world-geometry LOS occlusion, organic 2–3 huddle room spawns + 9-way coprime-dealt ambient & role-split ambush poses (zero on-all-fours groggy idle/ambush), full-room world-geometry LOS alerts (`1800 cm` cap), real radial Block-Push shove (`940 cm/s` + `175` lift + `MaxCleave=8`), `[Z]` quick-loot currencies (pure `[C]` Quick-Push), Test Room HUD fix + gib/drop sweep, wired in `L_CombatTestRoom` (`[B]` 1v1/1v3/1v8/1v12), `L_DungeonGym` (`[B]` 10 on-demand), and pure Floor 1 Goblin `L_MiniDungeon` (`3/5/4/6/7/8/12/12`; legacy Ash Hound/Troll/Guardian held for A4).
 - [x] **A3.5 — First real playtest (goblin slice) (Hayden-approved 2026-12-08):** Hayden played the goblin slice in PIE — combat feel is solid ("definitely doesn't feel bad at all... would be a blast" with a progression/roguelike loop; looting value waits for Milestone B; SFX/VFX polish parked for later). Sword grip approved; look-down rebuilt & closed under **A0**.
-- [ ] **A4 — Floor 1 roster v1 (ACTIVE):** goblins (fodder + at least one variant role), wolves (pack flankers, reuse Ash
-      Hound), troll (early elite, reuse Highland Troll), one Rival Climber squad (`SquadBudget` sequencing tuned in PIE,
-      Hayden 2026-12-07). Each gets distinct behaviour, not a reskin:
+- [ ] **A4 — Floor 1 roster v1 (ACTIVE):** goblins (fodder + at least one variant role), troll (early elite, reuse
+      Highland Troll), one Rival Climber squad (`SquadBudget` sequencing tuned in PIE, Hayden 2026-12-07). Wolves / Ash
+      Hound parked to Milestone C (Hayden 2026-12-14). Each gets distinct behaviour, not a reskin:
       - [x] **Branch 1 (`a4/goblin-shaman`, Hayden-approved & merged to `main` 2026-12-09):** Reckless Goblin Shaman (`DA_Archetype_GoblinShaman`, `VP_Ashen_Goblin_Shaman`, `MI_Ashen_Goblin_Shaman`, Hayden's Hyper3D glowing violet crystal staff `SM_Weapon_GoblinShamanStaff_01` + `UCX_`/simple drop collision, grounded Motifect `AM_Goblin_CastFireball` & `AM_Goblin_ShamanRally`, reckless `bRespectsFriendlyFire=false` Cinderballs with `3.8°` seeded spread, cooldown-gated Pack Frenzy Rally `+22%` move / `+18%` attack speed, right-arm staff drop + flee), wired in TestRoom `[B]`, `L_DungeonGym`, & `L_MiniDungeon`, plus 4-monster Test Room Color-Validation Wall (Ash Hound & Highland Troll colors Hayden-validated; `[RULE-5 REVIEW]` `20890f2` & `7eeeb07` approved).
       - [x] **Side-branch (`polish/vt2-feel`, Hayden-approved & merged to `main` 2026-12-09):** Overnight VT2 Combat Feel Polish (P0 60 fps PIE harness, P1 grounded CMC push + Push→Heavy punish stagger + instant hit-react, P2 Goblin Inertialization + zero `BeastPounce`/`ShivStab` teleport + forward-only dash lunges, P3 41-WAV anti-metallic SFX + CC0 goblin vocals + `MaxCount=6` impact pool, P4 2-emitter arterial blood + Push air-wave + charcoal steel trail + bespoke 3-layer one-shot hit-anchored sparks, P5 VT2 1P Arming Sword cadence/CameraFeel/framing; Claude cold-reviewed; `0/250` Meshy spend; `[RULE-5 REVIEW]` `be26cb4`, `36b85cb`, `bfdcb9e`, `405d052` approved).
       - [x] **Infra/Architecture hardening (Checked & merged to `main` 2026-12-09; Hayden `[RULE-5 REVIEW]` approved):**
             - [x] **Task 1 (`infra/lfs-ci-and-nightly-cook`, merged to `main @ b247149`):** untracked 24 legacy `ArtSource/Exports/` files + `no-retrack` rule in `check_repo.py` (`10/10`), diff-based Git LFS pointer guard (`tools/check_lfs_diff.py`, `64/64`) in `repo-checks.yml` (`lfs: false`), and PS 5.1 local nightly build/cook runner (`tools/nightly_cook_check.ps1`, `50/50`).
             - [x] **Task 2 (`refactor/character-components`, merged to `main @ 790a65b`):** extracted `UAshenGoreComponent`, `UAshenEnemyVisualsComponent`, `UAshenInteractionComponent`, and `UAshenFirstPersonRigComponent` (`AshenEnemyCharacter.cpp` `3,786 -> 1,988`, `AshenCharacter.cpp` `2,876 -> 1,300`; `35/35` logic + `6/6` render green, `0` test edits).
             - [x] **Task 3 (`coop/net-contract-and-smoke`, merged to `main` 2026-12-09):** `docs/COOP_NET_CONTRACT.md` (80 lines), `UAshenCombatComponent` Server RPCs + authority-only hit resolution + `MulticastPlayCombatImpactFX`, `AshenCombat.Net.CoopAuthorityAndReplicationContract` (`36/36`), and live 2-player `AshenPIE.CoopListenServerClientSmoke` (`7/7`; `[RULE-5 REVIEW]` `15fdc73`/`5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist in `CheckVerify.ps1` approved).
-      - [ ] **Branch 2 (`a4/ash-hound`, NEXT after hardening):** Ash Hound modern VisualProfile + AnimBP + pack-flanker behavior + plane-cut gore.
-      - [ ] **Branch 3 (`a4/highland-troll`):** Highland Troll modern VisualProfile + AnimBP + heavy brute / hyper-armor behavior + plane-cut gore.
-      - [ ] **Branch 4 (`a4/rival-climber-squad`):** Rival Climber squad polish (`SquadBudget` sequencing tuned in PIE).
-- [ ] **A5 — Pacing:** encounter mixing/director so 10 minutes has rhythm (research phase 5).
-- [ ] **A6 — Milestone A playtest → fun? yes/no + notes.**
+      - Remaining A4 work is split into the two lanes below (Hayden 2026-12-14).
+
+### Rest of Milestone A — two lanes, in order (Hayden-approved 2026-12-14)
+**Code lane (owner/gate: Kael)**
+- [ ] C1 — Fix `docs/CODEBASE_MAP.md` (verify every entry against the code).
+- [ ] C2 — Land Highland Troll and the shared retargeter (only the retargeter merges from the Ash Hound work).
+- [ ] C3 — Creature onboarding consolidation: one retarget / gore / import path, goblin and troll folded in. Before
+      any new creature.
+- [ ] C4 — Per-creature C++ to data: stop/warp distances on the archetype; anim builder and Test Room spawns by profile.
+- [ ] C5 — Animation slop gate in the harness (with Tychus).
+- [ ] C6 — A4 Rival Climber squad code, then **A5 — Pacing** (encounter mixing/director so 10 minutes has rhythm)
+      with pacing telemetry.
+
+**Art/Animation lane (owner/gate: Tychus)**
+- [ ] V1 — Notch B phase 0 into the first Review Build.
+- [ ] V2 — Troll + maul Notch B PBR pass; $0 Goblin Shaman silhouette prop.
+- [ ] V3 — Rival Climber variety from the already-paid Meshy knight + gauntlet, plus $0 hair/hood/helm.
+- [ ] V4 — 1P starter gear pass ($0 first): gloves, trousers, gambeson, bedroll.
+
+**Parallel (doesn't block A5/A6):** `L_MiniDungeon` cube-to-kit swap (needs code), Vault Guardian import, small
+highland exterior patch, fauna concepts.
+**Parked:** Ash Hound (Milestone C).
+
+- [ ] **A5 — Pacing:** delivered by Code lane C6 (above).
+- [ ] **A6 — Hayden's Milestone A playtest → fun? yes/no + notes.**
 
 ## Milestone B — Dungeon Diving & Progression
 - Generated multi-room dungeons that flow (mission graph → room templates; `docs/research/GENERATION_TOOLING_RESEARCH.md`
