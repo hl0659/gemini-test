@@ -4,6 +4,35 @@
 
 ---
 
+## 2026-12-14 — Claude (Builder) — Split shared retargeter out of a4/ash-hound   (branch: tools/shared-retargeter, commits: 3d82a62..HEAD)
+
+Status: Checked (tooling only; no Ash Hound assets, no C++)
+
+Changed:
+- `tools/ue5_retarget_rig.py`, `tools/run_retarget_rig.ps1`, `Config/Animation/RigProfiles/{ash_hound,fab_wolf,fab_fox,fab_barghest}.json`: from `a4/ash-hound` 3c2f23f; examples now generic; `coil_windup` fails with a clear error (its C++ stays parked).
+- `tools/test_retarget_rig_profiles.py` + `repo-checks.yml` (`[RULE-5 REVIEW]` 2c13384, 55b6f8f): uses an in-test fixture manifest instead of the parked Ash Hound one; runs in CI; added to the tripwire list.
+- `Config/Animation/RetargetManifests/README.md`, `docs/CODEBASE_MAP.md`, `docs/DECISIONS.md`, `docs/ROADMAP.md`: map entries, Hayden 2026-12-14 parking decision.
+
+Checked (command → result):
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 862 game-path refs, ... 0 problems`
+- `python tools/test_retarget_rig_profiles.py` → `TEST_RETARGET_RIG_PROFILES_OK (9/9 checks)`; with `fab_fox` chains emptied → exit 1
+- `python tools/check_lfs_diff.py --base main --head HEAD` → `[CHECK_LFS_DIFF] OK - ... 0 problems`
+- `.\tools\run_checks.ps1 -Logic` → `[BUILD] PASS`, `[TESTS] PASS (36/36 logic tests succeeded, ...0 automation warnings/errors)`
+
+Not checked:
+- A real UE retarget run (`run_retarget_rig.ps1`): no manifest ships on `main`, and it needs `ASHEN_FAB_VAULT`.
+
+Known problems / still broken:
+- Ash Hound manifest, timings, uassets, AnimBP, C++ (incl. `PrependQuadrupedCoilWindup`) stay on `a4/ash-hound` (Milestone C).
+
+Needs from Hayden:
+- Rule-5 sign-off on 2c13384 + 55b6f8f (test + CI wiring).
+
+Next step:
+- Kael reviews `tools/shared-retargeter`; merge after Rule-5 sign-off.
+
+---
+
 ## 2026-12-09 — Claude Sonnet (Builder) + Gemini (Cold Reviewer) — Infra/Arch Hardening (Tasks 1–3)   (branches: infra/lfs-ci-and-nightly-cook, refactor/character-components, coop/net-contract-and-smoke)
 
 Status: Checked (Tasks 1–3 merged to `main` 2026-12-09; Hayden approved `[RULE-5 REVIEW]` `15fdc73`/`5618d19` incl. scoped `AshenSkillDataAsset` warning allowlist)
@@ -61,33 +90,3 @@ Needs from Hayden:
 
 Next step:
 - Run 3-step Infra/Architecture hardening via Claude (Sonnet) Builder + Gemini Reviewer (diff-based LFS CI + `ArtSource/Exports` untrack + local nightly cook check → Character component split → Co-op networking contract + 2-player PIE test), then **A4 Branch 2 (`a4/ash-hound`)**.
-
----
-
-## 2026-12-09 — Gemini + Claude (Consult/Review) — A4 Branch 1: Reckless Goblin Shaman & Test Room Monster Color Wall   (branch: a4/goblin-shaman, commits: 577091e..HEAD)
-
-Status: Hayden-approved (2026-12-09; `[RULE-5 REVIEW]` commits `20890f2` & `7eeeb07` approved; Claude cold-reviewed 0 Blockers / 6 Should-fixes resolved; staff drop collision fixed; merged to `main`)
-
-Changed:
-- `tools/blender/onboard_goblin_shaman_staff.py`, `tools/ue5_import_goblin_assets.py`, `tools/ue5_retarget_goblin_anims.py`, `tools/ue5_build_combat_test_room.py`, `Config/Animation/Goblin_MontageTimings.json`, `Content/Art/{Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01,Meshes/Weapons/GoblinShamanStaff/{M_GoblinShamanStaff,T_GoblinShamanStaff_*},Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman,Animations/Goblin/A_Goblin_{CastFireball,ShamanRally},Animations/Goblin/Montages/AM_Goblin_{CastFireball,ShamanRally}}.uasset`, `Content/Maps/L_CombatTestRoom.umap`: onboarded Hayden's Hyper3D sculpted Goblin Shaman Staff (`6,733` tris, `148.0 cm`, leather grip at `(0,0,0)`, violet crystal at `+70.0 cm`, `UCX_`, 2K PBR + `4.2x` emissive `M_GoblinShamanStaff`, deleting replaced procedural staff), created darker burnt-ochre ritual war-paint `MI_Ashen_Goblin_Shaman`, retargeted & root-rotation-grounded Motifect `cast_fireball`/`cast_dark_summon` clips into `AM_Goblin_CastFireball` & `AM_Goblin_ShamanRally`, and added the 4-monster Floor 1 Color-Validation Wall (`ColorWall_*`, `NoCollision`, `can_ever_affect_navigation=false`, `6500K` front fill) along the West wall of `L_CombatTestRoom`.
-- `Source/AshenCombat/{Public,Private}/AshenGameplayTags.{h,cpp}`, `AshenEnemyVisualProfile.{h,cpp}`, `AshenEnemyArchetype.{h,cpp}`, `AshenAIController.h`, `AshenEnemyCharacter.{h,cpp}`, `AshenEnemyStateTree.cpp`, `AshenTestRoomGameMode.cpp`, `AshenGameMode.cpp`, `Source/AshenEditor/Private/AshenEnemyAIBuilder.cpp`, `Source/AshenWorld/{Public/AshenDungeonTypes.h,Private/AshenDungeon{LayoutGenerator,Builder}.cpp}`, `Content/Data/AI/{VP_Ashen_Goblin_Shaman,DA_Archetype_GoblinShaman,ST_Ashen_HumanoidCombat}.uasset`: implemented Reckless Goblin Shaman (`EAshenEnemyRole::Goblin`, `bIsRangedCaster=true`, `bRespectsFriendlyFire=false`, seeded `3.8°` spread, staff-tip muzzle & ember light, cooldown-gated `Skill.Goblin.ShamanRally` Pack Frenzy buff `+22%` move / `+18%` attack speed for `6 s` in `1250 cm` radius, right-arm sever physically drops `GoblinShamanStaff`, disables casting & enters `ShouldFleeOrRegroup`) and wired Shamans into TestRoom `[B]` (`1v3`/`1v8`/`1v12`), `L_DungeonGym`, and deeper `L_MiniDungeon` rooms (preserving room enemy counts).
-- `[RULE-5 REVIEW]` (`20890f2` + review-hardening commit): added `AshenCombat.AI.GoblinShamanRecklessCasterAndRally` (`tools/expected_tests.txt` = 35; verifies assets, validation guards against `RivalSwordsman` & non-caster Goblin VP, reckless `PickClearRangedSpell`, live StateTree Pack Frenzy rally + expiry, friendly-fire Cinderball detonation on Player + Swarmer, right-arm staff drop + post-stagger flee, fail-loud `AddError` guards) and live DX12 PIE captures `14_TestRoom_MonsterColorWall.png` & `15_TestRoom_GoblinShamanPack.png` in `AshenPIE.CombatTestRoomShowcase`.
-- Claude cold-review fixes (0 Blockers, 6/6 Should-fixes + Nits resolved): kept Rival Pyromancer cast play-rate at `1.0x`, restored archetype tint on Frenzy expiry, destroyed broken deferred dungeon spawns on missing `ArchetypePath`, replicated `FrenzyMoveSpeedMult`/`FrenzyAttackSpeedMult` for co-op clients, enforced caster `VisualProfile` staff light + cast/rally montage checks inside `Validate()`, and added `HasRallyableAlliesInRadius`.
-- `tools/ue5_import_goblin_assets.py`, `tools/ue5_import_goblin_gore.py`, `Content/Art/Meshes/Weapons/SM_Weapon_GoblinShamanStaff_01.uasset`: enabled UCX + fail-closed simple collision body generation on weapon imports so the dropped Hyper3D staff rests on the floor instead of falling through on Shaman death/arm-sever.
-
-Checked (command → result):
-- `tools/blender/build_goblin_weapons.py`, `ue5_import_goblin_assets.py --shaman-only`, `ue5_retarget_goblin_anims.py` (`ASHEN_GOBLIN_SHAMAN_CLIPS_ONLY=1`), `ue5_build_combat_test_room.py`, `ue5_build_enemy_ai_assets.py` → `GOBLIN_WEAPONS_OK`, `GOBLIN_SHAMAN_CLIPS_OK clips=2`, `TESTROOM_EXIT=0`, `ENEMY_AI_ARCHETYPES OK 8/8`, `ENEMY_AI_STATETREE_OK states=8 ready=1`.
-- `.\tools\run_checks.ps1 -All` → `[BUILD] PASS`, `[TESTS] PASS (35/35 logic tests, 0 warnings/errors)`, `[TESTS][RENDER] PIE telemetry OK (FPS=79.2, Moved=142.2cm, Mutable=True)` & `PASS (6/6 render tests)` (visually inspected `14_TestRoom_MonsterColorWall.png` and `15_TestRoom_GoblinShamanPack.png`).
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 865 game-path refs, 34 catalog refs, 94 python files, 41 listed tests, 101 doc links, 0 problems`.
-
-Not checked:
-- Hayden live PIE sign-off of Monster Color Wall colors (Goblin Swarmer, Goblin Shaman `MI_Ashen_Goblin_Shaman` + Staff, Ash Hound, Highland Troll), live Goblin Shaman cast/rally feel, and friendly-fire balance in `L_CombatTestRoom` / `L_MiniDungeon`; multi-client `NM_Client` co-op; 5–8 s PIE MP4.
-
-Known problems / still broken:
-- Shaman rally chant reuses pitched-up `FeralRoarSFX` (`1.48..1.72x`) as a `$0` placeholder; `ColorWall_GoblinShaman_StaffDisplay` stands next to the A-pose Shaman on the Color Wall rather than gripped in its A-pose hand (held in-hand on live Shamans).
-
-Needs from Hayden:
-- Nothing — A4 Branch 1 (`a4/goblin-shaman`) signed off and merged to `main`; Ash Hound & Highland Troll colors validated on the Test Room wall.
-
-Next step:
-- In a new chat, start **A4 Branch 2: Ash Hound upgrade + plane-cut gore** (using validated Ash Hound colors).
