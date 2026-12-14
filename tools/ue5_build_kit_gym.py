@@ -63,7 +63,7 @@ def import_texture(src_path: str, asset_name: str, kind: str):
         tex.set_editor_property("flip_green_channel", False)
     elif kind == "ARM":
         tex.set_editor_property("srgb", False)
-        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
     elif kind == "H":
         # Uncompressed 8-bit grayscale eliminates DXT1 4x4 block dithering spikes under Nanite Tessellation!
         tex.set_editor_property("srgb", False)
