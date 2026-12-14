@@ -168,6 +168,23 @@ class TestPackPbrNotchB(unittest.TestCase):
             self.assertEqual(int(em_out[0, 0].max()), 0, "Background compression noise must clamp to exact black")
             self.assertGreater(int(em_out[32, 32, 0]), 200, "Emissive core must stay bright")
 
+    def test_bake_meshy_golden_notch_b_requires_material_class(self) -> None:
+        # S4: bake_meshy_golden.py --notch-b without --material-class must fail loud (non-zero exit)
+        blender_dir = REPO_ROOT / "tools" / "blender"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                f"import sys; sys.path.insert(0, {str(blender_dir)!r}); import bake_meshy_golden; "
+                "sys.argv = ['blender', '--', '--high', 'dummy.fbx', '--notch-b']; "
+                "bake_meshy_golden.parse_args()",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0, "--notch-b without --material-class must exit non-zero")
+        self.assertIn("--material-class", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

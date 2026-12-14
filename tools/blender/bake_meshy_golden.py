@@ -37,9 +37,13 @@ import os
 import sys
 from pathlib import Path
 
-import bpy
+try:
+    import bpy
+    from mathutils import Euler, Matrix, Vector
+except ImportError:
+    bpy = None
+    Euler = Matrix = Vector = None
 import numpy as np
-from mathutils import Euler, Matrix, Vector
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
 REPO_ROOT = Path(_REPO)
@@ -67,10 +71,13 @@ def parse_args():
     p.add_argument("--out-fbx", default=None)
     p.add_argument("--out-qa-dir", default=None)
     p.add_argument("--notch-b", action="store_true",
-                   help="Run Notch B 60/30/10 post-bake pass (bilateral normal calming, curvature/cavity, grouped roughness)")
+                   help="Run Notch B 60/30/10 post-bake pass (requires --material-class)")
     p.add_argument("--material-class", default=None,
-                   help="Layer 1 material class from Config/LookDev/Floor1_ArtDirection_Presets.json (e.g. creature_tissue, woven_cloth)")
-    return p.parse_args(argv)
+                   help="Layer 1 material class from Config/LookDev/Floor1_ArtDirection_Presets.json (required when --notch-b is set)")
+    args = p.parse_args(argv)
+    if args.notch_b and not args.material_class:
+        p.error("--notch-b requires --material-class (e.g. creature_tissue, woven_cloth, worn_leather, forged_steel)")
+    return args
 
 
 def configure_cycles_gpu(scene):
@@ -805,7 +812,13 @@ def main():
     mat_class = args.material_class
     layer1_anchors = _pack_pbr.load_layer1_anchors()
     if args.notch_b:
-        preset_key = mat_class if (mat_class and mat_class in _pack_pbr.PRESETS) else "creature_tissue"
+        if not mat_class:
+            raise ValueError("--notch-b requires --material-class (fail loud; no silent fallback)")
+        if mat_class not in layer1_anchors:
+            raise ValueError(
+                f"Unknown --material-class '{mat_class}'. Valid Layer 1 classes: {sorted(layer1_anchors.keys())}"
+            )
+        preset_key = mat_class if mat_class in _pack_pbr.PRESETS else "raw"
         nb_cfg = _pack_pbr.resolve_preset_config(preset_key, material_class=mat_class)
         print(f"[NOTCH-B] Running post-bake pass (preset={preset_key}, material_class={nb_cfg.get('material_class')})...")
         d_f, n_f, ao_f2, r_f2, m_f2, notch_b_stats = _pack_pbr.apply_notch_b_maps(

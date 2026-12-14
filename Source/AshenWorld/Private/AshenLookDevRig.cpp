@@ -9,7 +9,6 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
-#include "Components/SceneComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -111,8 +110,8 @@ TArray<FAshenLookDevPreset> FAshenLookDevPreset::MakeBuiltInDefaults()
 		P.TorchIntensityScale = 0.52f;
 		P.TorchTemperatureK = 2300.f;
 		P.TorchVolScatterScale = 0.85f;
-		P.ColdSeepageCd = 62.0f;
-		P.ColdSeepageColor = FLinearColor(0.14f, 0.44f, 0.82f, 1.f);
+		P.ColdSeepageCd = 10.0f;
+		P.ColdSeepageColor = FLinearColor(0.22f, 0.44f, 0.70f, 1.f);
 		P.SunIntensityLux = 0.0f;
 		P.SunPitchDeg = -26.f;
 		P.SunYawDeg = -38.f;
@@ -327,13 +326,8 @@ namespace AshenLookDevJson
 
 	static FAshenLookDevPreset PresetFromJson(const TSharedPtr<FJsonObject>& Obj)
 	{
+		// Default-constructed FAshenLookDevPreset provides exact v1 fallback values (S1).
 		FAshenLookDevPreset P;
-		// Legacy-safe defaults when loading older v1 JSON backups that omit Notch B fields
-		P.ShadowOffsetStrength = 0.0f;
-		P.DirectionalInscatterColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
-		P.SkyLightColor = FLinearColor(0.84f, 0.91f, 1.0f, 1.f);
-		P.SkyLightIntensity = 0.0f;
-		P.ColdSeepageCd = 0.0f;
 
 		ReadString(Obj, TEXT("preset_id"), P.PresetId);
 		ReadString(Obj, TEXT("display_name"), P.DisplayName);
@@ -361,10 +355,10 @@ namespace AshenLookDevJson
 		ReadFloat(Obj, TEXT("fog_start_distance_cm"), P.FogStartDistanceCm);
 		ReadFloat(Obj, TEXT("volumetric_extinction"), P.VolumetricExtinction);
 		ReadFloat(Obj, TEXT("volumetric_scattering"), P.VolumetricScattering);
+		// Legacy v1 read-only fallback: only derive FogInscatterColor from fog_inscatter_brightness when v2 color is omitted (N2)
 		ReadFloat(Obj, TEXT("fog_inscatter_brightness"), P.FogInscatterBrightness);
 		if (!ReadLinearColorRGB(Obj, TEXT("fog_inscatter_color"), P.FogInscatterColor))
 		{
-			// Backward-compatible fallback for older v1 backups that only serialized fog_inscatter_brightness
 			const float B = FMath::Max(0.f, P.FogInscatterBrightness);
 			P.FogInscatterColor = FLinearColor(B * 0.50f, B * 0.94f, B * 1.62f, 1.f);
 		}
@@ -417,7 +411,7 @@ namespace AshenLookDevJson
 		Obj->SetNumberField(TEXT("fog_start_distance_cm"), FMath::RoundToDouble(P.FogStartDistanceCm * 10.0) / 10.0);
 		Obj->SetNumberField(TEXT("volumetric_extinction"), FMath::RoundToDouble(P.VolumetricExtinction * 1000.0) / 1000.0);
 		Obj->SetNumberField(TEXT("volumetric_scattering"), FMath::RoundToDouble(P.VolumetricScattering * 1000.0) / 1000.0);
-		Obj->SetNumberField(TEXT("fog_inscatter_brightness"), FMath::RoundToDouble(P.FogInscatterBrightness * 10000.0) / 10000.0);
+		// N2: v2 JSON writes fog_inscatter_color only (fog_inscatter_brightness is legacy v1-read-only)
 		WriteLinearColorRGB(Obj, TEXT("fog_inscatter_color"), P.FogInscatterColor);
 		WriteLinearColorRGB(Obj, TEXT("directional_inscatter_color"), P.DirectionalInscatterColor);
 		Obj->SetNumberField(TEXT("directional_inscatter_exponent"), FMath::RoundToDouble(P.DirectionalInscatterExponent * 100.0) / 100.0);
@@ -543,7 +537,7 @@ public:
 		AddFloatRow(SlidersBox, TEXT("Shadow Slate Coolness"), 0.00f, 0.30f, 0.01f,
 			[](const FAshenLookDevPreset& P) { return P.ShadowCoolness; },
 			[](FAshenLookDevPreset& P, float V) { P.ShadowCoolness = V; });
-		AddFloatRow(SlidersBox, TEXT("Shadow Offset Strength"), 0.000f, 0.025f, 0.001f,
+		AddFloatRow(SlidersBox, TEXT("Shadow Offset Strength"), 0.000f, FAshenLookDevPreset::MaxShadowOffsetStrength, 0.001f,
 			[](const FAshenLookDevPreset& P) { return P.ShadowOffsetStrength; },
 			[](FAshenLookDevPreset& P, float V) { P.ShadowOffsetStrength = V; });
 		AddFloatRow(SlidersBox, TEXT("Shadow Tint R"), 0.00f, 1.00f, 0.02f,
@@ -612,13 +606,13 @@ public:
 		AddFloatRow(SlidersBox, TEXT("Sun Lux (Mood A)"), 0.0f, 15.0f, 0.2f,
 			[](const FAshenLookDevPreset& P) { return P.SunIntensityLux; },
 			[](FAshenLookDevPreset& P, float V) { P.SunIntensityLux = V; });
-		AddFloatRow(SlidersBox, TEXT("Sun Pitch (deg)"), -75.f, -3.f, 0.5f,
+		AddFloatRow(SlidersBox, TEXT("Sun Pitch (deg)"), FAshenLookDevPreset::MinSunPitchDeg, FAshenLookDevPreset::MaxSunPitchDeg, 0.5f,
 			[](const FAshenLookDevPreset& P) { return P.SunPitchDeg; },
 			[](FAshenLookDevPreset& P, float V) { P.SunPitchDeg = V; });
 		AddFloatRow(SlidersBox, TEXT("Sun Yaw (deg)"), -180.f, 180.f, 2.f,
 			[](const FAshenLookDevPreset& P) { return P.SunYawDeg; },
 			[](FAshenLookDevPreset& P, float V) { P.SunYawDeg = V; });
-		AddFloatRow(SlidersBox, TEXT("Sun Temp (K)"), 2400.f, 7500.f, 50.f,
+		AddFloatRow(SlidersBox, TEXT("Sun Temp (K)"), FAshenLookDevPreset::MinSunTempK, FAshenLookDevPreset::MaxSunTempK, 50.f,
 			[](const FAshenLookDevPreset& P) { return P.SunTemperatureK; },
 			[](FAshenLookDevPreset& P, float V) { P.SunTemperatureK = V; });
 		AddFloatRow(SlidersBox, TEXT("SkyLight Intensity"), 0.00f, 8.00f, 0.05f,
@@ -1008,25 +1002,6 @@ AAshenLookDevRig::AAshenLookDevRig()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
-
-	RigRoot = CreateDefaultSubobject<USceneComponent>(TEXT("RigRoot"));
-	SetRootComponent(RigRoot);
-
-	// Physical Prussian-slate crypt ambient fill fallback (used when no explicit ColdSeepage PointLight actor exists in level)
-	BuiltInColdSeepageLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BuiltInColdSeepageLight"));
-	BuiltInColdSeepageLight->SetupAttachment(RigRoot);
-	BuiltInColdSeepageLight->SetMobility(EComponentMobility::Movable);
-	BuiltInColdSeepageLight->SetIntensityUnits(ELightUnits::Candelas);
-	BuiltInColdSeepageLight->SetIntensity(0.f);
-	BuiltInColdSeepageLight->SetAttenuationRadius(2800.f);
-	BuiltInColdSeepageLight->SetSourceRadius(260.f);
-	BuiltInColdSeepageLight->SetSoftSourceRadius(320.f);
-	BuiltInColdSeepageLight->SetCastShadows(false);
-	BuiltInColdSeepageLight->SetUseTemperature(false);
-	BuiltInColdSeepageLight->SetLightColor(FLinearColor(0.14f, 0.44f, 0.82f, 1.f));
-	BuiltInColdSeepageLight->SetVolumetricScatteringIntensity(1.15f);
-	BuiltInColdSeepageLight->SetRelativeLocation(FVector(-140.f, 40.f, 130.f));
-	BuiltInColdSeepageLight->SetVisibility(false);
 
 	Presets = FAshenLookDevPreset::MakeBuiltInDefaults();
 	ActivePresetIndex = 0;
@@ -1457,7 +1432,7 @@ void AAshenLookDevRig::ApplyPostProcess(const FAshenLookDevPreset& P)
 	S.bOverride_ColorGainShadows = true;
 	S.ColorGainShadows = FVector4(1.0 - Cool * 0.45, 1.0 - Cool * 0.08, 1.0 + Cool * 0.65, 1.0);
 
-	const double ShadowOff = static_cast<double>(FMath::Clamp(P.ShadowOffsetStrength, 0.f, 0.05f));
+	const double ShadowOff = static_cast<double>(FMath::Clamp(P.ShadowOffsetStrength, 0.f, FAshenLookDevPreset::MaxShadowOffsetStrength));
 	S.bOverride_ColorOffsetShadows = true;
 	S.ColorOffsetShadows = FVector4(
 		static_cast<double>(FMath::Max(0.f, P.ShadowTintColor.R)) * ShadowOff,
@@ -1526,33 +1501,22 @@ void AAshenLookDevRig::ApplyLightsAndRoof(const FAshenLookDevPreset& P)
 		}
 	}
 
-	// 2. Cold subterranean seepage fill light (drives map-placed ColdSeepage actor or rig's built-in non-shadowing fill)
-	UPointLightComponent* SeepageComp = nullptr;
+	// 2. Cold subterranean seepage fill light (drives level-placed LookDevColdSeepage PointLight actor; S3)
 	if (CachedColdSeepageLight.IsValid())
 	{
-		SeepageComp = CachedColdSeepageLight->PointLightComponent;
-		if (BuiltInColdSeepageLight)
+		if (UPointLightComponent* PLC = CachedColdSeepageLight->PointLightComponent)
 		{
-			BuiltInColdSeepageLight->SetVisibility(false);
-			BuiltInColdSeepageLight->SetIntensity(0.f);
+			const bool bOn = P.ColdSeepageCd > 0.05f;
+			PLC->SetVisibility(bOn, true);
+			PLC->SetIntensity(bOn ? FMath::Max(0.f, P.ColdSeepageCd) : 0.f);
+			PLC->SetUseTemperature(false);
+			PLC->SetLightColor(FLinearColor(
+				FMath::Max(0.f, P.ColdSeepageColor.R),
+				FMath::Max(0.f, P.ColdSeepageColor.G),
+				FMath::Max(0.f, P.ColdSeepageColor.B),
+				1.f));
+			PLC->MarkRenderStateDirty();
 		}
-	}
-	else
-	{
-		SeepageComp = BuiltInColdSeepageLight;
-	}
-	if (SeepageComp)
-	{
-		const bool bOn = P.ColdSeepageCd > 0.05f;
-		SeepageComp->SetVisibility(bOn, true);
-		SeepageComp->SetIntensity(bOn ? FMath::Max(0.f, P.ColdSeepageCd) : 0.f);
-		SeepageComp->SetUseTemperature(false);
-		SeepageComp->SetLightColor(FLinearColor(
-			FMath::Max(0.f, P.ColdSeepageColor.R),
-			FMath::Max(0.f, P.ColdSeepageColor.G),
-			FMath::Max(0.f, P.ColdSeepageColor.B),
-			1.f));
-		SeepageComp->MarkRenderStateDirty();
 	}
 
 	// 3. Exterior Roof Lift (enables true Highland Overland sun + sky bounce inside Bay B without custom meshes!)
@@ -1604,14 +1568,14 @@ void AAshenLookDevRig::ApplyLightsAndRoof(const FAshenLookDevPreset& P)
 			{
 				DLC->SetMobility(EComponentMobility::Movable);
 			}
-			const float ClampedPitch = FMath::Clamp(P.SunPitchDeg, -75.f, -3.f);
+			const float ClampedPitch = FMath::Clamp(P.SunPitchDeg, FAshenLookDevPreset::MinSunPitchDeg, FAshenLookDevPreset::MaxSunPitchDeg);
 			CachedSunLight->SetActorRotation(FRotator(ClampedPitch, P.SunYawDeg, 0.f));
 			DLC->SetVisibility(bSunOn, true);
 			DLC->SetAtmosphereSunLight(bSunOn);
 			DLC->SetIntensity(bSunOn ? P.SunIntensityLux : 0.f);
 			DLC->SetLightColor(FLinearColor::White);
 			DLC->SetUseTemperature(true);
-			DLC->SetTemperature(FMath::Clamp(P.SunTemperatureK, 2400.f, 9000.f));
+			DLC->SetTemperature(FMath::Clamp(P.SunTemperatureK, FAshenLookDevPreset::MinSunTempK, FAshenLookDevPreset::MaxSunTempK));
 			DLC->MarkRenderStateDirty();
 		}
 	}
