@@ -50,18 +50,30 @@ $logPath = Join-Path $logDir "$($mObj.manifest_name)_retarget.log"
 $env:ASHEN_REPO_ROOT = $AshenRepoRoot
 $env:ASHEN_RETARGET_MANIFEST = $manifestFull
 
+# Check every staging target before copying anything. Staging only ever creates fresh top-level
+# Content folders, so cleanup can delete them whole; a pre-existing folder would leave copies behind
+# (and Copy-Item into an existing folder nests, e.g. Wolf\Wolf).
+$stagePlan = New-Object System.Collections.Generic.List[object]
+$plannedTopDirs = New-Object System.Collections.Generic.HashSet[string]
+foreach ($sub in $vaultSubdirs) {
+    $relParts = $sub.Trim("/\").Split(@("/", "\"))
+    $topDir = Join-Path $projectRoot (Join-Path "Content" $relParts[0])
+    $src = Join-Path $env:ASHEN_FAB_VAULT (Join-Path "Content" ($sub -replace "/", "\"))
+    $dst = Join-Path $projectRoot (Join-Path "Content" ($sub -replace "/", "\"))
+    if (-not (Test-Path $src)) { throw "Missing Fab Vault folder: $src" }
+    if ((Test-Path $topDir) -and -not $plannedTopDirs.Contains($topDir)) {
+        throw "Staging folder already exists: $topDir. Remove it (or close the editor holding it) before running; refusing to stage into it."
+    }
+    if (Test-Path $dst) { throw "Staging destination already exists: $dst" }
+    [void]$plannedTopDirs.Add($topDir)
+    $stagePlan.Add([pscustomobject]@{ Src = $src; Dst = $dst; TopDir = $topDir })
+}
+
 try {
-    foreach ($sub in $vaultSubdirs) {
-        $relParts = $sub.Trim("/\").Split(@("/", "\"))
-        $topDir = Join-Path $projectRoot (Join-Path "Content" $relParts[0])
-        if (-not (Test-Path $topDir)) {
-            $stagedTopDirs.Add($topDir)
-        }
-        $src = Join-Path $env:ASHEN_FAB_VAULT (Join-Path "Content" ($sub -replace "/", "\"))
-        $dst = Join-Path $projectRoot (Join-Path "Content" ($sub -replace "/", "\"))
-        if (-not (Test-Path $src)) { throw "Missing Fab Vault folder: $src" }
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-        Copy-Item -Recurse -Force $src $dst
+    foreach ($step in $stagePlan) {
+        if (-not $stagedTopDirs.Contains($step.TopDir)) { $stagedTopDirs.Add($step.TopDir) }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $step.Dst) | Out-Null
+        Copy-Item -Recurse $step.Src $step.Dst
     }
 
     & $editorCmd $projectPath "-ExecutePythonScript=$scriptPath" -Unattended -NoSplash -NoSound -NullRHI -stdout -FullStdOutLogOutput 2>&1 | Out-File -FilePath $logPath -Encoding utf8
