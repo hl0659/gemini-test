@@ -1,16 +1,22 @@
-# Ashen Spire — Agent Instructions (v2.4, Hayden-approved 2026-12-06)
+# Ashen Spire — Agent Instructions (v3.0, Hayden-approved 2026-12-14)
 
 ### Roles
-- **Hayden** — design lead and final gate. Owns: visual sign-off, design decisions, anything that spends money or
-  credits, tie-breaks between agents. Nothing visual is "done" until Hayden says so in live PIE.
-- **Builder** — the agent doing a task. Writes code, runs checks, captures evidence, writes the devlog entry.
-- **Reviewer** — the other agent. Reviews the Builder's branch cold. Claude and Gemini act as peer engineers under one
-  hub (`CLAUDE.md`, `tools/peer_claude.ps1`, `.agents/skills/peer-claude/SKILL.md`), consulting on design/pitfalls
-  before coding and alternating Builder/Reviewer per task automatically.
+- **Hayden** — CEO, design lead and final gate. Decides: feel and taste, design calls, money/credits, golden-image
+  baselines, what reaches `main`. Does not decide: tooling, refactors, build health, anything a measurement can judge.
+  Nothing visual is "done" until Hayden says so in live PIE.
+- **John** (project manager bot) — owns `docs/ROADMAP.md`, sequences branches, assembles Review Builds, first stop
+  for disagreements.
+- **Kael** (lead dev bot) — gates the **Code lane**: code structure and the build.
+- **Tychus** (art director bot) — gates the **Art/Animation lane**: visuals. The defect barrier before Hayden.
+- **Mira** (on-call Codex reviewer) — advisory second opinion on high-visibility visuals and big designs. Adds
+  defects; never closes a gate.
+- **Builder** — a worker agent started by a bot. Writes code/assets, runs checks, captures evidence, writes the
+  branch devlog entry.
+- **Lanes run in parallel:** Code (Kael gate) and Art/Animation (Tychus gate). Animation branches need both gates.
 
 ### Session start
-1. Read `docs/ROADMAP.md` → the one active task.
-2. Read the last entry in `docs/DEVLOG.md`.
+1. Read `docs/ROADMAP.md` → your lane's deliverable and its owner (John assigns it).
+2. Read the last entry in `docs/DEVLOG.md` and any `docs/devlog/` entry for branches you build on.
 3. Read only the files the task touches. `docs/CODEBASE_MAP.md` is an index, not truth — verify against the code.
 
 ### How work is done
@@ -19,10 +25,13 @@
 3. **Two-attempt cap.** If the same root problem survives two honest hypothesis → change → check cycles, stop and report
    what was tried and what you think the real cause is. Don't tune numbers for rounds 3–5.
 4. **No new tools, models, plugins, or paid spend** without Hayden's approval (generate free concept previews before
-   spending Meshy tokens). Shipping new player-visible assets to `main` requires Hayden's approval.
+   spending Meshy tokens). Lane gates mark branches Gate-approved; John puts them on `dev` (rule 12). Anything
+   reaching `main` (incl. new player-visible assets) needs Hayden's approval.
 5. **Art and motion:** Agents may prototype/author any asset, character motion included, with whatever approved tool fits
-   (Blender via MCP, Forma-Pipe, Meshy, mocap, code). Authoring isn't approval: Hayden judges every visual result in
-   live PIE (Honesty rule 1). Rival Climbers wear/wield real shared player gear — never throwaway enemy-only props.
+   (Blender via MCP, Forma-Pipe, Meshy, mocap, code). Authoring isn't approval: Tychus clears visual defects first,
+   then Hayden judges every visual result in live PIE (Honesty rule 1). Rival Climbers wear/wield real shared player
+   gear — never throwaway enemy-only props — and are not hostile by default: neutral until in-game actions make them
+   otherwise (`docs/DECISIONS.md` "World and systems decisions", Rivals/Guilds rows).
 6. **First-person combat:** Milestone A is first person only. Combat is always first person; an exploration-only
    third-person camera comes later (`docs/DECISIONS.md`). John (`MHC_JohnAshenSpire_Body` + live Mutable gear)
    stays a full body so looking down shows real gear and external cameras (camp, cutscenes, inspection) work naturally.
@@ -42,11 +51,22 @@
 11. **Co-op ready.** Target UE 5.9; gameplay logic in C++ + DataAssets. New gameplay code is server-authoritative
     (server decides hits, damage, AI, abilities); gore/VFX are cosmetic per client; randomness that affects what
     players see comes from a replicated seed.
+12. **Branches and `dev`.** `dev` is a throwaway integration branch. John rebuilds it for each Review Build from
+    `main` + every Gate-approved branch. Later branches may build on `dev` and rebase if something underneath is rejected. `main`
+    takes each branch on its own, only after Hayden approves it.
+13. **Collisions.** One owner at a time per shared `.umap`, master material, and the shared Mutable hero asset
+    `CO_Ashen_Hero_Base.uasset` (`git lfs lock`). Rebuild maps with
+    Python builders where possible. John sequences branches that touch the same C++ hotspots.
+14. **Fast lane.** Foundational style locks (master shader, new biome lighting rig, art-style shift) get one quick
+    Hayden check before other work fans out on top of them.
 
 ### Honesty rules
 1. **Status words are fixed.** Use only:
    - **Unverified** — changed, not checked.
    - **Checked** — a check that *can fail* ran and passed. Must cite the exact command and the result line.
+   - **Gate-approved** — passed `tools/run_checks.ps1` (`-Logic` for code-only branches; `-All` for anything that
+     changes what renders: visuals, animation, materials, maps) plus the lane gate(s) (Kael, Tychus, or both).
+     Eligible for a Review Build. Every visual item needs at least one measurement that can fail before it can be Gate-approved.
    - **Hayden-approved** — Hayden signed off. The only status that closes a visual task.
    Never write "fixed", "done", "verified", "clean" or "PASS" for visual work without Hayden-approved.
 2. **Always list what was NOT checked.** Every report has a "Not checked" line, even if it is "nothing".
@@ -54,9 +74,10 @@
 4. **Checks must be able to fail.** No unconditional `PASS` prints. Missing asset, skipped shot, exception or 0 results
    → non-zero exit. Delete old outputs before a run so stale files can't be graded.
 5. **The Builder may not weaken the check that judges its own work** (thresholds, `tools/expected_tests.txt`, test
-   assertions, skipped cases) without flagging it as a separate, reviewed change. Any PR touching test expectations or
-   measurement thresholds is flagged for Reviewer + Hayden sign-off by a CI changed-paths step (or `CODEOWNERS`) —
-   not by `check_repo.py`, which only sees repo state, not diffs.
+   assertions, skipped cases) without flagging it as a separate `[RULE-5 REVIEW]` commit. Kael (plus Tychus for visual
+   thresholds) gates those onto `dev`; each is listed for Hayden in the Review Build, and Hayden signs off before it
+   reaches `main`. A CI changed-paths step (or `CODEOWNERS`) flags them — not `check_repo.py`, which only sees repo
+   state, not diffs.
 6. **Runtime code doesn't hide broken assets.** A missing socket/mesh/anim logs an error (and in tests, fails). No
    silent fallback to a raw bone, a different mesh, or Manny.
 
@@ -68,9 +89,10 @@
    comparable. For animation/combat/grip/cloth changes, include a short 5–8 s PIE MP4; stills suffice for static
    material, lighting, or silhouette changes.
 3. Where possible, **measure**: gear↔body penetration depth, hand↔grip distance (mm), per frame across the anim set,
-   against a threshold Hayden agreed to. Numbers beat adjectives.
-4. The Builder **may describe defects** it sees. It **may not declare a visual pass**. Screenshots + measurements go to
-   Hayden with a Test Card:
+   against a threshold. Lane gates set thresholds; each new or changed threshold is listed once in the next Review
+   Build for Hayden, the same way `[RULE-5 REVIEW]` changes are. Numbers beat adjectives.
+4. The Builder **may describe defects** it sees. It **may not declare a visual pass**. Tychus reviews screenshots +
+   measurements first and sends defects back; only then do they go to Hayden in the Review Build with a Test Card:
    - `Judge ONLY:` …
    - `Intentionally rough (ignore):` …
    - `Where to look:` map, camera, anim, frame.
@@ -87,22 +109,22 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
 3. **Three kinds of signal, in order of trust:**
    - **Measurements (can gate overnight work):** gear↔body penetration depth, hand↔grip distance, weapon/shield
      socket drift vs `socket_contract.json`, foot slide, missing/invalid assets, frame time. Per frame over the anim
-     set, against thresholds Hayden approved. Agents may iterate overnight to drive these down.
+     set, against the lane-gate thresholds (Visual evidence rule 3). Agents may iterate overnight to drive these down.
    - **Golden-image diffs (catch regressions):** each preset compared to its last **Hayden-approved** reference image
      using perceptual similarity (e.g., SSIM) on deterministic paused/fixed-exposure frames (not raw pixel diffs over
      Lumen/TSR/flickering torches). A change beyond tolerance is flagged "changed, needs Hayden", never auto-approved.
      Only Hayden promotes a new reference.
-   - **AI critic (optional, off by default, advisory triage only):** disabled until Tier 1 + Tier 2 are proven and
-     Hayden approves an API model/budget. When enabled, the harness itself (not the Builder) sends images to a fresh
-     model and stores the raw response with model name and timestamp. It can add problems to the list; it can never
-     close one.
-4. **Morning report** (one page, generated by the harness): contact sheet of all presets (before | after), the
-   measurement table vs thresholds, golden-diff flags, the critic's notes, and the Builder's ≤10-line summary with
-   "Not checked". Hayden reviews that and signs off or sends back.
+   - **AI critic (advisory only):** Mira is the approved critic. Her notes are stored raw with model name and
+     timestamp. She can add problems to the list; she can never close one. Tychus's gate comes first.
+4. **Review Build** (daily for now; one page built from the harness morning report, assembled by John): test cards,
+   contact sheets (before | after), measurement table vs thresholds, golden-diff flags, Mira's notes, open
+   `[RULE-5 REVIEW]` changes and new/changed thresholds, and "try this / known broken". Shots are captured in matching environments (never
+   exterior lighting moods in a dungeon gym). Hayden signs off or sends back per branch.
 5. **Overnight scope rule:** unattended work may only target problems that have a measurement. Taste problems
    ("the gambeson looks muddy") wait for Hayden. Two-attempt cap still applies; on hitting it, stop and write it up.
 
 ### Cross-review protocol
+Each branch is reviewed by its lane gate(s): Kael for code, Tychus for visuals, both for animation.
 1. Reviewer reads **the diff and the evidence, not the Builder's summary** — form your own view of what changed first.
 2. Every finding cites evidence: `file:line`, a failing command, a measurement, or a repro. "Looks fine" and
    "might be fragile" are not findings.
@@ -111,23 +133,25 @@ Goal: agents can iterate overnight against signals that can fail, and Hayden wak
    A false claim is a Blocker.
 5. The Builder answers each finding: **Fixed** (with commit), **Disputed** (with evidence), or **Deferred** (with
    reason). No silent drops.
-6. Unresolved disagreement → Hayden gets ≤5 lines: the two positions, the evidence, the trade-off.
+6. Unresolved disagreement → John first. Only taste or design calls go to Hayden: ≤5 lines with the two positions,
+   the evidence, the trade-off.
 7. Agreement between two models is not proof. It counts when it rests on a check or measurement.
-8. **Solo-session fast-track:** When Hayden runs a single-agent session, Hayden may approve and merge a branch directly
-   without waiting for a cross-review round-trip unless Hayden asks for one. The fast-track never changes status words:
-   visual work is still only "Hayden-approved" when Hayden says so, and the devlog still needs its "Not checked" line.
+8. **Solo-session fast-track:** When Hayden runs a single-agent session outside the studio flow, he may approve and
+   merge a branch directly without a lane gate unless he asks for one. Status words don't change: visual work is still
+   only "Hayden-approved" when Hayden says so, and the devlog entry still needs its "Not checked" line.
 
 ### Session end
-1. Update `docs/ROADMAP.md` checkboxes (a box is ticked only at Checked or Hayden-approved, as appropriate).
-2. Append a devlog entry in the format below (max ~20 lines; keep the 3 newest and delete older ones — git
-   history is the archive; no archive file).
-3. Commit and push the branch. Hand off with: branch name + what the Reviewer should look at first.
+1. Only John edits `docs/ROADMAP.md` (a box is ticked only at Checked, Gate-approved or Hayden-approved, as
+   appropriate). Builders report status in their devlog entry.
+2. Write the branch's devlog entry to `docs/devlog/<branch>.md` (`/` → `-`) in the format below (max ~20 lines).
+   At merge to `main`, John folds it into `docs/DEVLOG.md` (keep the 3 newest; git history is the archive).
+3. Commit and push the branch. Hand off with: branch name + what the lane gate should look at first.
 
-### `docs/DEVLOG.md` entry format
+### Devlog entry format (`docs/devlog/<branch>.md`, folded into `docs/DEVLOG.md`)
 ```
 ## YYYY-MM-DD — <Agent> — <task name>   (branch: <name>, commits: <first>..<last>)
 
-Status: Unverified | Checked | Hayden-approved
+Status: Unverified | Checked | Gate-approved | Hayden-approved
 
 Changed:
 - <file>: <one line on what and why>

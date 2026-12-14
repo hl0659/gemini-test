@@ -33,11 +33,12 @@ Deleted or superseded docs live in git history.
 
 | Document | Purpose |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | The governing ruleset: roles, honesty rules, evidence, cross-review, session start/end |
-| [`CLAUDE.md`](CLAUDE.md) | Claude entry point (defers to `AGENTS.md`; peer-collaboration notes) |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Active milestone, the one active task, and checklists |
+| [`AGENTS.md`](AGENTS.md) | The governing ruleset: roles, lanes and gates, honesty rules, evidence, cross-review, session start/end |
+| [`CLAUDE.md`](CLAUDE.md) | Claude entry point (defers to `AGENTS.md`) |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Active milestone, Code and Art lane deliverables with owners (John edits it) |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Every Hayden scope/design call, plus open questions |
 | [`docs/DEVLOG.md`](docs/DEVLOG.md) | Last 3 sessions: what changed, checks run, not checked, next step |
+| [`docs/devlog/`](docs/devlog/README.md) | Per-branch devlog entries for branches not yet on `main` |
 | [`docs/DESIGN_BIBLE.md`](docs/DESIGN_BIBLE.md) | Active gameplay direction: core loop, first-person combat, deferred scope |
 | [`docs/WORLD_BIBLE.md`](docs/WORLD_BIBLE.md) | World, lore, story spine, opening arc, premise constraints on systems |
 | [`docs/vision/GAME_SYSTEMS_DESIGN.md`](docs/vision/GAME_SYSTEMS_DESIGN.md) | Frozen long-term systems vision (simulation, guilds, economy, 10-stat model, progression) — not the backlog |

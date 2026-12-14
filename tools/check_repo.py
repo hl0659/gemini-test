@@ -19,7 +19,8 @@ Rules:
                  DCC export dumps that were untracked once; `git add -f` must not bring them back).
   doc-link       Every docs/....md path quoted in a tracked doc or code file is a tracked file. Not flagged:
                  git-history refs (<rev>:docs/X.md), placeholders (docs/<name>.md, docs/*.md), other projects'
-                 nested docs/ folders (Foo/docs/X.md), and files in ALLOW_DOC_LINK_HISTORY.
+                 nested docs/ folders (Foo/docs/X.md), files in ALLOW_DOC_LINK_HISTORY, and files under
+                 ALLOW_DOC_LINK_HISTORY_PREFIXES (docs/devlog/).
 """
 from __future__ import annotations
 
@@ -48,6 +49,9 @@ SELF_FILES = {"tools/check_repo.py", "tools/test_check_repo.py"}
 # History records may name docs that were deleted since; doc-link does not scan them.
 ALLOW_DOC_LINK_HISTORY = {
     "docs/DEVLOG.md": "session log: entries describe past repo states, incl. docs deleted since (AGENTS.md devlog format)",
+}
+ALLOW_DOC_LINK_HISTORY_PREFIXES = {
+    "docs/devlog/": "per-branch devlog entries may name files their branch deleted",
 }
 
 CODE_EXT = {".cpp", ".h", ".py", ".ps1", ".json", ".cs", ".ini", ".bat", ".cmd"}
@@ -243,7 +247,8 @@ def check_doc_links(files: list[Path], tracked: set[str]) -> int:
     n = 0
     for p in files:
         r = rel(p)
-        if p.suffix not in DOC_EXT or r in ALLOW_DOC_LINK_HISTORY:
+        if (p.suffix not in DOC_EXT or r in ALLOW_DOC_LINK_HISTORY
+                or any(r.startswith(pre) for pre in ALLOW_DOC_LINK_HISTORY_PREFIXES)):
             continue
         for lineno, line in enumerate(read(p).splitlines(), 1):
             for m in DOC_LINK_RE.finditer(line):

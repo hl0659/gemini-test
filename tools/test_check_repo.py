@@ -33,6 +33,8 @@ CLEAN = {
     "README.md": "Index: `docs/ASSET_SOURCES.md`. Old: `git show abc123:docs/GONE.md`. Template: `docs/<name>.md`.\n"
                  "Vendored: `Plugins/Foo/docs/README.md`.\n",
     "docs/DEVLOG.md": "- Deleted `docs/OLD_SPEC.md` (git history keeps it).\n",
+    # per-branch devlog entries (ALLOW_DOC_LINK_HISTORY_PREFIXES) may also name a doc their branch deleted.
+    "docs/devlog/a4-example.md": "- Deleted `docs/OLD_BRANCH_SPEC.md`.\n",
 }
 
 # rule label -> (file, content) that must make exactly that rule fire
@@ -46,6 +48,8 @@ VIOLATIONS = {
     "test-list-render": ("Source/Game/Private/Tests/T3.cpp", 'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FT3, "AshenPIE.New", F)\n'),
     "test-list-prefix-overlap": ("tools/expected_render_tests.txt", "# filter: AshenCombat\nAshenCombat.A.B\n"),
     "doc-link": ("docs/bad.md", "Scope lives in `docs/GONE.md`.\n"),
+    # the prefix allowlist must not leak to look-alike paths outside docs/devlog/
+    "doc-link-prefix": ("docs/devlog_notes.md", "Scope lives in `docs/GONE.md`.\n"),
     "no-retrack": ("ArtSource/Exports/dump.fbx", "x"),
 }
 
@@ -71,7 +75,7 @@ def main() -> int:
     if code != 0:
         problems.append(f"clean fake repo should pass, got exit {code}:\n{out}")
     for rule, (path, text) in VIOLATIONS.items():
-        expected_rule = "test-list" if rule.startswith("test-list") else rule
+        expected_rule = "test-list" if rule.startswith("test-list") else "doc-link" if rule == "doc-link-prefix" else rule
         code, out = run_in_fake_repo({path: text})
         fired = {line.split("]")[0].strip(" [") for line in out.splitlines() if line.strip().startswith("[")}
         fired.discard("CHECK_REPO")
