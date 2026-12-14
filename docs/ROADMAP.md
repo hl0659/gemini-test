@@ -36,8 +36,8 @@ non-commercial, asset routes, enemy variety baseline, VT2 1P framing).
 
 ## Process
 - [x] Adopt `AGENTS.md` v2.2 (Hayden-approved 2026-12-06; old `.agents/rules/*` retired, kept in git history).
-- [ ] Adopt `AGENTS.md` v3.0 studio workflow (`docs/studio-workflow`; workflow Hayden-approved 2026-12-14, doc text
-      awaiting Kael + Tychus review).
+- [x] Adopt `AGENTS.md` v3.0 studio workflow (`docs/studio-workflow`; workflow Hayden-approved 2026-12-14, doc text
+      reviewed by Kael + Tychus).
 - [x] Infra #1: `tools/check_repo.py` + self-test + GitHub Actions `repo-checks` (Checked: CI run 47596332761 green);
       central `UE5_ROOT` / `BLENDER_EXE` via `tools/AshenEnv.ps1` / `tools/ashen_paths.py`.
 - [x] Infra #2: `run_checks.ps1` Logic (`-Logic`, `-NullRHI`, `tools/expected_tests.txt`, 25/25 exact names) vs Render (`-Render`, real DX12 PIE, `tools/expected_render_tests.txt`, 3/3 exact names incl. `VisualHarnessTier1` + shared PIE telemetry) split + fail-closed self-test (`tools/test_run_checks.ps1`) + `check_repo.py` dual-manifest enforcement; `tools/run_pie_verify.ps1` retired (Hayden-approved & merged 2026-12-07). Also merged: Tier 1 Visual Harness (`tools/visual_harness.py`, pure-numpy SSIM; follow-up: add well-lit test room presets).
@@ -140,6 +140,7 @@ slice (A3.5).
       - Remaining A4 work is split into the two lanes below (Hayden 2026-12-14).
 
 ### Rest of Milestone A — two lanes, in order (Hayden-approved 2026-12-14)
+Not strictly serial: C5 (animation slop gate) can start now; C3, C4 and C6 wait for the Highland Troll merge (C2).
 **Code lane (owner/gate: Kael)**
 - [ ] C1 — Fix `docs/CODEBASE_MAP.md` (verify every entry against the code).
 - [ ] C2 — Land Highland Troll and the shared retargeter (only the retargeter merges from the Ash Hound work).
@@ -152,8 +153,8 @@ slice (A3.5).
 
 **Art/Animation lane (owner/gate: Tychus)**
 - [ ] V1 — Notch B phase 0 into the first Review Build.
-- [ ] V2 — Troll + maul Notch B PBR pass; $0 Goblin Shaman silhouette prop.
-- [ ] V3 — Rival Climber variety from the already-paid Meshy knight + gauntlet, plus $0 hair/hood/helm.
+- [ ] V2 — Troll + maul Notch B PBR pass (troll pass after C2 lands); $0 Goblin Shaman silhouette prop.
+- [ ] V3 — Climber variety from the already-paid Meshy knight + gauntlet, plus $0 hair/hood/helm.
 - [ ] V4 — 1P starter gear pass ($0 first): gloves, trousers, gambeson, bedroll.
 
 **Parallel (doesn't block A5/A6):** `L_MiniDungeon` cube-to-kit swap (needs code), Vault Guardian import, small
