@@ -321,7 +321,7 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 			C.LastFootstepHalfCycle = HalfCycle;
 			// Armored boots: run set when sprinting or clearly above walk speed, else walk set. Pitch stays near 1.0 (crisp, not dulled).
 			const bool bRunStep = bActuallySprinting || Speed2D > C.WalkSpeed * 1.15f;
-			C.PlayMovementSFX(bRunStep ? C.SFX_FootstepRun : C.SFX_FootstepWalk, C.LastFootstepSfxIndex, bRunStep ? 0.90f : 0.75f, 0.97f, 1.04f,
+			C.PlayMovementSFX(bRunStep ? C.SFX_FootstepRun : C.SFX_FootstepWalk, C.LastFootstepSfxIndex, bRunStep ? 0.715f : 0.75f, 0.97f, 1.04f,
 				bRunStep ? TEXT("Player.Step.Run") : TEXT("Player.Step.Walk"));
 		}
 	}
