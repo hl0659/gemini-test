@@ -13,7 +13,7 @@
   Exit codes: 0 pass, 1 build/cook/verify failed, 2 environment/preflight problem (nothing was run).
 .PARAMETER Maps        Map names (comma or + separated). Default: L_CombatTestRoom, L_DungeonGym, L_MiniDungeon.
 .PARAMETER CookOnly    -cook -skipbuild only (needs built editor binaries); no stage/pak/archive/swap/shortcut.
-.PARAMETER ReviewDir   Fixed folder for the current build. Default $env:ASHEN_REVIEW_DIR, else C:\AshenReview\Current.
+.PARAMETER ReviewDir   Fixed folder for the current build. Default $env:ASHEN_REVIEW_DIR, else <SystemDrive>\AshenReview\Current.
                        The previous build is kept in the sibling folder "Previous".
 .PARAMETER NoShortcut  Do not create/update the desktop shortcut.
 .PARAMETER DryRun      Validate env and print the exact command; launch and write nothing.
@@ -45,7 +45,7 @@ $PhasePattern = '\*{5,}\s*(BUILD|COOK|STAGE|PACKAGE|ARCHIVE) COMMAND (STARTED|CO
 function Get-AshenReviewPaths {
     $cur = $ReviewDir
     if (-not $cur) { $cur = $env:ASHEN_REVIEW_DIR }
-    if (-not $cur) { $cur = "C:\AshenReview\Current" }
+    if (-not $cur) { $cur = Join-Path $env:SystemDrive "AshenReview\Current" }
     $cur = [System.IO.Path]::GetFullPath($cur)
     $parent = Split-Path -Parent $cur
     return @{ Current = $cur; Previous = (Join-Path $parent "Previous"); Parent = $parent }
@@ -107,7 +107,7 @@ function Get-AshenPhaseTimings {
     param([string[]]$Lines)
     $start = @{}; $out = [ordered]@{}
     foreach ($l in $Lines) {
-        if ($l -match ('^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\].*' + $PhasePattern)) {
+        if ($l -match ('^\[(\d{4}-\d\d-\d\d [0-9:]{8})\].*' + $PhasePattern)) {
             $t = [datetime]::ParseExact($Matches[1], "yyyy-MM-dd HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture)
             $phase = $Matches[2].ToLower()
             if ($Matches[3] -eq "STARTED") { $start[$phase] = $t }
