@@ -1,6 +1,6 @@
 ## 2026-12-14 — Claude (worker) — Combat SFX fixes   (branch: fix/combat-sfx, commits: 679a83e..HEAD)
 
-Status: Unverified (run_checks -All pending when written; see Checked)
+Status: Checked (awaiting Kael + Tychus gates)
 
 Changed:
 - tools/build_vt2_sfx_pack.py: 2.2 kHz brickwall -> 12 dB/oct roll-off; whoosh air cap 2300 -> 3200 Hz; KickWhoosh +4 dB; TrollRoar_01..03 from CC0 troll_01..03; ElevenLabs manifest source (sha256, 48k/16-bit PCM check, no API/key); RMS + band metrics; before/after table.
@@ -16,6 +16,22 @@ Checked (command → result):
 - python tools/build_vt2_sfx_pack.py → VT2_SFX_PACK_OK wavs=48 (before/after peak+RMS table printed by the tool)
 - python tools/check_repo.py → [CHECK_REPO] OK ... 0 problems
 - UBT build via run_checks.ps1 -Logic -SkipTests → [BUILD] PASS
+- run_checks.ps1 -All -SkipBuild → [TESTS] PASS (36/36 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors); render leg killed at the 300 s default after 7/7 successes (slow offscreen startup)
+- run_checks.ps1 -Render -SkipBuild -RenderTimeoutSeconds 900 → [TESTS][RENDER] PASS (7/7 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors); PIE telemetry OK (FPS=87.6)
+- GitHub repo-checks on 7f300d1 → success
+
+Post-import band energy (% of energy; peak/RMS dBFS):
+| asset | peak | RMS | <120 | 120-2.5k | 2.5-8k | >8k |
+|---|---|---|---|---|---|---|
+| HitFlesh_01 (+light layer) | -1.62 | -16.47 | 69.99 | 23.64 | 5.38 | 0.99 |
+| HitFleshHeavy_01 (+heavy layer) | -1.62 | -17.34 | 77.93 | 15.57 | 5.11 | 1.39 |
+| TrollRoar_01 (troll_01) | -5.77 | -17.26 | 0.09 | 99.88 | 0.03 | 0.00 |
+| TrollRoar_02 | -1.62 | -13.36 | 0.14 | 98.56 | 1.30 | 0.00 |
+| TrollRoar_03 | -1.62 | -12.44 | 0.06 | 99.31 | 0.59 | 0.04 |
+| Troll_Slam | -2.38 | -19.24 | 99.56 | 0.44 | 0.00 | 0.00 |
+| Troll_MaulWhoosh | -1.62 | -11.84 | 58.16 | 41.60 | 0.24 | 0.00 |
+| Fireball_Cast | -1.62 | -14.04 | 76.89 | 15.22 | 5.15 | 2.74 |
+| Fireball_Impact | -1.62 | -12.23 | 43.10 | 53.73 | 0.97 | 2.20 |
 
 Not checked:
 - Listening: nothing audible judged (Tychus + Hayden). Troll maul whoosh timing vs slam is unchecked.
