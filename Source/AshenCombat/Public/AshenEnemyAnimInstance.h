@@ -31,6 +31,35 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
 	float DirectionDeg = 0.f;
 
+	/** Hard ceiling for locomotion play-rate scaling: the feet may be sped up at most 1.5x, never beyond. */
+	static constexpr float MaxAllowedLocoPlayRate = 1.5f;
+
+	/**
+	 * Top blend-space sample speed (cm/s) per heading, 8 entries at -180, -135, ..., +135 deg (45 deg apart).
+	 * Written into the ABP class defaults by UAshenEnemyAnimBuilder from Config/Animation/<creature>_Locomotion.json
+	 * (the same data that places the blend-space samples). Empty = no play-rate scaling (LocoPlayRate stays 1).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Locomotion")
+	TArray<float> LocoTopSampleSpeedByHeading;
+
+	/** Max locomotion play rate above the top sample (clamped to [1, MaxAllowedLocoPlayRate]). Written with the speeds above. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Locomotion")
+	float LocoMaxPlayRate = 1.f;
+
+	/** Blend-space Y input: GroundSpeed / LocoPlayRate, so above the top sample the clip stays at its own speed and plays faster. */
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
+	float LocoBlendSpeed = 0.f;
+
+	/** Blend-space play rate in [1, LocoMaxPlayRate]: 1 at or below the top sample, GroundSpeed / top sample above it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
+	float LocoPlayRate = 1.f;
+
+	/** Top sample speed at a heading, linearly interpolated (wraps at +/-180). Returns 0 when Table is not 8 entries. */
+	static float TopSampleSpeedAtHeading(const TArray<float>& Table, float HeadingDeg);
+
+	/** Bounded play rate: clamp(GroundSpeed / TopSampleSpeed, 1, min(MaxPlayRate, MaxAllowedLocoPlayRate)); 1 if TopSampleSpeed <= 0. */
+	static float ComputeBoundedLocoPlayRate(float GroundSpeed, float TopSampleSpeed, float MaxPlayRate);
+
 	/** Dynamic upper-body weapon-ready blend weight (high at idle/prowl, fades down during sprint/stagger so running arms never fight idle). */
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Locomotion")
 	float UpperReadyWeight = 0.78f;
@@ -70,4 +99,5 @@ public:
 
 private:
 	bool bHasSmoothedLocomotion = false;
+	bool bLoggedBadLocoTable = false;
 };
