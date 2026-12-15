@@ -153,8 +153,9 @@ function Invoke-AshenNightlyStep {
     $timedOut = $false
     $exit = -1
     try {
-        $proc = Start-Process -FilePath $Step.Exe -ArgumentList (Join-AshenArgs $Step.Args) -WorkingDirectory $AshenRepoRoot `
-            -PassThru -NoNewWindow -RedirectStandardOutput $outTmp -RedirectStandardError $errTmp
+        # BelowNormal is inherited by RunUAT -> cook and by the run_checks child (tools/AshenEnv.ps1 Invoke-AshenPolite).
+        $proc = Invoke-AshenPolite { Start-Process -FilePath $Step.Exe -ArgumentList (Join-AshenArgs $Step.Args) -WorkingDirectory $AshenRepoRoot `
+            -PassThru -NoNewWindow -RedirectStandardOutput $outTmp -RedirectStandardError $errTmp }
         $null = $proc.Handle  # Windows PowerShell 5.1: required so ExitCode is populated
         if (-not $proc.WaitForExit($Step.TimeoutMin * 60 * 1000)) {
             $timedOut = $true

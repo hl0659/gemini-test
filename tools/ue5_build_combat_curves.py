@@ -1,6 +1,6 @@
 """Build /Game/Data/Combat/Curve_PushStaggerDecay (UCurveFloat) for grounded VT2 push stagger slide.
 
-Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI).
+Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI -Unattended -NoSplash).
 Normalized time [0.0..1.0] -> smooth grounded friction braking curve (integral ~0.51).
 """
 from __future__ import annotations

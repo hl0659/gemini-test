@@ -76,7 +76,7 @@ try {
         Copy-Item -Recurse $step.Src $step.Dst
     }
 
-    & $editorCmd $projectPath "-ExecutePythonScript=$scriptPath" -Unattended -NoSplash -NoSound -NullRHI -stdout -FullStdOutLogOutput 2>&1 | Out-File -FilePath $logPath -Encoding utf8
+    Invoke-AshenPolite { & $editorCmd $projectPath "-ExecutePythonScript=$scriptPath" -Unattended -NoSplash -NoSound -NullRHI -stdout -FullStdOutLogOutput 2>&1 | Out-File -FilePath $logPath -Encoding utf8 }
     $ec = $LASTEXITCODE
     Select-String -Path $logPath -Pattern "LogPython:.*(\[RETARGET_RIG\]|RETARGET_RIG_ALL_OK|Error:|Exception:|Traceback|RuntimeError)" | ForEach-Object { $_.Line }
     if ($ec -ne 0) {

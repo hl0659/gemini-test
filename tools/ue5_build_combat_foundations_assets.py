@@ -1,6 +1,6 @@
 """Build A16 real UE 5.9 Audio, VFX, BloodDecal, and BladeTrail foundation assets.
 
-Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI):
+Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI -Unattended -NoSplash):
   1. Creates /Game/Audio/Mix/ (SoundClasses, SM_AshenDefault, SA_Combat_3D, SConc_CombatSwing, SConc_CombatImpact).
   2. Builds 14 curated Fab cplomedia SoundCues under /Game/Audio/Combat/Fab/ routed to SC_SFX_Combat.
   3. Creates/saves /Game/Data/Audio/DA_CombatAudioConfig (UAshenCombatAudioConfig) mapping every EAshenCombatSoundEvent.

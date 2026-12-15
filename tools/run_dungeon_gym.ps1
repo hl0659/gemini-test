@@ -13,7 +13,7 @@ $QaDir = Join-Path $AshenRepoRoot "Saved\QA\DungeonGym"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
 Write-Host "[DNG_GYM] Running UE 5.9 DX12 Lumen Build & Capture (/Game/Maps/L_DungeonGym)..."
-& $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null
+Invoke-AshenPolite { & $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null }
 
 $saveErrors = Select-String -Path $Log -Pattern "LogSavePackage: Error|failed to save|Error moving file"
 if ($saveErrors) {
