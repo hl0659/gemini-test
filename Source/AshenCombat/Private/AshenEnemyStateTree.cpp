@@ -379,6 +379,12 @@ namespace
 		return bFound;
 	}
 
+	/** Skirmish movement and loose facing need a pack: a lone skirmisher (no living squadmates) charges straight in. */
+	bool IsPackSkirmishing(const AAshenAIController* AI, const UAshenEnemyArchetype* Arch)
+	{
+		return Arch && Arch->PackSkirmish.bEnabled && AI->GetCombatContext().LivingOtherAllies > 0;
+	}
+
 	/** Pack skirmish timers (ring radius, orbit direction, feint cadence, own facing offset); seeded per agent on first use. */
 	void TickSkirmishState(AAshenAIController* AI, const FAshenPackSkirmishTuning& K, float DeltaTime)
 	{
@@ -1529,14 +1535,15 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	// Feral pack skirmish (goblins): strike only when a Front/Flank slot, the cooldown, a free attack token and a full path
 	// line up; otherwise circle on an own-radius ring outside attack range, clear of packmates, with feints in and out.
 	// Facing stays loose (own offset, lag, body toward the feet) instead of dead-on.
-	if (Arch->PackSkirmish.bEnabled)
+	if (IsPackSkirmishing(AI, Arch))
 	{
 		const FAshenPackSkirmishTuning& K = Arch->PackSkirmish;
 		UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
 		const bool bStrikeSlot = Ctx.SlotIndex != INDEX_NONE && (Ctx.SlotKind == EAshenSlotKind::Front || Ctx.SlotKind == EAshenSlotKind::Flank);
 		const bool bTokenOpen = !Director || Director->GetActiveTokenCountForTarget(Target) < Director->GetTuning().MaxConcurrentAttackers_K;
 		const bool bCommit = bStrikeSlot && bTokenOpen && !Ctx.bTargetUnreachable && Ctx.bSameElevation
-			&& Ctx.AttackCooldownRemaining <= 0.f && Ctx.FeintRemainingSec <= 0.f;
+			&& (Ctx.AttackCooldownRemaining <= 0.f || Ctx.DistanceCm > MeleeReachCm(Arch) + 200.f)  // the run-in covers the cooldown
+			&& Ctx.FeintRemainingSec <= 0.f;
 		AI->FaceTargetLoosely(Target, DeltaTime, K);
 		if (bCommit)
 		{
@@ -1588,7 +1595,9 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 				Ctx.bPendingFeralRoar = true;
 			}
 		}
-		const float Speed = bFeint ? Arch->ChaseSpeed
+		// Rush in to the ring at the archetype's own chase speed, then prowl round it (no speed above the archetype's).
+		const bool bClosingIn = Ctx.DistanceCm > Ctx.SkirmishRingCm + 250.f;
+		const float Speed = (bFeint || bClosingIn) ? Arch->ChaseSpeed
 			: (FVector::Dist2D(MyLoc, Goal) > 320.f ? Arch->WalkSpeed : Arch->WalkSpeed * K.OrbitSpeedScale);
 		AI->MoveTowardLocation(Goal, 30.f, Speed);
 		return YieldStatus;
@@ -1843,7 +1852,7 @@ EStateTreeRunStatus FAshenST_MeleeAttack::Tick(FStateTreeExecutionContext& Conte
 
 	// Track the target except during Active follow-through, so sidesteps stay honest. Pack skirmishers snap on only in the
 	// windup (the tell must point at the target) and drift loose again in recovery.
-	if (Arch->PackSkirmish.bEnabled)
+	if (IsPackSkirmishing(AI, Arch))
 	{
 		if (Phase == EAshenCombatPhase::Windup)
 		{
