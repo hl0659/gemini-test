@@ -593,6 +593,9 @@ namespace AshenEnemyAIBuilderInternal
 		A->bCanUseFrontSlotsAsFallback = true;
 		A->bUsesFeralPackRoar = true;
 		A->bChecksPackMorale = true;
+		// Feral pack skirmish (Hayden RB2: no queue, no square-on row): circle 3.0-6.8 m out, feint in and out, loose facing.
+		// Struct defaults are the goblin values (FAshenPackSkirmishTuning); speeds stay the archetype's own (orbit = 0.6 x walk).
+		A->PackSkirmish.bEnabled = true;
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
 		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 455.f, 690.f, 1.15f, 0.95f, 0.90f, 1.9f);
