@@ -36,7 +36,7 @@ struct ASHENWORLD_API FAshenReviewProbe
 	double DurationSec = 10.0;        // duration_s, 3-60
 	int32 MinCreatures = 1;           // min_creatures, 1-32: fewer live enemies at the first sample fails
 	double MinMovedCm = 300.0;        // min_moved_cm: each creature's peak 2D displacement from where it was first seen
-	double EngageCm = 250.0;          // engage_cm: each creature gets this close to the player or starts an attack
+	double EngageCm = 250.0;          // engage_cm: each creature gets this close to the player (casters: their RangedCastMaxCm) or starts an attack
 	int32 MinAttacks = 1;             // min_attacks: attacks started (melee, gap-closer, ranged) summed over creatures
 	double FloorToleranceCm = 20.0;   // floor_tolerance_cm: |capsule bottom - floor trace| while walking
 	double MaxPitchDeg = 35.0;        // max_pitch_deg: mesh pitch/roll
