@@ -66,12 +66,12 @@
     "reject_pos_cm": 2.5,
     "reject_rot_deg": 12.0
   },
-  "hand_grip_drift": {
-    "reject_cm": 1.5,
-    "socket": "weapon_r_socket",
-    "_builder_note": "Measures the mesh's weapon_r_socket in hand_r space against tools/pipeline/socket_contract.json. The socket is rigid on hand_r, so this catches contract drift, not IK grip slip."
-  },
   "_phase_b_not_built": {
+    "hand_grip_drift": {
+      "reject_cm": 1.5,
+      "socket": "weapon_r_socket",
+      "why_not_phase_a": "Moved out of phase A (Kael S1): 1P sword clips have no finger animation (grip pose is layered at runtime by the AnimInstance hand-pose sequence) and weapon_r_socket is rigid on hand_r, so any offline measurement is constant. Plug-in: PIE per-frame weapon grip point vs palm/finger centroid with the live hand pose, graded in grade_visual_harness."
+    },
     "crab_slide": "Heading vs velocity > 35 deg for >= 0.25 s at >= 50 cm/s: new per-preset rows in visual_harness_measurements.json from AshenPIE.VisualHarnessTier1, graded in tools/visual_harness.py grade_visual_harness.",
     "crosshair_occlusion": "Centre 15% cone in GuardIdle/Windup: pixel mask on the same PIE preset shots, graded in grade_visual_harness.",
     "camera_near_plane": "Penetration > 0.5 cm: extends the existing camera_clearance_signed_cm measurement row.",

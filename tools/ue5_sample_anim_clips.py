@@ -29,7 +29,6 @@ import ue5_export_1p_swing_path as swing  # noqa: E402  (camera rig + phase mirr
 
 PRESETS = repo_path("Config", "QA", "visual_harness_presets.json")
 THRESHOLDS = repo_path("Config", "QA", "anim_slop_thresholds.json")
-HAND_BONE = "hand_r"
 
 
 def _r(v: float, nd: int = 4) -> float:
@@ -127,7 +126,7 @@ def _sample_combo_node(comp, skel, node, seq, fps: int, blade_len: float, socket
     n = int(math.ceil(total * fps - 1e-6)) + 1
     builder = unreal.AshenPillar2AssetBuilder
     out = {"phase": [], "anim_time_s": [], "pos": [], "quat": [],
-           "cam": {"hand": [], "blade_up": [], "blade_edge": [], "blade_flat": [], "hand_bone_pos": [], "hand_bone_quat": []}}
+           "cam": {"hand": [], "blade_up": [], "blade_edge": [], "blade_flat": []}}
     for i in range(n):
         tg = min(i / fps, total)
         if tg < w:
@@ -144,13 +143,10 @@ def _sample_combo_node(comp, skel, node, seq, fps: int, blade_len: float, socket
         out["phase"].append(phase)
         out["anim_time_s"].append(_r(t, 5))
         st = comp.get_socket_transform(socket, unreal.RelativeTransformSpace.RTS_WORLD)
-        hb = comp.get_socket_transform(HAND_BONE, unreal.RelativeTransformSpace.RTS_WORLD)
         out["cam"]["hand"].append(_vec(st.translation))
         out["cam"]["blade_up"].append(_vec(st.rotation.get_axis_z()))
         out["cam"]["blade_edge"].append(_vec(st.rotation.get_axis_x()))
         out["cam"]["blade_flat"].append(_vec(st.rotation.get_axis_y()))
-        out["cam"]["hand_bone_pos"].append(_vec(hb.translation))
-        out["cam"]["hand_bone_quat"].append(_quat(hb.rotation))
     out.update({
         "play_length_s": _r(play_len, 5),
         "attack": {

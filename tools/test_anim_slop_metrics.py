@@ -24,7 +24,6 @@ import visual_harness as vh  # noqa: E402
 
 TH = json.loads((REPO / "Config" / "QA" / "anim_slop_thresholds.json").read_text(encoding="utf-8"))
 FPS = int(TH["baseline_fps"])
-GRIP = [-6.307, 3.658, -1.991]
 CHECKS: list[str] = []
 FAILURES: list[str] = []
 
@@ -42,8 +41,8 @@ def verdict(clip: dict, metric: str) -> str:
     return "MISSING"
 
 
-def expect(name: str, doc: dict, metric: str, want: str, limbs=(), grip=GRIP) -> dict:
-    clip = asm.grade_clip(doc, TH, limbs, grip)
+def expect(name: str, doc: dict, metric: str, want: str, limbs=()) -> dict:
+    clip = asm.grade_clip(doc, TH, limbs)
     got = verdict(clip, metric)
     detail = [r for r in clip["results"] if r["metric"] == metric]
     check(name, got == want, f"{metric} expected {want}, got {got} {detail}")
@@ -85,12 +84,12 @@ def roll(axis: np.ndarray, v: np.ndarray, deg: float) -> np.ndarray:
 
 def attack_doc(vector: str = "SlashRight", n_w: int = 12, n_a: int = 8, n_r: int = 10, mode: str = "arc",
                roll_active_deg: float = 0.0, roll_windup_deg: float = 0.0, windup_theta_deg: float = -60.0,
-               grip_offset=(0.0, 0.0, 0.0), active_drop_cm: float = 0.0) -> dict:
+               active_drop_cm: float = 0.0) -> dict:
     """Synthetic 1P swing in UE camera space (+X fwd, +Y right, +Z up). 'arc' = horizontal L->R sweep with the edge
     leading and the flat facing up; 'flat' = blade held vertical and dragged L->R (flat faces the camera)."""
     phases = ["Windup"] * n_w + ["Active"] * n_a + ["Recovery"] * n_r
     hand_p = np.array([20.0, 0.0, -20.0])
-    tr = {k: [] for k in ("hand", "blade_up", "blade_edge", "blade_flat", "hand_bone_pos", "hand_bone_quat")}
+    tr = {k: [] for k in ("hand", "blade_up", "blade_edge", "blade_flat")}
     quats = []
     for i, ph in enumerate(phases):
         if ph == "Windup":
@@ -118,19 +117,16 @@ def attack_doc(vector: str = "SlashRight", n_w: int = 12, n_a: int = 8, n_r: int
         edge = roll(up, edge, r)
         flat = np.cross(up, edge)
         q = quat_from_axes(edge, flat, up)
-        sock = hand + np.asarray(grip_offset)
-        tr["hand"].append(sock.tolist())
+        tr["hand"].append(hand.tolist())
         tr["blade_up"].append(up.tolist())
         tr["blade_edge"].append(edge.tolist())
         tr["blade_flat"].append(flat.tolist())
-        tr["hand_bone_quat"].append(q.tolist())
-        tr["hand_bone_pos"].append((hand - asm.qrot(q, np.asarray(GRIP))).tolist())
         quats.append([[0, 0, 0, 1], q.tolist()])
     n = len(phases)
     return {"schema": 1, "name": f"synthetic_{vector}", "fps": FPS, "kind": "attack", "loop": False, "frame_count": n,
             "bones": ["root", "hand_r"], "parents": [-1, 0],
             "ref_local_pos": [[0, 0, 0], [0, 0, 0]], "ref_local_quat": [[0, 0, 0, 1], [0, 0, 0, 1]],
-            "pos": [[[0, 0, 0], tr["hand_bone_pos"][i]] for i in range(n)], "quat": quats, "phase": phases,
+            "pos": [[[0, 0, 0], tr["hand"][i]] for i in range(n)], "quat": quats, "phase": phases,
             "tags": {"cut_frames": [], "hitstop_frames": []}, "cam": tr,
             "attack": {"vector": vector, "blade_length_cm": 76.0}}
 
@@ -180,8 +176,8 @@ def legs_doc(kind: str, frames: int = 61, stance_offset_cm=None, slide_extra_cms
 # ----------------------------------------------------------------------------- tests
 
 def test_attack_metrics() -> None:
-    clean = asm.grade_clip(attack_doc(), TH, (), GRIP)
-    for m in ("edge_lead", "flat_facing", "direction", "windup_plane", "rotation_snap", "grip_drift"):
+    clean = asm.grade_clip(attack_doc(), TH, ())
+    for m in ("edge_lead", "flat_facing", "direction", "windup_plane", "rotation_snap"):
         check(f"clean_attack_{m}_passes", verdict(clean, m) == "PASS", str(clean["results"]))
     check("clean_attack_clip_passes", clean["verdict"] == "PASS", str(clean["results"]))
 
@@ -194,8 +190,10 @@ def test_attack_metrics() -> None:
     expect("direction_fails_on_overhead_label", attack_doc(vector="Overhead"), "direction", "FAIL")
     expect("windup_fails_on_wrong_start_side", attack_doc(windup_theta_deg=20.0), "windup_plane", "FAIL")
     expect("windup_fails_on_plane_mismatch", attack_doc(roll_windup_deg=60.0), "windup_plane", "FAIL")
-    expect("grip_drift_fails_at_2cm", attack_doc(grip_offset=(0.0, 2.0, 0.0)), "grip_drift", "FAIL")
-    expect("grip_drift_passes_at_1cm", attack_doc(grip_offset=(0.0, 1.0, 0.0)), "grip_drift", "PASS")
+    # Kael S1: grip drift cannot vary offline (no finger animation, socket rigid on hand_r), so phase A must not
+    # report it at all rather than show a check that always passes.
+    check("grip_drift_not_graded_in_phase_a", "grip_drift" not in asm.METRIC_ORDER
+          and all(r["metric"] != "grip_drift" for r in clean["results"]), str(asm.METRIC_ORDER))
 
 
 def test_snap() -> None:
@@ -243,14 +241,14 @@ def test_loop_seam() -> None:
 def test_fail_closed() -> None:
     nan = legs_doc("idle")
     nan["pos"][5][1][2] = float("nan")
-    expect_error("nan_sample_raises", lambda: asm.grade_clip(nan, TH, LIMBS, None))
+    expect_error("nan_sample_raises", lambda: asm.grade_clip(nan, TH, LIMBS))
     fps = legs_doc("idle")
     fps["fps"] = 30
-    expect_error("wrong_fps_raises", lambda: asm.grade_clip(fps, TH, LIMBS, None))
-    expect_error("missing_limb_raises", lambda: asm.grade_clip(legs_doc("idle"), TH, ["no_such_bone"], None))
+    expect_error("wrong_fps_raises", lambda: asm.grade_clip(fps, TH, LIMBS))
+    expect_error("missing_limb_raises", lambda: asm.grade_clip(legs_doc("idle"), TH, ["no_such_bone"]))
     short = legs_doc("idle")
     short["frame_count"] = 99
-    expect_error("frame_count_mismatch_raises", lambda: asm.grade_clip(short, TH, LIMBS, None))
+    expect_error("frame_count_mismatch_raises", lambda: asm.grade_clip(short, TH, LIMBS))
 
 
 def _write_set(root: Path, name: str, docs: list, expected: list) -> None:

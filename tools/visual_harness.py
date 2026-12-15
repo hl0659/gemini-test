@@ -509,7 +509,8 @@ def write_anim_slop_report(report_path: Path, data: Dict[str, object], threshold
             lines.append(f"- ERROR: {e}")
     lines += ["", "### Anim gate not checked",
               "- Phase B runtime checks (crab-slide, crosshair occlusion, camera near-plane): not built yet.",
-              "- Foot slide against the real in-game capsule speed (offline clips carry no travel speed).", ""]
+              "- Foot slide against the real in-game capsule speed (offline clips carry no travel speed).",
+              "- Hand-to-grip drift: phase B (1P clips have no finger animation; the grip pose is layered at runtime).", ""]
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text("\n".join(lines), encoding="utf-8")
 

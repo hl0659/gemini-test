@@ -22,7 +22,9 @@ import numpy as np
 
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
 METRIC_ORDER = ["edge_lead", "flat_facing", "direction", "windup_plane", "foot_contact", "foot_slide",
-                "rotation_snap", "loop_seam", "grip_drift"]
+                "rotation_snap", "loop_seam"]
+# Hand-to-grip drift is phase B: 1P sword clips carry no finger animation (the grip pose is layered at runtime by the
+# AnimInstance hand-pose sequence) and the weapon socket is rigid on hand_r, so nothing offline can vary.
 
 
 class SampleError(ValueError):
@@ -142,8 +144,7 @@ def attack_tracks(doc: dict) -> dict:
     if not isinstance(cam, dict):
         raise SampleError(f"{doc.get('name')}: attack clip has no 'cam' block")
     where = f"{doc.get('name')}.cam"
-    tr = {k: _arr(cam, k, (3,), where) for k in ("hand", "blade_up", "blade_edge", "blade_flat", "hand_bone_pos")}
-    tr["hand_bone_quat"] = _arr(cam, "hand_bone_quat", (4,), where)
+    tr = {k: _arr(cam, k, (3,), where) for k in ("hand", "blade_up", "blade_edge", "blade_flat")}
     n = len(tr["hand"])
     if any(len(v) != n for v in tr.values()) or len(doc.get("phase", [])) != n:
         raise SampleError(f"{doc.get('name')}: cam/phase arrays differ in length")
@@ -267,14 +268,6 @@ def metric_windup_plane(tr: dict, vector: str, fps: float, cfg: dict, frac: floa
         verdict = WARN
     return _res(name, verdict, ang, thr, f"wind-up frame {k}: tip {side['axis']}={tip[ax]:+.1f} cm "
                                         f"({'ok' if side_ok else 'WRONG SIDE'}), plane {ang:.1f} deg")
-
-
-def metric_grip_drift(tr: dict, contract_loc_cm: Sequence[float], cfg: dict) -> dict:
-    local = qrot(qconj(_unit(tr["hand_bone_quat"])), tr["hand"] - tr["hand_bone_pos"])
-    dist = np.linalg.norm(local - np.asarray(contract_loc_cm, dtype=np.float64), axis=-1)
-    mx = float(dist.max())
-    return _res("grip_drift", FAIL if mx > cfg["reject_cm"] else PASS, mx, f"reject > {cfg['reject_cm']:g} cm",
-                f"{cfg['socket']} vs socket_contract.json location, max over {len(dist)} frames")
 
 
 # ----------------------------------------------------------------------------- locomotion / contact metrics
@@ -406,7 +399,7 @@ def metric_loop_seam(pos: np.ndarray, local_q: np.ndarray, quat: np.ndarray, bon
 
 # ----------------------------------------------------------------------------- clip grading
 
-def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = (), grip_contract_loc: Optional[Sequence[float]] = None) -> dict:
+def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = ()) -> dict:
     where = str(doc.get("name", "?"))
     fps = float(doc.get("fps", 0))
     if fps != float(th["baseline_fps"]):
@@ -432,9 +425,6 @@ def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = (), grip_contract_loc
         results.append(metric_flat_facing(tr, vec, fps, th["blade_flat_facing_camera"], frac))
         results.append(metric_direction(tr, vec, th["swing_direction_matches_label"]))
         results.append(metric_windup_plane(tr, vec, fps, th["windup_matches_swing_plane"], frac))
-        if grip_contract_loc is None:
-            raise SampleError(f"{where}: no socket_contract.json grip location supplied")
-        results.append(metric_grip_drift(tr, grip_contract_loc, th["hand_grip_drift"]))
 
     if kind in ("idle", "turn", "walk", "run"):
         if not limbs:
@@ -475,17 +465,6 @@ def load_limbs(repo_root: Path, set_cfg: dict) -> List[str]:
     return list(audit.get("front_paws", [])) + list(audit.get("rear_paws", []))
 
 
-def load_grip_contract(repo_root: Path, set_cfg: dict, socket: str) -> Optional[List[float]]:
-    key = set_cfg.get("grip_socket_contract_key")
-    if not key:
-        return None
-    contract = json.loads((repo_root / "tools" / "pipeline" / "socket_contract.json").read_text(encoding="utf-8"))
-    entry = contract.get(key, {}).get(socket)
-    if not entry or entry.get("bone") != "hand_r":
-        raise SampleError(f"socket_contract.json has no hand_r '{socket}' under '{key}'")
-    return [float(x) for x in entry["location_cm"]]
-
-
 def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, th: dict) -> dict:
     """Grade every clip of one set. Returns {set, clips, errors}; errors are run-fatal."""
     errors: List[str] = []
@@ -505,10 +484,6 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
         errors.append(f"{set_name}: zero clips expected")
     sampled = {s["name"]: s["file"] for s in man.get("sampled", [])}
     limbs = load_limbs(repo_root, set_cfg)
-    try:
-        grip = load_grip_contract(repo_root, set_cfg, th["hand_grip_drift"]["socket"])
-    except SampleError as exc:
-        return {"set": set_name, "clips": [], "errors": errors + [str(exc)]}
     for name in expected:
         f = sample_dir / sampled.get(name, f"{name}.json")
         if name not in sampled or not f.is_file():
@@ -516,7 +491,7 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
             continue
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))
-            clips.append(grade_clip(doc, th, limbs, grip))
+            clips.append(grade_clip(doc, th, limbs))
         except (SampleError, KeyError, ValueError) as exc:
             errors.append(f"{set_name}/{name}: {exc}")
     return {"set": set_name, "clips": clips, "errors": errors}
