@@ -146,6 +146,21 @@ struct ASHENCOMBAT_API FAshenDirectorTuning
 	/** Minimum wait-time lead (seconds) for an older active waiter to preempt a newer requester. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairness")
 	float FairnessLeadSec = 0.50f;
+
+	/**
+	 * Slot nav validation (only when the world has a navmesh): every SlotNavRefreshSec each ring slot is projected onto
+	 * the navmesh; a slot that does not project, sits behind a wall from the target (nav raycast), or lands closer than
+	 * MinSlotSpacingCm to an earlier valid slot after projection is skipped, and its occupant re-picks.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.1"))
+	float SlotNavRefreshSec = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.0"))
+	float MinSlotSpacingCm = 80.f;
+
+	/** A slot an agent reported unreachable (partial path) is skipped for this long. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.0"))
+	float SlotUnreachableBlockSec = 2.5f;
 };
 
 /** Squad-level morale state (server-authoritative, resolved once per pack via deterministic seeded 50/50 coin flip). */
@@ -212,6 +227,10 @@ struct ASHENCOMBAT_API FAshenDirectorStats
 	int32 ExpiredTokenLeases = 0;
 	int32 ExpiredSlotLeases = 0;
 	int32 PeakTotalAcrossAllTargets = 0;
+	/** Slot nav checks that rejected a slot (no navmesh under it, wall from the target, or collapsed onto another slot). */
+	int32 SlotsNavRejected = 0;
+	/** Agents moved off a slot that became invalid or that they reported unreachable. */
+	int32 SlotRepicks = 0;
 	double MinObservedStartGapSec = TNumericLimits<double>::Max();
 	TMap<TObjectKey<AActor>, int32> PeakConcurrentByTarget;
 	TMap<TObjectKey<AActor>, int32> PeakHeavyByTarget;
@@ -310,6 +329,10 @@ public:
 	int32 RequestSlot(AActor* Agent, AActor* Target);
 	bool GetSlotWorldLocation(AActor* Target, int32 SlotIndex, FVector& OutWorldLocation, EAshenSlotKind* OutKind = nullptr) const;
 	void ReleaseSlot(AActor* Agent, AActor* Target);
+	/** Agent could not path to its slot: frees it and skips it for SlotUnreachableBlockSec (the next RequestSlot re-picks). */
+	void ReportSlotUnreachable(AActor* Agent, AActor* Target);
+	/** False when the slot failed its last nav check (tests/debug). */
+	bool IsSlotNavValid(AActor* Target, int32 SlotIndex) const;
 
 	/**
 	 * Requests an attack token (held from Windup -> Active) against Target.
@@ -337,6 +360,11 @@ private:
 		float RadiusCm = 380.f;
 		TWeakObjectPtr<AActor> Occupant;
 		double LastRenewTime = 0.0;
+		// Nav validation (RefreshRingSlotNav): projected goal and whether it passed; BlockedUntil from ReportSlotUnreachable.
+		FVector NavLocation = FVector::ZeroVector;
+		bool bHasNavLocation = false;
+		bool bNavValid = true;
+		double BlockedUntil = 0.0;
 	};
 
 	struct FTargetRing
@@ -347,6 +375,7 @@ private:
 		TArray<FRingSlot> Slots;
 		int32 InUse[3] = { 0, 0, 0 };
 		double LastAttackStartTime = -1000.0;
+		double LastNavRefreshTime = -1000.0;
 	};
 
 	struct FAgentRecord
@@ -413,6 +442,8 @@ private:
 	FTargetRing& FindOrCreateRing(AActor* Target);
 	void BuildDefaultSlotsForRing(FTargetRing& Ring) const;
 	int32 AppendOverflowWaitSlot(FTargetRing& Ring) const;
+	FVector GetRawSlotLocation(const FTargetRing& Ring, const FRingSlot& Slot, const FVector& TargetLoc) const;
+	void RefreshRingSlotNav(FTargetRing& Ring, double Now);
 	void CleanupExpiredAndDead(double Now);
 	void ReleaseLeaseInternal(int32 LeaseIndex, bool bExpired);
 	bool HasPriorityEventForAgent(const FAgentRecord& Record, AActor* Target, double Now) const;

@@ -6,6 +6,8 @@
 #include "AshenGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
 
 const TCHAR* UAshenCombatDirectorSubsystem::SquadBarksTablePath = TEXT("/Game/Data/AI/DT_AshenSquadBarks.DT_AshenSquadBarks");
 
@@ -771,6 +773,102 @@ int32 UAshenCombatDirectorSubsystem::AppendOverflowWaitSlot(FTargetRing& Ring) c
 	return Ring.Slots.Add(Overflow);
 }
 
+FVector UAshenCombatDirectorSubsystem::GetRawSlotLocation(const FTargetRing& Ring, const FRingSlot& Slot, const FVector& TargetLoc) const
+{
+	const float WorldYawRad = FMath::DegreesToRadians(Ring.AnchorYawDeg + Slot.LocalYawDeg);
+	return TargetLoc + FVector(FMath::Cos(WorldYawRad), FMath::Sin(WorldYawRad), 0.f) * Slot.RadiusCm;
+}
+
+void UAshenCombatDirectorSubsystem::RefreshRingSlotNav(FTargetRing& Ring, double Now)
+{
+	if (Now - Ring.LastNavRefreshTime < Tuning.SlotNavRefreshSec)
+	{
+		return;
+	}
+	Ring.LastNavRefreshTime = Now;
+	const AActor* Target = Ring.Target.Get();
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	if (!Target || !NavData)
+	{
+		// No navmesh (headless tests): pure ring geometry, every slot usable.
+		for (FRingSlot& S : Ring.Slots)
+		{
+			S.bNavValid = true;
+			S.bHasNavLocation = false;
+		}
+		return;
+	}
+	const FVector TargetLoc = Target->GetActorLocation();
+	FNavLocation TargetNav;
+	const bool bTargetOnNav = NavSys->ProjectPointToNavigation(TargetLoc, TargetNav, FVector(80.f, 80.f, 250.f));
+	TArray<FVector, TInlineAllocator<24>> Accepted;
+	for (FRingSlot& S : Ring.Slots)
+	{
+		const bool bWasValid = S.bNavValid;
+		FNavLocation Proj;
+		bool bValid = NavSys->ProjectPointToNavigation(GetRawSlotLocation(Ring, S, TargetLoc), Proj, FVector(100.f, 100.f, 250.f));
+		if (bValid && bTargetOnNav)
+		{
+			// A wall between the target and the slot (doorway, corridor): the slot is not a place to fight from.
+			FVector HitLoc;
+			if (NavData->Raycast(TargetNav.Location, Proj.Location, HitLoc, NavData->GetDefaultQueryFilter()))
+			{
+				bValid = FVector::Dist2D(HitLoc, Proj.Location) < 60.f;
+			}
+		}
+		if (bValid)
+		{
+			// Projection can pull several slots onto the same strip of floor (corridors): keep only the first.
+			for (const FVector& A : Accepted)
+			{
+				if (FVector::Dist2D(A, Proj.Location) < Tuning.MinSlotSpacingCm)
+				{
+					bValid = false;
+					break;
+				}
+			}
+		}
+		S.bNavValid = bValid;
+		S.bHasNavLocation = bValid;
+		if (bValid)
+		{
+			S.NavLocation = Proj.Location;
+			Accepted.Add(Proj.Location);
+		}
+		else if (bWasValid)
+		{
+			Stats.SlotsNavRejected++;
+		}
+	}
+}
+
+void UAshenCombatDirectorSubsystem::ReportSlotUnreachable(AActor* Agent, AActor* Target)
+{
+	FTargetRing* Ring = (Agent && Target) ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	if (!Ring)
+	{
+		return;
+	}
+	for (FRingSlot& S : Ring->Slots)
+	{
+		if (S.Occupant.Get() == Agent)
+		{
+			S.Occupant.Reset();
+			S.LastRenewTime = 0.0;
+			S.BlockedUntil = GetDirectorTimeSec() + Tuning.SlotUnreachableBlockSec;
+			Stats.SlotRepicks++;
+		}
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::IsSlotNavValid(AActor* Target, int32 SlotIndex) const
+{
+	const FTargetRing* Ring = Target ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
+	return Ring && Ring->Slots.IsValidIndex(SlotIndex) && Ring->Slots[SlotIndex].bNavValid;
+}
+
 UAshenCombatDirectorSubsystem::FTargetRing& UAshenCombatDirectorSubsystem::FindOrCreateRing(AActor* Target)
 {
 	const TObjectKey<AActor> Key(Target);
@@ -842,6 +940,8 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	}
 
 	FTargetRing& Ring = FindOrCreateRing(Target);
+	RefreshRingSlotNav(Ring, Now);
+	auto IsUsable = [Now](const FRingSlot& S) { return S.bNavValid && S.BlockedUntil <= Now; };
 	const EAshenSlotKind Preferred = Rec->Archetype->PreferredSlot;
 
 	const FVector TargetLoc = Target->GetActorLocation();
@@ -862,8 +962,8 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 		{
 			ExistingIdx = i;
 			Ring.Slots[i].LastRenewTime = Now;
-			const bool bSatisfied = (Ring.Slots[i].Kind == Preferred)
-				|| (bAllowFrontFallback && Ring.Slots[i].Kind == EAshenSlotKind::Front);
+			const bool bSatisfied = IsUsable(Ring.Slots[i]) && ((Ring.Slots[i].Kind == Preferred)
+				|| (bAllowFrontFallback && Ring.Slots[i].Kind == EAshenSlotKind::Front));
 			if (bSatisfied && !RushedBackliner)
 			{
 				return i;
@@ -879,12 +979,11 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 		for (int32 i = 0; i < Ring.Slots.Num(); ++i)
 		{
 			const FRingSlot& S = Ring.Slots[i];
-			if (S.Kind != WantedKind || S.Occupant.IsValid())
+			if (S.Kind != WantedKind || S.Occupant.IsValid() || !IsUsable(S))
 			{
 				continue;
 			}
-			const float WorldYawRad = FMath::DegreesToRadians(Ring.AnchorYawDeg + S.LocalYawDeg);
-			const FVector SlotLoc = TargetLoc + FVector(FMath::Cos(WorldYawRad), FMath::Sin(WorldYawRad), 0.f) * S.RadiusCm;
+			const FVector SlotLoc = S.bHasNavLocation ? S.NavLocation : GetRawSlotLocation(Ring, S, TargetLoc);
 			const float DistSq = FVector::DistSquared2D(ReferencePoint, SlotLoc);
 			if (DistSq < BestDistSq)
 			{
@@ -901,7 +1000,8 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	{
 		ChosenIdx = PickBestFreeInKind(EAshenSlotKind::Front);
 	}
-	if (ChosenIdx == INDEX_NONE && ExistingIdx != INDEX_NONE)
+	const bool bExistingUsable = ExistingIdx != INDEX_NONE && IsUsable(Ring.Slots[ExistingIdx]);
+	if (ChosenIdx == INDEX_NONE && bExistingUsable)
 	{
 		// Keep existing Wait slot rather than thrashing
 		return ExistingIdx;
@@ -912,6 +1012,20 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	}
 	if (ChosenIdx == INDEX_NONE)
 	{
+		// Overflow only when every Wait slot is taken; free Wait slots that failed the nav check mean the floor around the
+		// target is full (corridor, doorway): no slot, the agent circles on its own (an overflow slot would land in the wall too).
+		const bool bFreeButBlockedWait = Ring.Slots.ContainsByPredicate([&IsUsable](const FRingSlot& S)
+			{ return S.Kind == EAshenSlotKind::Wait && !S.Occupant.IsValid() && !IsUsable(S); });
+		if (bFreeButBlockedWait)
+		{
+			if (ExistingIdx != INDEX_NONE)
+			{
+				Ring.Slots[ExistingIdx].Occupant.Reset();
+				Ring.Slots[ExistingIdx].LastRenewTime = 0.0;
+				Stats.SlotRepicks++;
+			}
+			return INDEX_NONE;
+		}
 		ChosenIdx = AppendOverflowWaitSlot(Ring);
 	}
 
@@ -919,6 +1033,7 @@ int32 UAshenCombatDirectorSubsystem::RequestSlot(AActor* Agent, AActor* Target)
 	{
 		Ring.Slots[ExistingIdx].Occupant.Reset();
 		Ring.Slots[ExistingIdx].LastRenewTime = 0.0;
+		Stats.SlotRepicks += IsUsable(Ring.Slots[ExistingIdx]) ? 0 : 1;
 	}
 
 	Ring.Slots[ChosenIdx].Occupant = Agent;
@@ -939,8 +1054,15 @@ bool UAshenCombatDirectorSubsystem::GetSlotWorldLocation(AActor* Target, int32 S
 	}
 
 	const FRingSlot& S = Ring->Slots[SlotIndex];
-	const float WorldYawRad = FMath::DegreesToRadians(Ring->AnchorYawDeg + S.LocalYawDeg);
-	OutWorldLocation = Target->GetActorLocation() + FVector(FMath::Cos(WorldYawRad), FMath::Sin(WorldYawRad), 0.f) * S.RadiusCm;
+	OutWorldLocation = GetRawSlotLocation(*Ring, S, Target->GetActorLocation());
+	if (S.bHasNavLocation)
+	{
+		// Live projection (the ring follows a moving target between nav refreshes), falling back to the last validated point.
+		UWorld* World = GetWorld();
+		UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+		FNavLocation Proj;
+		OutWorldLocation = (NavSys && NavSys->ProjectPointToNavigation(OutWorldLocation, Proj, FVector(100.f, 100.f, 250.f))) ? Proj.Location : S.NavLocation;
+	}
 	if (OutKind)
 	{
 		*OutKind = S.Kind;
