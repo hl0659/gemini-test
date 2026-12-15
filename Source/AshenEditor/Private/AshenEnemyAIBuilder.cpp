@@ -358,19 +358,23 @@ namespace AshenEnemyAIBuilderInternal
 		S.ChatterVocals = List(TEXT("Chatter"), 3);
 		S.Footsteps = List(TEXT("StepStone"), 4);
 		// Pack mix (Tychus ear gate, RB2): sparse steps under fewer, quieter, closer voices.
-		S.StrideCm = 160.f;         // one step per 160 cm (speed-based stride fallback; clips carry no notifies yet)
-		S.StepPackGapSec = 0.11f;   // pack-wide: at most one goblin step per 0.11 s
-		S.FootstepVolume = 0.30f;   // 0.40 x the player walk step volume (0.75, AshenFirstPersonRigComponent)
-		S.VocalVolume = 0.65f;
+		S.StrideCm = 120.f;         // one step per 120 cm (speed-based stride fallback; clips carry no notifies yet)
+		S.StepPackGapSec = 0.085f;  // pack-wide: at most one goblin step per 0.085 s
+		S.FootstepVolume = 0.60f;   // RB4 (Tychus): steps were barely audible at 0.30; 180 Hz highpass stays on the cue
+		S.VocalVolume = 0.55f;
 		S.VocalPitchMin = 0.95f;
 		S.VocalPitchMax = 1.08f;
 		S.VocalFalloffCm = 1200.f;  // half of SA_Combat_3D's 2400 cm falloff: distant goblins fade out
-		S.PackVocalGapSec = 1.1f;   // Windup/Attack/Chatter share one pack voice slot
-		S.HurtPackGapSec = 0.35f;   // Hurt keeps its own gap; Death is never limited
-		S.AttackVocalChance = 0.5f;
-		S.WindupVocalChance = 0.5f;
-		S.ChatterIntervalMinSec = 7.0f;
-		S.ChatterIntervalMaxSec = 11.0f;
+		S.PackVocalGapSec = 3.0f;   // Windup/Attack/Chatter share one pack voice slot
+		S.HurtPackGapSec = 0.5f;    // Hurt keeps its own gap; Death is never limited
+		S.AttackVocalChance = 0.38f;
+		S.WindupVocalChance = 0.38f;
+		S.ChatterIntervalMinSec = 8.0f;
+		S.ChatterIntervalMaxSec = 14.0f;
+		// GearRattle: slot left empty until Tychus's Goblin_GearRattle_01..04 land (Part 2); empty = silent.
+		S.GearRattleVolume = 0.32f;
+		S.GearRattlePackGapSec = 1.0f;
+		S.GearRattleFalloffCm = 1000.f;
 	}
 
 	bool BuildGoblinVisualProfile()
@@ -438,8 +442,9 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
 		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinRoar.SC_Ashen_Fab_GoblinRoar")));
-		VP->FeralRoarPitchMin  = 0.94f;
-		VP->FeralRoarPitchMax  = 1.08f;
+		VP->FeralRoarPitchMin  = 0.95f;
+		VP->FeralRoarPitchMax  = 1.05f;
+		VP->FeralRoarVolume    = 0.55f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 		SetGoblinCreatureSounds(VP);
 

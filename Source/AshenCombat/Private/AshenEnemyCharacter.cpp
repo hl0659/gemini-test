@@ -262,7 +262,7 @@ void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMonta
 			{
 				const float PMin = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMin : 1.28f;
 				const float PMax = ActiveVisualProfile ? ActiveVisualProfile->FeralRoarPitchMax : 1.48f;
-				Audio->PlaySpatialSoundDirect(CachedFeralRoarSFX, GetActorLocation() + FVector(0.f, 0.f, 65.f), 0.92f, PMin, PMax, SoundSeed);
+				Audio->PlaySpatialSoundDirect(CachedFeralRoarSFX, GetActorLocation() + FVector(0.f, 0.f, 65.f), ActiveVisualProfile ? ActiveVisualProfile->FeralRoarVolume : 0.92f, PMin, PMax, SoundSeed);
 			}
 		}
 	}

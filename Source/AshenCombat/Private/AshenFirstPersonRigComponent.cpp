@@ -271,7 +271,7 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 			C.CameraPunchPitch -= 2.6f * ImpactNorm;
 			// Landing: a hard run-step plus the heavy armor settle (no pitch-down: it made the old landing sound muffled).
 			C.PlayMovementSFX(C.SFX_FootstepRun, C.LastFootstepSfxIndex, 0.70f + 0.20f * FMath::Min(ImpactNorm, 1.f), 0.95f, 1.0f, TEXT("Player.Step.Land"));
-			C.PlayMovementSFX(C.SFX_ArmorFoleyHeavy, C.LastArmorHeavySfxIndex, 0.55f + 0.20f * FMath::Min(ImpactNorm, 1.f), 0.97f, 1.03f, TEXT("Player.Foley.Heavy"));
+			C.PlayHeavyFoley();
 			// Prevent stride bob from firing a duplicate step on the landing frame
 			C.LastFootstepHalfCycle = FMath::FloorToInt(C.WalkBobPhase / PI);
 		}
@@ -299,14 +299,35 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 
 	// Armor foley layered on movement start and stop, from the move input (hit knockback and stagger slides are not the player
 	// starting to walk), debounced so stutter-stepping doesn't rattle every frame.
+	// Rare by design (RB4 mix): MoveStart only once a start turns brisk (sprint or run-speed), MoveStop only after >= 1.5 s of
+	// movement, both behind a 2.8 s cooldown; Heavy is limited in PlayHeavyFoley.
 	C.FoleyMoveCooldown = FMath::Max(0.f, C.FoleyMoveCooldown - ClampedDt);
+	C.FoleyHeavyCooldown = FMath::Max(0.f, C.FoleyHeavyCooldown - ClampedDt);
 	const bool bFoleyMoving = bGrounded && !C.LastMoveInput.IsNearlyZero(0.2f);
-	if (bFoleyMoving != C.bFoleyWasMoving && C.FoleyMoveCooldown <= 0.f)
+	if (bFoleyMoving != C.bFoleyWasMoving)
 	{
 		C.bFoleyWasMoving = bFoleyMoving;
-		C.FoleyMoveCooldown = 0.35f;
-		C.PlayMovementSFX(C.SFX_ArmorFoleyMove, C.LastArmorMoveSfxIndex, bFoleyMoving ? 0.60f : 0.48f, 0.97f, 1.03f,
-			bFoleyMoving ? TEXT("Player.Foley.MoveStart") : TEXT("Player.Foley.MoveStop"));
+		const bool bHadMovedLong = C.FoleyMovingTimeSec >= 1.5f;
+		C.FoleyMovingTimeSec = 0.f;
+		C.bFoleyStartPending = bFoleyMoving;
+		if (!bFoleyMoving && bHadMovedLong && C.FoleyMoveCooldown <= 0.f)
+		{
+			C.FoleyMoveCooldown = 2.8f;
+			C.PlayMovementSFX(C.SFX_ArmorFoleyMove, C.LastArmorMoveSfxIndex, 0.25f, 0.97f, 1.03f, TEXT("Player.Foley.MoveStop"));
+		}
+	}
+	if (bFoleyMoving)
+	{
+		C.FoleyMovingTimeSec += ClampedDt;
+		if (C.bFoleyStartPending && (bActuallySprinting || Speed2D > C.WalkSpeed * 1.15f))
+		{
+			C.bFoleyStartPending = false;
+			if (C.FoleyMoveCooldown <= 0.f)
+			{
+				C.FoleyMoveCooldown = 2.8f;
+				C.PlayMovementSFX(C.SFX_ArmorFoleyMove, C.LastArmorMoveSfxIndex, 0.35f, 0.97f, 1.03f, TEXT("Player.Foley.MoveStart"));
+			}
+		}
 	}
 
 	if (MoveNorm > 0.12f)

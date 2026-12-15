@@ -18,6 +18,7 @@ namespace
 	const FName ChatterGroup(TEXT("Creature.Vocal.Chatter"));
 	const FName PackVocalGroup(TEXT("Creature.Vocal.Pack"));
 	const FName StepGroup(TEXT("Creature.Step"));
+	const FName GearRattleGroup(TEXT("Creature.GearRattle"));
 
 	bool UsesPackVocalSlot(EAshenCreatureVocal Kind)
 	{
@@ -77,7 +78,7 @@ void UAshenEnemyAudioComponent::Configure(const FAshenCreatureSoundSet* Set)
 	const AActor* Owner = GetOwner();
 	if (!Set)
 	{
-		for (TArray<TObjectPtr<USoundBase>>* L : { &AttackVocals, &WindupVocals, &HurtVocals, &DeathVocals, &ChatterVocals, &Footsteps })
+		for (TArray<TObjectPtr<USoundBase>>* L : { &AttackVocals, &WindupVocals, &HurtVocals, &DeathVocals, &ChatterVocals, &Footsteps, &GearRattle })
 		{
 			L->Reset();
 		}
@@ -89,6 +90,10 @@ void UAshenEnemyAudioComponent::Configure(const FAshenCreatureSoundSet* Set)
 	LoadList(Set->DeathVocals, DeathVocals, TEXT("DeathVocals"), Owner);
 	LoadList(Set->ChatterVocals, ChatterVocals, TEXT("ChatterVocals"), Owner);
 	LoadList(Set->Footsteps, Footsteps, TEXT("Footsteps"), Owner);
+	LoadList(Set->GearRattle, GearRattle, TEXT("GearRattle"), Owner);
+	GearRattleVolume = Set->GearRattleVolume;
+	GearRattlePackGapSec = FMath::Max(0.f, Set->GearRattlePackGapSec);
+	GearRattleFalloffCm = FMath::Max(0.f, Set->GearRattleFalloffCm);
 	StrideCm = FMath::Max(20.f, Set->StrideCm);
 	FootstepVolume = Set->FootstepVolume;
 	VocalVolume = Set->VocalVolume;
@@ -178,6 +183,7 @@ void UAshenEnemyAudioComponent::HandlePhaseChanged(EAshenCombatPhase NewPhase, E
 	const int32 Seed = 1 + (Combat ? static_cast<int32>(Combat->GetReplicatedAttackSwingIndex()) : 0);
 	if (NewPhase == EAshenCombatPhase::Windup)
 	{
+		PlayGearRattle();
 		if (RollSwingVocal(EAshenCreatureVocal::Windup, Seed, VocalSeed, WindupVocalChance) && PlayVocalLocal(EAshenCreatureVocal::Windup, Seed))
 		{
 			LastWindupVocalSeed = Seed;
@@ -272,6 +278,23 @@ void UAshenEnemyAudioComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	TickChatter(DeltaTime);
 }
 
+void UAshenEnemyAudioComponent::PlayGearRattle()
+{
+	AAshenEnemyCharacter* E = GetEnemyOwner();
+	UWorld* World = GetWorld();
+	if (GearRattle.Num() == 0 || !E || !World || E->IsDefeated() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;  // empty set = silent, by design (no log)
+	}
+	UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>();
+	if (Audio && (GearRattlePackGapSec <= 0.f || Audio->TryClaimGroupSlot(GearRattleGroup, GearRattlePackGapSec)))
+	{
+		LastGearRattleIndex = UAshenAudioSubsystem::PickNoRepeat(GearRattle.Num(), LastGearRattleIndex, Stream);
+		Audio->PlayLabeledSound(GearRattle[LastGearRattleIndex], E->GetActorLocation() + FVector(0.f, 0.f, 20.f), TEXT("Creature.GearRattle"),
+			GearRattleVolume, 0.95f, 1.05f, 0, nullptr, GearRattleFalloffCm);
+	}
+}
+
 void UAshenEnemyAudioComponent::TickFootsteps(float DeltaTime)
 {
 	AAshenEnemyCharacter* E = GetEnemyOwner();
@@ -301,6 +324,7 @@ void UAshenEnemyAudioComponent::TickFootsteps(float DeltaTime)
 	UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>();
 	if (Audio && (StepPackGapSec <= 0.f || Audio->TryClaimGroupSlot(StepGroup, StepPackGapSec)))
 	{
+		PlayGearRattle();
 		LastFootstepIndex = UAshenAudioSubsystem::PickNoRepeat(Footsteps.Num(), LastFootstepIndex, Stream);
 		const float HalfHeight = E->GetCapsuleComponent() ? E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 70.f;
 		// Faster strides land harder: +0..20 % volume from a walk to a full sprint.

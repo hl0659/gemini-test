@@ -53,6 +53,19 @@ struct ASHENCOMBAT_API FAshenCreatureSoundSet
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
 	TArray<TSoftObjectPtr<USoundBase>> ChatterVocals;
 
+	/** Armor/gear rattle on movement and windup. Empty = silent (no warning). Pack-limited by GearRattlePackGapSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps")
+	TArray<TSoftObjectPtr<USoundBase>> GearRattle;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float GearRattleVolume = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0"))
+	float GearRattlePackGapSec = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0"))
+	float GearRattleFalloffCm = 1000.f;
+
 	/** One step per StrideCm travelled on the ground (speed-based stride fallback: the locomotion clips carry no footstep notifies yet). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps")
 	TArray<TSoftObjectPtr<USoundBase>> Footsteps;
@@ -265,6 +278,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.5", ClampMax = "2.0"))
 	float FeralRoarPitchMax = 1.48f;
+
+	/** Gain of the FeralRoarSFX cue. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float FeralRoarVolume = 0.92f;
 
 	/** Vocals (attack, windup, hurt, death, chatter) and footsteps for this creature family. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
