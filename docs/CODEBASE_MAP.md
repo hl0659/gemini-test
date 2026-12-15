@@ -118,6 +118,7 @@
   - `tools/pipeline/fetch_cc0.py` — Zero-auth Poly Haven CC0 texture & HDRI search/downloader.
   - `tools/pipeline/profile_insights.py` — Headless `UnrealInsights.exe -NoUI -AutoQuit` `.utrace` CSV parser & 100–120+ FPS frame-pacing gate.
   - `tools/pipeline/gaea_build.py` — Headless **Gaea 3.0 Swarm** (`Gaea.Swarm.exe`, found under `%ProgramFiles%\QuadSpinner`) CLI terrain builder for Milestone 2 Landscape heightmaps & splatmaps.
+  - `tools/build_vt2_sfx_pack.py` — Builds `ArtSource/Audio/VT2/SFX_VT2_*.wav` (gitignored) from cplomedia + CC0 sources; `Config/Audio/TrollRoarVariants.json` (Troll_Roar variant list), `Config/Audio/ElevenLabsCues.json` (sha256-pinned takes in `ArtSource/Audio/ElevenLabs/`, validated by `tools/test_build_vt2_sfx_pack.py`; never calls the API). Imported by `tools/ue5_build_combat_foundations_assets.py`.
 - **Local RTX 4080 AI Worker CLIs (`tools/local_ai/`, CUDA PyTorch 3.11 gitignored `.venv` venv in that folder, repos at `$env:ASHEN_LOCAL_AI_REPOS`):**
   - `tools/local_ai/sfx_gen.py` — Local `$0` 44.1 kHz `.wav` foley generator (`--engine tangoflux|stable_audio|mmaudio`) for UE 5.9 MetaSounds & `Hearing` cues.
   - `tools/local_ai/pbr_from_img.py` — Ubisoft **CHORD** image → 5-map SVBRDF PBR decomposer (optionally auto-pipes through `pack_pbr.py`).
