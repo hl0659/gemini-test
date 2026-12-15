@@ -7,6 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "AshenEnemyArchetype.generated.h"
 
+class UAnimMontage;
 class USoundBase;
 
 /** Visual/rig family an archetype spawns as (legacy monster roles keep their A3/A4 visual + lunge paths). */
@@ -221,6 +222,55 @@ struct ASHENCOMBAT_API FAshenPackSkirmishTuning
 	float ReachCheckSec = 0.6f;
 };
 
+/** Which root-motion turn-in-place clip to play (None = keep the normal turn-while-moving). */
+UENUM(BlueprintType)
+enum class EAshenTurnInPlaceChoice : uint8
+{
+	None,
+	Left90,
+	Right90,
+	Left180,
+	Right180,
+};
+
+/**
+ * Turn in place: at idle/prowl speed, a target more than ThresholdDeg off the creature's facing plays a root-motion
+ * turn montage (90 or 180, left or right) instead of spinning the capsule. Written by UAshenEnemyAIBuilder from
+ * Config/Animation/<Id>_Locomotion.json turn_in_place (one source); off by default.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenTurnInPlaceTuning
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace")
+	bool bEnabled = false;
+	/** |target yaw - facing| above this plays a turn; below it the normal turn-while-moving keeps going. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace", meta = (ClampMin = "1.0", ClampMax = "179.0"))
+	float ThresholdDeg = 60.f;
+	/** At or above this offset the 180 clip plays, else the 90 clip. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace", meta = (ClampMin = "1.0", ClampMax = "179.0"))
+	float Use180AboveDeg = 135.f;
+	/** Turns only start at or below this ground speed (idle or prowl, never mid-chase). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace", meta = (ClampMin = "0.0"))
+	float MaxSpeedCmS = 0.f;
+	/** Seconds after a turn ends before another may start. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace", meta = (ClampMin = "0.0"))
+	float CooldownSec = 0.35f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace")
+	TSoftObjectPtr<UAnimMontage> Left90;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace")
+	TSoftObjectPtr<UAnimMontage> Right90;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace")
+	TSoftObjectPtr<UAnimMontage> Left180;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "TurnInPlace")
+	TSoftObjectPtr<UAnimMontage> Right180;
+
+	/** DeltaYawDeg = target yaw - facing yaw (UE yaw: positive = target to the right). None below the threshold or when off. */
+	EAshenTurnInPlaceChoice Select(float DeltaYawDeg) const;
+	const TSoftObjectPtr<UAnimMontage>& MontageFor(EAshenTurnInPlaceChoice Choice) const;
+};
+
 /**
  * Optional future world stats & skill-loadout modifiers fed into UAshenEnemyArchetype::EvaluateTemperament.
  * All defaults are neutral: a default-constructed context yields the archetype's own authored metrics.
@@ -377,6 +427,10 @@ public:
 	/** Feral pack skirmish movement and loose facing (goblins); off = the slot/strafe movement and perfect facing. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
 	FAshenPackSkirmishTuning PackSkirmish;
+
+	/** Root-motion turn in place at idle/prowl when the target is far off facing (goblins; data from the locomotion JSON). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	FAshenTurnInPlaceTuning TurnInPlace;
 
 	/** Data-driven corpse loot table for this archetype (sole source of truth; authored under /Game/Data/AI/DA_LootTable_*). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")

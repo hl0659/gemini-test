@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenEnemyArchetype.h"
+#include "Animation/AnimMontage.h"
 #include "AshenCombatModule.h"
 #include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
@@ -188,6 +189,18 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		return false;
 	}
 
+	if (TurnInPlace.bEnabled)
+	{
+		const FAshenTurnInPlaceTuning& T = TurnInPlace;
+		if (!(T.ThresholdDeg > 0.f && T.ThresholdDeg < T.Use180AboveDeg && T.Use180AboveDeg < 180.f) || !(T.MaxSpeedCmS > 0.f)
+			|| T.Left90.IsNull() || T.Right90.IsNull() || T.Left180.IsNull() || T.Right180.IsNull())
+		{
+			OutError = FString::Printf(TEXT("TurnInPlace needs 0 < ThresholdDeg (%.1f) < Use180AboveDeg (%.1f) < 180, MaxSpeedCmS > 0 (%.1f) and all four montages"),
+				T.ThresholdDeg, T.Use180AboveDeg, T.MaxSpeedCmS);
+			return false;
+		}
+	}
+
 	if (WalkSpeed <= 0.f || ChaseSpeed < WalkSpeed)
 	{
 		OutError = FString::Printf(TEXT("Invalid movement speeds (WalkSpeed %.1f > 0, ChaseSpeed %.1f >= WalkSpeed)"), WalkSpeed, ChaseSpeed);
@@ -353,3 +366,31 @@ EDataValidationResult UAshenEnemyArchetype::IsDataValid(FDataValidationContext& 
 	return Result;
 }
 #endif
+
+EAshenTurnInPlaceChoice FAshenTurnInPlaceTuning::Select(float DeltaYawDeg) const
+{
+	const float Delta = FRotator::NormalizeAxis(DeltaYawDeg);
+	const float Abs = FMath::Abs(Delta);
+	if (!bEnabled || Abs <= ThresholdDeg)
+	{
+		return EAshenTurnInPlaceChoice::None;
+	}
+	if (Abs >= Use180AboveDeg)
+	{
+		return Delta > 0.f ? EAshenTurnInPlaceChoice::Right180 : EAshenTurnInPlaceChoice::Left180;
+	}
+	return Delta > 0.f ? EAshenTurnInPlaceChoice::Right90 : EAshenTurnInPlaceChoice::Left90;
+}
+
+const TSoftObjectPtr<UAnimMontage>& FAshenTurnInPlaceTuning::MontageFor(EAshenTurnInPlaceChoice Choice) const
+{
+	static const TSoftObjectPtr<UAnimMontage> NoMontage;
+	switch (Choice)
+	{
+	case EAshenTurnInPlaceChoice::Left90:   return Left90;
+	case EAshenTurnInPlaceChoice::Right90:  return Right90;
+	case EAshenTurnInPlaceChoice::Left180:  return Left180;
+	case EAshenTurnInPlaceChoice::Right180: return Right180;
+	default:                                return NoMontage;
+	}
+}

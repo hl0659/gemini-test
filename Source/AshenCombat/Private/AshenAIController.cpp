@@ -863,6 +863,14 @@ void AAshenAIController::FaceTargetLoosely(const AActor* Target, float DeltaTime
 		return;
 	}
 	const float TargetYaw = ToTarget.Rotation().Yaw;
+	if (AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(MyPawn))
+	{
+		// Far off facing at idle/prowl: a root-motion turn-in-place montage turns the body; don't spin the capsule meanwhile.
+		if (Enemy->IsTurningInPlace() || Enemy->TryStartTurnInPlace(TargetYaw))
+		{
+			return;
+		}
+	}
 	float DesiredYaw = TargetYaw + CombatContext.FacingOffsetDeg;
 	// Body follows the feet: turn part of the way toward the movement direction (sideways skitter while circling).
 	const FVector Vel = MyPawn->GetVelocity();
@@ -883,7 +891,15 @@ void AAshenAIController::FaceActorSmoothly(const AActor* Target, float DeltaTime
 	{
 		return;
 	}
-	FaceDirectionSmoothly(Target->GetActorLocation() - MyPawn->GetActorLocation(), DeltaTime, InterpSpeed);
+	const FVector ToTarget = Target->GetActorLocation() - MyPawn->GetActorLocation();
+	if (AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(MyPawn))
+	{
+		if (!ToTarget.IsNearlyZero() && Enemy->TryStartTurnInPlace(ToTarget.Rotation().Yaw))
+		{
+			return;
+		}
+	}
+	FaceDirectionSmoothly(ToTarget, DeltaTime, InterpSpeed);
 }
 
 void AAshenAIController::FaceDirectionSmoothly(const FVector& WorldDir2D, float DeltaTime, float InterpSpeed)
@@ -895,7 +911,8 @@ void AAshenAIController::FaceDirectionSmoothly(const FVector& WorldDir2D, float 
 	}
 	FVector Dir = WorldDir2D;
 	Dir.Z = 0.f;
-	if (Dir.IsNearlyZero())
+	const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(MyPawn);
+	if (Dir.IsNearlyZero() || (Enemy && Enemy->IsTurningInPlace()))
 	{
 		return;
 	}

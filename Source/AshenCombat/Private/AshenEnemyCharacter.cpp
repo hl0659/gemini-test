@@ -238,6 +238,58 @@ UAshenEnemyAnimInstance* AAshenEnemyCharacter::GetEnemy3PAnimInstance() const
 	return Cast<UAshenEnemyAnimInstance>(GetMesh()->GetAnimInstance());
 }
 
+bool AAshenEnemyCharacter::TryStartTurnInPlace(float TargetYawDeg)
+{
+	const FAshenTurnInPlaceTuning* Turn = ActiveArchetype ? &ActiveArchetype->TurnInPlace : nullptr;
+	if (!HasAuthority() || !Turn || !Turn->bEnabled || bIsDefeated || IsKnockedDown() || IsCastingEmber() || TurnInPlaceCooldownRemaining > 0.f
+		|| !CombatComponent || CombatComponent->GetPhase() != EAshenCombatPhase::Idle || CombatComponent->IsBlocking()
+		|| GetVelocity().Size2D() > Turn->MaxSpeedCmS)
+	{
+		return false;
+	}
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (!EnemyAnim || EnemyAnim->IsAnyMontagePlaying())
+	{
+		return false;
+	}
+	const EAshenTurnInPlaceChoice Choice = Turn->Select(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYawDeg));
+	if (Choice == EAshenTurnInPlaceChoice::None)
+	{
+		return false;
+	}
+	UAnimMontage* Montage = Turn->MontageFor(Choice).LoadSynchronous();
+	if (!Montage)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("%s: TurnInPlace montage %s missing (%s); turn skipped"), *GetName(),
+			*Turn->MontageFor(Choice).ToString(), *GetNameSafe(ActiveArchetype));
+		TurnInPlaceCooldownRemaining = 5.f;
+		return false;
+	}
+	LastTurnInPlaceChoice = Choice;
+	TurnInPlaceCooldownRemaining = Montage->GetPlayLength() + Turn->CooldownSec;
+	MulticastPlayTurnInPlace(Montage);
+	return true;
+}
+
+bool AAshenEnemyCharacter::IsTurningInPlace() const
+{
+	const UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	return EnemyAnim && ActiveTurnMontage.IsValid() && EnemyAnim->Montage_IsPlaying(ActiveTurnMontage.Get());
+}
+
+void AAshenEnemyCharacter::MulticastPlayTurnInPlace_Implementation(UAnimMontage* Montage)
+{
+	UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance();
+	if (bIsDefeated || !Montage || !EnemyAnim)
+	{
+		return;
+	}
+	if (EnemyAnim->PlayEnemyMontage(Montage, 1.f, 0.f))
+	{
+		ActiveTurnMontage = Montage;
+	}
+}
+
 void AAshenEnemyCharacter::MulticastPlayFeralRoar_Implementation(bool bPlayMontage, int32 SoundSeed)
 {
 	if (bIsDefeated)
@@ -584,6 +636,8 @@ void AAshenEnemyCharacter::Tick(float DeltaTime)
 	{
 		return;
 	}
+
+	TurnInPlaceCooldownRemaining = FMath::Max(0.f, TurnInPlaceCooldownRemaining - DeltaTime);
 
 	if (KnockdownState != EAshenKnockdownState::Standing)
 	{

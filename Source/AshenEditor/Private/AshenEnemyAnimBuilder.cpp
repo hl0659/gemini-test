@@ -1151,6 +1151,32 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		}
 	}
 
+	// Root-motion turn-in-place montages from Goblin_Locomotion.json turn_in_place (the archetype builder binds the same names).
+	int32 TurnMontages = 0;
+	if (GoblinLoco.TurnInPlace.bPresent)
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FString ClipPkg = GoblinLoco.TurnInPlace.Clips[i];
+			UAnimSequence* TurnSeq = LoadClip(*ClipPkg);
+			if (!TurnSeq || !TurnSeq->HasRootMotion())
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BuildGoblinAnimFoundation: turn clip %s missing or has no root motion"), *ClipPkg);
+				return false;
+			}
+			FMontageSpec Turn;
+			Turn.Name = FPaths::GetBaseFilename(AshenLocomotion::TurnMontagePackage(GoblinLoco.TurnInPlace, i));
+			Turn.ClipPkg = ClipPkg;
+			Turn.BlendInSec = GoblinLoco.TurnInPlace.BlendInSec;
+			Turn.BlendOutSec = GoblinLoco.TurnInPlace.BlendOutSec;
+			if (!BuildSingleMontageInDir(*GoblinLoco.TurnInPlace.MontageDir, Turn, Skel, PreviewMesh))
+			{
+				return false;
+			}
+			++TurnMontages;
+		}
+	}
+
 	UAnimSequence* HandPoseSeq = LoadClip(TEXT("/Game/Art/Animations/Goblin/A_Goblin_HandPose_Combat"));
 	if (!HandPoseSeq)
 	{
@@ -1170,7 +1196,7 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		return false;
 	}
 
-	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_ANIM_FOUNDATION_ALL_OK montages=%d"), MontageSpecs.Num());
+	UE_LOG(LogAshenEnemyAnimBuilder, Display, TEXT("GOBLIN_ANIM_FOUNDATION_ALL_OK montages=%d turn_montages=%d"), MontageSpecs.Num(), TurnMontages);
 	return true;
 }
 

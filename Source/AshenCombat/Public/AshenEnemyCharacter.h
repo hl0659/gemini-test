@@ -178,6 +178,20 @@ public:
 	UAnimMontage* GetCastEmberMontage() const { return MontageCastEmber; }
 	bool PlayBarkShoutMontage() { return VisualsComponent->PlayBarkShoutMontage(); }
 
+	/**
+	 * Server: at idle/prowl speed with the target more than the archetype's TurnInPlace.ThresholdDeg off facing, plays the
+	 * matching root-motion turn montage (90/180, left/right) and returns true. False (caller keeps its normal facing) when
+	 * the archetype has no turn data, the creature is busy (attack, cast, block, montage, knockdown), too fast, or cooling down.
+	 */
+	bool TryStartTurnInPlace(float TargetYawDeg);
+	/** True while a turn-in-place montage plays (AI facing must not fight the root-motion yaw). */
+	bool IsTurningInPlace() const;
+	EAshenTurnInPlaceChoice GetLastTurnInPlaceChoice() const { return LastTurnInPlaceChoice; }
+
+	/** Plays the turn montage on server and clients (root motion: the server's moves replicate as usual). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayTurnInPlace(UAnimMontage* Montage);
+
 	/** Cosmetic co-op multicast so simulated proxies play 4-way hit reacts, parry recoil, and guard-break montages (Rule 11). */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayHitReaction(EAshenHitOutcome Outcome, FVector_NetQuantizeNormal FromDir, float PlayRate = 0.95f);
@@ -410,6 +424,10 @@ protected:
 	float FrenzyMoveSpeedMult = 1.f;
 	UPROPERTY(Replicated)
 	float FrenzyAttackSpeedMult = 1.f;
+
+	TWeakObjectPtr<UAnimMontage> ActiveTurnMontage;
+	float TurnInPlaceCooldownRemaining = 0.f;
+	EAshenTurnInPlaceChoice LastTurnInPlaceChoice = EAshenTurnInPlaceChoice::None;
 
 	EAshenKnockdownState KnockdownState = EAshenKnockdownState::Standing;
 	float KnockdownElapsed = 0.f;
