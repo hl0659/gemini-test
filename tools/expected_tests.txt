@@ -38,3 +38,4 @@ AshenWorld.DungeonLoop.GoblinPackRoomsAndReinforcements
 AshenWorld.DungeonStitcher.DeterministicNonOverlappingLayout
 AshenWorld.LookDevRig.PresetsJsonAndMoodSwitching
 AshenWorld.Pillar3RivalSoulShardAbsorption
+AshenWorld.ReviewHub.SampleManifestStationsAndAllowList
