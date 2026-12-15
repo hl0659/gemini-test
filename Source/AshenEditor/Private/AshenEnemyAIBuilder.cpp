@@ -352,11 +352,12 @@ namespace AshenEnemyAIBuilderInternal
 		FAshenCreatureSoundSet& S = VP->CreatureSounds;
 		S = FAshenCreatureSoundSet();
 		S.AttackVocals = List(TEXT("Attack"), 3);
-		S.WindupVocals = List(TEXT("Windup"), 3);
+		S.WindupVocals = List(TEXT("Windup"), 4);
 		S.HurtVocals = List(TEXT("Hurt"), 3);
 		S.DeathVocals = List(TEXT("Death"), 2);
-		S.ChatterVocals = List(TEXT("Chatter"), 3);
-		S.Footsteps = List(TEXT("StepStone"), 4);
+		S.ChatterVocals = List(TEXT("Chatter"), 6);
+		S.Footsteps = List(TEXT("StepStone"), 6);
+		S.GearRattle = List(TEXT("GearRattle"), 4);
 		// Pack mix (Tychus ear gate, RB2): sparse steps under fewer, quieter, closer voices.
 		S.StrideCm = 120.f;         // one step per 120 cm (speed-based stride fallback; clips carry no notifies yet)
 		S.StepPackGapSec = 0.085f;  // pack-wide: at most one goblin step per 0.085 s
@@ -371,7 +372,6 @@ namespace AshenEnemyAIBuilderInternal
 		S.WindupVocalChance = 0.38f;
 		S.ChatterIntervalMinSec = 8.0f;
 		S.ChatterIntervalMaxSec = 14.0f;
-		// GearRattle: slot left empty until Tychus's Goblin_GearRattle_01..04 land (Part 2); empty = silent.
 		S.GearRattleVolume = 0.32f;
 		S.GearRattlePackGapSec = 1.0f;
 		S.GearRattleFalloffCm = 1000.f;
@@ -441,7 +441,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageParry       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Parry.AM_Goblin_Parry")));
 		VP->MontageGroggyStart = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Groggy_Start.AM_Goblin_Groggy_Start")));
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
-		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinRoar.SC_Ashen_Fab_GoblinRoar")));
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinAggro.SC_Ashen_Fab_GoblinAggro")));
 		VP->FeralRoarPitchMin  = 0.95f;
 		VP->FeralRoarPitchMax  = 1.05f;
 		VP->FeralRoarVolume    = 0.55f;
