@@ -5503,11 +5503,69 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
 		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
 		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+		// Pack mix data (Tychus ear gate): sparse steps, pack-limited voices, tighter vocal roll-off.
+		TestTrue(TEXT("Goblin StrideCm = 160"), FMath::IsNearlyEqual(Set.StrideCm, 160.f));
+		TestTrue(TEXT("Goblin StepPackGapSec = 0.11"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.11f));
+		TestTrue(TEXT("Goblin FootstepVolume = 0.30"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.30f));
+		TestTrue(TEXT("Goblin VocalVolume = 0.65"), FMath::IsNearlyEqual(Set.VocalVolume, 0.65f));
+		TestTrue(TEXT("Goblin PackVocalGapSec = 1.1"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 1.1f));
+		TestTrue(TEXT("Goblin HurtPackGapSec = 0.35"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.35f));
+		TestTrue(TEXT("Goblin Attack/Windup chance = 0.5"),
+			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.5f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.5f));
+		TestTrue(TEXT("Goblin chatter interval 7-11 s"),
+			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 7.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 11.f));
+		TestTrue(TEXT("Goblin VocalFalloffCm = 1200"), FMath::IsNearlyEqual(Set.VocalFalloffCm, 1200.f));
 	}
 	if (GoblinAudio)
 	{
 		TestTrue(TEXT("Goblin audio component loaded its vocals"), GoblinAudio->HasVocals());
 		TestTrue(TEXT("Goblin audio component loaded its footsteps"), GoblinAudio->HasFootsteps());
+	}
+
+	// 5. Swing vocal roll: same swing -> same answer, about half the swings at 0.5, never at 0, always at 1.
+	{
+		int32 Hits = 0;
+		bool bDeterministic = true;
+		for (int32 Swing = 1; Swing <= 256; ++Swing)
+		{
+			const bool bA = UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 0.5f);
+			bDeterministic &= (bA == UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 0.5f));
+			Hits += bA ? 1 : 0;
+			if (UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 0.f)
+				|| !UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 1.f))
+			{
+				AddError(FString::Printf(TEXT("RollSwingVocal chance 0/1 wrong at swing %d"), Swing));
+			}
+		}
+		TestTrue(TEXT("RollSwingVocal is deterministic per swing"), bDeterministic);
+		TestTrue(FString::Printf(TEXT("RollSwingVocal 0.5 plays 96..160 of 256 swings (got %d)"), Hits), Hits >= 96 && Hits <= 160);
+	}
+
+	// 6. Pack group slot (peek does not claim) and the tighter vocal attenuation copy.
+	if (UAshenAudioSubsystem* Audio = Goblin->GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+	{
+		const FName Group(TEXT("Test.PackGroup"));
+		TestTrue(TEXT("Group slot free before any claim"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestTrue(TEXT("Group slot still free after a peek"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestTrue(TEXT("First claim succeeds"), Audio->TryClaimGroupSlot(Group, 1.1f));
+		TestFalse(TEXT("Slot not free right after a claim"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestFalse(TEXT("Second claim inside the gap fails"), Audio->TryClaimGroupSlot(Group, 1.1f));
+		const USoundAttenuation* Base = Audio->GetAttenuationWithFalloff(0.f);  // 0 = the cached CombatAttenuation3D itself
+		const USoundAttenuation* Tight = Audio->GetAttenuationWithFalloff(1200.f);
+		TestNotNull(TEXT("Base CombatAttenuation3D loads"), Base);
+		TestNotNull(TEXT("Falloff override attenuation exists"), Tight);
+		if (Base && Tight)
+		{
+			TestTrue(FString::Printf(TEXT("Override falloff 1200 < base %.0f"), Base->Attenuation.FalloffDistance),
+				FMath::IsNearlyEqual(Tight->Attenuation.FalloffDistance, 1200.f) && Tight->Attenuation.FalloffDistance < Base->Attenuation.FalloffDistance);
+			TestTrue(TEXT("Override keeps base inner radius"),
+				Tight->Attenuation.AttenuationShapeExtents.Equals(Base->Attenuation.AttenuationShapeExtents));
+			TestTrue(TEXT("Override is cached per falloff"), Audio->GetAttenuationWithFalloff(1200.f) == Tight);
+		}
+	}
+	else
+	{
+		AddError(TEXT("No UAshenAudioSubsystem in the test world"));
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
