@@ -4819,6 +4819,154 @@ bool FAshenGoreLiveDismembermentWeaponDropAndLootTest::RunTest(const FString& Pa
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenGoreGoblinShamanHeadAccessoryTest,
+	"AshenCombat.Gore.GoblinShamanHeadAccessory",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenGoreGoblinShamanHeadAccessoryTest::RunTest(const FString& Parameters)
+{
+	static const FName HeadAccessorySocket(TEXT("head_accessory_socket"));
+	static const TCHAR* HeaddressMeshName = TEXT("SM_Prop_GoblinShamanHeaddress_01");
+
+	UAshenEnemyArchetype* ShamanArch = AshenAITestHelpers::LoadArchetypeChecked(*this, UAshenEnemyArchetype::GoblinShamanPath);
+	UAshenEnemyArchetype* SwarmerArch = AshenAITestHelpers::LoadArchetypeChecked(*this, UAshenEnemyArchetype::GoblinSwarmerPath);
+	UAshenEnemyVisualProfile* ShamanVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, UAshenEnemyVisualProfile::GoblinShamanPath);
+	TestNotNull(TEXT("VP_Ashen_Goblin_Shaman loads"), ShamanVP);
+	if (!ShamanArch || !SwarmerArch || !ShamanVP)
+	{
+		return false;
+	}
+	TestEqual(TEXT("DA_Archetype_GoblinShaman links VP_Ashen_Goblin_Shaman"), ShamanArch->VisualProfile.LoadSynchronous(), ShamanVP);
+	TestEqual(TEXT("VP_Ashen_Goblin_Shaman HeadAccessorySocketName is head_accessory_socket"), ShamanVP->HeadAccessorySocketName, HeadAccessorySocket);
+
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("Create test world for Shaman head accessory"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World) { return false; }
+	AshenAITestHelpers::SpawnTestArenaFloor(World);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenCharacter* Knight = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	const FTransform ShamanXform(FRotator(0.f, 180.f, 0.f), FVector(600.f, 0.f, 80.f));
+	const FTransform SwarmerXform(FRotator(0.f, 180.f, 0.f), FVector(600.f, 400.f, 80.f));
+	AAshenEnemyCharacter* Shaman = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), ShamanXform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	AAshenEnemyCharacter* Swarmer = World->SpawnActorDeferred<AAshenEnemyCharacter>(
+		AAshenEnemyCharacter::StaticClass(), SwarmerXform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	TestTrue(TEXT("Spawned Knight + Shaman + Swarmer"), Knight && Shaman && Swarmer);
+	if (!Knight || !Shaman || !Swarmer)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Shaman->ApplyArchetype(ShamanArch, 0);
+	Shaman->FinishSpawning(ShamanXform);
+	Swarmer->ApplyArchetype(SwarmerArch, 0);
+	Swarmer->FinishSpawning(SwarmerXform);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+
+	// 1. Shaman wears SM_Prop_GoblinShamanHeaddress_01 on head_accessory_socket, visible.
+	UStaticMeshComponent* HeadAcc = Shaman->GetHeadAccessoryMeshComp();
+	TestNotNull(TEXT("Shaman has HeadAccessoryMeshComp"), HeadAcc);
+	UStaticMesh* HeaddressMesh = HeadAcc ? HeadAcc->GetStaticMesh().Get() : nullptr;
+	TestNotNull(TEXT("Shaman HeadAccessoryMeshComp has a static mesh"), HeaddressMesh);
+	if (!HeadAcc || !HeaddressMesh)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	TestEqual(TEXT("Shaman head accessory mesh is SM_Prop_GoblinShamanHeaddress_01"), HeaddressMesh->GetName(), FString(HeaddressMeshName));
+	TestTrue(TEXT("Shaman skeletal mesh has head_accessory_socket"), Shaman->GetMesh()->DoesSocketExist(HeadAccessorySocket));
+	TestTrue(TEXT("Head accessory is attached to the Shaman body mesh"), HeadAcc->GetAttachParent() == Shaman->GetMesh());
+	TestEqual(TEXT("Head accessory attach socket is head_accessory_socket"), HeadAcc->GetAttachSocketName(), HeadAccessorySocket);
+	TestTrue(TEXT("Shaman head accessory is visible on spawn"), HeadAcc->IsVisible());
+
+	const UAshenGoreProfile* GoreProfile = Shaman->GetGoreProfile();
+	TestNotNull(TEXT("Shaman loaded a GoreProfile"), GoreProfile);
+	if (!GoreProfile)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	bool bUsedFallback = false;
+	const int32 ArmZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("upperarm_r")), false, bUsedFallback);
+	const int32 HeadZoneIdx = GoreProfile->FindZoneIndexForHitBone(FName(TEXT("head")), false, bUsedFallback);
+	TestTrue(TEXT("Shaman GoreProfile resolves upperarm_r to UpperArmR"),
+		ArmZoneIdx != INDEX_NONE && GoreProfile->Zones[ArmZoneIdx].ZoneId == FName(TEXT("UpperArmR")));
+	TestTrue(TEXT("Shaman GoreProfile resolves head to Head"),
+		HeadZoneIdx != INDEX_NONE && GoreProfile->Zones[HeadZoneIdx].ZoneId == FName(TEXT("Head")));
+	if (ArmZoneIdx == INDEX_NONE || HeadZoneIdx == INDEX_NONE)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 4. Non-head sever (right arm) leaves the headdress on the body.
+	TestTrue(TEXT("TrySeverZone(UpperArmR) succeeds on Shaman"), Shaman->TrySeverZone(ArmZoneIdx, Shaman->GetActorLocation(), FVector(1.f, 0.f, 0.f), 201));
+	TestTrue(TEXT("Shaman hid upperarm_r"), Shaman->GetMesh()->IsBoneHiddenByName(FName(TEXT("upperarm_r"))));
+	TestTrue(TEXT("Arm sever leaves head accessory visible"), HeadAcc->IsVisible());
+	TestEqual(TEXT("Arm sever keeps head accessory mesh"), HeadAcc->GetStaticMesh().Get(), HeaddressMesh);
+
+	// Keep a non-currency item on the corpse so the head kill does not start ash-dissolve (which would block the restore in step 3).
+	if (UAshenLootComponent* LootComp = Shaman->GetLootComponent())
+	{
+		LootComp->ClearAllLoot();
+		FAshenLootItem Trophy;
+		Trophy.ItemId = TEXT("Goblin_Ear");
+		Trophy.DisplayName = FText::FromString(TEXT("Goblin Ear"));
+		Trophy.Category = EAshenLootCategory::Trophy;
+		Trophy.Quantity = 1;
+		Trophy.ValueCoin = 4;
+		LootComp->AddLootItemDirect(Trophy);
+	}
+
+	// 2. Head sever hides the headdress on the body and carries a copy onto the head gib.
+	TestTrue(TEXT("TrySeverZone(Head) succeeds on Shaman"), Shaman->TrySeverZone(HeadZoneIdx, Shaman->GetActorLocation(), FVector(1.f, 0.f, 0.f), 202));
+	TestTrue(TEXT("Shaman hid head bone"), Shaman->GetMesh()->IsBoneHiddenByName(FName(TEXT("head"))));
+	TestFalse(TEXT("Head sever hides head accessory on the body"), HeadAcc->IsVisible());
+	AAshenSeveredGibActor* HeadGib = Shaman->GetLastSpawnedGibActor();
+	TestNotNull(TEXT("Head sever spawned a head gib actor"), HeadGib);
+	if (HeadGib)
+	{
+		int32 MatchingGibComps = 0;
+		TArray<UStaticMeshComponent*> GibMeshComps;
+		HeadGib->GetComponents<UStaticMeshComponent>(GibMeshComps);
+		for (const UStaticMeshComponent* Comp : GibMeshComps)
+		{
+			if (Comp && Comp->GetStaticMesh() == HeaddressMesh)
+			{
+				++MatchingGibComps;
+			}
+		}
+		TestEqual(TEXT("Head gib carries exactly one SM_Prop_GoblinShamanHeaddress_01 component"), MatchingGibComps, 1);
+	}
+
+	// 3. ClearAllDismembermentVisuals restores the headdress on the body.
+	TestFalse(TEXT("Shaman corpse with loot is not ash-dissolving"), Shaman->IsDissolvingIntoAsh());
+	Shaman->GetGoreComponent()->ClearAllDismembermentVisuals();
+	TestFalse(TEXT("ClearAllDismembermentVisuals unhides head bone"), Shaman->GetMesh()->IsBoneHiddenByName(FName(TEXT("head"))));
+	TestTrue(TEXT("ClearAllDismembermentVisuals makes head accessory visible again"), HeadAcc->IsVisible());
+	TestEqual(TEXT("Restored head accessory keeps SM_Prop_GoblinShamanHeaddress_01"), HeadAcc->GetStaticMesh().Get(), HeaddressMesh);
+
+	// 5. Plain Goblin Swarmer has no head accessory.
+	UStaticMeshComponent* SwarmerAcc = Swarmer->GetHeadAccessoryMeshComp();
+	TestNotNull(TEXT("Swarmer has HeadAccessoryMeshComp subobject"), SwarmerAcc);
+	if (SwarmerAcc)
+	{
+		TestNull(TEXT("Swarmer head accessory has no static mesh"), SwarmerAcc->GetStaticMesh().Get());
+		TestFalse(TEXT("Swarmer head accessory is hidden"), SwarmerAcc->IsVisible());
+	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenGoblinPackMoraleRoarStallAndLootTest,
 	"AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot",
 	AshenCombatTestHelpers::TestFlags)
