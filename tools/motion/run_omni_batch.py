@@ -17,6 +17,8 @@ from pathlib import Path
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
 REPO_ROOT = Path(_REPO)
+sys.path.insert(0, os.path.join(_REPO, "tools"))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 ENV_FILE = REPO_ROOT / ".env"
 # Lives in the Gemini CLI plugin folder under the user's home (not in this repo).
 OMNI_SCRIPT = (Path.home() / ".gemini" / "config" / "plugins" / "gemini-api" / "skills" / "gemini-omni-flash-api"
@@ -54,7 +56,7 @@ def main() -> int:
         "--concurrency",
         str(args.concurrency),
     ]
-    proc = subprocess.run(cmd, env=env)
+    proc = subprocess.run(cmd, env=env, **hidden_popen_kwargs())
     return proc.returncode
 
 

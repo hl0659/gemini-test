@@ -12,6 +12,10 @@ import subprocess
 import tempfile
 import time
 import unreal
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 
 EAL = unreal.EditorAssetLibrary
 MAT = unreal.MaterialEditingLibrary
@@ -661,7 +665,7 @@ def capture_video_clip(world, out_mp4: str, cam_start, cam_end, target, num_fram
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
             out_mp4,
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, **hidden_popen_kwargs())
         if res.returncode != 0:
             raise RuntimeError(f"ffmpeg failed ({res.returncode}): {res.stderr}")
         print(f"[GYM_VIDEO] Wrote {out_mp4} ({num_frames} frames @ {fps}fps in {elapsed:.1f}s)")
@@ -739,7 +743,7 @@ def capture_splitscreen_video_clip(
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
             out_mp4,
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, **hidden_popen_kwargs())
         if res.returncode != 0:
             raise RuntimeError(f"ffmpeg splitscreen failed ({res.returncode}): {res.stderr}")
         print(f"[GYM_SPLIT_VIDEO] Wrote {out_mp4} ({panel_w*2+2}x{panel_h}, {num_frames} frames @ {fps}fps in {elapsed:.1f}s)")

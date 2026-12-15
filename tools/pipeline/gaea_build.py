@@ -23,6 +23,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
+
 _PROGRAM_FILES = Path(os.environ.get("ProgramFiles", ""))
 DEFAULT_SWARM_CANDIDATES = [
     _PROGRAM_FILES / "QuadSpinner" / "Gaea 3" / "Gaea.Swarm.exe",
@@ -79,7 +82,7 @@ def main() -> int:
     for kv in args.var:
         cmd += ["--V", kv]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, **hidden_popen_kwargs())
     exts = {".r16", ".raw", ".png", ".exr", ".tif", ".tiff", ".obj", ".fbx"}
     outputs = sorted(str(p) for p in args.out.rglob("*") if p.is_file() and p.suffix.lower() in exts)
 
