@@ -30,6 +30,8 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
+from ashen_paths import hidden_popen_kwargs  # tools/ (no console window from ffmpeg)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_src"
 OUT_DIR = REPO_ROOT / "ArtSource" / "Audio" / "VT2"
@@ -439,7 +441,7 @@ def main() -> int:
         if not ogg.is_file():
             raise RuntimeError(f"Missing CC0 troll recording: {ogg}")
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ogg), "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"],
-                             check=True, capture_output=True).stdout
+                             check=True, capture_output=True, **hidden_popen_kwargs()).stdout
         roar = trim_onset(np.frombuffer(raw, dtype=np.float32).astype(np.float64), thresh=0.04, pre_ms=3.0)
         emit(Path(v["asset"]).name, fade_out(roar, 45.0))
 
