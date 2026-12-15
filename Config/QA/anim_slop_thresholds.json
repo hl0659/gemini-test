@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "_owner": "Tychus (art director) set every numeric threshold below (task: Animation slop gate, phase A, 2026-12-14). Rule-5 protected: changes need Reviewer + Hayden sign-off. Keys starting with _builder_ were added by the builder to make a spec line computable; they are flagged for Tychus to confirm.",
+  "baseline_fps": 60,
+  "camera_space_note": "1P camera space as sampled by tools/ue5_export_1p_swing_path.py: UE axes, +X forward, +Y right, +Z up, camera at origin. Label axes below use the task's names: x = screen right (UE +Y), y = forward (UE +X), z = up (UE +Z).",
+  "edge_leads_swing": {
+    "active_speed_fraction_of_peak": 0.35,
+    "accept_median_deg": 25.0,
+    "accept_peak_deg": 35.0,
+    "reject_peak_deg": 35.0,
+    "reject_run_deg": 25.0,
+    "reject_run_frames": 2,
+    "exempt_vectors": ["Push", "Kick", "None", "Thrust"],
+    "_builder_note": "Thrust added to exempt_vectors by the builder: a thrust moves the tip along the blade axis, so edge-vs-velocity is undefined. Kick = blunt bash. Block/Parry are not combo nodes."
+  },
+  "blade_flat_facing_camera": {
+    "accept_max_abs_dot": 0.70,
+    "reject_abs_dot": 0.78,
+    "reject_run_frames": 2,
+    "applies_to_vectors": ["SlashLeft", "SlashRight", "Overhead", "DashAttack"]
+  },
+  "swing_direction_matches_label": {
+    "label_vectors_xyz": {
+      "SlashRight": [1.0, 0.0, 0.0],
+      "SlashLeft": [-1.0, 0.0, 0.0],
+      "DashAttack": [1.0, 0.0, 0.0],
+      "Overhead": [0.0, 0.0, -1.0],
+      "Thrust": [0.0, 1.0, 0.0]
+    },
+    "accept_deg": 30.0,
+    "reject_deg": 40.0,
+    "thrust_max_lateral_fraction": 0.35,
+    "_builder_note": "Label directions come from EAshenAttackVector semantics in AshenCombatComponent.cpp (SlashRight yaw -44 -> +48 = L->R; DashAttack -36 -> +40 = L->R; Overhead pitch +40 -> -38). Thrust lateral fraction = |x| / |y| of the tip displacement."
+  },
+  "windup_matches_swing_plane": {
+    "accept_deg": 35.0,
+    "reject_deg": 45.0,
+    "start_side": {
+      "SlashRight": {"axis": "x", "sign": -1},
+      "SlashLeft": {"axis": "x", "sign": 1},
+      "DashAttack": {"axis": "x", "sign": -1},
+      "Overhead": {"axis": "z", "sign": 1}
+    },
+    "applies_to_vectors": ["SlashLeft", "SlashRight", "Overhead", "DashAttack"],
+    "_builder_note": "Wind-up frame = last Windup-phase frame (apex just before Active). Blade plane normal = blade flat normal (socket +Y); strike plane = best-fit plane (SVD) of hilt+tip points over the active window. 'Center' = camera centre line (x = 0 or z = 0 in camera space)."
+  },
+  "foot_contact": {
+    "planted_accept_cm": 1.5,
+    "planted_reject_cm": 2.0,
+    "locomotion_accept_cm": 2.0,
+    "locomotion_reject_cm": 2.5,
+    "_builder_stance_split_fraction": 0.5,
+    "_builder_note": "Contact height = limb bone component-space Z minus that bone's Z in the mesh reference pose (feet on floor). Planted kinds take the lowest point over the clip; locomotion takes the lowest point per stride (strides split at each limb's lift peaks)."
+  },
+  "planted_foot_slide": {
+    "planted_height_cm": 2.5,
+    "accept_cm": {"idle": 2.0, "turn": 2.0, "walk": 4.0},
+    "reject_cm": {"walk": 6.0, "run": 10.0},
+    "_builder_note": "Slide = farthest horizontal excursion of a limb from where it planted, per contiguous span with contact height <= planted_height_cm. Idle/turn: measured in component space. Walk/run: in-place clips carry no travel speed, so a rigid ground motion (vx, vy, yaw rate) is least-squares fitted to all planted samples and only the residual counts. Absolute slide vs in-game capsule speed needs PIE (phase B)."
+  },
+  "rotation_snap": {
+    "reject_deg_per_frame": 22.0
+  },
+  "loop_seam": {
+    "kinds": ["idle", "walk", "run"],
+    "reject_pos_cm": 2.5,
+    "reject_rot_deg": 12.0
+  },
+  "hand_grip_drift": {
+    "reject_cm": 1.5,
+    "socket": "weapon_r_socket"
+  }
+}
