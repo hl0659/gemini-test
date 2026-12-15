@@ -69,4 +69,12 @@ assert not b.el_target_ok("/Game/Audio/Combat/") and not b.el_target_ok("/Game/"
 assert b.el_target_ok("layer_light") and b.el_target_ok("troll_roar_variant") and b.el_target_ok("/Game/Audio/Combat/" + "X")
 assert not b.el_target_ok("/Game/Audio/Combat/") and not b.el_target_ok("/Game/" + "Other/X") and not b.el_target_ok("/Game/Audio/Combat/" + "a/b")
 print("ok  target rules")
+assert run([entry(highpass_hz=200)])[0]["highpass_hz"] == 200; print("ok  highpass_hz accepted")
+expect_fail("highpass too low", "'highpass_hz' must be a number", [entry(highpass_hz=5)])
+expect_fail("highpass not a number", "'highpass_hz' must be a number", [entry(highpass_hz="200")])
+import numpy as np  # noqa: E402
+t = np.arange(48000) / 48000.0
+lo, hi = np.sin(2 * np.pi * 50 * t), np.sin(2 * np.pi * 2000 * t)
+g = lambda x: float(np.sqrt(np.mean(b.highpass_12db(x, 200.0) ** 2)) / np.sqrt(np.mean(x ** 2)))
+assert g(lo) < 0.08 and g(hi) > 0.99, (g(lo), g(hi)); print(f"ok  highpass_12db: 50 Hz x{g(lo):.3f}, 2 kHz x{g(hi):.3f}")
 print("TEST_BUILD_VT2_SFX_PACK_OK")

@@ -104,6 +104,9 @@ def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
                 problems.append(f"{cid}: take must be 48 kHz 16-bit PCM WAV: {take}")
             elif c.get("sha256") and hashlib.sha256(tp.read_bytes()).hexdigest() != str(c["sha256"]).lower():
                 problems.append(f"{cid}: sha256 mismatch for {take}")
+        hp = c.get("highpass_hz")
+        if hp is not None and (isinstance(hp, bool) or not isinstance(hp, (int, float)) or not 20.0 <= float(hp) <= 2000.0):
+            problems.append(f"{cid}: 'highpass_hz' must be a number from 20 to 2000 (got {hp!r})")
     if problems:
         raise RuntimeError("ElevenLabs manifest invalid: " + "; ".join(problems))
     return cues
@@ -197,6 +200,13 @@ def fft_bandpass(x: np.ndarray, lo_hz: float, hi_hz: float) -> np.ndarray:
         # Gentle 12 dB/oct roll-off (no brickwall): the old linear ramp-to-zero at 1.35*hi cut everything above ~2.2 kHz dead.
         mask *= 1.0 / (1.0 + (freqs / hi_hz) ** 2)
     return np.fft.irfft(spec * mask, n=n)
+
+
+def highpass_12db(x: np.ndarray, fc_hz: float) -> np.ndarray:
+    """2nd-order (12 dB/oct) Butterworth-magnitude high-pass, zero phase: |H| = (f/fc)^2 / sqrt(1 + (f/fc)^4)."""
+    n = len(x)
+    r = np.fft.rfftfreq(n, 1.0 / SR) / float(fc_hz)
+    return np.fft.irfft(np.fft.rfft(x) * (r * r / np.sqrt(1.0 + r ** 4)), n=n)
 
 
 def fade_out(x: np.ndarray, tail_ms: float = 20.0) -> np.ndarray:
@@ -453,7 +463,10 @@ def main() -> int:
         if t in EL_LAYERS:
             continue
         thr = next((v for fam, v in EL_TRIM_THRESH.items() if fam != "default" and fam in c["id"]), EL_TRIM_THRESH["default"])
-        take = trim_onset(el_load(c), thresh=thr, pre_ms=3.0)
+        raw_take = el_load(c)
+        if c.get("highpass_hz"):  # per-cue data in the manifest (e.g. Goblin_StepStone_02/04: low thump under the pack)
+            raw_take = highpass_12db(raw_take, float(c["highpass_hz"]))
+        take = trim_onset(raw_take, thresh=thr, pre_ms=3.0)
         if t == EL_TROLL_VARIANT:
             el_troll += 1
             emit(f"SFX_VT2_TrollRoar_{el_troll + cc0_troll:02d}", fade_out(take, 45.0))

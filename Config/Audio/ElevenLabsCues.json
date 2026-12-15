@@ -1,5 +1,5 @@
 {
-  "_comment": "Tychus's chosen ElevenLabs takes (sha256 verified against his draft). target = a /Game/Audio/Combat/<Asset> SoundWave path (imported at that path), 'layer_light' / 'layer_heavy' (mixed into HitFlesh_NN / HitFleshHeavy_NN) or 'troll_roar_variant'. tools/build_vt2_sfx_pack.py never calls the API or reads a key. Player/Goblin takes (2026-12-15, Tychus manifests PlayerMovement_draft.json + GoblinAudio_draft.json) are remapped from their draft_target (/Game/Audio/Player, /Game/Audio/Creatures/Goblin) to flat /Game/Audio/Combat/<Asset> paths so the existing pack importer takes them unchanged.",
+  "_comment": "Tychus's chosen ElevenLabs takes (sha256 verified against his draft). target = a /Game/Audio/Combat/<Asset> SoundWave path (imported at that path), 'layer_light' / 'layer_heavy' (mixed into HitFlesh_NN / HitFleshHeavy_NN) or 'troll_roar_variant'. tools/build_vt2_sfx_pack.py never calls the API or reads a key. Player/Goblin takes (2026-12-15, Tychus manifests PlayerMovement_draft.json + GoblinAudio_draft.json) are remapped from their draft_target (/Game/Audio/Player, /Game/Audio/Creatures/Goblin) to flat /Game/Audio/Combat/<Asset> paths so the existing pack importer takes them unchanged. Optional per-cue 'highpass_hz' (20-2000) applies a 12 dB/oct high-pass on import.",
   "cues": [
     {
       "id": "TrollSlam_Impact",
@@ -536,7 +536,8 @@
       "source_format": "opus (ElevenLabs opus_48000_192)",
       "conversion": "wav_48k_16",
       "model": "elevenlabs_mcp:text_to_sound_effects",
-      "draft_target": "/Game/Audio/Creatures/Goblin/SFX_Goblin_StepStone_02"
+      "draft_target": "/Game/Audio/Creatures/Goblin/SFX_Goblin_StepStone_02",
+      "highpass_hz": 200
     },
     {
       "id": "Goblin_StepStone_03",
@@ -564,7 +565,8 @@
       "source_format": "opus (ElevenLabs opus_48000_192)",
       "conversion": "wav_48k_16",
       "model": "elevenlabs_mcp:text_to_sound_effects",
-      "draft_target": "/Game/Audio/Creatures/Goblin/SFX_Goblin_StepStone_04"
+      "draft_target": "/Game/Audio/Creatures/Goblin/SFX_Goblin_StepStone_04",
+      "highpass_hz": 200
     }
   ]
 }
