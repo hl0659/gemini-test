@@ -420,6 +420,53 @@ void UAshenEnemyVisualsComponent::ApplyVisualProfileWeaponMesh()
 	}
 }
 
+void UAshenEnemyVisualsComponent::ApplyVisualProfileHeadAccessoryMesh()
+{
+	AAshenEnemyCharacter* Owner = GetEnemyOwner();
+	if (!Owner)
+	{
+		return;
+	}
+	AAshenEnemyCharacter& E = *Owner;
+	UAshenEnemyVisualProfile* ActiveVisualProfile = E.ActiveVisualProfile;
+	if (!E.HeadAccessoryMeshComp || !E.GetMesh())
+	{
+		return;
+	}
+	if (!ActiveVisualProfile || ActiveVisualProfile->HeadAccessoryMesh.IsNull())
+	{
+		E.HeadAccessoryMeshComp->SetStaticMesh(nullptr);
+		E.HeadAccessoryMeshComp->SetVisibility(false);
+		return;
+	}
+
+	UStaticMesh* HeadMesh = ActiveVisualProfile->HeadAccessoryMesh.LoadSynchronous();
+	if (!HeadMesh)
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyVisualProfileHeadAccessoryMesh: missing head accessory mesh '%s' on '%s' (no silent fallback)."),
+			*ActiveVisualProfile->HeadAccessoryMesh.ToString(), *GetNameSafe(ActiveVisualProfile));
+		E.HeadAccessoryMeshComp->SetStaticMesh(nullptr);
+		E.HeadAccessoryMeshComp->SetVisibility(false);
+		return;
+	}
+	const FName SocketName = ActiveVisualProfile->HeadAccessorySocketName;
+	if (SocketName.IsNone() || !E.GetMesh()->DoesSocketExist(SocketName))
+	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::ApplyVisualProfileHeadAccessoryMesh: missing required socket '%s' on '%s' (no silent fallback)."),
+			*SocketName.ToString(), *GetNameSafe(E.GetMesh()->GetSkeletalMeshAsset()));
+		E.HeadAccessoryMeshComp->SetStaticMesh(nullptr);
+		E.HeadAccessoryMeshComp->SetVisibility(false);
+		return;
+	}
+
+	E.HeadAccessoryMeshComp->SetStaticMesh(HeadMesh);
+	E.HeadAccessoryMeshComp->AttachToComponent(E.GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
+	E.HeadAccessoryMeshComp->SetRelativeTransform(FTransform::Identity);
+	const FName AttachedBone = E.GetMesh()->GetSocketBoneName(SocketName);
+	const bool bAttachedBoneSevered = E.GoreComponent && !AttachedBone.IsNone() && E.GoreComponent->IsBoneOrAncestorSevered(AttachedBone);
+	E.HeadAccessoryMeshComp->SetVisibility(!bAttachedBoneSevered && !E.bAshDissolveStarted);
+}
+
 bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile)
 {
 	AAshenEnemyCharacter* Owner = GetEnemyOwner();
@@ -647,6 +694,7 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 
 	E.ActiveVisualProfile = const_cast<UAshenEnemyVisualProfile*>(Profile);
 	ApplyVisualProfileWeaponMesh();
+	ApplyVisualProfileHeadAccessoryMesh();
 	RefreshStaffEmberLight();
 	if (!Profile->GoreProfile.IsNull())
 	{
@@ -711,6 +759,11 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 		{
 			E.WeaponMeshComp->SetStaticMesh(nullptr);
 			E.WeaponMeshComp->SetVisibility(false);
+		}
+		if (E.HeadAccessoryMeshComp)
+		{
+			E.HeadAccessoryMeshComp->SetStaticMesh(nullptr);
+			E.HeadAccessoryMeshComp->SetVisibility(false);
 		}
 	};
 	if (E.ActiveArchetype && !E.ActiveArchetype->VisualProfile.IsNull())

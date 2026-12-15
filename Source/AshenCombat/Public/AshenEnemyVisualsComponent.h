@@ -36,6 +36,7 @@ public:
 	bool LoadVisualProfileAssets(const UAshenEnemyVisualProfile* Profile);
 	void LoadRoleVisualAssets();
 	void ApplyVisualProfileWeaponMesh();
+	void ApplyVisualProfileHeadAccessoryMesh();
 	void ApplyMaterialTintToMesh(UMeshComponent* MeshComp, const FLinearColor& ArmorTint, const FLinearColor& TrimTint, bool bEnableTint);
 	void RefreshStaffEmberLight();
 

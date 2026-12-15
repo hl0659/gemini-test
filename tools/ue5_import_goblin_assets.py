@@ -22,6 +22,9 @@ mat_lib = unreal.MaterialEditingLibrary
 GOBLIN_DEST = "/Game/Art/Characters/Monsters/Goblin_Floor1"
 GOBLIN_ANIM_DEST = "/Game/Art/Animations/Goblin"
 WEAPONS_DEST = "/Game/Art/Meshes/Weapons"
+PROPS_DEST = "/Game/Art/Meshes/Props"
+PROPS_TEX_DEST = "/Game/Art/Textures/Props"
+MATERIALS_DEST = "/Game/Art/Materials"
 
 SKM_FBX = str(repo_path("ArtSource", "Exports", "Goblin", "SKM_Monster_Goblin_Floor1.fbx"))
 HANDPOSE_FBX = str(repo_path("ArtSource", "Exports", "Goblin", "A_Goblin_HandPose_Combat.fbx"))
@@ -31,6 +34,8 @@ SHIV_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShi
 STAFF_FBX = str(repo_path("ArtSource", "Exports", "Weapons", "SM_Weapon_GoblinShamanStaff_01.fbx"))
 STAFF_TEX_DIR = str(repo_path("ArtSource", "Exports", "Weapons", "ShamanStaffTextures"))
 STAFF_MAT_DEST = f"{WEAPONS_DEST}/GoblinShamanStaff"
+HEADDRESS_FBX = str(repo_path("ArtSource", "Exports", "Props", "SM_Prop_GoblinShamanHeaddress_01.fbx"))
+HEADDRESS_TEX_DIR = str(repo_path("ArtSource", "Textures", "Props", "GoblinShamanHeaddress"))
 
 
 def _import_texture(src_path: str, dest_dir: str, asset_name: str, mode: str):
@@ -423,8 +428,125 @@ def _build_shaman_staff_material(tex_d, tex_n, tex_arm, tex_e):
     return mat
 
 
+def _import_shaman_headdress():
+    """Import $0 Goblin Shaman ritual skull-headdress StaticMesh + 2K PBR textures + MI_Ashen_GoblinShamanHeaddress,
+    apply canonical head_accessory_socket via socket_contract.json, and fail-closed verify socket alignment in UE 5.9."""
+    if not os.path.exists(HEADDRESS_FBX):
+        raise RuntimeError(f"Missing Goblin Shaman headdress FBX: {HEADDRESS_FBX}")
+
+    eal.make_directory(PROPS_TEX_DEST)
+    hd_d = _import_texture(os.path.join(HEADDRESS_TEX_DIR, "T_GoblinShamanHeaddress_D.png"), PROPS_TEX_DEST, "T_GoblinShamanHeaddress_D", "D")
+    hd_n = _import_texture(os.path.join(HEADDRESS_TEX_DIR, "T_GoblinShamanHeaddress_N.png"), PROPS_TEX_DEST, "T_GoblinShamanHeaddress_N", "N")
+    hd_arm = _import_texture(os.path.join(HEADDRESS_TEX_DIR, "T_GoblinShamanHeaddress_ARM.png"), PROPS_TEX_DEST, "T_GoblinShamanHeaddress_ARM", "ARM")
+
+    # Build untainted Notch B MaterialInstanceConstant parented to M_AshenCharacter (NEVER modifies M_AshenCharacter!)
+    mi_pkg = f"{MATERIALS_DEST}/MI_Ashen_GoblinShamanHeaddress"
+    mi = eal.load_asset(mi_pkg) if eal.does_asset_exist(mi_pkg) else None
+    if not isinstance(mi, unreal.MaterialInstanceConstant):
+        eal.make_directory(MATERIALS_DEST)
+        mi = at.create_asset("MI_Ashen_GoblinShamanHeaddress", MATERIALS_DEST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    parent = eal.load_asset("/Game/Art/Materials/M_AshenCharacter")
+    if not parent:
+        raise RuntimeError("Missing parent material /Game/Art/Materials/M_AshenCharacter")
+    mat_lib.set_material_instance_parent(mi, parent)
+    mat_lib.clear_all_material_instance_parameters(mi)
+    mat_lib.set_material_instance_texture_parameter_value(mi, "AlbedoMap", hd_d)
+    mat_lib.set_material_instance_texture_parameter_value(mi, "NormalMap", hd_n)
+    mat_lib.set_material_instance_texture_parameter_value(mi, "ARMMap", hd_arm)
+    mat_lib.set_material_instance_vector_parameter_value(mi, "AlbedoTint", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    for k, v in (
+        ("UV_Tiling", 1.0),
+        ("AlbedoGain", 1.0),
+        ("Desaturation", 0.0),
+        ("CreviceDarken", 0.22),
+        ("RoughnessScale", 1.0),
+        ("RoughnessBias", 0.0),
+        ("MetallicMin", 0.0),
+        ("MetallicMax", 1.0),
+        ("AOStrength", 1.0),
+        ("NormalIntensity", 1.0),
+    ):
+        mat_lib.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    mat_lib.update_material_instance(mi)
+    if not eal.save_loaded_asset(mi, only_if_is_dirty=False):
+        raise RuntimeError(f"HEADDRESS_SAVE_FAIL: failed saving {mi_pkg}")
+
+    # Import StaticMesh with UCX convex collision and Mikktspace tangents
+    eal.make_directory(PROPS_DEST)
+    opts = unreal.FbxImportUI()
+    opts.import_mesh = True
+    opts.import_as_skeletal = False
+    opts.import_animations = False
+    opts.import_materials = False
+    opts.import_textures = False
+    opts.mesh_type_to_import = unreal.FBXImportType.FBXIT_STATIC_MESH
+    opts.static_mesh_import_data.set_editor_property("combine_meshes", True)
+    opts.static_mesh_import_data.set_editor_property("auto_generate_collision", True)
+    opts.static_mesh_import_data.set_editor_property("one_convex_hull_per_ucx", True)
+    opts.static_mesh_import_data.set_editor_property("build_nanite", False)
+    opts.static_mesh_import_data.set_editor_property("normal_import_method", unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
+    opts.static_mesh_import_data.set_editor_property("convert_scene", True)
+
+    task = unreal.AssetImportTask()
+    task.filename = HEADDRESS_FBX
+    task.destination_path = PROPS_DEST
+    task.destination_name = "SM_Prop_GoblinShamanHeaddress_01"
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    task.options = opts
+    at.import_asset_tasks([task])
+
+    sm = eal.load_asset(f"{PROPS_DEST}/SM_Prop_GoblinShamanHeaddress_01")
+    if not isinstance(sm, unreal.StaticMesh):
+        raise RuntimeError(f"Failed importing StaticMesh: {PROPS_DEST}/SM_Prop_GoblinShamanHeaddress_01")
+    mats = sm.get_editor_property("static_materials")
+    for idx in range(max(1, len(mats))):
+        sm.set_material(idx, mi)
+    sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    if sm_sub.get_simple_collision_count(sm) == 0:
+        sm_sub.add_simple_collisions(sm, unreal.ScriptCollisionShapeType.BOX)
+    col_cnt = int(sm_sub.get_simple_collision_count(sm))
+    if col_cnt <= 0:
+        raise RuntimeError("HEADDRESS_COLLISION_FAIL: SM_Prop_GoblinShamanHeaddress_01 has 0 simple collision bodies")
+    if not eal.save_loaded_asset(sm, only_if_is_dirty=False):
+        raise RuntimeError("HEADDRESS_SAVE_FAIL: failed saving SM_Prop_GoblinShamanHeaddress_01")
+
+    # Apply canonical Goblin sockets (incl. head_accessory_socket) strictly via socket_contract.json and verify!
+    apply_goblin_contract()
+    skm = eal.load_asset(f"{GOBLIN_DEST}/SKM_Monster_Goblin_Floor1")
+    if not isinstance(skm, unreal.SkeletalMesh):
+        raise RuntimeError("Missing SKM_Monster_Goblin_Floor1 for head_accessory_socket verification")
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    try:
+        comp = actor.skeletal_mesh_component
+        comp.set_skeletal_mesh_asset(skm)
+        t_sock = comp.get_socket_transform(unreal.Name("head_accessory_socket"), unreal.RelativeTransformSpace.RTS_COMPONENT)
+        p = t_sock.translation
+        ax, ay, az = t_sock.rotation.get_axis_x(), t_sock.rotation.get_axis_y(), t_sock.rotation.get_axis_z()
+        pos_err = float(((p.x - 0.0) ** 2 + (p.y - 2.0) ** 2 + (p.z - 141.5) ** 2) ** 0.5)
+        dot_x = float(ax.x)
+        dot_y = float(ay.y)
+        dot_z = float(az.z)
+        b = sm.get_bounds()
+        unreal.log(
+            f"[GOBLIN_HEADDRESS_VERIFY] dims=({b.box_extent.x*2:.1f}x{b.box_extent.y*2:.1f}x{b.box_extent.z*2:.1f})cm "
+            f"simple_col={col_cnt} sock_pos=({p.x:+.2f},{p.y:+.2f},{p.z:+.2f}) pos_err_cm={pos_err:.3f} "
+            f"dots=({dot_x:.4f},{dot_y:.4f},{dot_z:.4f})"
+        )
+        if pos_err > 0.15 or min(dot_x, dot_y, dot_z) < 0.999:
+            raise RuntimeError(
+                f"GOBLIN_HEAD_SOCKET_FAIL: pos_err={pos_err:.3f}cm dots=({dot_x:.4f},{dot_y:.4f},{dot_z:.4f})"
+            )
+    finally:
+        actor_sub.destroy_actor(actor)
+
+    unreal.log("GOBLIN_SHAMAN_HEADDRESS_IMPORT_OK")
+
+
 def _import_shaman_assets():
-    """Import Hayden's Hyper3D Goblin Shaman Totem Staff + dark-soot/ochre MI_Ashen_Goblin_Shaman."""
+    """Import Hayden's Hyper3D Goblin Shaman Totem Staff + dark-soot/ochre MI_Ashen_Goblin_Shaman + ritual headdress."""
     tex_d = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_D")
     tex_n = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_N")
     tex_arm = eal.load_asset(f"{GOBLIN_DEST}/T_Ashen_Goblin_Floor1_ARM")
@@ -447,10 +569,15 @@ def _import_shaman_assets():
     st_e = _import_texture(os.path.join(STAFF_TEX_DIR, "T_GoblinShamanStaff_E.png"), STAFF_MAT_DEST, "T_GoblinShamanStaff_E", "D")
     m_staff = _build_shaman_staff_material(st_d, st_n, st_arm, st_e)
     _import_weapon(STAFF_FBX, "SM_Weapon_GoblinShamanStaff_01", m_staff, m_staff, m_staff, m_staff)
+    if os.path.exists(HEADDRESS_FBX):
+        _import_shaman_headdress()
     unreal.log("GOBLIN_SHAMAN_ASSETS_IMPORT_OK")
 
 
 def main():
+    if "--headdress-only" in sys.argv:
+        _import_shaman_headdress()
+        return
     if "--shaman-only" in sys.argv:
         _import_shaman_assets()
         return
