@@ -474,7 +474,7 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 namespace AshenReviewProbe
 {
 	constexpr double SampleSeconds = 0.1;
-	constexpr double FrameSeconds = 1.0 / 25.0;   // -ReviewFrames capture rate (review clips need >= 20 fps; one screenshot per rendered frame at most)
+	constexpr double FrameSeconds = 1.0 / 30.0;   // -ReviewFrames interval in GAME time (capture runs use -UseFixedTimeStep -FPS=30: one frame per tick, 30 fps clips)
 	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
 
 	FString JsonPathFor(const FString& StationId)
@@ -645,9 +645,9 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 	const double Now = World->GetTimeSeconds();
 	TickDemo(World);
 
-	if (!FramesDir.IsEmpty() && FPlatformTime::Seconds() >= NextFrameSeconds && !FScreenshotRequest::IsScreenshotRequested())
+	if (!FramesDir.IsEmpty() && Now >= NextFrameSeconds && !FScreenshotRequest::IsScreenshotRequested())
 	{
-		NextFrameSeconds = FPlatformTime::Seconds() + AshenReviewProbe::FrameSeconds;
+		NextFrameSeconds = Now + AshenReviewProbe::FrameSeconds - 1e-4;   // game time: with -UseFixedTimeStep -FPS=30 every frame, in step with the offline audio clock
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FramesDir, FString::Printf(TEXT("frame_%04d.png"), FrameIndex++)),
 			/*bShowUI*/ false, /*bAddFilenameSuffix*/ false);
 	}

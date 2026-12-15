@@ -15,11 +15,13 @@
   dev run (-game on this checkout; not evidence for a Review Build).
 .PARAMETER Stations       1-based station numbers. Default: every station in the manifest.
 .PARAMETER Manifest       Manifest file passed to the game as -ReviewManifest= (default: the build's own).
-.PARAMETER FramesStations Station numbers that also save a PNG every 0.04 s (25 fps target) during the probe (-ReviewFrames=).
+.PARAMETER FramesStations Station numbers that also save a PNG every 1/30 s of game time during the probe (-ReviewFrames=).
 .PARAMETER FramesView     1p (gameplay camera) or inspect (fixed external camera behind and above the player).
 .PARAMETER RecordAudio    Capture runs only: sound on (offline -DeterministicAudio device, silent on the speakers) and the
   master submix recorded to <station dir>\audio.wav during the probe (-ReviewAudio=). A missing or silent WAV fails the station.
 .PARAMETER Demo           Capture runs only: scripted player input during the probe (-ReviewDemo=move|fireball|heavy).
+.PARAMETER FixedFps       Capture runs only: fixed game step (-UseFixedTimeStep -FPS=N). With -RecordAudio the offline audio device
+  renders one tick of audio per frame, so N=30 keeps frames, game time and the WAV on one clock however slowly it renders.
 .EXAMPLE
   .\tools\review_probe_check.ps1 -ExePath Saved\PackageTest\Current\AshenSpire.exe -OutDir Saved\QA\ReviewProbe
 #>
@@ -33,6 +35,7 @@ param(
     [ValidateSet("1p", "inspect")][string]$FramesView = "1p",
     [switch]$RecordAudio,
     [ValidateSet("", "move", "fireball", "heavy")][string]$Demo = "",
+    [ValidateRange(0, 120)][int]$FixedFps = 0,
     [ValidateRange(20, 600)][int]$TimeoutSec = 90
 )
 $ErrorActionPreference = "Stop"
@@ -72,6 +75,7 @@ foreach ($n in $Stations) {
     $wav = Join-Path $dir "audio.wav"
     if ($RecordAudio) { $gameArgs += "-ReviewAudio=$wav" }
     if ($Demo) { $gameArgs += "-ReviewDemo=$Demo" }
+    if ($FixedFps -gt 0) { $gameArgs += "-UseFixedTimeStep"; $gameArgs += "-FPS=$FixedFps" }
     Write-Host "[REVIEW_PROBE_CHECK] station $n '$($st.id)' ($($st.map)) probe=$hasProbe"
     # UnrealEditor.exe (uncooked dev check) needs the project and -game before the map.
     $prefix = if ((Split-Path -Leaf $ExePath) -ieq "UnrealEditor.exe") { @($AshenProject, "-game") } else { @() }
