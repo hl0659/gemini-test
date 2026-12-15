@@ -1,4 +1,4 @@
-## 2026-12-14 — Claude (Builder) — C3 phase 0: asset dump + diff   (branch: tools/asset-dump, commits: see `git log main..tools/asset-dump`)
+## 2026-12-14 — Claude (Builder) — C3 phase 0: asset dump + diff   (branch: tools/asset-dump, commits: 4ce6224..HEAD)
 
 Status: Checked
 
