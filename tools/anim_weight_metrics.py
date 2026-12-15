@@ -56,15 +56,21 @@ WEIGHT_PRIMARY = {"hang_float": "hang_ms", "attack_planted": "planted_feet_mean"
                   "weight_transfer": "pelvis_toward_target_per_L", "one_p_impact": "hand_dip_per_L"}
 
 
-def _wres(metric: str, values: dict, detail: str, th_class: Optional[dict], flags: Sequence[str] = ()) -> dict:
+def _wres(metric: str, values: dict, detail: str, th_class: Optional[dict], flags: Sequence[str] = (),
+          skip: Optional[Dict[str, str]] = None) -> dict:
+    """skip: threshold key -> reason. A skipped key is reported, never graded (kind scope or data exemption)."""
     vals = {k: (None if v is None else round(float(v), 3)) for k, v in values.items()}
     for k, v in vals.items():
         if v is not None and not math.isfinite(v):
             raise SampleError(f"weight metric {metric} value {k} is non-finite")
     verdict, broke = INFO, []
+    skipped = []
     for key, vkey, side in WEIGHT_THRESHOLD_MAP.get(metric, []):
         lim = (th_class or {}).get(metric, {}).get(key)
         if lim is None or vals.get(vkey) is None:
+            continue
+        if skip and key in skip:
+            skipped.append(f"{key} not graded ({skip[key]})")
             continue
         verdict = PASS if verdict == INFO else verdict
         if (side == "min" and vals[vkey] < lim) or (side == "max" and vals[vkey] > lim):
@@ -72,7 +78,21 @@ def _wres(metric: str, values: dict, detail: str, th_class: Optional[dict], flag
             broke.append(f"{vkey} {vals[vkey]} {'<' if side == 'min' else '>'} {key} {lim}")
     prim = vals.get(WEIGHT_PRIMARY[metric])
     return {"metric": metric, "verdict": verdict, "value": prim, "values": vals, "flags": list(flags),
-            "detail": detail + (("; WARN: " + "; ".join(broke)) if broke else "")}
+            "detail": detail + (("; " + "; ".join(skipped)) if skipped else "") + (("; WARN: " + "; ".join(broke)) if broke else "")}
+
+
+# Locomotion direction from the clip name suffix (_F, _BL, _LL, ...). No suffix (Flee, Combat_Walk_01) = forward.
+LOCO_DIR_RE = re.compile(r"_(F|FL|FR|B|BL|BR|L|R|LL|RL)$")
+HANG_ATTACK_KEYS = ("pelvis_hang_ms_max", "pelvis_vacc_peak_per_L_s2_min", "root_vacc_peak_per_L_s2_min")
+
+
+def clip_basename(clip: str) -> str:
+    return str(clip).rsplit("/", 1)[-1].split(".", 1)[0]
+
+
+def loco_direction(name: str) -> str:
+    m = LOCO_DIR_RE.search(clip_basename(name))
+    return m.group(1) if m else "F"
 
 
 def _wna(metric: str, why: str) -> dict:
@@ -216,6 +236,9 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
     out: List[dict] = []
     skip1p = wm.get("one_p_skipped", {})
     is_attack = kind in ("attack", "attack3p")
+    base = clip_basename(doc.get("clip") or doc.get("name") or "")
+    exempt = {k: "exempt clip (weight_metrics.exempt_clips)" for k, names in (wm.get("exempt_clips") or {}).items()
+              if not k.startswith("_") and base in names}
 
     # ---------------- phases + weapon head track (attacks)
     phases, head, grip, phase_src = None, None, None, None
@@ -270,7 +293,10 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
                 f_bob = float(freqs[1 + int(np.argmax(spec[1:]))]) if len(spec) > 1 else 0.0
                 vals["bobs_per_stride"] = f_bob * T
                 det += f"; stride {T * 1000:.0f} ms, bob {f_bob:.2f} Hz"
-        out.append(_wres("hang_float", vals, det, thc))
+        skip = dict(exempt)
+        if not is_attack:
+            skip.update({k: "hang/vacc limits are for attacks" for k in HANG_ATTACK_KEYS})
+        out.append(_wres("hang_float", vals, det, thc, skip=skip))
 
     # ---------------- 2. planted contact during attacks
     if view == "1p":
@@ -301,7 +327,7 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
         vals = {"planted_feet_mean": float(count.mean()), "planted_feet_min": float(count.min()),
                 "all_planted_frac": float((count == len(limbs)).mean()), "planted_slide_per_L": slide / L, "planted_slide_cm": slide}
         out.append(_wres("attack_planted", vals, f"{len(limbs)} feet, band <= {band:g} cm, windup+active {len(idx)} frames ({phase_src})", thc,
-                         ["no_foot_planted"] if count.min() == 0 else []))
+                         ["no_foot_planted"] if count.min() == 0 else [], skip=exempt))
 
     # ---------------- 3. root speed vs stride
     if view == "1p":
@@ -345,7 +371,11 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
                 "cadence_strides_per_s": None if not T else 1.0 / T, "root_speed_cm_s": v_root, "stride_speed_cm_s": v_feet}
         det = (f"root {('-' if v_root is None else f'{v_root:.0f}')} cm/s ({src or 'no source: in-place clip not in a blend space'}), "
                f"feet {v_feet:.0f} cm/s (mean backward foot speed = stride length x cadence)")
-        out.append(_wres("stride_speed", vals, det, thc, flags))
+        skip = dict(exempt)
+        d = loco_direction(doc.get("clip") or doc.get("name") or "")
+        if d != "F":
+            skip.update({k: f"direction {d}: forward clips only" for k, _, _ in WEIGHT_THRESHOLD_MAP["stride_speed"]})
+        out.append(_wres("stride_speed", vals, det, thc, flags, skip=skip))
 
     # ---------------- 4. anticipation and impact
     if not is_attack:
@@ -367,7 +397,7 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
                 "followthrough_ms": ((settle if settle is not None else n - 1) - impact) * 1000.0 / fps,
                 "recovery_ms": rec * 1000.0 / fps}
         out.append(_wres("anticipation_impact", vals, f"phases from {phase_src}; impact frame {impact} (peak head speed in Active)", thc,
-                         [] if settle is not None else ["head_never_settles"]))
+                         [] if settle is not None else ["head_never_settles"], skip=exempt))
 
     # ---------------- 5-8: 3P attack readability
     fwd = np.asarray(roles.get("forward_cs", [1.0, 0.0, 0.0]) if isinstance(roles, dict) else [1.0, 0.0, 0.0], dtype=np.float64)
@@ -385,15 +415,21 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
     if ready:
         root_i = bones.index(roles.get("root", "root")) if roles.get("root", "root") in bones else 0
         res = {}
-        # 5. facing at impact
-        ang = {}
+        # 5. facing: peak turn away from the target over the whole wind-up + active window (not only at impact)
+        ang, at_imp, peak_f = {}, {}, {}
         for role in ("root", "chest"):
             j = root_i if role == "root" else bi("chest")
-            f = qrot(qmul(quat[impact, j], qconj(ref_q[j])), fwd)
-            ang[role] = _horiz_angle_deg(f, fwd_h)
+            a = [_horiz_angle_deg(qrot(qmul(quat[f, j], qconj(ref_q[j])), fwd), fwd_h) for f in win + act]
+            k = int(np.argmax(a))
+            ang[role], peak_f[role] = a[k], (win + act)[k]
+            at_imp[role] = _horiz_angle_deg(qrot(qmul(quat[impact, j], qconj(ref_q[j])), fwd), fwd_h)
         flags = ["facing_away"] if ang["chest"] > 90.0 or ang["root"] > 90.0 else []
-        res["attack_facing"] = _wres("attack_facing", {"root_facing_deg": ang["root"], "chest_facing_deg": ang["chest"]},
-                                     f"impact frame {impact}; target = actor forward {fwd.tolist()} (in-place clip)", thc, flags)
+        res["attack_facing"] = _wres("attack_facing", {"root_facing_deg": ang["root"], "chest_facing_deg": ang["chest"],
+                                                       "root_facing_at_impact_deg": at_imp["root"],
+                                                       "chest_facing_at_impact_deg": at_imp["chest"]},
+                                     f"peak over wind-up+active ({len(win) + len(act)} frames; chest peak frame {peak_f['chest']}, "
+                                     f"root peak frame {peak_f['root']}, impact {impact}); target = actor forward {fwd.tolist()} "
+                                     f"(in-place clip)", thc, flags, skip=exempt)
         # 6. impact height
         pr = wctx.get("player_ref") or {}
         z = float(head[impact, 2])
@@ -410,7 +446,7 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
                 flags.append("below_player_chest")
         if z < L and set(wctx.get("weapon_tags") or []) & {"heavy", "overhead"}:
             flags.append("below_waist_heavy_weapon")
-        res["impact_height"] = _wres("impact_height", vals, det, thc, flags)
+        res["impact_height"] = _wres("impact_height", vals, det, thc, flags, skip=exempt)
         # 7. telegraph visibility through the wind-up (torso capsule occluder)
         if pr.get("eye_z_cm") is None or grip is None:
             res["telegraph_visibility"] = _wna("telegraph_visibility", "player reference (eye height) not sampled")
@@ -434,14 +470,14 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
             res["telegraph_visibility"] = _wres(
                 "telegraph_visibility", {"windup_visible_frac": vis_b / nw, "head_visible_frac": vis_h / nw, "grip_visible_frac": vis_g / nw},
                 f"viewer {mp['telegraph_viewer_distance_cm']:g} cm in front at eye Z {pr['eye_z_cm']:.0f} cm; torso capsule r {radius:.1f} cm; "
-                f"{len(win)} wind-up frames", thc, ["weapon_hidden_most_of_windup"] if vis_b / nw < 0.5 else [])
+                f"{len(win)} wind-up frames", thc, ["weapon_hidden_most_of_windup"] if vis_b / nw < 0.5 else [], skip=exempt)
         # 8. weight transfer
         d0 = float(np.dot(pos[impact, ip] - pos[win[0], ip], fwd_h))
         d1 = float(np.dot(pos[impact, ip] - pos[win[-1], ip], fwd_h))
         res["weight_transfer"] = _wres("weight_transfer", {"pelvis_toward_target_per_L": d0 / L, "pelvis_toward_target_cm": d0,
                                                             "apex_to_impact_per_L": d1 / L},
                                        f"pelvis shift toward target: wind-up start -> impact {d0:+.1f} cm, apex -> impact {d1:+.1f} cm", thc,
-                                       ["weight_moves_away_from_target"] if d0 < 0 else [])
+                                       ["weight_moves_away_from_target"] if d0 < 0 else [], skip=exempt)
         out += [res[m] for m in ("attack_facing", "impact_height", "telegraph_visibility", "weight_transfer")]
 
     # ---------------- 1P: hand dip at impact (camera dip is N/A: the camera rides the capsule)
@@ -452,7 +488,7 @@ def grade_weight(doc: dict, wctx: dict) -> List[dict]:
             dip = float(hz[impact] - hz[impact:end + 1].min())
             out.append(_wres("one_p_impact", {"hand_dip_per_L": dip / L, "hand_dip_cm": dip, "camera_dip_cm": None},
                              f"hand Z drop after impact frame {impact} (1P camera space); camera dip N/A: "
-                             + skip1p.get("camera_dip", ""), thc))
+                             + skip1p.get("camera_dip", ""), thc, skip=exempt))
         else:
             out.append(_wna("one_p_impact", "1P clip without combo-node phases"))
     else:

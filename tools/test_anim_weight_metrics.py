@@ -27,6 +27,14 @@ import visual_harness as vh  # noqa: E402
 
 TH = json.loads((REPO / "Config" / "QA" / "anim_slop_thresholds.json").read_text(encoding="utf-8"))
 FPS = int(TH["baseline_fps"])
+# Metric logic is tested against a copy with every class threshold nulled and no exemptions, so the synthetic
+# clean/defect pairs do not depend on the real (lane-gate) values; the real values get their own checks.
+TH_NULL = copy.deepcopy(TH)
+for _cls in TH_NULL["weight_metrics"]["weight_classes"].values():
+    for _m in _cls.values():
+        for _k in _m:
+            _m[_k] = None
+TH_NULL["weight_metrics"]["exempt_clips"] = {}
 CHECKS: list[str] = []
 FAILURES: list[str] = []
 
@@ -96,13 +104,13 @@ def grip_at(f: int, behind: bool = False) -> tuple:
 def ctx(**kw) -> dict:
     c = {"roles": ROLES, "limbs": ["foot_l", "foot_r"], "view": "3p", "weight_class": "medium", "weapon_tags": [],
          "top_z_cm": 180.0, "player_ref": {"chest_z_cm": 140.0, "eye_z_cm": 170.0, "top_z_cm": 170.0},
-         "timings": {}, "ground_speeds": {}, "th": TH}
+         "timings": {}, "ground_speeds": {}, "th": TH_NULL}
     c.update(kw)
     return c
 
 
 def with_threshold(metric: str, key: str, value: float) -> dict:
-    th = copy.deepcopy(TH)
+    th = copy.deepcopy(TH_NULL)
     th["weight_metrics"]["weight_classes"]["medium"][metric][key] = value
     return th
 
@@ -137,7 +145,10 @@ def test_hang_float() -> None:
         z = 100.0 + 10.0 * min(1.0, f / 10.0) if f < 60 else 110.0 - 10.0 * min(1.0, (f - 60) / 10.0)
         return (0.0, 0.0, z)
     planted("hang_float", "hang_float", "pelvis_hang_ms_max", 300.0,
-            biped("other", n, pos_fn=bob), biped("other", n, pos_fn=hang), ctx())
+            biped("attack3p", n, pos_fn=bob), biped("attack3p", n, pos_fn=hang), ctx())
+    # Hang/vacc limits are attack limits: the same float on a non-attack clip is reported, not graded.
+    r = wres(biped("other", n, pos_fn=hang), ctx(th=with_threshold("hang_float", "pelvis_hang_ms_max", 300.0)), "hang_float")
+    check("hang_limit_not_applied_to_non_attack", r["verdict"] == awm.INFO and "not graded" in r["detail"], str(r))
 
 
 def test_attack_planted() -> None:
@@ -148,7 +159,7 @@ def test_attack_planted() -> None:
             biped("attack3p", 73, "atk", pos_fn=lift, head=strike, grip=grip_at), c, flag="no_foot_planted")
 
 
-def walk_doc(foot_speed: float) -> dict:
+def walk_doc(foot_speed: float, name: str = "walk") -> dict:
     """In-place walk, 1 s stride: each foot moves back at foot_speed for 60% of the cycle, swings forward 40%."""
     n, T = 61, 60
 
@@ -163,7 +174,7 @@ def walk_doc(foot_speed: float) -> dict:
             s = (ph - 0.6) / 0.4
             y, z = -span / 2 + span * (0.5 - 0.5 * math.cos(math.pi * s)), 10.0 + 12.0 * math.sin(math.pi * s)
         return (REF[b][0], y, z)
-    return biped("walk", n, "walk", loop=True, pos_fn=fn)
+    return biped("walk", n, name, loop=True, pos_fn=fn)
 
 
 def test_stride_speed() -> None:
@@ -173,6 +184,14 @@ def test_stride_speed() -> None:
     check("stride_speed_clean_ratio_near_1", r["values"]["speed_ratio"] is not None and abs(r["values"]["speed_ratio"] - 1.0) < 0.1,
           str(r["values"]))
     planted("stride_speed_skate", "stride_speed", "root_vs_stride_speed_ratio_max", 1.5, clean, defect, c)
+    # Back/side clips are reported, not graded (forward walk/run only).
+    side = walk_doc(50.0, "A_Walk_BL")
+    r = wres(side, dict(c, ground_speeds={GP + "/Test/A_Walk_BL": 150.0},
+                        th=with_threshold("stride_speed", "root_vs_stride_speed_ratio_max", 1.5)), "stride_speed")
+    check("stride_speed_side_clip_not_graded", r["verdict"] == awm.INFO and r["values"]["speed_ratio"] > 1.5
+          and "forward clips only" in r["detail"], str(r))
+    check("loco_direction_from_name", [awm.loco_direction(x) for x in ("A_Run_F", "A_Run_BL", "A_Walk_Loop_LL", "A_Goblin_Flee")]
+          == ["F", "BL", "LL", "F"])
 
 
 def test_anticipation() -> None:
@@ -195,6 +214,24 @@ def test_facing() -> None:
     planted("attack_facing", "attack_facing", "chest_facing_deg_max", 60.0,
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
             biped("attack3p", 73, "atk", chest_yaw=lambda f: 160.0, head=strike, grip=grip_at), c, flag="facing_away")
+    # Planted defect: turns 150 deg away in the middle of the wind-up (frames 10-20), square again at impact.
+    mid = biped("attack3p", 73, "atk", chest_yaw=lambda f: 150.0 if 10 <= f <= 20 else 0.0, head=strike, grip=grip_at)
+    r = wres(mid, dict(c, th=with_threshold("attack_facing", "chest_facing_deg_max", 60.0)), "attack_facing")
+    check("facing_turn_mid_windup_warns", r["verdict"] == asm.WARN and abs(r["values"]["chest_facing_deg"] - 150.0) < 1.0
+          and r["values"]["chest_facing_at_impact_deg"] < 1.0, str(r))
+
+
+def test_exemption() -> None:
+    """A clip listed in weight_metrics.exempt_clips for a threshold key is reported, not graded on that key only."""
+    c = ctx(timings={GP + "/Test/atk": TIMING})
+    lift = lambda f, b: (REF[b][0], 0.0, 25.0) if b.startswith("foot") else None
+    doc = biped("attack3p", 73, "atk", pos_fn=lift, head=strike, grip=grip_at)
+    th = with_threshold("attack_planted", "planted_feet_mean_min", 1.0)
+    th["weight_metrics"]["exempt_clips"] = {"planted_feet_mean_min": ["atk"]}
+    r = wres(doc, dict(c, th=th), "attack_planted")
+    check("exempt_clip_not_graded_on_that_key", r["verdict"] == awm.INFO and "exempt clip" in r["detail"], str(r))
+    th["weight_metrics"]["exempt_clips"] = {"planted_feet_mean_min": ["other_clip"]}
+    check("non_exempt_clip_still_warns", wres(doc, dict(c, th=th), "attack_planted")["verdict"] == asm.WARN)
 
 
 def test_impact_height() -> None:
@@ -326,7 +363,7 @@ def test_audit_mode() -> None:
 
 
 def main() -> int:
-    tests = (test_hang_float, test_attack_planted, test_stride_speed, test_anticipation, test_facing, test_impact_height,
+    tests = (test_hang_float, test_attack_planted, test_stride_speed, test_anticipation, test_facing, test_exemption, test_impact_height,
              test_telegraph, test_weight_transfer, test_one_p, test_helpers_and_fail_closed, test_audit_mode)
     for t in tests:
         try:
