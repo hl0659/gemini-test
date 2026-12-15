@@ -209,7 +209,7 @@ def _walk(node, path=""):
 
 
 def _norm_obj(s: str) -> str:
-    """'/Game/A/B.B' -> '/Game/A/B' so object and package spellings compare equal."""
+    """'/Game/<Pkg>.<Obj>' -> '/Game/<Pkg>' so object and package spellings compare equal."""
     return s.split(".")[0] if s.startswith("/Game/") else s
 
 
