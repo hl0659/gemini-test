@@ -34,7 +34,7 @@ struct ASHENWORLD_API FAshenReviewViewpoint
 struct ASHENWORLD_API FAshenReviewProbe
 {
 	double DurationSec = 10.0;        // duration_s, 3-60
-	int32 MinCreatures = 1;           // min_creatures, 1-32: fewer live enemies at the first sample fails
+	int32 MinCreatures = 1;           // min_creatures, 0-32: fewer live enemies at the first sample fails (0: a no-enemy station, e.g. player movement)
 	double MinMovedCm = 300.0;        // min_moved_cm: each creature's peak 2D displacement from where it was first seen
 	double EngageCm = 250.0;          // engage_cm: each creature gets this close to the player (casters: their RangedCastMaxCm) or starts an attack
 	int32 MinAttacks = 1;             // min_attacks: attacks started (melee, gap-closer, ranged) summed over creatures

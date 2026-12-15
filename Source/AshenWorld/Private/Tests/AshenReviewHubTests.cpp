@@ -168,7 +168,7 @@ bool FAshenReviewHubManifestTest::RunTest(const FString& Parameters)
 	ParseFails(TEXT("a too-short probe"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"duration_s\":10"), TEXT("\"duration_s\":1")) + TEXT("}")),
 		TEXT("'duration_s' must be a number from 3 to 60"));
 	ParseFails(TEXT("a fractional creature count"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"min_creatures\":8"), TEXT("\"min_creatures\":2.5")) + TEXT("}")),
-		TEXT("'min_creatures' must be an integer from 1 to 32"));
+		TEXT("'min_creatures' must be an integer from 0 to 32"));
 	ParseFails(TEXT("an out-of-range pitch"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"max_pitch_deg\":35"), TEXT("\"max_pitch_deg\":120")) + TEXT("}")),
 		TEXT("'max_pitch_deg' must be a number from 1 to 90"));
 	ParseFails(TEXT("a fractional crowded count"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"max_crowded\":2"), TEXT("\"max_crowded\":1.5")) + TEXT("}")),

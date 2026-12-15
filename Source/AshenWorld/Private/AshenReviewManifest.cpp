@@ -170,7 +170,7 @@ namespace
 		CheckKeys(Obj, Keys, Where, Errors);
 		double D = 0.0;
 		if (ReadProbeNumber(Obj, TEXT("duration_s"), 3.0, 60.0, false, D, Where, Errors)) { Out.DurationSec = D; }
-		if (ReadProbeNumber(Obj, TEXT("min_creatures"), 1.0, 32.0, true, D, Where, Errors)) { Out.MinCreatures = static_cast<int32>(D); }
+		if (ReadProbeNumber(Obj, TEXT("min_creatures"), 0.0, 32.0, true, D, Where, Errors)) { Out.MinCreatures = static_cast<int32>(D); }
 		if (ReadProbeNumber(Obj, TEXT("min_moved_cm"), 0.0, 5000.0, false, D, Where, Errors)) { Out.MinMovedCm = D; }
 		if (ReadProbeNumber(Obj, TEXT("engage_cm"), 50.0, 3000.0, false, D, Where, Errors)) { Out.EngageCm = D; }
 		if (ReadProbeNumber(Obj, TEXT("min_attacks"), 0.0, 1000.0, true, D, Where, Errors)) { Out.MinAttacks = static_cast<int32>(D); }

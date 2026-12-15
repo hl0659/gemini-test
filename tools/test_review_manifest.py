@@ -99,7 +99,7 @@ planted("probe not an object", lambda d: s0(d).update(probe=5), "'probe' must be
 planted("unknown probe key", lambda d: s0(d)["probe"].update(min_fps=30), "unknown key 'min_fps'")
 planted("probe key missing", lambda d: s0(d)["probe"].pop("min_moved_cm"), "'min_moved_cm' must be a number from 0 to 5000")
 planted("probe duration too short", lambda d: s0(d)["probe"].update(duration_s=1), "'duration_s' must be a number from 3 to 60")
-planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 1 to 32")
+planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 0 to 32")
 planted("probe pitch out of range", lambda d: s0(d)["probe"].update(max_pitch_deg=120), "'max_pitch_deg' must be a number from 1 to 90")
 planted("probe crowded not int", lambda d: s0(d)["probe"].update(max_crowded=1.5), "'max_crowded' must be an integer from 0 to 32")
 planted("probe facing key missing", lambda d: s0(d)["probe"].pop("min_facing_median_deg"), "'min_facing_median_deg' must be a number from 0 to 90")
