@@ -3,7 +3,7 @@
  "measured": {
   "date": "2026-12-15",
   "clips_at": "art/wave1-goblin-skitter-loco 4813b1c",
-  "method": "ue5_sample_anim_clips.py at 60 fps; planted = within planted_foot_slide.planted_height_cm (2.5 cm) of the foot's lowest point; speed = median planted-foot speed; foot-down = first frame entering the planted band (cyclic). foot_backward_speed (anim-weight-metrics) reads ~15-25% low on these short-stance clips because it averages the whole backward sweep.",
+  "method": "tools/measure_locomotion.py --check|--write (tools/lib/locomotion_measure.py) on ue5_sample_anim_clips.py dumps at 60 fps; planted = within planted_foot_slide.planted_height_cm (2.5 cm) of the foot's lowest point; speed = median planted-foot speed; foot-down = first frame entering the planted band (cyclic). foot_backward_speed (anim-weight-metrics) reads ~15-25% low on these short-stance clips because it averages the whole backward sweep.",
   "cross_check": "Tychus devlog art-wave1-goblin-skitter-loco: contact frames identical (walk f0/f14, run f0/f13); speeds +0.3..+4.9% vs his foot column"
  },
  "clip_dir": "/Game/Art/Animations/Goblin",
