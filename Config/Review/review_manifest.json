@@ -14,7 +14,8 @@
         "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
       ],
       "known_broken": [
-        "Goblins still run upright. The art lane is reworking how they move."
+        "Goblins still run upright. The art lane is reworking how they move.",
+        "The Shaman's fireballs also hurt its own goblins (a reckless caster, by design). If you stand still, some goblins may die to it."
       ],
       "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
     },
