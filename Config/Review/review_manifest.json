@@ -8,7 +8,7 @@
       "map": "/Game/Maps/L_CreatureArena",
       "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
       "probe": { "duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
-                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0 },
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20 },
       "judge_only": [
         "How the pack spreads out and closes in on you",
         "Whether hits on goblins read clearly"

@@ -697,12 +697,23 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	bProbeRunning = false;
 	bProbeDone = true;
 
-	int32 Sounds = 0;
+	// Creature sounds only (labels from UAshenEnemyAudioComponent): weapon swings/impacts and the player's own foley don't count,
+	// so a silent pack can't pass on combat SFX. With the check on, the pack must have been heard both talking and walking.
+	int32 Sounds = 0, Vocals = 0, Steps = 0, AllSounds = 0;
 	if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
 	{
-		for (const FAshenAudioTelemetryEvent& Ev : Audio->GetTelemetryLog()) { Sounds += Ev.bPlayed ? 1 : 0; }
+		for (const FAshenAudioTelemetryEvent& Ev : Audio->GetTelemetryLog())
+		{
+			if (!Ev.bPlayed) { continue; }
+			++AllSounds;
+			if (Ev.EventName.StartsWith(TEXT("Creature.Vocal"))) { ++Vocals; }
+			else if (Ev.EventName.StartsWith(TEXT("Creature.Step"))) { ++Steps; }
+		}
+		Sounds = Vocals + Steps;
 		Audio->SetTelemetryRecordingEnabled(false);
 	}
+	if (P.MinSoundEvents > 0 && Vocals == 0) { ProbeProblems.Add(TEXT("sound check on: no creature vocal (Creature.Vocal.*) played")); }
+	if (P.MinSoundEvents > 0 && Steps == 0) { ProbeProblems.Add(TEXT("sound check on: no creature footstep (Creature.Step) played")); }
 
 	const int32 N = ProbeCreatures.Num();
 	int32 MovedOk = 0, Engaged = 0, OnNav = 0, Grounded = 0, Attacks = 0, Stalls = 0, Passed = 0;
@@ -749,8 +760,8 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents && ProbeProblems.Num() == 0;
 	const double Elapsed = World->GetTimeSeconds() - ProbeStartGameSeconds;
 
-	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f stalls=%d problems=%d frames=%d duration_s=%.1f"),
-		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents,
+	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f stalls=%d problems=%d frames=%d duration_s=%.1f"),
+		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents, Vocals, Steps, AllSounds,
 		MovedMin, DistMin, GapMax, PitchMax, HeadMin, Stalls, ProbeProblems.Num(), FrameIndex, Elapsed);
 	for (const FString& Problem : ProbeProblems) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: %s"), *Problem); }
 	if (bPass) { UE_LOG(LogAshenWorld, Display, TEXT("%s"), *Line); }
@@ -764,6 +775,9 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Root->SetNumberField(TEXT("duration_s"), Elapsed);
 	Root->SetNumberField(TEXT("attacks"), Attacks);
 	Root->SetNumberField(TEXT("sounds"), Sounds);
+	Root->SetNumberField(TEXT("sound_vocals"), Vocals);
+	Root->SetNumberField(TEXT("sound_steps"), Steps);
+	Root->SetNumberField(TEXT("sound_all"), AllSounds);
 	Root->SetNumberField(TEXT("frames"), FrameIndex);
 	TSharedRef<FJsonObject> Expect = MakeShared<FJsonObject>();
 	Expect->SetNumberField(TEXT("min_creatures"), P.MinCreatures);

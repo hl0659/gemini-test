@@ -41,7 +41,8 @@ struct ASHENWORLD_API FAshenReviewProbe
 	double FloorToleranceCm = 20.0;   // floor_tolerance_cm: |capsule bottom - floor trace| while walking
 	double MaxPitchDeg = 35.0;        // max_pitch_deg: mesh pitch/roll
 	double MinHeadHeightCm = 50.0;    // min_head_height_cm: head bone above the floor trace
-	int32 MinSoundEvents = 0;         // min_sound_events: UAshenAudioSubsystem events played (0 = not checked)
+	int32 MinSoundEvents = 0;         // min_sound_events: creature vocal + footstep events played through UAshenAudioSubsystem
+	                                  // ("Creature.*" telemetry labels); > 0 also needs at least one vocal and one step (0 = not checked)
 };
 
 struct ASHENWORLD_API FAshenReviewStation
