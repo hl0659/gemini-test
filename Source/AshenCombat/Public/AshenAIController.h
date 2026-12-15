@@ -139,7 +139,7 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 DirectMoveFallbackTicks = 0;
 	int32 CrowdMoveRequests = 0;
 	int32 MoveRecoveryFallbacks = 0;
-	/** Crowd moves the engine accepted that made < MoveStallMinProgressCm in MoveStallWindowSec (e.g. agent off the navmesh). */
+	/** Continuous moves toward a far goal that made < 20 cm in 1.5 s, accepted or not (e.g. agent off the navmesh). */
 	int32 MoveStalls = 0;
 	int32 FeralRoarsPlayed = 0;
 	int32 FleeTicks = 0;

@@ -687,7 +687,7 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 			}
 		}
 
-		// Stall watchdog: a crowd move the engine accepts can still go nowhere (agent off the navmesh, empty tiles),
+		// Stall watchdog: a crowd move (accepted or failing) can still go nowhere (agent off the navmesh, empty tiles),
 		// which used to leave enemies "Moving" at 0 cm/s with no error. Under MoveStallMinProgressCm of travel in
 		// MoveStallWindowSec while far from the goal counts as a failed move: logged once, counted, and the agent
 		// steers directly for one window before it tries the crowd path again.
@@ -716,7 +716,9 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 			const float Progress = FVector::Dist2D(PawnLoc, StallAnchorLoc);
 			StallAnchorLoc = PawnLoc;
 			StallAnchorTime = Now;
-			if (Progress < MoveStallMinProgressCm && GetMoveStatus() != EPathFollowingStatus::Idle)
+			// Any path status: Review Build #2 agents (off the navmesh) had every crowd request fail, stayed Idle and still
+			// barely moved on the old nudge, so the watchdog must not depend on the request being accepted.
+			if (Progress < MoveStallMinProgressCm)
 			{
 				Telemetry.MoveStalls++;
 				if (!bLoggedMoveStall)
