@@ -118,6 +118,7 @@ try {
         $r = Invoke-Nightly @("-DryRun", "-InstallScheduledTask", "-TaskTime", "03:00", "-Cook")
         $taskAfter = $null -ne (Get-ScheduledTask -TaskName "AshenSpire-NightlyCheck" -ErrorAction SilentlyContinue)
         Assert-That ($r.Code -eq 0 -and $r.Out.Contains("not registering anything") -and $r.Out.Contains("AshenSpire-NightlyCheck")) "dry-run install should preview only (exit $($r.Code))"
+        Assert-That ($r.Out -match 'action: \S*conhost\.exe --headless ') "the scheduled task must start hidden via conhost --headless"
         Assert-That ($taskBefore -eq $taskAfter) "-DryRun must not change the scheduler (before=$taskBefore after=$taskAfter)"
 
         Remove-Item Env:\ASHEN_REVIEW_DIR

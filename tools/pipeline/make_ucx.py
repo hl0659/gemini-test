@@ -30,6 +30,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
+
 
 def find_hullyeah_cli() -> str:
     for candidate in ("hullyeah-3d", "hullyeah"):
@@ -74,7 +77,7 @@ def run_hullyeah_backend(args: argparse.Namespace) -> int:
 
     try:
         cmd = [cli, "eval", "--load", str(args.input), "--out", str(args.out), str(script_path)]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, **hidden_popen_kwargs())
     finally:
         script_path.unlink(missing_ok=True)
 

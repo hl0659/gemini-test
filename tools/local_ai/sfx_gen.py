@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
-from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+from ashen_paths import hidden_popen_kwargs, local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
 
 REPOS_ROOT = local_ai_repos()
 
@@ -85,7 +85,7 @@ def run_mmaudio(prompt: str, video: Path | None, out_path: Path, duration: float
         cmd += ["--video", str(video.resolve())]
     if seed >= 0:
         cmd += ["--seed", str(seed)]
-    proc = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, **hidden_popen_kwargs())
     if proc.returncode != 0:
         raise RuntimeError(f"MMAudio failed ({proc.returncode}): {proc.stderr[-500:]}")
 

@@ -31,6 +31,8 @@ from mathutils import Euler, Matrix, Vector
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
 REPO_ROOT = Path(_REPO)
+sys.path.insert(0, os.path.join(_REPO, "tools"))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 EXPORT_DIR = REPO_ROOT / "ArtSource" / "Exports"
 QA_DIR = REPO_ROOT / "ArtSource" / "QA"
 BLEND_DIR = REPO_ROOT / "ArtSource" / "Blends"
@@ -925,7 +927,7 @@ def render_qa_sheet_and_reel(arm_obj: bpy.types.Object, mesh_obj: bpy.types.Obje
         "-i", str(tmp_imgs[2]), "-i", str(tmp_imgs[3]),
         "-filter_complex", "[0:v][1:v]hstack[top];[2:v][3:v]hstack[bot];[top][bot]vstack[out]",
         "-map", "[out]", str(sheet_path)
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **hidden_popen_kwargs())
     for p in tmp_imgs:
         p.unlink(missing_ok=True)
     print(f"[{cfg['asset_name']}] Saved 4-view QA sheet -> {sheet_path}")
@@ -955,7 +957,7 @@ def render_qa_sheet_and_reel(arm_obj: bpy.types.Object, mesh_obj: bpy.types.Obje
         "-i", str(reel_frames_dir / "f_%04d.png"),
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
         str(reel_mp4)
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **hidden_popen_kwargs())
     for fp in reel_frames_dir.glob("*.png"):
         fp.unlink(missing_ok=True)
     reel_frames_dir.rmdir()

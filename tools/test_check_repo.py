@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 
 CLEAN = {
     "Content/Art/SM_Rock.uasset": "",
@@ -41,6 +43,16 @@ CLEAN = {
     "docs/CODEBASE_MAP.md": "- `Source/Game/Private/Thing.cpp` + `Thing.h` - a thing.\n"
                             "- `tools\\ok.py`, `tools/pipeline/`, `tools/check_repo.py`, `Config/<name>.json`, `tools/*.py`.\n"
                             "- `/Game/Art/SM_Rock`, `/Game/Art/SM_{Name}`.\n",
+    # hidden-launch: routed spawns, a spawn named only in a string/comment, -NoNewWindow after a ` continuation,
+    # -WindowStyle Hidden, a Start-Process inside a comment block, and `start /b` must all pass.
+    "tools/launch_ok.py": "import subprocess\nfrom ashen_paths import hidden_popen_kwargs, ue_polite_kwargs\n"
+                          "subprocess.run(['git'], check=True, **hidden_popen_kwargs())\n"
+                          "subprocess.Popen(['ue'], **ue_polite_kwargs())\n"
+                          "DOC = 'never subprocess.run(x) or os.system(y) bare'  # subprocess.call(z)\n",
+    "tools/launch_ok.ps1": "<#\n  Start-Process foo.exe\n#>\n# Start-Process bar.exe\n"
+                           "$p = Start-Process -FilePath $exe `\n    -ArgumentList $a -PassThru -NoNewWindow\n"
+                           "Start-Process pwsh -WindowStyle Hidden -ArgumentList '-File', 'x.ps1'\n",
+    "tools/launch_ok.cmd": "@echo off\nstart /b \"\" tool.exe\n",
 }
 
 # rule label -> (file, content) that must make exactly that rule fire
@@ -60,6 +72,13 @@ VIOLATIONS = {
     "codebase-map-dead-path": ("docs/CODEBASE_MAP.md", "- `Thing.h`; runner `tools/gone_runner.ps1 -All`.\n"),
     "codebase-map-dead-game-path": ("docs/CODEBASE_MAP.md", "- `Thing.h`; mesh `/Game/Art/SM_Missing`.\n"),
     "codebase-map-unnamed-header": ("Source/Game/Public/ThingTwo.h", ""),
+    "hidden-launch-py": ("tools/bad.py", "import subprocess\nsubprocess.run(['ffmpeg', '-y'], check=True)\n"),
+    "hidden-launch-py-helper-wrong": ("tools/bad.py", "import subprocess\nsubprocess.Popen(['x'], **other_kwargs())\n"),
+    "hidden-launch-os-system": ("tools/bad.py", "import os\nos.system('cmd /c dir')\n"),
+    "hidden-launch-from-import": ("tools/bad.py", "from subprocess import run\nrun(['x'])\n"),
+    "hidden-launch-ps1": ("tools/bad.ps1", "$p = Start-Process -FilePath $exe `\n    -ArgumentList $a -PassThru\n"),
+    "hidden-launch-ps1-normal": ("tools/bad.ps1", "Start-Process cmd.exe -WindowStyle Normal\n"),
+    "hidden-launch-bat": ("tools/bad.bat", "@echo off\nstart \"\" cmd /c build.bat\n"),
 }
 
 
@@ -71,10 +90,11 @@ def run_in_fake_repo(extra: dict[str, str]) -> tuple[int, str]:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
         shutil.copy(HERE / "check_repo.py", root / "tools" / "check_repo.py")
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        shutil.copy(HERE / "ashen_paths.py", root / "tools" / "ashen_paths.py")  # check_repo imports it
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, **hidden_popen_kwargs())
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True, **hidden_popen_kwargs())
         r = subprocess.run([sys.executable, str(root / "tools" / "check_repo.py")], cwd=root,
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, **hidden_popen_kwargs())
         return r.returncode, r.stdout + r.stderr
 
 
@@ -84,7 +104,8 @@ def main() -> int:
     if code != 0:
         problems.append(f"clean fake repo should pass, got exit {code}:\n{out}")
     for rule, (path, text) in VIOLATIONS.items():
-        expected_rule = next((r for r in ("test-list", "codebase-map", "doc-link") if rule.startswith(r)), rule)
+        expected_rule = next((r for r in ("test-list", "codebase-map", "doc-link", "hidden-launch")
+                              if rule.startswith(r)), rule)
         code, out = run_in_fake_repo({path: text})
         fired = {line.split("]")[0].strip(" [") for line in out.splitlines() if line.strip().startswith("[")}
         fired.discard("CHECK_REPO")

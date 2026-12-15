@@ -32,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
+from ashen_paths import hidden_popen_kwargs, ue_polite_kwargs  # noqa: E402  (hidden + BelowNormal UE launches)
 DEFAULT_PRESETS = REPO_ROOT / "Config" / "QA" / "visual_harness_presets.json"
 DEFAULT_ANIM_THRESHOLDS = REPO_ROOT / "Config" / "QA" / "anim_slop_thresholds.json"
 ANIM_SAMPLER = REPO_ROOT / "tools" / "ue5_sample_anim_clips.py"
@@ -388,7 +388,7 @@ def _resolve_editor_cmd() -> str:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        check=False,
+        check=False, **hidden_popen_kwargs()
     )
     return probe.stdout.strip().splitlines()[-1] if probe.returncode == 0 and probe.stdout.strip() else ""
 

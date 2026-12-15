@@ -24,6 +24,9 @@ import bpy
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Euler, Matrix, Quaternion, Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOHN_BLEND = REPO_ROOT / "ArtSource" / "Characters" / "JohnAshenSpire" / "BlenderExport" / "John_Preview.blend"
 ARMING_SWORD_GLB = REPO_ROOT / "ArtSource" / "Forma" / "SM_Weapon_ArmingSword_01.glb"
@@ -360,7 +363,7 @@ def encode_mp4(frame_pattern: Path, out_mp4: Path, fps: int):
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart",
         str(out_mp4),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, **hidden_popen_kwargs())
     if res.returncode != 0 or not out_mp4.exists() or out_mp4.stat().st_size == 0:
         raise RuntimeError(f"ffmpeg failed ({res.returncode}): {res.stderr}")
 
@@ -407,7 +410,7 @@ def build_contact_sheet(
         "    draw.text((x0 + 8, y0 + 6), badge, fill=(240, 235, 220), font=small)\n"
         "sheet.save(cfg['out_png'])\n"
     )
-    res = subprocess.run([py_exe, "-c", helper], input=json.dumps(spec), capture_output=True, text=True)
+    res = subprocess.run([py_exe, "-c", helper], input=json.dumps(spec), capture_output=True, text=True, **hidden_popen_kwargs())
     if res.returncode != 0 or not out_png.exists():
         raise RuntimeError(f"Contact sheet generation failed ({res.returncode}): {res.stderr}")
 

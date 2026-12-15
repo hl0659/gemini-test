@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
-from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+from ashen_paths import hidden_popen_kwargs, local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
 
 CHORD_REPO = local_ai_repos() / "chord"
 PACK_PBR = Path(__file__).resolve().parents[1] / "pipeline" / "pack_pbr.py"
@@ -52,7 +52,7 @@ def main() -> int:
         "--output-dir", str(args.out_dir.resolve()),
         "--config-path", str(CHORD_REPO / "config" / "chord.yaml"),
     ]
-    proc = subprocess.run(cmd, cwd=str(CHORD_REPO), capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=str(CHORD_REPO), capture_output=True, text=True, **hidden_popen_kwargs())
     if proc.returncode != 0:
         print(json.dumps({
             "status": "FAIL",
@@ -79,7 +79,7 @@ def main() -> int:
                 "--size", str(args.size),
             ],
             capture_output=True,
-            text=True,
+            text=True, **hidden_popen_kwargs()
         )
         packed = json.loads(p_proc.stdout) if p_proc.returncode == 0 else {"error": p_proc.stderr[-400:]}
 
