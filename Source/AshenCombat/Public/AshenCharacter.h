@@ -85,6 +85,11 @@ public:
 	bool IsUsingFormaSword() const { return bUseFormaTestSword; }
 	bool IsSprinting() const { return bIsSprinting; }
 
+	/** Scripted input for the review hub's -ReviewDemo capture runs: the same handlers the bound input actions call. */
+	void ApplyScriptedMoveInput(const FVector2D& Input);
+	void SetScriptedSprintHeld(bool bHeld);
+	void ScriptedDodge(const FVector2D& Input);
+
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel|LifeInHands")
 	bool TriggerWeaponInspect();
 

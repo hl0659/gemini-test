@@ -23,6 +23,7 @@ public class AshenWorld : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AudioMixer",
 			"InputCore",
 			"EnhancedInput",
 			"Slate",

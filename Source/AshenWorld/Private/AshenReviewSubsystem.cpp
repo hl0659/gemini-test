@@ -4,6 +4,9 @@
 
 #include "AshenAIController.h"
 #include "AshenAudioSubsystem.h"
+#include "AshenSkillComponent.h"
+#include "AshenSkillDataAsset.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
 #include "Camera/CameraActor.h"
@@ -143,6 +146,8 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FString FramesView;
 	FParse::Value(FCommandLine::Get(), TEXT("ReviewFramesView="), FramesView);
 	bFramesInspect = FramesView.Equals(TEXT("inspect"), ESearchCase::IgnoreCase);
+	FParse::Value(FCommandLine::Get(), TEXT("ReviewAudio="), AudioWavPath);
+	FParse::Value(FCommandLine::Get(), TEXT("ReviewDemo="), DemoName);
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAshenReviewSubsystem::TickReview), 0.0f);
 	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] active (hub %s, %d allow-listed spawner(s))"), *HubMap, AllowedSpawners.Num());
@@ -565,14 +570,80 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	}
 	if (Player) { UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe: player is idle; its vitals are refilled every %.1f s so the probe outlives the pack"), AshenReviewProbe::RefillSeconds); }
 	NextRefillGameSeconds = ProbeStartGameSeconds;
+	bDemoFireballDone = false;
+	DemoNextHeavySeconds = 0.0;
+	DemoDodges = 0;
+	if (!AudioWavPath.IsEmpty())
+	{
+		IFileManager::Get().Delete(*AudioWavPath, false, true, true);  // never grade a stale recording
+		UAudioMixerBlueprintLibrary::StartRecordingOutput(World, S.Probe.DurationSec + 1.f, nullptr);
+		bAudioRecording = true;
+		UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] recording the master submix to %s"), *AudioWavPath);
+	}
+	if (!DemoName.IsEmpty()) { UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] scripted player demo '%s' during the probe"), *DemoName); }
 	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe started on station %d '%s' for %.1f s (player gets no input)"),
 		ActiveStation + 1, *S.Id, S.Probe.DurationSec);
+}
+
+void UAshenReviewSubsystem::TickDemo(UWorld* World)
+{
+	APlayerController* PC = World->GetFirstPlayerController();
+	AAshenCharacter* Knight = PC ? Cast<AAshenCharacter>(PC->GetPawn()) : nullptr;
+	if (!Knight || DemoName.IsEmpty()) { return; }
+	const double T = World->GetTimeSeconds() - ProbeStartGameSeconds;
+	AAshenEnemyCharacter* Nearest = nullptr;
+	double NearestDist = TNumericLimits<double>::Max();
+	for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+	{
+		if (It->IsTrainingDummy() || It->IsDefeated()) { continue; }
+		const double D = FVector::Dist2D(It->GetActorLocation(), Knight->GetActorLocation());
+		if (D < NearestDist) { NearestDist = D; Nearest = *It; }
+	}
+	auto Face = [&](const AActor* Target)
+	{
+		if (Target) { PC->SetControlRotation(FRotator(-6.f, (Target->GetActorLocation() - Knight->GetActorLocation()).Rotation().Yaw, 0.f)); }
+	};
+	if (DemoName == TEXT("move"))
+	{
+		// 0.5-3.5 s walk, 3.5-6.5 s sprint, stop, then two dodges (armor foley Move on start/stop, Heavy on dodge).
+		const bool bWalk = T >= 0.5 && T < 6.5;
+		Knight->SetScriptedSprintHeld(T >= 3.5 && T < 6.5);
+		Knight->ApplyScriptedMoveInput(bWalk ? FVector2D(0.f, 1.f) : FVector2D::ZeroVector);
+		if ((T >= 7.4 && DemoDodges == 0) || (T >= 8.6 && DemoDodges == 1))
+		{
+			Knight->ScriptedDodge(DemoDodges == 0 ? FVector2D(-1.f, 0.f) : FVector2D(1.f, 0.f));
+			++DemoDodges;
+		}
+	}
+	else if (DemoName == TEXT("fireball"))
+	{
+		Face(Nearest);
+		if (T >= 1.0 && !bDemoFireballDone && Knight->GetSkillComponent())
+		{
+			bDemoFireballDone = true;
+			const bool bCast = Knight->GetSkillComponent()->HandleSkillPressed(EAshenSkillSlot::SubclassSkill);
+			UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] demo: fireball cast=%d at %s (%.0f cm)"), bCast, *GetNameSafe(Nearest), NearestDist);
+		}
+	}
+	else if (DemoName == TEXT("heavy"))
+	{
+		// Close to ~1.7 m of the duelist, then a heavy swing every 1.8 s (H1 heavy on its gambeson: flesh, not armor).
+		Face(Nearest);
+		Knight->ApplyScriptedMoveInput(Nearest && NearestDist > 170.0 ? FVector2D(0.f, 1.f) : FVector2D::ZeroVector);
+		if (Nearest && NearestDist <= 230.0 && T >= DemoNextHeavySeconds && Knight->GetCombatComponent())
+		{
+			DemoNextHeavySeconds = T + 1.8;
+			const bool bSwing = Knight->GetCombatComponent()->RequestHeavyAttack();
+			UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] demo: heavy attack requested=%d at %.0f cm"), bSwing, NearestDist);
+		}
+	}
 }
 
 void UAshenReviewSubsystem::TickProbe(UWorld* World)
 {
 	const FAshenReviewProbe& P = Manifest.Stations[ActiveStation].Probe;
 	const double Now = World->GetTimeSeconds();
+	TickDemo(World);
 
 	if (!FramesDir.IsEmpty() && FPlatformTime::Seconds() >= NextFrameSeconds && !FScreenshotRequest::IsScreenshotRequested())
 	{
@@ -696,16 +767,34 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	const FAshenReviewProbe& P = S.Probe;
 	bProbeRunning = false;
 	bProbeDone = true;
+	if (APlayerController* DemoPC = DemoName.IsEmpty() ? nullptr : World->GetFirstPlayerController())
+	{
+		if (AAshenCharacter* Knight = Cast<AAshenCharacter>(DemoPC->GetPawn()))
+		{
+			Knight->SetScriptedSprintHeld(false);
+			Knight->ApplyScriptedMoveInput(FVector2D::ZeroVector);
+		}
+	}
+	if (bAudioRecording)
+	{
+		bAudioRecording = false;
+		UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(World, EAudioRecordingExportType::WavFile, FPaths::GetBaseFilename(AudioWavPath),
+			FPaths::GetPath(AudioWavPath), nullptr, nullptr);
+		UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] stopped the master submix recording (%s)"), *AudioWavPath);
+	}
 
 	// Creature sounds only (labels from UAshenEnemyAudioComponent): weapon swings/impacts and the player's own foley don't count,
 	// so a silent pack can't pass on combat SFX. With the check on, the pack must have been heard both talking and walking.
 	int32 Sounds = 0, Vocals = 0, Steps = 0, AllSounds = 0;
+	TMap<FString, int32> SoundsByName;  // every played event by name (HitFleshHeavy vs HitArmor, Player.Step.Run, ...) for the JSON
 	if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
 	{
 		for (const FAshenAudioTelemetryEvent& Ev : Audio->GetTelemetryLog())
 		{
 			if (!Ev.bPlayed) { continue; }
 			++AllSounds;
+			// Direct plays (skill casts, roars, projectile impacts) are named by their asset so the fireball takes show up by name.
+			SoundsByName.FindOrAdd(Ev.EventName == TEXT("DirectSpatial") ? Ev.EventName + TEXT(":") + FPackageName::GetShortName(Ev.SoundAssetPath) : Ev.EventName)++;
 			if (Ev.EventName.StartsWith(TEXT("Creature.Vocal"))) { ++Vocals; }
 			else if (Ev.EventName.StartsWith(TEXT("Creature.Step"))) { ++Steps; }
 		}
@@ -778,6 +867,9 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Root->SetNumberField(TEXT("sound_vocals"), Vocals);
 	Root->SetNumberField(TEXT("sound_steps"), Steps);
 	Root->SetNumberField(TEXT("sound_all"), AllSounds);
+	TSharedRef<FJsonObject> ByName = MakeShared<FJsonObject>();
+	for (const TPair<FString, int32>& Pair : SoundsByName) { ByName->SetNumberField(Pair.Key, Pair.Value); }
+	Root->SetObjectField(TEXT("sound_events"), ByName);
 	Root->SetNumberField(TEXT("frames"), FrameIndex);
 	TSharedRef<FJsonObject> Expect = MakeShared<FJsonObject>();
 	Expect->SetNumberField(TEXT("min_creatures"), P.MinCreatures);

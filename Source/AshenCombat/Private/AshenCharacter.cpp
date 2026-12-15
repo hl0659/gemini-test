@@ -1310,6 +1310,10 @@ void AAshenCharacter::OnSprintStarted()
 }
 void AAshenCharacter::OnSprintCompleted() { bIsSprinting = false; }
 
+void AAshenCharacter::ApplyScriptedMoveInput(const FVector2D& Input) { OnMove(FInputActionValue(Input)); }
+void AAshenCharacter::SetScriptedSprintHeld(bool bHeld) { if (bHeld) { OnSprintStarted(); } else { OnSprintCompleted(); } }
+void AAshenCharacter::ScriptedDodge(const FVector2D& Input) { LastMoveInput = Input; OnDodgePressed(); }
+
 void AAshenCharacter::OnAttackPressed()
 {
 	if (IsLootMenuOpen())

@@ -156,6 +156,13 @@ private:
 	bool bFramesInspect = false;     // -ReviewFramesView=inspect: frames from a fixed external camera instead of 1P
 	double NextRefillGameSeconds = 0.0;
 	double NextFrameSeconds = 0.0;
+	FString AudioWavPath;            // -ReviewAudio=<file.wav>: record the game's master submix during the probe (needs sound on)
+	bool bAudioRecording = false;
+	FString DemoName;                // -ReviewDemo=move|fireball|heavy: scripted player input during the probe (capture runs only)
+	bool bDemoFireballDone = false;
+	double DemoNextHeavySeconds = 0.0;
+	int32 DemoDodges = 0;
+	void TickDemo(UWorld* World);
 
 	FTSTicker::FDelegateHandle TickHandle;
 };
