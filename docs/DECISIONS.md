@@ -34,6 +34,7 @@ build lives in `docs/vision/GAME_SYSTEMS_DESIGN.md`; lore in `docs/WORLD_BIBLE.m
 - **Hayden decides** feel and taste, design calls, money/credits, golden-image baselines, and what reaches `main` —
   not tooling, refactors, build health, or anything a measurement can judge.
 - **Ash Hound parked to Milestone C.** From the Ash Hound work only the shared retargeter merges.
+- **On trial:** "Hayden 2026-12-15: codebase-map check rule and anim slop gate thresholds (Config/QA/anim_slop_thresholds.json) adopted on trial; final sign-off after the full animation audit results."
 
 ## Milestone A scope (Hayden, 2026-12-06)
 One one-handed sword, first person only, so the early gates test melee feel and nothing else.

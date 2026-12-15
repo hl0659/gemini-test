@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "_owner": "Tychus (art director) set every numeric threshold below (task: Animation slop gate, phase A, 2026-12-14). Rule-5 protected: changes need Reviewer + Hayden sign-off. Interpretation notes marked _tychus_confirmed_ were proposed by the builder and confirmed by Tychus on 2026-12-14. Round-2 values (gate review 2026-12-14) were set by Tychus after seeing the first results.",
+  "_owner": "Tychus (art director) set every numeric threshold below (task: Animation slop gate, phase A, 2026-12-14). Rule-5 protected: changes need Reviewer + Hayden sign-off. Interpretation notes marked _tychus_confirmed_ were proposed by the builder and confirmed by Tychus on 2026-12-14. Round-2 values (gate review 2026-12-14) were set by Tychus after seeing the first results. On trial (Hayden 2026-12-15): final sign-off after the full animation audit results.",
   "reference_pose_floor": {
     "max_abs_lowest_point_cm": 1.0,
     "_note": "Set by Tychus 2026-12-14. The mesh reference pose's lowest point must sit within +/-1.0 cm of Z=0, or the whole clip set errors (a hovering bind pose would hide contact defects). Lowest point = imported mesh bounds min Z exported by the sampler."
