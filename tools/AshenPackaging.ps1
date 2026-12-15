@@ -41,15 +41,29 @@ function Join-AshenArgs {
     ($ArgList | ForEach-Object { if ($_ -eq "" -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
 }
 
+# Review folders, all derived from the one variable ASHEN_REVIEW_DIR (tools/AshenEnv.ps1): Current = the fixed build
+# folder; Previous and Cache are its siblings. Cache holds everything large a cook writes (loose cooked output, staging,
+# file-system DDC unless ASHEN_PACKAGE_DDC is set) so it stays off the system drive and the shared Zen store.
+function Get-AshenReviewPaths {
+    $cur = Get-AshenReviewDir
+    $parent = Split-Path -Parent $cur
+    $cache = Join-Path $parent "Cache"
+    $ddc = if ($env:ASHEN_PACKAGE_DDC) { $env:ASHEN_PACKAGE_DDC } else { Join-Path $cache "DDC" }
+    return @{ Current = $cur; Previous = (Join-Path $parent "Previous"); Parent = $parent; Cache = $cache
+              Cooked = (Join-Path $cache "Cooked"); Staged = (Join-Path $cache "Staged"); DDC = $ddc }
+}
+
 # The only place BuildCookRun arguments are built. -CookOnly: cook smoke on prebuilt editor binaries (no stage/pak).
+# -ddc=AshenPackage is the project DDC graph in Config/DefaultEngine.ini (path from $env:ASHEN_PACKAGE_DDC).
 function New-AshenBuildCookRunArgs {
-    param([string[]]$MapPackages, [bool]$CookOnly, [string]$ArchiveDir)
-    $a = @("BuildCookRun", "-project=$AshenProject", "-noP4", "-platform=Win64", "-clientconfig=Development")
+    param([string[]]$MapPackages, [bool]$CookOnly, [string]$ArchiveDir, $Paths = (Get-AshenReviewPaths))
+    $a = @("BuildCookRun", "-project=$AshenProject", "-noP4", "-platform=Win64", "-clientconfig=Development",
+           "-CookOutputDir=$($Paths.Cooked)", "-ddc=AshenPackage")
     if ($CookOnly) {
         $a += @("-cook", "-skipbuild")
     } else {
         if (-not $ArchiveDir) { throw "New-AshenBuildCookRunArgs: -ArchiveDir is required for a full package." }
-        $a += @("-build", "-cook", "-stage", "-pak", "-archive", "-archivedirectory=$ArchiveDir")
+        $a += @("-build", "-cook", "-stage", "-stagingdirectory=$($Paths.Staged)", "-pak", "-archive", "-archivedirectory=$ArchiveDir")
     }
     $a += @("-unattended", "-utf8output", ("-map=" + ($MapPackages -join "+")))
     return $a
@@ -68,8 +82,8 @@ function Test-AshenCookResult {
 }
 
 function Get-AshenCookedMapFiles {
-    param([object[]]$ResolvedMaps)
-    $root = Join-Path $AshenRepoRoot "Saved\Cooked"
+    param([object[]]$ResolvedMaps, [string]$Root = (Get-AshenReviewPaths).Cooked)
+    $root = $Root
     $found = @{}
     foreach ($m in $ResolvedMaps) {
         $found[$m.Name] = @()

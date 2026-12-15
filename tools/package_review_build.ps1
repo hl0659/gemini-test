@@ -9,12 +9,14 @@
   Current or Previous. Then the desktop shortcut "Ashen Spire Review" is created once (idempotent).
   UBT holds one machine-wide mutex; before each attempt the script waits (bounded) for other UnrealBuildTool
   processes to finish, printing what it waits on, and retries a ConflictingInstance failure. It never kills them.
-  Log + summary.json (phase timings, archive size): Saved\Logs\Package\<yyyyMMdd-HHmmss>\.
+  Large cook output (loose cooked files, staging, a file-system DDC via -ddc=AshenPackage) goes to the sibling folder
+  Cache (e.g. <review root>\Cache), not the system drive or the shared Zen store (Config: bUseZenStore=False).
+  Log + summary.json (phase timings, archive size, system-drive GB used): Saved\Logs\Package\<yyyyMMdd-HHmmss>\.
   Exit codes: 0 pass, 1 build/cook/verify failed, 2 environment/preflight problem (nothing was run).
 .PARAMETER Maps        Map names (comma or + separated). Default: L_CombatTestRoom, L_DungeonGym, L_MiniDungeon.
 .PARAMETER CookOnly    -cook -skipbuild only (needs built editor binaries); no stage/pak/archive/swap/shortcut.
-.PARAMETER ReviewDir   Fixed folder for the current build. Default $env:ASHEN_REVIEW_DIR, else <SystemDrive>\AshenReview\Current.
-                       The previous build is kept in the sibling folder "Previous".
+  Folders: $env:ASHEN_REVIEW_DIR (required; e.g. setx ASHEN_REVIEW_DIR E:\AshenReview\Current) is the fixed build
+  folder; its siblings are Previous (last good build) and Cache. $env:ASHEN_PACKAGE_DDC overrides Cache\DDC.
 .PARAMETER NoShortcut  Do not create/update the desktop shortcut.
 .PARAMETER DryRun      Validate env and print the exact command; launch and write nothing.
 .EXAMPLE
@@ -26,7 +28,6 @@
 param(
     [string[]]$Maps = @("L_CombatTestRoom", "L_DungeonGym", "L_MiniDungeon"),
     [switch]$CookOnly,
-    [string]$ReviewDir = "",
     [switch]$NoShortcut,
     [switch]$DryRun,
     [ValidateRange(1, 600)][int]$MutexWaitMinutes = 90,
@@ -41,15 +42,6 @@ $ShortcutName = "Ashen Spire Review.lnk"
 $ExeName = "AshenSpire.exe"
 $ConflictPattern = '(?i)ConflictingInstance|conflicting instance of UnrealBuildTool'
 $PhasePattern = '\*{5,}\s*(BUILD|COOK|STAGE|PACKAGE|ARCHIVE) COMMAND (STARTED|COMPLETED)'
-
-function Get-AshenReviewPaths {
-    $cur = $ReviewDir
-    if (-not $cur) { $cur = $env:ASHEN_REVIEW_DIR }
-    if (-not $cur) { $cur = Join-Path $env:SystemDrive "AshenReview\Current" }
-    $cur = [System.IO.Path]::GetFullPath($cur)
-    $parent = Split-Path -Parent $cur
-    return @{ Current = $cur; Previous = (Join-Path $parent "Previous"); Parent = $parent }
-}
 
 # Other UnrealBuildTool processes (any worktree). Read-only: they are reported and waited on, never killed.
 function Get-AshenUbtProcesses {
@@ -165,7 +157,9 @@ function Invoke-AshenPackageMain {
         if (-not (Test-Path -LiteralPath $uat)) { $problems += "RunUAT.bat not found: $uat" }
     } catch { $problems += $_.Exception.Message }
     if (-not (Test-Path -LiteralPath $AshenProject)) { $problems += "AshenSpire.uproject not found: $AshenProject" }
-    $paths = Get-AshenReviewPaths
+    $paths = $null
+    try { $paths = Get-AshenReviewPaths } catch { $problems += $_.Exception.Message }
+    if (-not $paths) { foreach ($x in $problems) { Write-Host "[PACKAGE] ENV PROBLEM: $x" -ForegroundColor Red }; return 2 }
     if (-not $CookOnly -and -not $DryRun) {
         $locked = Get-AshenProcessesUnder -Dir $paths.Current
         if ($locked.Count -gt 0) { $problems += "the current review build is running (PID $($locked.ProcessId -join ',')); close it first" }
@@ -177,7 +171,7 @@ function Invoke-AshenPackageMain {
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $incoming = Join-Path $paths.Parent ".incoming-$stamp"
     $pkgs = @($resolved | ForEach-Object { $_.Package })
-    $uatArgs = New-AshenBuildCookRunArgs -MapPackages $pkgs -CookOnly ([bool]$CookOnly) -ArchiveDir $incoming
+    $uatArgs = New-AshenBuildCookRunArgs -MapPackages $pkgs -CookOnly ([bool]$CookOnly) -ArchiveDir $incoming -Paths $paths
     $logDir = Join-Path $AshenRepoRoot "Saved\Logs\Package\$stamp"
     $mode = if ($CookOnly) { "cook-only" } else { "package" }
 
@@ -196,12 +190,16 @@ function Invoke-AshenPackageMain {
     if ($problems.Count -gt 0) { foreach ($x in $problems) { Write-Host "[PACKAGE] ENV PROBLEM: $x" -ForegroundColor Red }; return 2 }
 
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    foreach ($d in @($paths.Cooked, $paths.Staged, $paths.DDC)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+    $env:ASHEN_PACKAGE_DDC = $paths.DDC   # this process and its children only (UAT -> cook), never user-global
+    $sysDrive = Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':')) -PSProvider FileSystem
+    $sysFreeBefore = $sysDrive.Free
     if (-not $CookOnly) {
         New-Item -ItemType Directory -Force -Path $paths.Parent | Out-Null
         Get-ChildItem -LiteralPath $paths.Parent -Directory -Filter ".incoming-*" | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
     }
     # Stale cooked maps must never be graded as this run's output.
-    $old = Get-AshenCookedMapFiles -ResolvedMaps $resolved
+    $old = Get-AshenCookedMapFiles -ResolvedMaps $resolved -Root $paths.Cooked
     foreach ($k in $old.Keys) { foreach ($f in $old[$k]) { Remove-Item -LiteralPath $f.FullName -Force } }
 
     $log = Join-Path $logDir "uat.log"
@@ -227,7 +225,7 @@ function Invoke-AshenPackageMain {
     if ($lastMark -ge 0) { $attemptLines = @($lines | Select-Object -Skip ($lastMark + 1)) }
 
     $stale = @()
-    $files = Get-AshenCookedMapFiles -ResolvedMaps $resolved
+    $files = Get-AshenCookedMapFiles -ResolvedMaps $resolved -Root $paths.Cooked
     foreach ($m in $resolved) {
         if (@($files[$m.Name] | Where-Object { $_.LastWriteTime -ge $runStart.AddSeconds(-2) }).Count -eq 0) { $stale += $m.Name }
     }
@@ -251,15 +249,18 @@ function Invoke-AshenPackageMain {
         Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue   # failed run: Current/Previous untouched
     }
 
+    $sysUsedGB = [math]::Round(($sysFreeBefore - (Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':')) -PSProvider FileSystem).Free) / 1GB, 2)
     $overall = if ($problemsOut.Count -eq 0) { "PASS" } else { "FAIL" }
     $summary = [ordered]@{
         timestamp = $stamp; mode = $mode; overall = $overall; exitCode = $code; maps = $mapNames
         totalSeconds = [int]((Get-Date) - $runStart).TotalSeconds; phaseSeconds = $timings
         reviewDir = $(if ($CookOnly) { $null } else { $paths.Current }); archiveMB = $sizeMB
+        cacheDir = $paths.Cache; systemDriveUsedGB = $sysUsedGB
         problems = $problemsOut; errorLines = @($v.ErrorLines | Select-Object -First 50); log = $log
     }
     Set-Content -LiteralPath (Join-Path $logDir "summary.json") -Value ($summary | ConvertTo-Json -Depth 5) -Encoding UTF8
     foreach ($k in $timings.Keys) { Write-Host "[PACKAGE] phase ${k}: $($timings[$k]) s" }
+    Write-Host "[PACKAGE] system drive ($($env:SystemDrive)) space used by this run: $sysUsedGB GB (cache: $($paths.Cache))"
     if ($sizeMB) { Write-Host "[PACKAGE] archive size: $sizeMB MB in $($paths.Current)" }
     if ($overall -eq "PASS") {
         Write-Host "[PACKAGE] PASS ($mode, $($summary.totalSeconds) s) - log: $log" -ForegroundColor Green
