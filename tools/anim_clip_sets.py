@@ -23,6 +23,8 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from ashen_paths import hidden_popen_kwargs
+
 WALK = re.compile(r"_Walk(_|$)|Walk_Loop|Crouch_Loop")
 RUN = re.compile(r"_Run(_|$)|Run_Loop|Sprint_Loop|_Flee")
 TURN = re.compile(r"Turn_0")
@@ -31,7 +33,8 @@ NOT_CLIPS = re.compile(r"HandPose|_Grip_")  # single-pose grip/hand assets, not 
 
 
 def _git(repo_root: Path, *args: str) -> str:
-    proc = subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True, check=False)
+    proc = subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True, check=False,
+                          **hidden_popen_kwargs())
     if proc.returncode != 0:
         raise ValueError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout

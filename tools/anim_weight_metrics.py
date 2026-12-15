@@ -15,6 +15,8 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
+from ashen_paths import hidden_popen_kwargs
+
 import numpy as np
 
 from anim_slop_metrics import (NA, PASS, WARN, SampleError, _arr, _fmt, _unit, attack_tracks, central_velocity,
@@ -502,7 +504,8 @@ def read_repo_text(repo_root: Path, rel: str, git_ref: Optional[str] = None) -> 
     """A repo file, or (git_ref set) the same file on another branch via `git show` (read-only)."""
     if not git_ref:
         return (repo_root / rel).read_text(encoding="utf-8")
-    proc = subprocess.run(["git", "show", f"{git_ref}:{rel}"], cwd=repo_root, capture_output=True, text=True, check=False)
+    proc = subprocess.run(["git", "show", f"{git_ref}:{rel}"], cwd=repo_root, capture_output=True, text=True, check=False,
+                          **hidden_popen_kwargs())
     if proc.returncode != 0:
         raise SampleError(f"git show {git_ref}:{rel} failed: {proc.stderr.strip()}")
     return proc.stdout
