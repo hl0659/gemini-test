@@ -474,7 +474,7 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 namespace AshenReviewProbe
 {
 	constexpr double SampleSeconds = 0.1;
-	constexpr double FrameSeconds = 0.1;
+	constexpr double FrameSeconds = 1.0 / 25.0;   // -ReviewFrames capture rate (review clips need >= 20 fps; one screenshot per rendered frame at most)
 	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
 
 	FString JsonPathFor(const FString& StationId)
