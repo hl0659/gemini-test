@@ -59,6 +59,10 @@
     Python builders where possible. John sequences branches that touch the same C++ hotspots.
 14. **Fast lane.** Foundational style locks (master shader, new biome lighting rig, art-style shift) get one quick
     Hayden check before other work fans out on top of them.
+15. **Clean up after yourself.** A worker's workspace is removed as soon as its branch merges or is dropped, by the bot
+    that started it; merged branches are deleted locally and on the remote; scouts and audits put their report
+    somewhere durable (an item comment or docs) and then their workspace goes; nothing new is added without
+    deleting what it replaces (rule 8).
 
 ### Honesty rules
 1. **Status words are fixed.** Use only:
