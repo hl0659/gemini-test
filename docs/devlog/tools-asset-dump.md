@@ -13,6 +13,9 @@ Changed:
 - `docs/CODEBASE_MAP.md`: entries for the four tools.
 
 Checked (command → result):
+- CI `repo-checks` run 49429023869 FAILED `Repo invariants`: `[game-path] tools/ue5_dump_assets.py:8: /Game/A has no
+  matching asset or folder under Content/` (docstring placeholder). Fixed in `fc69f50`; run 49429243847 → check-repo ✓,
+  judge-change-tripwire ✓ (warns on the dump/diff tools, as intended).
 - Determinism: two runs of `.\tools\run_ue_python.ps1 -Script tools/ue5_dump_assets.py -Marker ASSET_DUMP_OK -ScriptArgs @("--out","Saved/QA/AssetDump/main_a.json","--folders","/Game/Art/Characters/Monsters/Goblin_Floor1","/Game/Data/AI")` (then `main_b`)
   → `[ASSET_DUMP] wrote 46 assets from 2 folder(s)`; `Get-FileHash` both `E4EF24BB…62474A`;
   `python tools/diff_asset_dump.py main_a.json main_b.json` → `ASSET_DIFF_SAME 46 assets identical`
@@ -24,10 +27,10 @@ Checked (command → result):
 - Fail-closed: `--folders /Game/DoesNotExist` → `UnrealEditor-Cmd exited with code 1`, no output file.
 - `python tools/test_diff_asset_dump.py` → `[DIFF_ASSET_DUMP_SELFTEST] OK - 50 assertions: identical dumps exit 0, 14 planted differences exit 1, bad input exits 2`
   (with the diff stubbed to report nothing: `FAIL - 42 problem(s)`; with tolerance forced on: `FAIL - 16 problem(s)`).
-- `python tools/check_repo.py` → `[CHECK_REPO] OK - 862 game-path refs, 34 catalog refs, 104 python files, 43 listed tests, 114 doc links, 0 problems`
+- `python tools/check_repo.py` → `[CHECK_REPO] OK - 862 game-path refs, 34 catalog refs, 104 python files, 43 listed tests, 114 doc links, 0 problems` (after `fc69f50`: 869 refs, 107 files, 0 problems)
 
 Not checked:
-- CI run on GitHub — reported after push (see hand-off); `tools/run_checks.ps1` — no C++/Content/test-list change.
+- `tools/run_checks.ps1` — no C++/Content/test-list change. Dumps ran before `fc69f50`, which only edits a docstring line.
 - PhysicsAsset bodies/constraints and StaticMesh sockets — not readable from UE 5.9 Python; dumped as class only / omitted.
 - Static switch *override* flags — dump records each switch's effective value, not whether it is overridden.
 - Troll folders — troll not on `main` yet.
