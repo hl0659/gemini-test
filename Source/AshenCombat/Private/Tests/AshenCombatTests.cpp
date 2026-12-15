@@ -3875,6 +3875,11 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		TestEqual(TEXT("Right threat classified Right"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f,  200.f, 0.f), Deg), EAshenThreatEdge::Right);
 		TestEqual(TEXT("Left threat classified Left"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f, -200.f, 0.f), Deg), EAshenThreatEdge::Left);
 		TestEqual(TEXT("Rear threat classified Rear"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(-200.f,   0.f, 0.f), Deg), EAshenThreatEdge::Rear);
+
+		// Developer overlays (controls legend + test-room banner) are off only for review-hub launches.
+		TestTrue(TEXT("Dev overlays shown on a normal launch"), AAshenHUD::DevOverlaysDefaultFor(TEXT("/Game/Maps/L_CombatTestRoom -log")));
+		TestFalse(TEXT("Dev overlays hidden with -ReviewHub"), AAshenHUD::DevOverlaysDefaultFor(TEXT("/Game/Maps/L_ReviewHub -ReviewHub -ReviewAutoStation=1")));
+		TestTrue(TEXT("-ReviewHubX is not -ReviewHub"), AAshenHUD::DevOverlaysDefaultFor(TEXT("-ReviewHubX")));
 	}
 
 	// 2. Squad barks DataTable integrity (/Game/Data/AI/DT_AshenSquadBarks)

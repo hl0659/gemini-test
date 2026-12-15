@@ -10,6 +10,7 @@
 #include "Camera/CameraComponent.h"
 #include "AshenEnemyArchetype.h"
 #include "AshenEnemyCharacter.h"
+#include "AshenHUD.h"
 #include "AshenLookDevRig.h"
 #include "AshenWorldModule.h"
 #include "EngineUtils.h"
@@ -253,6 +254,14 @@ bool UAshenReviewSubsystem::TickReview(float DeltaTime)
 		if (!bPawn && Now - WorldStartSeconds < AshenReviewUI::PawnWaitSeconds) { return true; }
 		if (Now - WorldStartSeconds < AshenReviewUI::SettleSeconds) { return true; }
 		if (ActiveStation != INDEX_NONE) { ApplyStation(World); }
+		if (ActiveStation != INDEX_NONE)
+		{
+			// Review stations show only the subject: the controls legend and test-room banner must be off.
+			if (const AAshenHUD* HUD = Cast<AAshenHUD>(PC->GetHUD()); HUD && HUD->AreDevOverlaysShown())
+			{
+				ReportProblem(TEXT("developer HUD overlays (controls legend / test-room banner) are showing on a review station"));
+			}
+		}
 		if (bProbeArmed && ActiveStation != INDEX_NONE && !Manifest.Stations[ActiveStation].bHasProbe)
 		{
 			// Stations without a probe still get the nav evidence; a zero-size nav volume is a setup problem.
