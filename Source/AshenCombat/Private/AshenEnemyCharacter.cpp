@@ -1217,6 +1217,13 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
+		if (RoleSwingSFX)
+		{
+			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+			{
+				AudioSub->PlaySpatialSoundDirect(RoleSwingSFX, GetActorLocation() + GetActorForwardVector() * 60.f, 0.9f, 0.95f, 1.05f);
+			}
+		}
 		if (RoleImpactSFX && (EnemyRole == EAshenEnemyRole::PackSwarmer || AttackVector == EAshenAttackVector::Overhead))
 		{
 			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)

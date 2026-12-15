@@ -166,6 +166,23 @@ def _import_vt2_sfx_wavs() -> int:
 
     eal.make_directory(VT2_WAV_PKG)
     tasks = []
+    el_dir = src_dir / "ElevenLabs"
+    for c in _el_cues():
+        t = c["target"]
+        if not t.startswith("/Game/Audio/Combat/"):
+            continue
+        name = t.rsplit("/", 1)[1]
+        wf = el_dir / f"{name}.wav"
+        if not wf.is_file():
+            raise RuntimeError(f"ElevenLabs build output missing (run tools/build_vt2_sfx_pack.py): {wf}")
+        task = unreal.AssetImportTask()
+        task.filename = str(wf)
+        task.destination_path = t.rsplit("/", 1)[0]
+        task.destination_name = name
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        tasks.append(task)
     for wf in wav_files:
         task = unreal.AssetImportTask()
         task.filename = str(wf)
@@ -300,23 +317,22 @@ CUE_SPECS = {
 }
 
 
+def _el_cues() -> list:
+    el_path = repo_path("Config", "Audio", "ElevenLabsCues.json")
+    return json.loads(el_path.read_text(encoding="utf-8")).get("cues", []) if el_path.is_file() else []
+
+
 def _extend_cue_specs_from_data():
-    """Data-driven cues: Config/Audio/TrollRoarVariants.json (+ TrollRoar takes from Config/Audio/ElevenLabsCues.json)
-    and one SC_Ashen_Fab_<Target> cue per ElevenLabs target that has takes. Names mirror build_vt2_sfx_pack.el_asset_name()."""
+    """Troll_Roar cue from Config/Audio/TrollRoarVariants.json plus ElevenLabs 'troll_roar_variant' takes
+    (SFX_VT2_TrollRoar_04.. in the order tools/build_vt2_sfx_pack.py emits them)."""
     troll = json.loads(repo_path("Config", "Audio", "TrollRoarVariants.json").read_text(encoding="utf-8"))
     variants = [v["asset"] for v in troll["variants"]]
-    counts = {}
-    el_path = repo_path("Config", "Audio", "ElevenLabsCues.json")
-    cues = json.loads(el_path.read_text(encoding="utf-8")).get("cues", []) if el_path.is_file() else []
-    for c in cues:
-        t = c["target"]
-        counts[t] = counts.get(t, 0) + 1
-        if t == "TrollRoar":
-            variants.append(f"{VT2_WAV_PKG}/SFX_VT2_TrollRoar_{counts[t] + 3:02d}")
+    n = 0
+    for c in _el_cues():
+        if c["target"] == "troll_roar_variant":
+            n += 1
+            variants.append(f"{VT2_WAV_PKG}/SFX_VT2_TrollRoar_{n + 3:02d}")
     CUE_SPECS[troll["cue"]] = (0.94, 1.04, 0.95, 1.05, variants)
-    for t, n in counts.items():
-        if t != "TrollRoar":
-            CUE_SPECS[f"SC_Ashen_Fab_{t}"] = (0.96, 1.04, 0.95, 1.05, [f"{VT2_WAV_PKG}/SFX_VT2_EL_{t}_{i:02d}" for i in range(1, n + 1)])
 
 
 _extend_cue_specs_from_data()

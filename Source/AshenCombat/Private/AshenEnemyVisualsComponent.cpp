@@ -925,6 +925,8 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 	{
 		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar"), TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar.SC_Ashen_Fab_TrollRoar"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar"));
+		E.RoleSwingSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh.SFX_Monster_Troll_MaulWhoosh"));
+		if (!E.RoleSwingSFX) { UE_LOG(LogAshenCombat, Error, TEXT("HeavyBrute '%s': /Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh missing (Rule 6)."), *E.GetName()); }
 		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam.MS_Ashen_TrollSlam"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam"));
 		ConfigureNativeMonster(

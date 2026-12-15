@@ -380,13 +380,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
 	float RangedSplashKnockdownForce = 210.f;
 
-	/** Fireball/Cinderball cast sound (played at the muzzle on release). Default = the player Fireball skill's cue; art replaces the asset or points this at a new cue. */
+	/** Fireball/Cinderball cast sound (played at the muzzle on release). Default = Tychus's ElevenLabs Fireball_Cast; art replaces the asset or points this at a new cue. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged|Audio", meta = (EditCondition = "bIsRangedCaster"))
-	TSoftObjectPtr<USoundBase> CastSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
+	TSoftObjectPtr<USoundBase> CastSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Ashen_Fireball_Cast.SFX_Ashen_Fireball_Cast")));
 
-	/** Fireball/Cinderball impact sound (played on detonation). Default = the player Fireball skill's impact. */
+	/** Fireball/Cinderball impact sound (played on detonation). Default = Tychus's ElevenLabs Fireball_Impact. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged|Audio", meta = (EditCondition = "bIsRangedCaster"))
-	TSoftObjectPtr<USoundBase> ImpactSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Posture_Break.SFX_Posture_Break")));
+	TSoftObjectPtr<USoundBase> ImpactSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Ashen_Fireball_Impact.SFX_Ashen_Fireball_Impact")));
 
 	// --- Support Pack Frenzy Rally (Goblin Shaman) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support")
