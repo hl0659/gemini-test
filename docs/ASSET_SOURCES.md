@@ -46,6 +46,18 @@ listed here in backticks. Paths are relative to the repo root on Hayden's PC (fo
 | `ArtSource/Exports/Goblin/Gore/SM_Goblin_Gib_*.fbx` | generated | `tools/blender/build_goblin_gore_parts.py` (5 plane-cut watertight rigid gibs + `UCX_` hulls: Head, LowerArmL/R, CalfL/R) | `tools/ue5_import_goblin_gore.py` → `/Game/Art/Characters/Monsters/Goblin_Floor1/Gore/SM_Goblin_Gib_*` | derived | — |
 | `ArtSource/Exports/Goblin/Gore/SKM_Goblin_Gib_*.fbx` | generated | `tools/blender/build_goblin_gore_parts.py` (4 plane-cut articulated skinned gibs: UpperArmL/R, ThighL/R) | `tools/ue5_import_goblin_gore.py` → `/Game/Art/Characters/Monsters/Goblin_Floor1/Gore/SKM_Goblin_Gib_*` | derived | — |
 | `ArtSource/Exports/Goblin/Gore/goblin_gore_manifest.json` | generated | `tools/blender/build_goblin_gore_parts.py` (UE5 component-space cut centers, normals, and cap radii for all 9 zones) | `tools/ue5_import_goblin_gore.py` → `/Game/Data/AI/DA_Gore_Goblin_Floor1` | derived | — |
+| `ArtSource/Meshy/enemy_knight_v1/SM_GothicPlate_BakedLow.fbx` | generated | `tools/blender/bake_gothic_plate_clean.py` from paid Meshy `enemy_knight_v1` (`task_id=01a23af5-c7af-711b-b307-14a276ec4a32`, 35 cr, 2026-12-03) | `onboard_gear.py` (`Gothic_Plate_*`) | Meshy terms, non-commercial | — |
+| `ArtSource/Meshy/fp_gauntlet_v1/SM_GothicGauntlets_BakedLow.fbx` | generated | `tools/blender/bake_gothic_plate_clean.py` from paid Meshy `fp_gauntlet_v1` (`task_id=01a23af5-d0ea-7105-b699-54f2a0196745`, 35 cr, 2026-12-03) | `onboard_gear.py` (`Gothic_Plate_Gauntlets`) | Meshy terms, non-commercial | — |
+| `ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Chest_John.fbx` | generated | `onboard_gear.py` `gothic_plate_chest` | `ue5_sync_gear_catalog.py` import | derived | — |
+| `ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Legs_John.fbx` | generated | `onboard_gear.py` `gothic_plate_legs` | `ue5_sync_gear_catalog.py` import | derived | — |
+| `ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Boots_John.fbx` | generated | `onboard_gear.py` `gothic_plate_boots` | `ue5_sync_gear_catalog.py` import | derived | — |
+| `ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Gauntlets_John.fbx` | generated | `onboard_gear.py` `gothic_plate_gauntlets` | `ue5_sync_gear_catalog.py` import | derived | — |
+| `ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Helm_John.fbx` | generated | `onboard_gear.py` `gothic_plate_helm` | `ue5_sync_gear_catalog.py` import | derived | — |
+| `ArtSource/Gear/Headwear/SKM_Gear_KettleHelm_John.fbx` | generated | `onboard_gear.py` `kettle_helm` ($0 Blender crafted) | `ue5_sync_gear_catalog.py` import | own | — |
+| `ArtSource/Gear/Headwear/SKM_Gear_FrontierHood_John.fbx` | generated | `onboard_gear.py` `frontier_hood` ($0 Blender crafted) | `ue5_sync_gear_catalog.py` import | own | — |
+| `ArtSource/Gear/Headwear/SKM_Gear_PyroMaskHood_John.fbx` | generated | `onboard_gear.py` `pyro_mask_hood` ($0 Blender crafted) | `ue5_sync_gear_catalog.py` import | own | — |
+| `ArtSource/Textures/Golden/GothicPlate/T_Ashen_GothicPlate_{D,N,ARM}.png` | generated | `tools/blender/bake_gothic_plate_clean.py` (2K Cycles Notch B PBR) | `ue5_sync_gear_catalog.py` → `/Game/Art/Gear/GothicPlate/Textures/` | derived | — |
+| `ArtSource/Textures/Golden/GothicGauntlets/T_Ashen_GothicGauntlets_{D,N,ARM}.png` | generated | `tools/blender/bake_gothic_plate_clean.py` (2K Cycles Notch B PBR) | `ue5_sync_gear_catalog.py` → `/Game/Art/Gear/GothicPlate/Textures/` | derived | — |
 
 All 8 source origins recorded on PC lane 2026-12-06. `MHC_JohnAshenSpire_Body.fbx` can be re-exported directly from UE5 `/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body` via Asset Actions → Export if needed.
 

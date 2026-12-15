@@ -37,6 +37,9 @@ from mathutils.bvhtree import BVHTree
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+import onboard_climber_variety as climber_builders
 CATALOG_JSON = os.path.join(REPO_ROOT, "Config", "Equipment", "GearCatalog.json")
 MANNEQUIN_BLEND = os.path.join(REPO_ROOT, "ArtSource", "Characters", "MasterRig", "Ashen_MasterMale_Mannequin.blend")
 QA_DIR = os.path.join(REPO_ROOT, "Saved", "QA", "Foundation")
@@ -1048,6 +1051,24 @@ def main():
             ref_row = item.get("params", {}).get("attach_to_chest_row", "Meshy_Gambeson")
             ref_obj = built_by_row.get(ref_row, john_body)
             built_by_row[row] = build_native_belt(item, john_arm, ref_obj)
+        elif btype == "gothic_plate_chest":
+            built_by_row[row] = climber_builders.build_gothic_plate_chest(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "gothic_plate_gauntlets":
+            built_by_row[row] = climber_builders.build_gothic_plate_gauntlets(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "gothic_plate_legs":
+            built_by_row[row] = climber_builders.build_gothic_plate_legs(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "gothic_plate_boots":
+            built_by_row[row] = climber_builders.build_gothic_plate_boots(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "gothic_plate_helm":
+            built_by_row[row] = climber_builders.build_gothic_plate_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "kettle_helm":
+            built_by_row[row] = climber_builders.build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "frontier_hood":
+            built_by_row[row] = climber_builders.build_frontier_hood(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "pyro_mask_hood":
+            built_by_row[row] = climber_builders.build_pyro_mask_hood(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm)
+        elif btype == "reuse_fbx":
+            print(f"ONBOARD_REUSE: {row} (reuses {item['output_fbx']})")
         else:
             print(f"ONBOARD_SKIP: {row} (unknown builder '{btype}')")
 

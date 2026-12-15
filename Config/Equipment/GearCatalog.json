@@ -2,7 +2,7 @@
   "$schema_note": "Single Source of Truth modular armor catalog for Ashen Spire. Drives BOTH tools/blender/onboard_gear.py AND tools/ue5_sync_gear_catalog.py -> /Game/Data/DT_AshenGear -> CO_Ashen_Hero_Base.",
   "base_body_mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body.MHC_JohnAshenSpire_Body",
   "mutable_asset": "/Game/Art/Gear/Mutable/CO_Ashen_Hero_Base.CO_Ashen_Hero_Base",
-  "group_order": ["Chest", "Legs", "Feet", "Hands", "Waist"],
+  "group_order": ["Chest", "Legs", "Feet", "Hands", "Waist", "Helm"],
   "items": [
     {
       "row_name": "Meshy_Gambeson",
@@ -132,6 +132,215 @@
         "belt_z_m": 1.025,
         "attach_to_chest_row": "Meshy_Gambeson"
       }
+    },
+    {
+      "row_name": "Gothic_Plate_Chest",
+      "slot": "Chest",
+      "mutable_group": "Chest",
+      "mutable_option": "Gothic_Plate_Chest",
+      "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Chest_John.SKM_Gear_GothicPlate_Chest_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Chest.SM_ClipHull_Chest",
+      "own_tags": ["ChestSleeves"],
+      "clip_target_tags": ["BaseSkin"],
+      "shoulder_bulk": 0.78,
+      "default_option": false,
+      "blender_builder": "gothic_plate_chest",
+      "source_fbx": "ArtSource/Meshy/enemy_knight_v1/SM_GothicPlate_BakedLow.fbx",
+      "output_fbx": "ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Chest_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/GothicPlate",
+      "ue_asset_name": "SKM_Gear_GothicPlate_Chest_John",
+      "materials": [
+        "/Game/Art/Gear/GothicPlate/MI_Ashen_GothicPlate"
+      ],
+      "params": {
+        "sleeve_trim_from_wrist_m": 0.068
+      }
+    },
+    {
+      "row_name": "Pyro_Gambeson",
+      "slot": "Chest",
+      "mutable_group": "Chest",
+      "mutable_option": "Pyro_Gambeson",
+      "equipped_mesh": "/Game/Art/Gear/Headwear/SKM_Gear_Pyro_Gambeson_John.SKM_Gear_Pyro_Gambeson_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Chest.SM_ClipHull_Chest",
+      "own_tags": ["ChestSleeves"],
+      "clip_target_tags": ["BaseSkin"],
+      "shoulder_bulk": 0.45,
+      "default_option": false,
+      "blender_builder": "reuse_fbx",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Meshy/starter_gambeson_v1/SKM_Gear_Meshy_Gambeson_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Headwear",
+      "ue_asset_name": "SKM_Gear_Pyro_Gambeson_John",
+      "materials": [
+        "/Game/Art/Gear/Headwear/MI_Ashen_PyroGambeson"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Gothic_Plate_Legs",
+      "slot": "Legs",
+      "mutable_group": "Legs",
+      "mutable_option": "Gothic_Plate_Legs",
+      "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Legs_John.SKM_Gear_GothicPlate_Legs_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Pants.SM_ClipHull_Pants",
+      "own_tags": ["LowerLegs"],
+      "clip_target_tags": ["BaseSkin"],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "blender_builder": "gothic_plate_legs",
+      "source_fbx": "ArtSource/Meshy/enemy_knight_v1/SM_GothicPlate_BakedLow.fbx",
+      "output_fbx": "ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Legs_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/GothicPlate",
+      "ue_asset_name": "SKM_Gear_GothicPlate_Legs_John",
+      "materials": [
+        "/Game/Art/Gear/GothicPlate/MI_Ashen_GothicPlate"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Gothic_Plate_Boots",
+      "slot": "Feet",
+      "mutable_group": "Feet",
+      "mutable_option": "Gothic_Plate_Boots",
+      "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Boots_John.SKM_Gear_GothicPlate_Boots_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Boots.SM_ClipHull_Boots",
+      "own_tags": [],
+      "clip_target_tags": ["BaseSkin", "LowerLegs"],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "blender_builder": "gothic_plate_boots",
+      "source_fbx": "ArtSource/Meshy/enemy_knight_v1/SM_GothicPlate_BakedLow.fbx",
+      "output_fbx": "ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Boots_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/GothicPlate",
+      "ue_asset_name": "SKM_Gear_GothicPlate_Boots_John",
+      "materials": [
+        "/Game/Art/Gear/GothicPlate/MI_Ashen_GothicPlate"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Gothic_Plate_Gauntlets",
+      "slot": "Hands",
+      "mutable_group": "Hands",
+      "mutable_option": "Gothic_Plate_Gauntlets",
+      "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Gauntlets_John.SKM_Gear_GothicPlate_Gauntlets_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Gloves.SM_ClipHull_Gloves",
+      "own_tags": [],
+      "clip_target_tags": ["BaseSkin", "ChestSleeves"],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "blender_builder": "gothic_plate_gauntlets",
+      "source_fbx": "ArtSource/Meshy/fp_gauntlet_v1/SM_GothicGauntlets_BakedLow.fbx",
+      "output_fbx": "ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Gauntlets_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/GothicPlate",
+      "ue_asset_name": "SKM_Gear_GothicPlate_Gauntlets_John",
+      "materials": [
+        "/Game/Art/Gear/GothicPlate/MI_Ashen_GothicGauntlets"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Gothic_Plate_Helm",
+      "slot": "Helm",
+      "mutable_group": "Helm",
+      "mutable_option": "Gothic_Plate_Helm",
+      "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Helm_John.SKM_Gear_GothicPlate_Helm_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "",
+      "own_tags": ["Helm"],
+      "clip_target_tags": [],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "hide_base_head": true,
+      "blender_builder": "gothic_plate_helm",
+      "source_fbx": "ArtSource/Meshy/enemy_knight_v1/SM_GothicPlate_BakedLow.fbx",
+      "output_fbx": "ArtSource/Gear/GothicPlate/SKM_Gear_GothicPlate_Helm_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/GothicPlate",
+      "ue_asset_name": "SKM_Gear_GothicPlate_Helm_John",
+      "materials": [
+        "/Game/Art/Gear/GothicPlate/MI_Ashen_GothicPlate"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Kettle_Helm",
+      "slot": "Helm",
+      "mutable_group": "Helm",
+      "mutable_option": "Kettle_Helm",
+      "equipped_mesh": "/Game/Art/Gear/Headwear/SKM_Gear_KettleHelm_John.SKM_Gear_KettleHelm_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "",
+      "own_tags": ["Helm"],
+      "clip_target_tags": [],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "hide_base_head": false,
+      "blender_builder": "kettle_helm",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/Headwear/SKM_Gear_KettleHelm_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Headwear",
+      "ue_asset_name": "SKM_Gear_KettleHelm_John",
+      "materials": [
+        "/Game/Art/Gear/Headwear/MI_Ashen_KettleHelm_Steel",
+        "/Game/Art/Materials/MI_Ashen_WornLeather",
+        "/Game/Art/Materials/MI_Ashen_WroughtIron"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Frontier_Hood",
+      "slot": "Helm",
+      "mutable_group": "Helm",
+      "mutable_option": "Frontier_Hood",
+      "equipped_mesh": "/Game/Art/Gear/Headwear/SKM_Gear_FrontierHood_John.SKM_Gear_FrontierHood_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "",
+      "own_tags": ["Helm"],
+      "clip_target_tags": [],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "hide_base_head": false,
+      "blender_builder": "frontier_hood",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/Headwear/SKM_Gear_FrontierHood_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Headwear",
+      "ue_asset_name": "SKM_Gear_FrontierHood_John",
+      "materials": [
+        "/Game/Art/Gear/Headwear/MI_Ashen_FrontierHood_Cloth"
+      ],
+      "params": {}
+    },
+    {
+      "row_name": "Pyro_Mask_Hood",
+      "slot": "Helm",
+      "mutable_group": "Helm",
+      "mutable_option": "Pyro_Mask_Hood",
+      "equipped_mesh": "/Game/Art/Gear/Headwear/SKM_Gear_PyroMaskHood_John.SKM_Gear_PyroMaskHood_John",
+      "world_drop_mesh": "",
+      "clip_hull_mesh": "",
+      "own_tags": ["Helm"],
+      "clip_target_tags": [],
+      "shoulder_bulk": 0.0,
+      "default_option": false,
+      "hide_base_head": true,
+      "blender_builder": "pyro_mask_hood",
+      "source_fbx": "",
+      "output_fbx": "ArtSource/Gear/Headwear/SKM_Gear_PyroMaskHood_John.fbx",
+      "ue_dest_dir": "/Game/Art/Gear/Headwear",
+      "ue_asset_name": "SKM_Gear_PyroMaskHood_John",
+      "materials": [
+        "/Game/Art/Gear/Headwear/MI_Ashen_PyroHood_Cloth",
+        "/Game/Art/Materials/MI_Ashen_WroughtIron",
+        "/Game/Art/Materials/MI_Ashen_AgedBronze",
+        "/Game/Art/Materials/MI_Ashen_Ember_Warm"
+      ],
+      "params": {}
     }
   ]
 }
