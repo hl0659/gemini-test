@@ -5507,11 +5507,12 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 	{
 		const FAshenCreatureSoundSet& Set = GoblinVP->CreatureSounds;
 		TestEqual(TEXT("Goblin AttackVocals = 3"), Set.AttackVocals.Num(), 3);
-		TestEqual(TEXT("Goblin WindupVocals = 3"), Set.WindupVocals.Num(), 3);
+		TestEqual(TEXT("Goblin WindupVocals = 4"), Set.WindupVocals.Num(), 4);
 		TestEqual(TEXT("Goblin HurtVocals = 3"), Set.HurtVocals.Num(), 3);
 		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
-		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
-		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+		TestEqual(TEXT("Goblin ChatterVocals = 6"), Set.ChatterVocals.Num(), 6);
+		TestEqual(TEXT("Goblin Footsteps = 6"), Set.Footsteps.Num(), 6);
+		TestEqual(TEXT("Goblin GearRattle = 4"), Set.GearRattle.Num(), 4);
 		// Pack mix data (Tychus ear gate): sparse steps, pack-limited voices, tighter vocal roll-off.
 		TestTrue(TEXT("Goblin StrideCm = 120"), FMath::IsNearlyEqual(Set.StrideCm, 120.f));
 		TestTrue(TEXT("Goblin StepPackGapSec = 0.085"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.085f));
@@ -5526,6 +5527,7 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 		TestTrue(TEXT("Goblin VocalFalloffCm = 1200"), FMath::IsNearlyEqual(Set.VocalFalloffCm, 1200.f));
 		TestTrue(TEXT("Goblin GearRattle gain 0.32 / pack gap 1.0 s / falloff 1000 cm"),
 			FMath::IsNearlyEqual(Set.GearRattleVolume, 0.32f) && FMath::IsNearlyEqual(Set.GearRattlePackGapSec, 1.f) && FMath::IsNearlyEqual(Set.GearRattleFalloffCm, 1000.f));
+		TestTrue(TEXT("Goblin FeralRoarSFX points at the new aggro cue (not the old GoblinRoar hiss)"), GoblinVP->FeralRoarSFX.ToString().Contains(TEXT("SC_Ashen_Fab_GoblinAggro")));
 		TestTrue(TEXT("Goblin FeralRoar gain 0.55, pitch 0.95-1.05"),
 			FMath::IsNearlyEqual(GoblinVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMin, 0.95f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMax, 1.05f));
 	}
