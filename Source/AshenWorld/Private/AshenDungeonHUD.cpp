@@ -125,9 +125,10 @@ void AAshenDungeonHUD::DrawHUD()
 	// 3. Contextual World-Point Prompt (Shortcut Gate, Crystal Threshold, or Camp Bedroll)
 	if (DGM->GetExpeditionState() != EAshenExpeditionState::PlayerSlainRespawning)
 	{
+		BeginHudScale();
 		const float PromptW = 580.f;
-		const float PromptX = FMath::Max(CX - PromptW * 0.5f, GetBottomLeftVitalsRight());
-		const float PromptY = Canvas->ClipY - 154.f;
+		const float PromptX = FMath::Max(CX / Sc - PromptW * 0.5f, GetBottomLeftVitalsRight() / Sc);
+		const float PromptY = Canvas->ClipY / Sc - 154.f;
 
 		if (DGM->IsPlayerNearClassSoulShard())
 		{
@@ -201,6 +202,7 @@ void AAshenDungeonHUD::DrawHUD()
 				FLinearColor(0.84f, 0.86f, 0.90f, 0.92f),
 				PromptX + 14.f, PromptY + 26.f, GEngine->GetSmallFont(), 0.88f);
 		}
+		EndHudScale();
 	}
 
 	// 4. Event / Recovery / Room Clear / Fallen Banner

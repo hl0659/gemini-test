@@ -2,6 +2,8 @@
 
 #include "AshenHUD.h"
 #include "Engine/UserInterfaceSettings.h"
+#include "Math/ScaleMatrix.h"
+#include "CanvasTypes.h"
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
@@ -28,6 +30,22 @@ void AAshenHUD::BeginPlay()
 	if (!bShowDevOverlays)
 	{
 		UE_LOG(LogAshenCombat, Log, TEXT("[AshenHUD] dev overlays hidden (-ReviewHub): controls legend + test-room banner off"));
+	}
+}
+
+void AAshenHUD::BeginHudScale()
+{
+	if (Canvas && Canvas->Canvas)
+	{
+		Canvas->Canvas->PushRelativeTransform(FScaleMatrix(FVector(HudDpiScale, HudDpiScale, 1.f)));
+	}
+}
+
+void AAshenHUD::EndHudScale()
+{
+	if (Canvas && Canvas->Canvas)
+	{
+		Canvas->Canvas->PopTransform();
 	}
 }
 
@@ -142,8 +160,9 @@ void AAshenHUD::DrawHUD()
 	// 3. Bottom-Left Vitals (HP, Stamina, Mana, Posture)
 	if (Attrs)
 	{
+		BeginHudScale();
 		const float BX = 36.f;
-		const float BY = Canvas->ClipY - 144.f;
+		const float BY = Canvas->ClipY / HudDpiScale - 144.f;
 		const float BW = 250.f;
 
 		if (SkillPres.bFrostAuraActive)
@@ -161,7 +180,7 @@ void AAshenHUD::DrawHUD()
 		{
 			float LabW = 0.f, LabH = 0.f;
 			GetTextSize(FString::Printf(TEXT("STA %.0f / %.0f"), Attrs->GetMaxStamina(), Attrs->GetMaxStamina()), LabW, LabH, GEngine->GetSmallFont(), 0.92f);
-			BottomLeftVitalsRight = BX + BW + 10.f + LabW + 16.f;
+			BottomLeftVitalsRight = (BX + BW + 10.f + LabW + 16.f) * HudDpiScale;
 		}
 		DrawBar(BX, BY,        BW, 16.f, HpPct, FLinearColor(0.58f, 0.12f, 0.12f, 0.92f),
 			FString::Printf(TEXT("HP  %.0f / %.0f"), Attrs->GetHealth(), Attrs->GetMaxHealth()));
@@ -171,6 +190,7 @@ void AAshenHUD::DrawHUD()
 			FString::Printf(TEXT("MP  %.0f / %.0f"), Attrs->GetMana(), Attrs->GetMaxMana()));
 		DrawBar(BX, BY + 69.f, BW, 10.f, PoPct, FLinearColor(0.58f, 0.56f, 0.48f, 0.90f),
 			FString::Printf(TEXT("POS %.0f / %.0f"), Attrs->GetPosture(), Attrs->GetMaxPosture()));
+		EndHudScale();
 	}
 
 	// 3b. Bottom-Center 4-Slot GAS Active Skill Bar ([Q] [E] [R] [F])
@@ -188,14 +208,16 @@ void AAshenHUD::DrawHUD()
 		const float CardGap = 12.f;
 		const float TotalW = CardW * 4.f + CardGap * 3.f;
 		// Centered, but never over the vitals' value labels (narrow windows): shift right instead.
-		const float StartX = FMath::Max(CX - TotalW * 0.5f, BottomLeftVitalsRight);
-		const float CardY = Canvas->ClipY - 94.f;
+		BeginHudScale();
+		const float StartX = FMath::Max(CX / HudDpiScale - TotalW * 0.5f, BottomLeftVitalsRight / HudDpiScale);
+		const float CardY = Canvas->ClipY / HudDpiScale - 94.f;
 
 		for (int32 i = 0; i < 4; ++i)
 		{
 			const FAshenSkillSlotHUDState SlotState = Skills->GetSlotHUDState(Slots[i]);
 			DrawSkillSlotCard(StartX + i * (CardW + CardGap), CardY, CardW, CardH, SlotState);
 		}
+		EndHudScale();
 	}
 
 	// 4. Compact Top-Left one-handed sword + 4-Slot Skill Legend (developer overlay)
@@ -500,8 +522,9 @@ void AAshenHUD::DrawSquadBarkSubtitles()
 	}
 
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
-	const float CX = Canvas->ClipX * 0.5f;
-	float CurY = Canvas->ClipY - 124.f;
+	BeginHudScale();
+	const float CX = Canvas->ClipX * 0.5f / HudDpiScale;
+	float CurY = Canvas->ClipY / HudDpiScale - 124.f;
 
 	for (int32 i = ActiveSubtitles.Num() - 1; i >= 0; --i)
 	{
@@ -517,7 +540,7 @@ void AAshenHUD::DrawSquadBarkSubtitles()
 		const float PadY = 5.f;
 		const float BoxW = TextW + PadX * 2.f;
 		const float BoxH = FMath::Max(22.f, TextH + PadY * 2.f);
-		const float BoxX = FMath::Max(CX - BoxW * 0.5f, BottomLeftVitalsRight);
+		const float BoxX = FMath::Max(CX - BoxW * 0.5f, BottomLeftVitalsRight / HudDpiScale);
 		const float BoxY = CurY - BoxH;
 
 		DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.72f * Fade), BoxX, BoxY, BoxW, BoxH);
@@ -525,6 +548,7 @@ void AAshenHUD::DrawSquadBarkSubtitles()
 		DrawText(Line, FLinearColor(0.95f, 0.91f, 0.82f, 0.96f * Fade), BoxX + PadX, BoxY + PadY, Font, 1.0f);
 		CurY = BoxY - 6.f;
 	}
+	EndHudScale();
 }
 
 void AAshenHUD::DrawTestRoomArenaPrompt(AAshenCharacter* Knight)
@@ -762,9 +786,11 @@ void AAshenHUD::DrawLootPromptsAndPouch(AAshenCharacter* Knight)
 		float TW = 0.f;
 		float TH = 0.f;
 		GetTextSize(Toast, TW, TH, GEngine->GetSmallFont(), 0.96f);
-		const float BX = FMath::Max(CX - (TW + 24.f) * 0.5f, BottomLeftVitalsRight);
-		const float BY = Canvas->ClipY - 134.f;
+		BeginHudScale();
+		const float BX = FMath::Max(CX / HudDpiScale - (TW + 24.f) * 0.5f, BottomLeftVitalsRight / HudDpiScale);
+		const float BY = Canvas->ClipY / HudDpiScale - 134.f;
 		DrawRect(FLinearColor(0.04f, 0.04f, 0.05f, 0.78f * Fade), BX, BY, TW + 24.f, 26.f);
 		DrawText(Toast, FLinearColor(0.98f, 0.86f, 0.44f, 0.98f * Fade), BX + 12.f, BY + 5.f, GEngine->GetSmallFont(), 0.96f);
+		EndHudScale();
 	}
 }

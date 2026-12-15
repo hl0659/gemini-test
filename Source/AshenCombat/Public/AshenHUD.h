@@ -69,6 +69,10 @@ public:
 	/** Engine DPI scale for the canvas size (same curve the project's UI settings use); 1.0 at 1080p. */
 	/** Right edge (incl. value labels) of the bottom-left vitals; bottom-center elements keep clear of it. Valid after Super::DrawHUD(). */
 	float GetBottomLeftVitalsRight() const { return BottomLeftVitalsRight; }
+	/** Bottom HUD and top-right stack share HudDpiScale. Between Begin/EndHudScale, draw in virtual coords
+	 *  (real pixels / GetHudDpiScale()): Canvas->ClipX / S, Canvas->ClipY / S. */
+	void BeginHudScale();
+	void EndHudScale();
 	float GetHudDpiScale() const { return HudDpiScale; }
 
 private:
