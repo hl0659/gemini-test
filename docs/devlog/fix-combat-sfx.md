@@ -43,7 +43,8 @@ Known problems / still broken:
 - AGENTS.md v3.0 has no rule 15. Task-named "line 1113/1122" cast sites actually at 970-1000.
 - ElevenLabs takes are stereo; pack mixes down to mono.
 
-Needs from Tychus: explicit sign-off on both limit changes (hi_pct 7.5->10.0, HitFleshHeavy air_pct 2.0->3.5); his answer to be recorded here. Kael asked him.
+Tychus sign-off (via John, 2026-12-14): both [RULE-5 REVIEW] limits approved: hi_pct 10.0 and HitFleshHeavy air_pct 3.5.
+Tychus co-gate blocker: CC0 TrollRoar_01..03 sound like thin human grunts; replacement ElevenLabs roars pending (add WAVs + manifest entries, repoint TrollRoarVariants.json, drop CC0 takes).
 Needs from Hayden: nothing (RULE-5 items listed in the Review Build).
 
 Next step:
