@@ -62,6 +62,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	bool StartLiveGoblinPack(int32 PackSize = 8, int32 EncounterSeed = 1337);
 
+	/** Same pack layout as StartLiveGoblinPack, swarmers only (no Shaman). Review stations use it so Shaman friendly fire can't thin the pack. */
+	UFUNCTION(BlueprintCallable, Category = "TestRoom")
+	bool StartLiveGoblinSwarm(int32 PackSize = 7, int32 EncounterSeed = 1337);
+
 	/** Destroys any currently spawned live arena enemies (leaves Stations A & B dummies untouched). */
 	UFUNCTION(BlueprintCallable, Category = "TestRoom")
 	void ClearLiveArenaEnemies();
@@ -76,6 +80,9 @@ public:
 	static constexpr float ArenaPadTriggerRadiusCm = 190.f;
 
 protected:
+	/** Body of StartLiveGoblinPack / StartLiveGoblinSwarm. */
+	bool SpawnLiveGoblinPack(int32 PackSize, int32 EncounterSeed, bool bWithShaman);
+
 	void BindPlayerCharacter(AAshenCharacter* Knight);
 	void HandleTestRoomInputAction(EAshenDungeonInputAction Action, TWeakObjectPtr<AAshenCharacter> ActingKnight);
 	AAshenCharacter* FindPrimaryTestRoomPlayer() const;

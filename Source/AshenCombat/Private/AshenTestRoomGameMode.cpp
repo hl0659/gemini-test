@@ -366,6 +366,16 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPreview(bool bPackOfThree)
 
 bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 EncounterSeed)
 {
+	return SpawnLiveGoblinPack(PackSize, EncounterSeed, /*bWithShaman*/ true);
+}
+
+bool AAshenTestRoomGameMode::StartLiveGoblinSwarm(int32 PackSize, int32 EncounterSeed)
+{
+	return SpawnLiveGoblinPack(PackSize, EncounterSeed, /*bWithShaman*/ false);
+}
+
+bool AAshenTestRoomGameMode::SpawnLiveGoblinPack(int32 PackSize, int32 EncounterSeed, bool bWithShaman)
+{
 	ClearLiveArenaEnemies();
 	AAshenCharacter* Player = FindPrimaryTestRoomPlayer();
 
@@ -384,7 +394,7 @@ bool AAshenTestRoomGameMode::StartLiveGoblinPack(int32 PackSize, int32 Encounter
 	const FRotator FaceWest(0.f, 180.f, 0.f);
 
 	// Staggered crescent ranks (4 per rank) on the north arena ring; back-rank Shaman(s) rally & lob reckless cinderballs!
-	const int32 ShamanCount = (ClampedSize >= 12) ? 2 : 1;
+	const int32 ShamanCount = !bWithShaman ? 0 : (ClampedSize >= 12) ? 2 : 1;
 	for (int32 i = 0; i < ClampedSize; ++i)
 	{
 		const int32 Row = i / 4;
