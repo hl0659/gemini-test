@@ -1,70 +1,64 @@
 {
   "schema_version": 1,
-  "build": "Sample manifest - the Review Build worker replaces this file for each build",
+  "build": "Review Build 3 - only what changed since Review Build 2, one subject per station",
   "stations": [
     {
       "id": "goblin_pack",
-      "title": "Goblin pack of 8",
+      "title": "Goblin pack: movement and sound",
       "map": "/Game/Maps/L_CreatureArena",
       "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
       "probe": { "duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20 },
       "judge_only": [
-        "How the pack spreads out and closes in on you",
-        "Whether hits on goblins read clearly"
+        "Stand still. The pack should charge, fan out and surround you, then attack.",
+        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
       ],
       "known_broken": [
-        "Goblin animation set is still placeholder"
+        "Goblins still run upright. The art lane is reworking how they move."
       ],
-      "notes": "Fight with the left mouse button; right mouse button blocks."
+      "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
     },
     {
-      "id": "duel_frontliner",
-      "title": "1v1 duel: Frontliner",
+      "id": "duel_heavy_hit",
+      "title": "Duelist: heavy hit sound",
       "map": "/Game/Maps/L_CreatureArena",
       "spawner": { "function": "StartLive1v1Duel", "args": [] },
       "probe": { "duration_s": 10, "min_creatures": 1, "min_moved_cm": 300, "engage_cm": 250, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 80, "min_sound_events": 0 },
       "judge_only": [
-        "Parry and block timing against a single enemy"
+        "Land a heavy hit on the rival (hold the left mouse button).",
+        "His padded cloth coat should sound like a hit on a body, not a metal clank."
       ],
-      "known_broken": []
+      "known_broken": [],
+      "notes": "Answers your Review Build 2 note: a metal clank on a hit that should sound like flesh."
     },
     {
-      "id": "gym_torchlight",
-      "title": "Dungeon gym: torchlit chamber",
-      "map": "/Game/Maps/L_DungeonGym",
-      "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon",
-      "viewpoint": { "lookdev": "Chamber Torchlight" },
+      "id": "player_fireball",
+      "title": "Your fireball on goblins",
+      "map": "/Game/Maps/L_CreatureArena",
+      "spawner": { "function": "StartLiveGoblinPreview", "args": [1] },
+      "probe": { "duration_s": 10, "min_creatures": 3, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 5 },
       "judge_only": [
-        "Torch fire and the light it throws on stone",
-        "Overall darkness of the chamber"
+        "Press R to throw a fireball at the goblins.",
+        "You should hear the new whoosh when you cast and a heavy thump when it lands."
       ],
       "known_broken": [
-        "F6 lookdev panel is a dev tool; ignore its look"
-      ]
+        "The goblin caster at the back throws its own fire bolts with the same sounds.",
+        "The impact is loud: it touches full scale without distorting. A trim comes later."
+      ],
+      "notes": "Answers your Review Build 2 note: your fireball sound never changed."
     },
     {
-      "id": "gym_studio",
-      "title": "Dungeon gym: neutral 6500K studio",
-      "map": "/Game/Maps/L_DungeonGym",
-      "lookdev_preset": "Floor1_Neutral_6500K",
-      "viewpoint": { "lookdev": "Neutral 6500K Studio" },
+      "id": "player_movement",
+      "title": "Your footsteps and armor",
+      "map": "/Game/Maps/L_CreatureArena",
       "judge_only": [
-        "Material colour and roughness under neutral light"
+        "Walk, run (Shift), dodge (Alt) and land from a jump (Space).",
+        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land."
       ],
-      "known_broken": []
-    },
-    {
-      "id": "mini_dungeon",
-      "title": "Mini dungeon (seeded run)",
-      "map": "/Game/Maps/L_MiniDungeon",
-      "judge_only": [
-        "Room-to-room flow of the generated layout"
-      ],
-      "known_broken": [
-        "Rooms are still grey-box cubes"
-      ]
+      "known_broken": [],
+      "notes": "Answers your Review Build 2 note: movement and armor sounds were muffled. Nothing else is in this room."
     }
   ]
 }
