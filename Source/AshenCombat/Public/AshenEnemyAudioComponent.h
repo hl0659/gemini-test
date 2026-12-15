@@ -69,6 +69,8 @@ private:
 	/** Returns true if the vocal started (false: no sound, defeated, or the pack vocal slot was taken). */
 	bool PlayVocalLocal(EAshenCreatureVocal Kind, int32 Seed);
 	void TickFootsteps(float DeltaTime);
+	/** Pack-limited gear rattle (silent when the set has none). */
+	void PlayGearRattle();
 	void TickChatter(float DeltaTime);
 	TArray<TObjectPtr<USoundBase>>* VocalList(EAshenCreatureVocal Kind);
 
@@ -78,6 +80,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> DeathVocals;
 	UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> ChatterVocals;
 	UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> Footsteps;
+	UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> GearRattle;
 
 	float StrideCm = 70.f;
 	float FootstepVolume = 0.8f;
@@ -94,6 +97,10 @@ private:
 	float WindupVocalChance = 1.f;
 	float VocalFalloffCm = 0.f;
 	float StepPackGapSec = 0.f;
+	float GearRattleVolume = 0.32f;
+	float GearRattlePackGapSec = 1.f;
+	float GearRattleFalloffCm = 1000.f;
+	int32 LastGearRattleIndex = INDEX_NONE;
 	int32 LastWindupVocalSeed = INDEX_NONE;
 
 	/** Per-creature seed for the swing vocal rolls, picked by the server at BeginPlay (every goblin starts at swing index 0). */

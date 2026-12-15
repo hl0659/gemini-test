@@ -201,7 +201,7 @@ private:
 	double NextFrameSeconds = 0.0;
 	FString AudioWavPath;            // -ReviewAudio=<file.wav>: record the game's master submix during the probe (needs sound on)
 	bool bAudioRecording = false;
-	FString DemoName;                // -ReviewDemo=move|fireball|heavy|advance: scripted player input during the probe
+	FString DemoName;                // -ReviewDemo=move|taps|fireball|heavy|advance: scripted player input during the probe
 	bool bDemoFireballDone = false;
 	double DemoNextHeavySeconds = 0.0;
 	int32 DemoDodges = 0;

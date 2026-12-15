@@ -925,6 +925,16 @@ void AAshenCharacter::PlayMovementSFX(const TArray<TSoftObjectPtr<USoundBase>>& 
 	}
 }
 
+void AAshenCharacter::PlayHeavyFoley()
+{
+	if (FoleyHeavyCooldown > 0.f)
+	{
+		return;
+	}
+	FoleyHeavyCooldown = 1.0f;
+	PlayMovementSFX(SFX_ArmorFoleyHeavy, LastArmorHeavySfxIndex, 0.55f, 0.97f, 1.03f, TEXT("Player.Foley.Heavy"));
+}
+
 void AAshenCharacter::PlaySkillAnim(UAnimSequence* AnimSeq, float TargetDuration)
 {
 	if (!AnimSeq)
@@ -1428,7 +1438,7 @@ void AAshenCharacter::OnDodgePressed()
 	{
 		DodgeBankRoll = (FMath::Abs(LastMoveInput.X) > 0.1f) ? (-LastMoveInput.X * 6.5f) : 0.f;
 		DodgeFOVImpulse = 3.5f;
-		PlayMovementSFX(SFX_ArmorFoleyHeavy, LastArmorHeavySfxIndex, 0.70f, 0.97f, 1.04f, TEXT("Player.Foley.Heavy"));
+		PlayHeavyFoley();
 		if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
 		{
 			AudioSub->PlayAttachedCombatSound(nullptr, EAshenCombatSoundEvent::DodgeWhoosh, GetRootComponent(), 0.72f, 0.94f, 1.08f, 0, true);

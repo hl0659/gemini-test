@@ -705,6 +705,19 @@ void UAshenReviewSubsystem::TickDemo(UWorld* World)
 			++DemoDodges;
 		}
 	}
+	else if (DemoName == TEXT("taps"))
+	{
+		// Coin-purse check: six 0.4 s taps (one per second from 0.5 s), then one 3.5 s sprint-start move (7.0-10.5 s), stop, one dodge.
+		const bool bTap = T >= 0.5 && T < 6.0 && FMath::Fmod(T - 0.5, 1.0) < 0.4;
+		const bool bLong = T >= 7.0 && T < 10.5;
+		Knight->SetScriptedSprintHeld(bLong);
+		Knight->ApplyScriptedMoveInput((bTap || bLong) ? FVector2D(0.f, 1.f) : FVector2D::ZeroVector);
+		if (T >= 11.0 && DemoDodges == 0)
+		{
+			Knight->ScriptedDodge(FVector2D(-1.f, 0.f));
+			++DemoDodges;
+		}
+	}
 	else if (DemoName == TEXT("fireball"))
 	{
 		Face(Nearest);

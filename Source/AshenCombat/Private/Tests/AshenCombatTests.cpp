@@ -5577,23 +5577,29 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 	{
 		const FAshenCreatureSoundSet& Set = GoblinVP->CreatureSounds;
 		TestEqual(TEXT("Goblin AttackVocals = 3"), Set.AttackVocals.Num(), 3);
-		TestEqual(TEXT("Goblin WindupVocals = 3"), Set.WindupVocals.Num(), 3);
+		TestEqual(TEXT("Goblin WindupVocals = 4"), Set.WindupVocals.Num(), 4);
 		TestEqual(TEXT("Goblin HurtVocals = 3"), Set.HurtVocals.Num(), 3);
 		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
-		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
-		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+		TestEqual(TEXT("Goblin ChatterVocals = 6"), Set.ChatterVocals.Num(), 6);
+		TestEqual(TEXT("Goblin Footsteps = 6"), Set.Footsteps.Num(), 6);
+		TestEqual(TEXT("Goblin GearRattle = 4"), Set.GearRattle.Num(), 4);
 		// Pack mix data (Tychus ear gate): sparse steps, pack-limited voices, tighter vocal roll-off.
-		TestTrue(TEXT("Goblin StrideCm = 160"), FMath::IsNearlyEqual(Set.StrideCm, 160.f));
-		TestTrue(TEXT("Goblin StepPackGapSec = 0.11"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.11f));
-		TestTrue(TEXT("Goblin FootstepVolume = 0.30"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.30f));
-		TestTrue(TEXT("Goblin VocalVolume = 0.65"), FMath::IsNearlyEqual(Set.VocalVolume, 0.65f));
-		TestTrue(TEXT("Goblin PackVocalGapSec = 1.1"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 1.1f));
-		TestTrue(TEXT("Goblin HurtPackGapSec = 0.35"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.35f));
-		TestTrue(TEXT("Goblin Attack/Windup chance = 0.5"),
-			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.5f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.5f));
-		TestTrue(TEXT("Goblin chatter interval 7-11 s"),
-			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 7.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 11.f));
+		TestTrue(TEXT("Goblin StrideCm = 120"), FMath::IsNearlyEqual(Set.StrideCm, 120.f));
+		TestTrue(TEXT("Goblin StepPackGapSec = 0.085"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.085f));
+		TestTrue(TEXT("Goblin FootstepVolume = 0.60"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.60f));
+		TestTrue(TEXT("Goblin VocalVolume = 0.55"), FMath::IsNearlyEqual(Set.VocalVolume, 0.55f));
+		TestTrue(TEXT("Goblin PackVocalGapSec = 3.0"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 3.0f));
+		TestTrue(TEXT("Goblin HurtPackGapSec = 0.5"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.5f));
+		TestTrue(TEXT("Goblin Attack/Windup chance = 0.38"),
+			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.38f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.38f));
+		TestTrue(TEXT("Goblin chatter interval 8-14 s"),
+			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 8.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 14.f));
 		TestTrue(TEXT("Goblin VocalFalloffCm = 1200"), FMath::IsNearlyEqual(Set.VocalFalloffCm, 1200.f));
+		TestTrue(TEXT("Goblin GearRattle gain 0.32 / pack gap 1.0 s / falloff 1000 cm"),
+			FMath::IsNearlyEqual(Set.GearRattleVolume, 0.32f) && FMath::IsNearlyEqual(Set.GearRattlePackGapSec, 1.f) && FMath::IsNearlyEqual(Set.GearRattleFalloffCm, 1000.f));
+		TestTrue(TEXT("Goblin FeralRoarSFX points at the new aggro cue (not the old GoblinRoar hiss)"), GoblinVP->FeralRoarSFX.ToString().Contains(TEXT("SC_Ashen_Fab_GoblinAggro")));
+		TestTrue(TEXT("Goblin FeralRoar gain 0.55, pitch 0.95-1.05"),
+			FMath::IsNearlyEqual(GoblinVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMin, 0.95f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMax, 1.05f));
 	}
 	if (GoblinAudio)
 	{
