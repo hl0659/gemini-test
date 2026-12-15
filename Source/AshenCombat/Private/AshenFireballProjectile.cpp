@@ -4,6 +4,7 @@
 #include "AshenAudioSubsystem.h"
 #include "AshenCombatComponent.h"
 #include "AshenDestructibleProp.h"
+#include "Components/DecalComponent.h"
 #include "Components/PointLightComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -15,6 +16,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Sound/SoundBase.h"
@@ -51,10 +53,12 @@ AAshenFireballProjectile::AAshenFireballProjectile()
 		}
 	}
 
+	// The one bounded light (candela; phases, colour and radius come from UAshenProjectileVfxSettings).
 	FireLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FireLight"));
 	FireLight->SetupAttachment(CollisionSphere);
-	FireLight->SetLightColor(FLinearColor(1.0f, 0.36f, 0.06f));
-	FireLight->SetIntensity(1800.f);
+	FireLight->SetIntensityUnits(ELightUnits::Candelas);
+	FireLight->SetLightColor(FLinearColor(1.0f, 0.45f, 0.14f));
+	FireLight->SetIntensity(0.f);
 	FireLight->SetAttenuationRadius(420.f);
 	FireLight->SetCastShadows(false);
 
@@ -115,8 +119,6 @@ void AAshenFireballProjectile::ApplyVfxEntry()
 	const UAshenProjectileVfxSettings* Settings = UAshenProjectileVfxSettings::Get();
 	const FAshenProjectileVfxEntry& E = Settings->GetEntry(ProjectileType);
 	CoreBaseScale = E.CoreScale;
-	FlightLightCd = Settings->ClampProjectileLightCd(E.LightIntensityCd);
-	ImpactLightCd = Settings->ClampProjectileLightCd(E.ImpactLightIntensityCd);
 	if (CoreMesh)
 	{
 		CoreMesh->SetVisibility(E.bUseCoreSphere);
@@ -124,10 +126,11 @@ void AAshenFireballProjectile::ApplyVfxEntry()
 	}
 	if (FireLight)
 	{
-		FireLight->SetLightColor(E.LightColor);
-		FireLight->SetAttenuationRadius(E.LightRadius);
-		FireLight->SetIntensity(FlightLightCd);
+		FireLight->SetSourceRadius(E.LightSourceRadiusCm);
+		FireLight->SetSoftSourceRadius(E.LightSourceRadiusCm);
 	}
+	EnterLightPhase(E.CastLight.IsActive() ? ELightPhase::Cast : ELightPhase::Travel);
+	UpdateLight(0.f);
 	if (!E.TrailNiagara.IsNull() && !IsRunningCommandlet())
 	{
 		if (UNiagaraSystem* Trail = E.TrailNiagara.LoadSynchronous())
@@ -141,6 +144,81 @@ void AAshenFireballProjectile::ApplyVfxEntry()
 	}
 }
 
+void AAshenFireballProjectile::EnterLightPhase(ELightPhase Phase)
+{
+	LightPhase = Phase;
+	LightPhaseAge = 0.f;
+	if (!FireLight)
+	{
+		return;
+	}
+	if (Phase == ELightPhase::Travel)
+	{
+		FireLight->AttachToComponent(CollisionSphere, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
+	else if (FireLight->GetAttachParent())
+	{
+		FireLight->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);  // cast/impact light stays put
+	}
+}
+
+static const FAshenProjectileLightPhase* PhaseData(const FAshenProjectileVfxEntry& E, AAshenFireballProjectile::ELightPhase Phase)
+{
+	switch (Phase)
+	{
+	case AAshenFireballProjectile::ELightPhase::Cast: return &E.CastLight;
+	case AAshenFireballProjectile::ELightPhase::Travel: return &E.TravelLight;
+	case AAshenFireballProjectile::ELightPhase::Impact: return &E.ImpactLight;
+	default: return nullptr;
+	}
+}
+
+float AAshenFireballProjectile::GetLightIntensityCd() const
+{
+	return FireLight ? FireLight->Intensity : 0.f;
+}
+
+float AAshenFireballProjectile::GetLightRadiusCm() const
+{
+	return FireLight ? FireLight->AttenuationRadius : 0.f;
+}
+
+FLinearColor AAshenFireballProjectile::GetLightColor() const
+{
+	return FireLight ? FireLight->GetLightColor() : FLinearColor::Black;
+}
+
+void AAshenFireballProjectile::UpdateLight(float DeltaTime)
+{
+	const UAshenProjectileVfxSettings* Settings = UAshenProjectileVfxSettings::Get();
+	const FAshenProjectileVfxEntry& E = Settings->GetEntry(ProjectileType);
+	LightPhaseAge += DeltaTime;
+	if (LightPhase == ELightPhase::Cast && LightPhaseAge >= E.CastLight.EndSeconds)
+	{
+		EnterLightPhase(ELightPhase::Travel);
+	}
+	const FAshenProjectileLightPhase* P = PhaseData(E, LightPhase);
+	if (!FireLight)
+	{
+		return;
+	}
+	if (!P || !P->IsActive())
+	{
+		FireLight->SetIntensity(0.f);
+		FireLight->SetVisibility(false);
+		return;
+	}
+	const float Env = P->Envelope(LightPhaseAge);
+	// Deterministic flicker (game time), +/- FlickerFraction: two incommensurate waves.
+	const float T = FlightAge + BlastVisualElapsed;
+	const float Wave = 0.62f * FMath::Sin(T * 37.f) + 0.38f * FMath::Sin(T * 61.f + 1.3f);
+	const float Cd = Settings->ClampProjectileLightCd(P->PeakCd * Env * (1.f + P->FlickerFraction * Wave));
+	FireLight->SetVisibility(Cd > 0.f);
+	FireLight->SetIntensity(Cd);
+	FireLight->SetAttenuationRadius(P->RadiusCm);
+	FireLight->SetLightColor(FMath::Lerp(E.LightDecayColor, E.LightColor, FMath::Clamp(Env, 0.f, 1.f)));
+}
+
 void AAshenFireballProjectile::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -148,40 +226,60 @@ void AAshenFireballProjectile::Tick(float DeltaTime)
 	if (!bDetonated)
 	{
 		FlightAge += DeltaTime;
-		// Subtle pulsing fireball flicker in flight
-		const float Pulse = 1.0f + FMath::Sin(FlightAge * 32.f) * 0.12f;
-		if (CoreMesh)
+		if (CoreMesh && CoreMesh->IsVisible())
 		{
-			CoreMesh->SetRelativeScale3D(FVector(CoreBaseScale * Pulse));
+			CoreMesh->SetRelativeScale3D(FVector(CoreBaseScale * (1.0f + FMath::Sin(FlightAge * 32.f) * 0.12f)));
 		}
-		if (FireLight)
-		{
-			FireLight->SetIntensity(FlightLightCd * Pulse);
-		}
+		UpdateLight(DeltaTime);
 		return;
 	}
 
 	BlastVisualElapsed += DeltaTime;
-	const float Alpha = FMath::Clamp(BlastVisualElapsed / FMath::Max(0.05f, BlastVisualDuration), 0.f, 1.f);
-	const float VisualRadius = FMath::Max(ExplosionRadius, 40.f);
-	if (CoreMesh)
+	if (CoreMesh && CoreMesh->IsVisible())
 	{
-		const float BlastScale = FMath::Lerp(0.45f, (VisualRadius / 50.f) * 0.65f, FMath::Sqrt(Alpha));
-		CoreMesh->SetRelativeScale3D(FVector(BlastScale));
-		if (Alpha >= 0.85f)
-		{
-			CoreMesh->SetVisibility(false);
-		}
+		// Legacy greybox core (bUseCoreSphere=True only): grows to the blast radius, then hides.
+		const float Alpha = FMath::Clamp(BlastVisualElapsed / FMath::Max(0.05f, BlastVisualDuration), 0.f, 1.f);
+		CoreMesh->SetRelativeScale3D(FVector(FMath::Lerp(0.45f, (FMath::Max(ExplosionRadius, 40.f) / 50.f) * 0.65f, FMath::Sqrt(Alpha))));
+		CoreMesh->SetVisibility(Alpha < 0.85f);
 	}
-	if (FireLight)
-	{
-		FireLight->SetIntensity(FMath::Lerp(ExplosionRadius > 0.f ? ImpactLightCd : ImpactLightCd * 0.6f, 0.f, Alpha));
-		FireLight->SetAttenuationRadius(FMath::Lerp(VisualRadius * 2.2f, VisualRadius * 0.8f, Alpha));
-	}
+	UpdateLight(DeltaTime);
 
 	if (BlastVisualElapsed >= BlastVisualDuration)
 	{
 		Destroy();
+	}
+}
+
+void AAshenFireballProjectile::SpawnScorch(UWorld* World, const FAshenProjectileVfxEntry& E, const FVector& ImpactLocation)
+{
+	UMaterialInterface* DecalMat = E.ImpactDecal.LoadSynchronous();
+	if (!DecalMat)
+	{
+		UE_LOG(LogTemp, Error, TEXT("AAshenFireballProjectile: ImpactDecal '%s' failed to load (no silent fallback)."), *E.ImpactDecal.ToString());
+		return;
+	}
+	// On the floor under the blast (static world only, so no creature wears it), facing the surface; else at the blast.
+	FVector Loc = ImpactLocation;
+	FRotator Rot(-90.f, 0.f, 0.f);
+	FHitResult Floor;
+	FCollisionObjectQueryParams Statics(ECC_WorldStatic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenScorchFloor), false, this);
+	if (World->LineTraceSingleByObjectType(Floor, ImpactLocation + FVector(0.f, 0.f, 20.f), ImpactLocation - FVector(0.f, 0.f, E.ScorchMaxDropCm), Statics, Params))
+	{
+		Loc = Floor.ImpactPoint;
+		Rot = (-Floor.ImpactNormal).Rotation();
+	}
+	UMaterialInterface* Mat = DecalMat;
+	if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(DecalMat, GetTransientPackage()))  // outlives this actor
+	{
+		Mid->SetScalarParameterValue(TEXT("SpawnTime"), World->GetTimeSeconds());
+		Mid->SetScalarParameterValue(TEXT("EmberFadeSeconds"), E.ScorchEmberFadeSeconds);
+		Mat = Mid;
+	}
+	const float Half = E.ScorchSizeCm * 0.5f;
+	if (UDecalComponent* Decal = UGameplayStatics::SpawnDecalAtLocation(World, Mat, FVector(E.ScorchDepthCm, Half, Half), Loc, Rot, 0.f))
+	{
+		Decal->SetFadeOut(E.ScorchHoldSeconds, E.ScorchFadeSeconds, /*DestroyOwnerAfterFade=*/false);
 	}
 }
 
@@ -231,6 +329,12 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 	{
 		CollisionSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
+	{
+		const FAshenProjectileVfxEntry& LightEntry = UAshenProjectileVfxSettings::Get()->GetEntry(ProjectileType);
+		BlastVisualDuration = FMath::Max(0.05f, LightEntry.ImpactLight.EndSeconds);
+		EnterLightPhase(ELightPhase::Impact);
+		UpdateLight(0.f);
+	}
 
 	// Play booming impact SFX
 	if (GetWorld() && !IsRunningCommandlet() && !ImpactSFX.IsNull())
@@ -268,14 +372,7 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 		}
 		if (!E.ImpactDecal.IsNull())
 		{
-			if (UMaterialInterface* DecalMat = E.ImpactDecal.LoadSynchronous())
-			{
-				UGameplayStatics::SpawnDecalAtLocation(VfxWorld, DecalMat, FVector(90.f), ImpactLocation, FRotator(-90.f, 0.f, 0.f), 20.f);
-			}
-			else
-			{
-				UE_LOG(LogTemp, Error, TEXT("AAshenFireballProjectile: ImpactDecal '%s' failed to load (no silent fallback)."), *E.ImpactDecal.ToString());
-			}
+			SpawnScorch(VfxWorld, E, ImpactLocation);
 		}
 	}
 

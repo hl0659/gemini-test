@@ -170,36 +170,6 @@ AAshenCharacter::AAshenCharacter()
 	InteractionComponent = CreateDefaultSubobject<UAshenInteractionComponent>(TEXT("InteractionComponent"));
 	FirstPersonRig = CreateDefaultSubobject<UAshenFirstPersonRigComponent>(TEXT("FirstPersonRig"));
 
-	// Stage 1 Greybox Sword-Tip Flame Gather Visuals (visible only during R Blade Fireball windup)
-	FireballGatherMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FireballGatherMesh"));
-	FireballGatherMesh->SetupAttachment(FirstPersonCamera);
-	FireballGatherMesh->SetRelativeLocation(FVector(74.f, 10.f, -7.f));
-	FireballGatherMesh->SetRelativeScale3D(FVector(0.05f));
-	FireballGatherMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FireballGatherMesh->SetCastShadow(false);
-	FireballGatherMesh->SetOnlyOwnerSee(true);
-	FireballGatherMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
-	FireballGatherMesh->SetVisibility(false);
-	if (UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
-	{
-		FireballGatherMesh->SetStaticMesh(SphereMesh);
-	}
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Materials/M_Ashen_EmberGlow")))
-	{
-		if (UMaterialInterface* EmberMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/M_Ashen_EmberGlow.M_Ashen_EmberGlow")))
-		{
-			FireballGatherMesh->SetMaterial(0, EmberMat);
-		}
-	}
-
-	FireballGatherLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FireballGatherLight"));
-	FireballGatherLight->SetupAttachment(FireballGatherMesh);
-	FireballGatherLight->SetLightColor(FLinearColor(1.0f, 0.40f, 0.08f));
-	FireballGatherLight->SetIntensity(0.f);
-	FireballGatherLight->SetAttenuationRadius(260.f);
-	FireballGatherLight->SetCastShadows(false);
-	FireballGatherLight->SetVisibility(false);
-
 	// Stage 1 Greybox Frost Aura Glow (visible while F Frost Aura is pulsing)
 	FrostAuraLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FrostAuraLight"));
 	FrostAuraLight->SetupAttachment(GetCapsuleComponent());
@@ -852,26 +822,7 @@ void AAshenCharacter::Tick(float DeltaTime)
 		GetCharacterMovement()->MaxWalkSpeed = FMath::FInterpTo(GetCharacterMovement()->MaxWalkSpeed, TargetSpeed, DeltaTime, 11.f);
 	}
 
-	// Stage 1 Greybox Sword-Tip Flame Gather Presentation ([R] Blade Fireball windup)
-	if (FireballGatherMesh && FireballGatherLight)
-	{
-		if (SkillPres.bFireballGathering)
-		{
-			const float A = SkillPres.FireballGatherAlpha;
-			const float Flicker = 1.0f + FMath::Sin(GetWorld()->GetTimeSeconds() * 44.f) * 0.14f;
-			FireballGatherMesh->SetVisibility(true);
-			FireballGatherMesh->SetRelativeLocation(FVector(FMath::Lerp(48.f, 78.f, A), FMath::Lerp(16.f, 7.f, A), FMath::Lerp(-12.f, -5.f, A)));
-			FireballGatherMesh->SetRelativeScale3D(FVector(FMath::Lerp(0.05f, 0.32f, A) * Flicker));
-			FireballGatherLight->SetVisibility(true);
-			FireballGatherLight->SetIntensity(FMath::Lerp(1600.f, 20000.f, A) * Flicker);
-		}
-		else
-		{
-			FireballGatherMesh->SetVisibility(false);
-			FireballGatherLight->SetVisibility(false);
-			FireballGatherLight->SetIntensity(0.f);
-		}
-	}
+	// [R] Blade Fireball windup visuals: NS_Ashen_Fireball_CastFlash, spawned by UAshenGA_Fireball (Config/DefaultGame.ini).
 
 	// Stage 1 Greybox Frost Aura Presentation ([F] Knight + Elementalist Combo)
 	if (FrostAuraLight)

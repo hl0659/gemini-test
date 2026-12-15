@@ -163,9 +163,12 @@ public:
 
 protected:
 	void FireProjectileFromSwordTip();
+	/** Cosmetic, local player only: NS_Ashen_Fireball_CastFlash on the 1P camera, CastFlashGatherSeconds before release. */
+	void SpawnCastFlash();
 
 	bool bActive = false;
 	bool bHasFired = false;
+	bool bCastFlashSpawned = false;
 	float Elapsed = 0.f;
 	float WindupDur = 0.34f;
 	float RecoveryDur = 0.20f;

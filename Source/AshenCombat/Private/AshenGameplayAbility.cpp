@@ -19,6 +19,9 @@
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "WeaponDataAsset.h"
 
@@ -694,6 +697,7 @@ void UAshenGA_Fireball::ActivateAbility(
 	Elapsed = 0.f;
 	bActive = true;
 	bHasFired = false;
+	bCastFlashSpawned = false;
 
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
@@ -732,6 +736,11 @@ void UAshenGA_Fireball::TickSkill(float DeltaTime)
 
 	Elapsed += DeltaTime;
 
+	if (!bCastFlashSpawned && Elapsed >= WindupDur - UAshenProjectileVfxSettings::Get()->Fireball.CastFlashGatherSeconds)
+	{
+		bCastFlashSpawned = true;
+		SpawnCastFlash();
+	}
 	if (!bHasFired && Elapsed >= WindupDur)
 	{
 		bHasFired = true;
@@ -741,6 +750,32 @@ void UAshenGA_Fireball::TickSkill(float DeltaTime)
 	if (Elapsed >= TotalDuration)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UAshenGA_Fireball::SpawnCastFlash()
+{
+	AAshenCharacter* Char = GetAshenCharacter();
+	UCameraComponent* Cam = Char ? Char->GetFirstPersonCamera() : nullptr;
+	if (!Cam || !Char->IsLocallyControlled() || IsRunningCommandlet())
+	{
+		return;
+	}
+	const FAshenProjectileVfxEntry& E = UAshenProjectileVfxSettings::Get()->Fireball;
+	if (E.CastFlashNiagara.IsNull())
+	{
+		return;
+	}
+	UNiagaraSystem* Flash = E.CastFlashNiagara.LoadSynchronous();
+	if (!Flash)
+	{
+		UE_LOG(LogTemp, Error, TEXT("UAshenGA_Fireball: CastFlashNiagara '%s' failed to load (no silent fallback)."), *E.CastFlashNiagara.ToString());
+		return;
+	}
+	if (UNiagaraComponent* Comp = UNiagaraFunctionLibrary::SpawnSystemAttached(Flash, Cam, NAME_None, E.CastFlashCameraOffset, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, /*bAutoDestroy=*/true))
+	{
+		Comp->SetOnlyOwnerSee(true);
+		Comp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);  // drawn with the 1P arms, never clips a wall
 	}
 }
 

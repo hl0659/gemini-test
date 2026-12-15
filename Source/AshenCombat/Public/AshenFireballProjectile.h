@@ -49,6 +49,13 @@ public:
 	/** Combatants the last detonation hit with knockdown allowed (pack allies under bAllyKnockdown=false are not counted). */
 	int32 GetLastDetonationKnockdownCount() const { return LastDetonationKnockdownCount; }
 
+	/** The one point light's phase: cast (at the release point), travel (follows the ball), impact (at the blast). */
+	enum class ELightPhase : uint8 { Cast, Travel, Impact, Off };
+	ELightPhase GetLightPhase() const { return LightPhase; }
+	float GetLightIntensityCd() const;
+	float GetLightRadiusCm() const;
+	FLinearColor GetLightColor() const;
+
 protected:
 	UFUNCTION()
 	void HandleSphereHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
@@ -82,15 +89,22 @@ protected:
 	/** Applies the data-driven art entry (Config/DefaultGame.ini) for ProjectileType: core sphere, trail system, light. */
 	void ApplyVfxEntry();
 
+	/** Moves the light into a phase (cast/impact stay put in the world, travel rides on the ball). */
+	void EnterLightPhase(ELightPhase Phase);
+	/** Sets intensity/radius/colour from the current phase envelope; advances cast -> travel. */
+	void UpdateLight(float DeltaTime);
+	/** Spawns the scorch decal on the floor under the blast (or at it), with its hold/fade and ember timing. */
+	void SpawnScorch(UWorld* World, const FAshenProjectileVfxEntry& E, const FVector& ImpactLocation);
+
 	EAshenProjectileType ProjectileType = EAshenProjectileType::Fireball;
 	float CoreBaseScale = 0.34f;
-	float FlightLightCd = 1800.f;
-	float ImpactLightCd = 2400.f;
+	ELightPhase LightPhase = ELightPhase::Off;
+	float LightPhaseAge = 0.f;
 
 	bool bDetonated = false;
 	float FlightAge = 0.f;
 	float BlastVisualElapsed = 0.f;
-	float BlastVisualDuration = 0.22f;
+	float BlastVisualDuration = 0.35f;
 	int32 LastDetonationHitCount = 0;
 	int32 LastDetonationKnockdownCount = 0;
 };

@@ -299,13 +299,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<UAshenInteractionComponent> InteractionComponent;
 
-	// Stage 1 Greybox Skill Presentation Components (Sword-Tip Gathering Flame & Frost Aura Glow)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Visuals")
-	TObjectPtr<UStaticMeshComponent> FireballGatherMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Visuals")
-	TObjectPtr<UPointLightComponent> FireballGatherLight;
-
+	// Stage 1 Greybox Skill Presentation Components (Frost Aura Glow)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Visuals")
 	TObjectPtr<UPointLightComponent> FrostAuraLight;
 
