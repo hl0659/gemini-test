@@ -90,5 +90,178 @@
     "crosshair_occlusion": "Centre 15% cone in GuardIdle/Windup: pixel mask on the same PIE preset shots, graded in grade_visual_harness.",
     "camera_near_plane": "Penetration > 0.5 cm: extends the existing camera_clearance_signed_cm measurement row.",
     "where_thresholds_go": "This file, new top-level blocks, flagged [RULE-5 REVIEW]."
+  },
+  "weight_metrics": {
+    "_status": "WARN-only placeholders (branch tools/anim-weight-metrics, 2026-12-14). Every threshold is null = not set: the metric is measured and reported (verdict INFO) but never warns or fails. Tychus sets them per weight class from the calibration summary (Saved/QA/anim_weight_table.md). A non-null value turns the metric into PASS/WARN only; nothing here can FAIL a run on this branch.",
+    "_units": "Lengths are divided by L = the creature's pelvis height in the reference pose (component Z, floor verified at 0 +/- 1 cm); creature height H = max(reference-pose mesh bounds top, head bone reference Z). Times in ms. Speeds per L per s, accelerations per L per s^2.",
+    "player_reference": {
+      "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+      "chest_bone": "spine_05",
+      "head_bone": "head",
+      "_note": "Player chest-to-head band = [chest_bone ref Z, head_bone ref Z] (the body mesh has no head, so its bounds top is the neck); viewer eye height for telegraph visibility = head_bone ref Z. Read from the mesh by the sampler (manifest.player_reference)."
+    },
+    "_builder_measurement_params": {
+      "_note": "How the builder measures, not pass/fail limits. Proposed by the builder 2026-12-14; Tychus to confirm or change (Rule-5 file).",
+      "acc_fit_window_frames": 5,
+      "hang_acc_band_g": 0.1,
+      "followthrough_speed_fraction_of_peak": 0.2,
+      "decel_window_ms": 50,
+      "stride_speed": "per foot: mean speed while moving backward along its principal horizontal axis (backward = its direction while in the lower half of its height range), root-relative; averaged over feet",
+      "telegraph_viewer_distance_cm": 250.0,
+      "impact_frame": "frame of peak weapon-head speed inside the Active window",
+      "auto_phase_speed_fraction_of_peak": "reuses edge_leads_swing.active_speed_fraction_of_peak for clips with no montage/combo timings",
+      "torso_capsule": "segment pelvis -> neck role bone, radius = half the reference-pose distance between the two shoulder role bones",
+      "planted_band_cm": "reuses planted_foot_slide.planted_height_cm"
+    },
+    "weight_classes": {
+      "light": {
+        "hang_float": {
+          "pelvis_hang_ms_max": null,
+          "pelvis_vacc_peak_per_L_s2_min": null,
+          "root_vacc_peak_per_L_s2_min": null,
+          "bob_amplitude_per_L_min": null,
+          "bob_amplitude_per_L_max": null,
+          "bobs_per_stride_min": null,
+          "bobs_per_stride_max": null
+        },
+        "attack_planted": {
+          "planted_feet_mean_min": null,
+          "planted_slide_per_L_max": null
+        },
+        "stride_speed": {
+          "root_vs_stride_speed_ratio_min": null,
+          "root_vs_stride_speed_ratio_max": null
+        },
+        "anticipation_impact": {
+          "windup_to_active_ratio_min": null,
+          "windup_to_active_ratio_max": null,
+          "head_peak_speed_per_L_s_min": null,
+          "head_time_to_peak_ms_max": null,
+          "impact_decel_per_L_s2_min": null,
+          "followthrough_ms_min": null,
+          "followthrough_ms_max": null,
+          "recovery_ms_min": null
+        },
+        "attack_facing": {
+          "root_facing_deg_max": null,
+          "chest_facing_deg_max": null
+        },
+        "impact_height": {
+          "impact_height_frac_min": null,
+          "impact_below_player_band_cm_max": null
+        },
+        "telegraph_visibility": {
+          "windup_visible_frac_min": null
+        },
+        "weight_transfer": {
+          "pelvis_toward_target_per_L_min": null
+        },
+        "one_p_impact": {
+          "hand_dip_per_L_min": null
+        }
+      },
+      "medium": {
+        "hang_float": {
+          "pelvis_hang_ms_max": null,
+          "pelvis_vacc_peak_per_L_s2_min": null,
+          "root_vacc_peak_per_L_s2_min": null,
+          "bob_amplitude_per_L_min": null,
+          "bob_amplitude_per_L_max": null,
+          "bobs_per_stride_min": null,
+          "bobs_per_stride_max": null
+        },
+        "attack_planted": {
+          "planted_feet_mean_min": null,
+          "planted_slide_per_L_max": null
+        },
+        "stride_speed": {
+          "root_vs_stride_speed_ratio_min": null,
+          "root_vs_stride_speed_ratio_max": null
+        },
+        "anticipation_impact": {
+          "windup_to_active_ratio_min": null,
+          "windup_to_active_ratio_max": null,
+          "head_peak_speed_per_L_s_min": null,
+          "head_time_to_peak_ms_max": null,
+          "impact_decel_per_L_s2_min": null,
+          "followthrough_ms_min": null,
+          "followthrough_ms_max": null,
+          "recovery_ms_min": null
+        },
+        "attack_facing": {
+          "root_facing_deg_max": null,
+          "chest_facing_deg_max": null
+        },
+        "impact_height": {
+          "impact_height_frac_min": null,
+          "impact_below_player_band_cm_max": null
+        },
+        "telegraph_visibility": {
+          "windup_visible_frac_min": null
+        },
+        "weight_transfer": {
+          "pelvis_toward_target_per_L_min": null
+        },
+        "one_p_impact": {
+          "hand_dip_per_L_min": null
+        }
+      },
+      "heavy": {
+        "hang_float": {
+          "pelvis_hang_ms_max": null,
+          "pelvis_vacc_peak_per_L_s2_min": null,
+          "root_vacc_peak_per_L_s2_min": null,
+          "bob_amplitude_per_L_min": null,
+          "bob_amplitude_per_L_max": null,
+          "bobs_per_stride_min": null,
+          "bobs_per_stride_max": null
+        },
+        "attack_planted": {
+          "planted_feet_mean_min": null,
+          "planted_slide_per_L_max": null
+        },
+        "stride_speed": {
+          "root_vs_stride_speed_ratio_min": null,
+          "root_vs_stride_speed_ratio_max": null
+        },
+        "anticipation_impact": {
+          "windup_to_active_ratio_min": null,
+          "windup_to_active_ratio_max": null,
+          "head_peak_speed_per_L_s_min": null,
+          "head_time_to_peak_ms_max": null,
+          "impact_decel_per_L_s2_min": null,
+          "followthrough_ms_min": null,
+          "followthrough_ms_max": null,
+          "recovery_ms_min": null
+        },
+        "attack_facing": {
+          "root_facing_deg_max": null,
+          "chest_facing_deg_max": null
+        },
+        "impact_height": {
+          "impact_height_frac_min": null,
+          "impact_below_player_band_cm_max": null
+        },
+        "telegraph_visibility": {
+          "windup_visible_frac_min": null
+        },
+        "weight_transfer": {
+          "pelvis_toward_target_per_L_min": null
+        },
+        "one_p_impact": {
+          "hand_dip_per_L_min": null
+        }
+      }
+    },
+    "one_p_skipped": {
+      "hang_float": "1P camera is attached to the capsule, not the pelvis; pelvis float is not visible in first person.",
+      "attack_planted": "Feet are off-screen in first person.",
+      "stride_speed": "1P combo clips are attacks, not locomotion.",
+      "attack_facing": "The 1P attacker always faces the camera target by construction.",
+      "impact_height": "1P strikes hit enemies, not the player's chest-to-head band.",
+      "telegraph_visibility": "The player is the attacker; telegraph is for enemy attacks.",
+      "weight_transfer": "Pelvis shift does not move the capsule-attached 1P camera.",
+      "camera_dip": "UE camera is attached to the capsule (AshenCharacter.cpp FirstPersonCamera->SetupAttachment(GetCapsuleComponent())), so the clip cannot dip it; reported N/A."
+    }
   }
 }
