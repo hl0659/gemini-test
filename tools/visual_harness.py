@@ -504,6 +504,8 @@ def write_anim_slop_report(report_path: Path, data: Dict[str, object], threshold
               "- Cells: verdict + measured value (deg, |dot|, or cm). WARN = between accept and reject, needs a human.", ""]
     for r in data["sets"]:
         lines += asm.format_table(r)
+    for name in data.get("edge_lead_strips", []):
+        lines.append(f"- Edge-lead frame strip (schematic, not a render): `{name}`")
     for e in data["errors"]:
         if not any(e in r["errors"] for r in data["sets"]):
             lines.append(f"- ERROR: {e}")
@@ -513,6 +515,49 @@ def write_anim_slop_report(report_path: Path, data: Dict[str, object], threshold
               "- Hand-to-grip drift: phase B (1P clips have no finger animation; the grip pose is layered at runtime).", ""]
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_edge_lead_strips(data: Dict[str, object], output_dir: Path) -> List[Path]:
+    """For every clip whose edge_lead FAILs, draw its active-window frames as a schematic strip (screen plane x/z:
+    blade hilt->tip, edge direction, tip velocity). Drawn from sampled camera-space data; not a render."""
+    paths: List[Path] = []
+    font = ImageFont.load_default(size=13)
+    for r in data["sets"]:
+        for c in r["clips"]:
+            res = next((x for x in c["results"] if x["metric"] == "edge_lead" and x["verdict"] == "FAIL"), None)
+            if not res or not res.get("frames"):
+                continue
+            frames = res["frames"]
+            pts = np.array([[f["hilt"][0], f["hilt"][2]] for f in frames] + [[f["tip"][0], f["tip"][2]] for f in frames])
+            lo, hi = pts.min(axis=0) - 20.0, pts.max(axis=0) + 20.0
+            span = float(max(hi - lo))
+            tile, head = 240, 44
+            img = Image.new("RGB", (tile * len(frames), tile + head), (16, 20, 26))
+            d = ImageDraw.Draw(img)
+            d.text((8, 4), f"{r['set']}/{c['name']} edge_lead {res['verdict']} ({res['threshold']})", fill=(235, 240, 248), font=font)
+            d.text((8, 22), "Schematic from sampled 1P camera-space data (screen x right, z up), not a render. "
+                            "White = blade, orange = edge dir, cyan = tip velocity.", fill=(170, 180, 195), font=font)
+
+            def to_px(x, z, ox):
+                return (ox + (x - lo[0]) / span * (tile - 20) + 10, head + tile - 10 - (z - lo[1]) / span * (tile - 20))
+            for n, f in enumerate(frames):
+                ox = n * tile
+                d.rectangle([ox, head, ox + tile - 1, head + tile - 1], outline=(50, 58, 70))
+                hx, hy = to_px(f["hilt"][0], f["hilt"][2], ox)
+                tx, ty = to_px(f["tip"][0], f["tip"][2], ox)
+                d.line([hx, hy, tx, ty], fill=(240, 240, 240), width=3)
+                mx, my = (hx + tx) / 2, (hy + ty) / 2
+                d.line([mx, my, mx + f["edge"][0] * 30, my - f["edge"][2] * 30], fill=(255, 150, 40), width=3)
+                vx, vz = f["vel"][0], f["vel"][2]
+                vn = max(math.hypot(vx, vz), 1e-6)
+                d.line([tx, ty, tx + vx / vn * 40, ty - vz / vn * 40], fill=(60, 220, 240), width=3)
+                col = (255, 90, 90) if f["angle_deg"] > 30 else (220, 225, 235)
+                d.text((ox + 6, head + 4), f"frame {f['frame']}  edge {f['angle_deg']:.1f} deg", fill=col, font=font)
+            path = output_dir / f"anim_slop_edge_strip_{r['set']}_{c['name']}.png"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            img.save(path)
+            paths.append(path)
+    return paths
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -575,6 +620,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return 1
 
     result = grade_anim_slop(args.presets, args.anim_thresholds, args.anim_sample_dir, sets)
+    for old in args.output_dir.glob("anim_slop_edge_strip_*.png") if args.output_dir.is_dir() else []:
+        old.unlink()
+    strips = write_edge_lead_strips(result, args.output_dir)
+    result["edge_lead_strips"] = [p.name for p in strips]
     write_anim_slop_report(report_path, result, args.anim_thresholds, pie_graded=not args.anim_slop_only)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     anim_json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

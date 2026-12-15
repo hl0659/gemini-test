@@ -190,8 +190,13 @@ def metric_edge_lead(tr: dict, vector: str, fps: float, cfg: dict) -> dict:
         verdict = PASS
     else:
         verdict = WARN
-    return _res(name, verdict, peak, thr, f"median {med:.1f} deg, peak {peak:.1f} deg, run>{cfg['reject_run_deg']:g}: "
-                                         f"{run} frames, window {len(win)} frames")
+    out = _res(name, verdict, peak, thr, f"median {med:.1f} deg, peak {peak:.1f} deg, run>{cfg['reject_run_deg']:g}: "
+                                        f"{run} frames, window {len(win)} frames")
+    # Per-frame window data (label space: x right, y forward, z up) so the harness can draw a frame strip.
+    lab = lambda a: [round(float(x), 2) for x in ue_to_label_xyz(a)]
+    out["frames"] = [{"frame": int(i), "angle_deg": round(float(g), 1), "hilt": lab(tr["hand"][i]), "tip": lab(tr["tip"][i]),
+                      "edge": lab(_unit(tr["blade_edge"][i])), "vel": lab(vel[i])} for i, g in zip(win, ang)]
+    return out
 
 
 def metric_flat_facing(tr: dict, vector: str, fps: float, cfg: dict, frac: float) -> dict:
@@ -210,6 +215,7 @@ def metric_flat_facing(tr: dict, vector: str, fps: float, cfg: dict, frac: float
 
 
 def metric_direction(tr: dict, vector: str, cfg: dict) -> dict:
+    """vector = the node's label (enum, or a per-set label override such as SlashLeftDown)."""
     name = "direction"
     label = cfg["label_vectors_xyz"].get(vector)
     if label is None:
@@ -217,8 +223,13 @@ def metric_direction(tr: dict, vector: str, cfg: dict) -> dict:
     idx = [i for i, p in enumerate(tr["phase"]) if p == "Active"]
     if len(idx) < 2:
         raise SampleError("direction: fewer than 2 Active frames")
-    d = ue_to_label_xyz(tr["tip"][idx[-1]] - tr["tip"][idx[0]])
+    d3 = ue_to_label_xyz(tr["tip"][idx[-1]] - tr["tip"][idx[0]])
     lab = np.asarray(label, dtype=np.float64)
+    screen = vector in cfg["screen_plane_vectors"]
+    d = d3 * np.array([1.0, 0.0, 1.0]) if screen else d3  # screen plane (x, z): forward y dropped
+    if screen:
+        lab = lab * np.array([1.0, 0.0, 1.0])
+    lab = lab / max(float(np.linalg.norm(lab)), 1e-12)
     norm = float(np.linalg.norm(d))
     thr = f"accept <= {cfg['accept_deg']:g} deg of label; reject wrong sign or > {cfg['reject_deg']:g} deg"
     if norm < 1e-6:
@@ -226,7 +237,8 @@ def metric_direction(tr: dict, vector: str, cfg: dict) -> dict:
     ang = float(np.degrees(np.arccos(np.clip(np.dot(d / norm, lab), -1.0, 1.0))))
     axis = int(np.argmax(np.abs(lab)))
     sign_ok = np.sign(d[axis]) == np.sign(lab[axis])
-    detail = f"tip disp xyz=({d[0]:+.1f}, {d[1]:+.1f}, {d[2]:+.1f}) cm vs label {vector}"
+    detail = (f"tip disp xyz=({d3[0]:+.1f}, {d3[1]:+.1f}, {d3[2]:+.1f}) cm vs label {vector}"
+              f" ({'screen plane x,z' if screen else '3D'})")
     lateral_bad = False
     if vector == "Thrust":
         lat = abs(d[0]) / max(abs(d[1]), 1e-6)
@@ -253,21 +265,30 @@ def metric_windup_plane(tr: dict, vector: str, fps: float, cfg: dict, frac: floa
     pts = np.concatenate([tr["hand"][win], tr["tip"][win]], axis=0)
     _, _, vt = np.linalg.svd(pts - pts.mean(axis=0))
     strike_n = vt[-1]
-    blade_n = _unit(tr["blade_flat"][k])
-    ang = float(np.degrees(np.arccos(np.clip(abs(np.dot(strike_n, blade_n)), 0.0, 1.0))))
+    if k + 1 >= len(tr["phase"]) or tr["phase"][k + 1] != "Active":
+        raise SampleError("windup_plane: last Windup frame is not followed by an Active frame")
+    release = tr["tip"][k + 1] - tr["tip"][k]
+    rn = float(np.linalg.norm(release))
+    if rn < 1e-6:
+        raise SampleError(f"windup_plane: tip does not move from wind-up frame {k} to the first Active frame")
+    # Angle between the release motion vector and the strike plane (90 deg minus its angle to the plane normal).
+    ang = float(np.degrees(np.arcsin(np.clip(abs(np.dot(release / rn, strike_n)), 0.0, 1.0))))
+    apex = float(np.degrees(np.arccos(np.clip(abs(np.dot(strike_n, _unit(tr["blade_flat"][k]))), 0.0, 1.0))))
     side = cfg["start_side"][vector]
     tip = ue_to_label_xyz(tr["tip"][k])
     ax = "xyz".index(side["axis"])
     side_ok = np.sign(tip[ax]) == side["sign"]
-    thr = f"start side {'+' if side['sign'] > 0 else '-'}{side['axis']}; plane accept <= {cfg['accept_deg']:g}, reject > {cfg['reject_deg']:g} deg"
+    thr = (f"start side {'+' if side['sign'] > 0 else '-'}{side['axis']} (hard); release vs strike plane accept <= "
+           f"{cfg['accept_deg']:g}, reject > {cfg['reject_deg']:g} deg; apex blade normal WARN > {cfg['apex_blade_normal_warn_deg']:g}")
     if not side_ok or ang > cfg["reject_deg"]:
         verdict = FAIL
-    elif ang <= cfg["accept_deg"]:
-        verdict = PASS
-    else:
+    elif ang > cfg["accept_deg"] or apex > cfg["apex_blade_normal_warn_deg"]:
         verdict = WARN
+    else:
+        verdict = PASS
     return _res(name, verdict, ang, thr, f"wind-up frame {k}: tip {side['axis']}={tip[ax]:+.1f} cm "
-                                        f"({'ok' if side_ok else 'WRONG SIDE'}), plane {ang:.1f} deg")
+                                        f"({'ok' if side_ok else 'WRONG SIDE'}), release {ang:.1f} deg off strike plane "
+                                        f"({rn:.1f} cm step), apex blade normal {apex:.1f} deg")
 
 
 # ----------------------------------------------------------------------------- locomotion / contact metrics
@@ -371,6 +392,19 @@ def metric_foot_slide(h: Dict[str, np.ndarray], xy: Dict[str, np.ndarray], kind:
                 f"ground fit v=({g[0]:.0f},{g[1]:.0f}) cm/s yaw {math.degrees(g[2]):.0f} deg/s")
 
 
+def snap_failures(step: np.ndarray, cfg: dict) -> np.ndarray:
+    """step [S, B] per-frame rotation steps. A step fails when >= reject AND > ratio x the median of the surrounding
+    `local_median_frames` steps (half before, half after, clipped at the clip ends), or when >= the hard cap."""
+    half = int(cfg["local_median_frames"]) // 2
+    n = len(step)
+    local_med = np.zeros_like(step)
+    for i in range(n):
+        idx = [j for j in range(i - half, i + half + 1) if j != i and 0 <= j < n]
+        local_med[i] = np.median(step[idx], axis=0) if idx else 0.0
+    spike = (step >= cfg["reject_deg_per_frame"]) & (step > cfg["spike_ratio_to_local_median"] * local_med)
+    return spike | (step >= cfg["hard_reject_deg_per_frame"]), local_med
+
+
 def metric_rotation_snap(local_q: np.ndarray, bones: Sequence[str], tags: dict, cfg: dict) -> dict:
     if len(local_q) < 2:
         raise SampleError("rotation_snap: fewer than 2 frames")
@@ -379,10 +413,15 @@ def metric_rotation_snap(local_q: np.ndarray, bones: Sequence[str], tags: dict, 
     for f in skip:
         if 0 < f <= len(step):
             step[f - 1] = 0.0
-    fi, bi = np.unravel_index(int(np.argmax(step)), step.shape)
+    bad, local_med = snap_failures(step, cfg)
+    thr = (f"reject >= {cfg['reject_deg_per_frame']:g} deg/frame AND > {cfg['spike_ratio_to_local_median']:g}x local "
+           f"median ({cfg['local_median_frames']} frames), or >= {cfg['hard_reject_deg_per_frame']:g}")
+    pick = np.where(bad, step, -1.0) if bad.any() else step
+    fi, bi = np.unravel_index(int(np.argmax(pick)), step.shape)
     mx = float(step[fi, bi])
-    return _res("rotation_snap", FAIL if mx >= cfg["reject_deg_per_frame"] else PASS, mx,
-                f"reject >= {cfg['reject_deg_per_frame']:g} deg/frame", f"{bones[bi]} frame {fi}->{fi + 1}; {len(skip)} tagged frames skipped")
+    return _res("rotation_snap", FAIL if bad.any() else PASS, mx, thr,
+                f"{'worst failing' if bad.any() else 'largest'} step {bones[bi]} frame {fi}->{fi + 1}, local median "
+                f"{float(local_med[fi, bi]):.1f}; {int(bad.sum())} failing steps; {len(skip)} tagged frames skipped")
 
 
 def metric_loop_seam(pos: np.ndarray, local_q: np.ndarray, quat: np.ndarray, bones: Sequence[str], cfg: dict) -> dict:
@@ -399,7 +438,7 @@ def metric_loop_seam(pos: np.ndarray, local_q: np.ndarray, quat: np.ndarray, bon
 
 # ----------------------------------------------------------------------------- clip grading
 
-def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = ()) -> dict:
+def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = (), label_overrides: Optional[Dict[str, str]] = None) -> dict:
     where = str(doc.get("name", "?"))
     fps = float(doc.get("fps", 0))
     if fps != float(th["baseline_fps"]):
@@ -423,7 +462,8 @@ def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = ()) -> dict:
         frac = th["edge_leads_swing"]["active_speed_fraction_of_peak"]
         results.append(metric_edge_lead(tr, vec, fps, th["edge_leads_swing"]))
         results.append(metric_flat_facing(tr, vec, fps, th["blade_flat_facing_camera"], frac))
-        results.append(metric_direction(tr, vec, th["swing_direction_matches_label"]))
+        dir_label = (label_overrides or {}).get(where, vec)
+        results.append(metric_direction(tr, dir_label, th["swing_direction_matches_label"]))
         results.append(metric_windup_plane(tr, vec, fps, th["windup_matches_swing_plane"], frac))
 
     if kind in ("idle", "turn", "walk", "run"):
@@ -450,7 +490,11 @@ def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = ()) -> dict:
         if r["value"] is not None and not math.isfinite(r["value"]):
             raise SampleError(f"{where}: metric {r['metric']} produced a non-finite value")
     verdict = FAIL if any(r["verdict"] == FAIL for r in results) else (WARN if any(r["verdict"] == WARN for r in results) else PASS)
-    label = doc.get("attack", {}).get("vector") if kind == "attack" else kind
+    label = kind
+    if kind == "attack":
+        label = doc["attack"]["vector"]
+        if (label_overrides or {}).get(where, label) != label:
+            label = f"{label}->{label_overrides[where]}"
     return {"name": where, "clip": doc.get("clip", ""), "kind": kind, "label": label, "frames": len(pos),
             "verdict": verdict, "results": results}
 
@@ -482,8 +526,21 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
             errors.append(f"{set_name}: sampler expected list {expected} != presets clip list {cfg_names}")
     if not expected:
         errors.append(f"{set_name}: zero clips expected")
+    floor = man.get("ref_pose_floor")
+    lim = th["reference_pose_floor"]["max_abs_lowest_point_cm"]
+    if not isinstance(floor, dict) or not isinstance(floor.get("lowest_z_cm"), (int, float)) \
+            or not math.isfinite(floor["lowest_z_cm"]):
+        return {"set": set_name, "clips": [], "errors": errors + [f"{set_name}: manifest has no valid ref_pose_floor.lowest_z_cm"]}
+    if abs(floor["lowest_z_cm"]) > lim:
+        return {"set": set_name, "clips": [], "errors": errors + [
+            f"{set_name}: reference pose lowest point Z={floor['lowest_z_cm']:+.2f} cm ({floor.get('source', '?')}) is outside "
+            f"+/-{lim:g} cm of the floor; contact metrics would be meaningless"]}
     sampled = {s["name"]: s["file"] for s in man.get("sampled", [])}
     limbs = load_limbs(repo_root, set_cfg)
+    overrides = dict(set_cfg.get("label_overrides", {}))
+    unknown = sorted(set(overrides) - set(expected))
+    if unknown:
+        errors.append(f"{set_name}: label_overrides name clips that are not in the set: {unknown}")
     for name in expected:
         f = sample_dir / sampled.get(name, f"{name}.json")
         if name not in sampled or not f.is_file():
@@ -491,10 +548,10 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
             continue
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))
-            clips.append(grade_clip(doc, th, limbs))
+            clips.append(grade_clip(doc, th, limbs, overrides))
         except (SampleError, KeyError, ValueError) as exc:
             errors.append(f"{set_name}/{name}: {exc}")
-    return {"set": set_name, "clips": clips, "errors": errors}
+    return {"set": set_name, "clips": clips, "errors": errors, "ref_pose_floor": floor}
 
 
 def format_table(set_result: dict) -> List[str]:

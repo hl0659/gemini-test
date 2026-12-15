@@ -186,6 +186,10 @@ def main() -> None:
     if not isinstance(mesh, unreal.SkeletalMesh):
         raise RuntimeError(f"Missing SkeletalMesh {cfg['mesh']}")
     manifest = {"set": set_name, "source": cfg["source"], "mesh": cfg["mesh"], "fps": fps, "expected": [], "sampled": [], "errors": []}
+    # Reference-pose lowest vertex = min Z of the mesh's imported bounds (built from ref-pose vertices at import).
+    b = mesh.get_imported_bounds()
+    manifest["ref_pose_floor"] = {"lowest_z_cm": _r(float(b.origin.z) - float(b.box_extent.z)),
+                                  "source": "SkeletalMesh.get_imported_bounds() min Z (reference-pose vertices)"}
 
     if cfg["source"] == "weapon_combo":
         weapon = unreal.EditorAssetLibrary.load_asset(cfg["weapon_da"])
