@@ -1,0 +1,96 @@
+{
+  "$doc": "Floor 1 Goblin onboarding profile. Only what is unique to the goblin; SKM/skeleton paths, zones, trigger rules and gore asset paths live in gore_config. Schema: tools/lib/creature_profile.py. Run: tools/ue5_onboard_creature.py --creature Goblin --steps import,gore",
+  "id": "Goblin",
+  "gore_config": "Config/Gore/Goblin.json",
+  "montage_timings": "Config/Animation/Goblin_MontageTimings.json",
+  "import": {
+    "mesh": {
+      "fbx": "ArtSource/Exports/Goblin/SKM_Monster_Goblin_Floor1.fbx",
+      "height_cm_range": [135.0, 165.0],
+      "build_gore_physics_asset": true
+    },
+    "textures": [
+      {
+        "dir": "ArtSource/Textures/Golden/Goblin_Floor1",
+        "files": {"T_Ashen_Goblin_Floor1_D.png": "D", "T_Ashen_Goblin_Floor1_N.png": "N", "T_Ashen_Goblin_Floor1_ARM.png": "ARM"}
+      },
+      {
+        "dir": "ArtSource/Exports/Weapons/ShamanStaffTextures",
+        "dest": "/Game/Art/Meshes/Weapons/GoblinShamanStaff",
+        "files": {"T_GoblinShamanStaff_D.png": "D", "T_GoblinShamanStaff_N.png": "N", "T_GoblinShamanStaff_ARM.png": "ARM", "T_GoblinShamanStaff_E.png": "D"}
+      }
+    ],
+    "materials": [
+      {
+        "name": "MI_Ashen_Goblin_Floor1",
+        "kind": "material_instance",
+        "parent": "/Game/Art/Materials/M_AshenCharacter",
+        "textures": {"AlbedoMap": "T_Ashen_Goblin_Floor1_D", "NormalMap": "T_Ashen_Goblin_Floor1_N", "ARMMap": "T_Ashen_Goblin_Floor1_ARM"},
+        "scalars": {"AlbedoGain": 1.0, "RoughnessBias": 0.0, "Desaturation": 0.0, "CreviceDarken": 0.20},
+        "vectors": {"AlbedoTint": [1.0, 1.0, 1.0, 1.0]}
+      },
+      {
+        "name": "MI_Ashen_Goblin_Shaman",
+        "kind": "material_instance",
+        "parent": "/Game/Art/Materials/M_AshenCharacter",
+        "textures": {"AlbedoMap": "T_Ashen_Goblin_Floor1_D", "NormalMap": "T_Ashen_Goblin_Floor1_N", "ARMMap": "T_Ashen_Goblin_Floor1_ARM"},
+        "scalars": {"AlbedoGain": 0.92, "RoughnessBias": 0.04, "Desaturation": 0.25, "CreviceDarken": 0.32},
+        "vectors": {"AlbedoTint": [0.86, 0.56, 0.42, 1.0]}
+      },
+      {
+        "name": "M_GoblinShamanStaff",
+        "kind": "pbr_emissive",
+        "dest": "/Game/Art/Meshes/Weapons/GoblinShamanStaff",
+        "base_color": "T_GoblinShamanStaff_D",
+        "normal": "T_GoblinShamanStaff_N",
+        "arm": "T_GoblinShamanStaff_ARM",
+        "emissive": "T_GoblinShamanStaff_E",
+        "emissive_gain": 4.2
+      }
+    ],
+    "skin_material": "MI_Ashen_Goblin_Floor1",
+    "hand_pose": {
+      "fbx": "ArtSource/Exports/Goblin/A_Goblin_HandPose_Combat.fbx",
+      "dest": "/Game/Art/Animations/Goblin"
+    },
+    "socket": {
+      "apply": "apply_goblin_contract",
+      "verify_grip": {
+        "socket": "weapon_r_socket",
+        "cant_deg": 15.0,
+        "palm_in_cm": 1.4,
+        "along_cm": 1.6,
+        "min_axis_dot": 0.95,
+        "max_pos_err_cm": 0.25,
+        "max_wrap_cm": 6.5
+      }
+    },
+    "weapons_dir": "/Game/Art/Meshes/Weapons",
+    "weapons": [
+      {
+        "fbx": "ArtSource/Exports/Weapons/SM_Weapon_GoblinCleaver_01.fbx",
+        "default_material": "/Game/Art/Materials/MI_Ashen_WroughtIron",
+        "slot_rules": [{"match": ["Leather", "Grip"], "material": "/Game/Art/Materials/MI_Ashen_WornLeather"}]
+      },
+      {
+        "fbx": "ArtSource/Exports/Weapons/SM_Weapon_GoblinShiv_01.fbx",
+        "default_material": "/Game/Art/Materials/MI_Ashen_WroughtIron",
+        "slot_rules": [{"match": ["Leather", "Grip"], "material": "/Game/Art/Materials/MI_Ashen_WornLeather"}]
+      },
+      {
+        "fbx": "ArtSource/Exports/Weapons/SM_Weapon_GoblinShamanStaff_01.fbx",
+        "default_material": "M_GoblinShamanStaff"
+      }
+    ]
+  },
+  "gore": {
+    "manifest": "ArtSource/Exports/Goblin/Gore/goblin_gore_manifest.json",
+    "profile_asset": "/Game/Data/AI/DA_Gore_Goblin_Floor1",
+    "cut_basis": "blender_fbx_mirror_y",
+    "stump_tuck_cm": 0.8,
+    "stump_scale": [0.74, 0.74, 0.88],
+    "build_gore_materials": true,
+    "ensure_dropped_weapon_collision": true,
+    "rebuild_enemy_archetypes": true
+  }
+}
