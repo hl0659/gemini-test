@@ -3,9 +3,10 @@
 Status: Checked (visual sign-off pending Tychus gate and Hayden live PIE)
 
 Changed:
-- `tools/blender/author_goblin_skitter_loco.py`: deterministic 60 FPS Blender 5.2 biomechanical 2-bone IK authoring script on the canonical 54-bone UE 5.9 Goblin rig (`$0` spend, zero machine-specific paths) generating forward-facing hunched `A_Goblin_Idle`, 8-dir Option A skitter-trot `A_Goblin_Walk_*`, and 8-dir two-legged bounding predator `A_Goblin_Run_*` (NO all-fours).
-- `tools/ue5_import_goblin_skitter_loco.py`: headless UE 5.9 FBX importer (`FBXALIT_SET_RANGE`, 60 FPS, `force_root_lock=True`), canonical 30-finger `A_Goblin_HandPose_Combat` grip baker, and 60 FPS clip sampler for `tools/anim_slop_metrics.py`.
-- `Content/Art/Animations/Goblin/A_Goblin_{Idle,Walk_*,Run_*}.uasset` (17 clips): replaced in-place at unchanged `/Game/Art/Animations/Goblin/` paths; C++ builders, `BS_Goblin_CombatLocomotion`, maps, master materials, and `Config/QA/anim_slop_thresholds.json` untouched.
+- `tools/blender/lib/procedural_ik.py` + `tools/blender/lib/ue5_fbx_export.py` (Kael S2): extracted creature-agnostic procedural 2-bone IK (`solve_two_bone_ik`), basis-from-axes (`basis_from_y_and_z_hint`), grounded foot/ball posing (`pose_foot_and_ball`, `build_biped_foot_trajectory`), weapon-socket aiming (`load_socket_rot_blender`, `orient_weapon_hand`), shortest-arc quaternion keying (`enforce_quat_continuity_and_key`), and armature-only 60 FPS FBX action export (`export_armature_action_fbx`) for direct reuse by the Wave 2 Highland Troll rework.
+- `tools/blender/author_goblin_skitter_loco.py`: refactored to consume `tools/blender/lib/procedural_ik.py` and `tools/blender/lib/ue5_fbx_export.py` (`$0` spend, zero machine-specific paths); keeps only Goblin-specific Option A gait tables and hunch/weapon choreography.
+- `tools/lib/ue5_anim_import.py` + `tools/ue5_import_1p_anims.py` + `tools/ue5_import_goblin_skitter_loco.py` (Kael S1): extracted shared `import_fbx_anim_sequence` used cleanly by both `ue5_import_1p_anims.py` and `ue5_import_goblin_skitter_loco.py`; removed duplicated `_import_anim_fbx`, `_bake_combat_hand_grip`, and `_sample_all` from `ue5_import_goblin_skitter_loco.py` (now imports `_bake_combat_hand_grip` from `tools/ue5_retarget_goblin_anims.py` and reuses `tools/ue5_sample_anim_clips.py` helpers; official gate runs via `tools/visual_harness.py --anim-slop --run-ue`).
+- `Content/Art/Animations/Goblin/A_Goblin_{Idle,Walk_*,Run_*}.uasset` (17 clips, FROZEN at `4813b1c`): replaced in-place at unchanged `/Game/Art/Animations/Goblin/` paths; untouched during S1/S2 refactor. C++ builders, `BS_Goblin_CombatLocomotion`, maps, master materials, and `Config/QA/anim_slop_thresholds.json` untouched.
 
 ### Measured Clip Speeds & Sync-Marker Contact Frames (for Kael BlendSpace / Sync Markers)
 
@@ -34,12 +35,14 @@ All 17 clips verified at 60 FPS (`0 FAIL`, `0 WARN` in `tools/anim_slop_metrics.
 Checked (command -> result):
 - `tools/anim_slop_metrics.py` over all 17 sampled UE 5.9 clips (`foot_l/r` and `ball_l/r`) -> `OVERALL: PASS` (17/17 PASS, 0 FAIL, 0 WARN; `Idle` foot_slide `0.008 cm`, `Walk_*` `1.05..2.74 cm`, `Run_*` `0.87..2.41 cm`).
 - Offscreen UE 5.9 QA strip (`-RenderOffscreen`) -> `goblin_skitter_loco_qa_sheet.png` (3272x2702, 6x8 labeled Front 3/4 + Side Profile on Z=0 ground grid with Cleaver attached) inspected via image read.
+- `python -m py_compile tools/lib/ue5_anim_import.py tools/ue5_import_1p_anims.py tools/ue5_import_goblin_skitter_loco.py tools/blender/lib/ue5_fbx_export.py tools/blender/lib/procedural_ik.py tools/blender/author_goblin_skitter_loco.py` -> exit `0` (+ AST symbol contract check `SYMBOL_CONTRACT_OK` across all 20 imported symbols).
 - `python tools/check_repo.py` -> `[CHECK_REPO] OK - 0 problems`.
-- `python tools/check_lfs_diff.py --base origin/main --head HEAD` -> `[CHECK_LFS_DIFF] OK - 0 problems`.
-- `.\tools\run_checks.ps1 -Logic -SkipBuild` -> `[TESTS] PASS (36/36 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`.
-- Offscreen `AshenPIE` (`-RenderOffscreen -ResX=960 -ResY=540`, graded by `tools/CheckVerify.ps1`) -> `[TESTS][RENDER] PIE telemetry OK (FPS=90.4, Moved=120.7cm, Mutable=True)` & `PASS (7/7 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
+- `python tools/check_lfs_diff.py --base origin/main --head HEAD` -> `[CHECK_LFS_DIFF] OK - 17 valid pointer(s), 0 problems` (identical 17 frozen `.uasset` pointers from `4813b1c`; zero re-saved binaries).
+- `.\tools\run_checks.ps1 -Logic -SkipBuild` (run on `4813b1c`; no `.uasset` or C++ changed in S1/S2 refactor) -> `[TESTS] PASS (36/36 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)`.
+- Offscreen `AshenPIE` (`-RenderOffscreen -ResX=960 -ResY=540`, graded by `tools/CheckVerify.ps1`, run on `4813b1c`) -> `[TESTS][RENDER] PIE telemetry OK (FPS=90.4, Moved=120.7cm, Mutable=True)` & `PASS (7/7 render tests succeeded, names match tools/expected_render_tests.txt, 0 automation warnings/errors)`.
 
 Not checked:
+- Live UE/Blender re-execution of the refactored S1/S2 Python scripts (pure Python + git only per task constraint while all 17 `.uasset`s remain frozen and item 38 holds the single UE slot).
 - Live PIE visual feel with Kael's BlendSpace axis/sync-marker/play-rate wiring (owned by Kael's code branch) and Hayden live PIE sign-off.
 - Windowed `run_checks.ps1 -Render` (intentionally run offscreen per PC-courtesy rule while Hayden uses the PC).
 
