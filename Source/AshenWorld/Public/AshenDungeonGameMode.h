@@ -53,9 +53,10 @@ public:
 	void QuickReturnToShrine();
 
 	/**
-	 * Review hub spawner (allow-listed in DefaultGame.ini): moves the player into the entry doorway of the shallowest
-	 * same-floor room whose encounter has at least MinGoblins goblins, facing in, so the pack fights at a choke point.
-	 * Returns false (station problem) when no room qualifies.
+	 * Review hub spawner (allow-listed in DefaultGame.ini): puts the player on flat open floor in front of a same-floor
+	 * pack of at least MinGoblins goblins: every living enemy (any room) 10 m or more away, the nearest pack goblin
+	 * 15 m or nearer, at least half the pack in sight, a full nav path to it, facing the pack. A fixed grid search, so
+	 * a seed always gives the same start. Returns false (station problem, logged as an error) when no point qualifies.
 	 */
 	UFUNCTION()
 	bool ReviewStartAtGoblinRoom(int32 MinGoblins);

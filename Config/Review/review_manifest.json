@@ -79,7 +79,7 @@
                  "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 ,
                  "spawn_max_slope_deg": 5, "spawn_min_enemy_cm": 800 },
       "judge_only": [
-        "You start at the doorway of a goblin room. Goblins should never pitch face-down.",
+        "You start on flat floor with a goblin pack 10-15 m ahead. Goblins should never pitch face-down.",
         "Goblins that cannot reach you spread out and circle or flank you instead of standing in a row.",
         "At most 3 fight you at once (2 at a doorway)."
       ],
