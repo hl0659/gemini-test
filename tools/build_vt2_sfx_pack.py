@@ -42,13 +42,21 @@ EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
 # Valid manifest targets. TrollRoar feeds the Troll_Roar variant list; the rest become cue SC_Ashen_Fab_<Target>.
 EL_TARGETS = ("TrollSlam_Impact", "TrollMaul_Whoosh", "Fireball_Cast", "Fireball_Impact",
               "Foley_Transient_Light", "Foley_Transient_Heavy", "TrollRoar")
-EL_REQUIRED = ("id", "prompt", "duration_seconds", "model", "chosen_take", "sha256", "date", "target")
+EL_REQUIRED = ("id", "prompt", "duration_seconds", "model", "chosen_take", "sha256", "date", "target", "source_format", "conversion")
 CC0_RAW_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "cc0_goblin_sfx" / "80-CC0-creature-SFX_0"
 
 
 def el_asset_name(target: str, index: int) -> str:
     """Output SoundWave name for the index-th (1-based) manifest take of a target. Mirrored by ue5_build_combat_foundations_assets.py."""
     return f"SFX_VT2_TrollRoar_{index + 3:02d}" if target == "TrollRoar" else f"SFX_VT2_EL_{target}_{index:02d}"
+
+
+def _is_pcm48k16(path: Path) -> bool:
+    try:
+        with wave.open(str(path), "rb") as wf:
+            return wf.getframerate() == SR and wf.getsampwidth() == 2 and wf.getcomptype() == "NONE"
+    except (wave.Error, EOFError):
+        return False
 
 
 def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
@@ -76,6 +84,8 @@ def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
                 problems.append(f"{cid}: take not found: {take}")
             elif tp.read_bytes().startswith(b"version https://git-lfs"):
                 problems.append(f"{cid}: take is an unsmudged LFS pointer (run git lfs pull): {take}")
+            elif not _is_pcm48k16(tp):
+                problems.append(f"{cid}: take must be 48 kHz 16-bit PCM WAV: {take}")
             elif c.get("sha256") and hashlib.sha256(tp.read_bytes()).hexdigest() != str(c["sha256"]).lower():
                 problems.append(f"{cid}: sha256 mismatch for {take}")
     if problems:

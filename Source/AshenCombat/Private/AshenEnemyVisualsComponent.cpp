@@ -923,7 +923,7 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 
 	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
-		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar.MS_Ashen_TrollRoar"),
+		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar"), TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar.SC_Ashen_Fab_TrollRoar"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar"));
 		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam.MS_Ashen_TrollSlam"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam"));

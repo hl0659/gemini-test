@@ -7,6 +7,8 @@
 #include "GameplayTagContainer.h"
 #include "AshenEnemyArchetype.generated.h"
 
+class USoundBase;
+
 /** Visual/rig family an archetype spawns as (legacy monster roles keep their A3/A4 visual + lunge paths). */
 UENUM(BlueprintType)
 enum class EAshenEnemyRole : uint8
@@ -377,6 +379,14 @@ public:
 	/** AoE spell knockdown impulse (tuned lower on Goblin Shaman so allies get scorched/staggered without perma-flattening packs). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
 	float RangedSplashKnockdownForce = 210.f;
+
+	/** Fireball/Cinderball cast sound (played at the muzzle on release). Default = the player Fireball skill's cue; art replaces the asset or points this at a new cue. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged|Audio", meta = (EditCondition = "bIsRangedCaster"))
+	TSoftObjectPtr<USoundBase> CastSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
+
+	/** Fireball/Cinderball impact sound (played on detonation). Default = the player Fireball skill's impact. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged|Audio", meta = (EditCondition = "bIsRangedCaster"))
+	TSoftObjectPtr<USoundBase> ImpactSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Posture_Break.SFX_Posture_Break")));
 
 	// --- Support Pack Frenzy Rally (Goblin Shaman) ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Support")
