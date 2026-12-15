@@ -305,7 +305,7 @@ void UAshenReviewSubsystem::RebuildOverlay()
 	Overlay = SNew(SBox)
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Top)
-		.Padding(FMargin(0.f, 28.f, 28.f, 0.f))
+		.Padding(FMargin(0.f, 64.f, 28.f, 0.f))  // below the HUD currency strip and the lookdev status pill
 		[
 			SNew(SBox)
 			.WidthOverride(520.f)

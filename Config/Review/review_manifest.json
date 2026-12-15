@@ -50,7 +50,7 @@
         "Daylight mood down the corridor"
       ],
       "known_broken": [
-        "Ceiling hiding for the open sky may not work in a packaged build"
+        "Open-sky preset renders dark in the packaged build (no daylight yet)"
       ]
     },
     {
