@@ -92,7 +92,7 @@
     "where_thresholds_go": "This file, new top-level blocks, flagged [RULE-5 REVIEW]."
   },
   "weight_metrics": {
-    "_status": "WARN-only placeholders (branch tools/anim-weight-metrics, 2026-12-14). Every threshold is null = not set: the metric is measured and reported (verdict INFO) but never warns or fails. Tychus sets them per weight class from the calibration summary (Saved/QA/anim_weight_table.md). A non-null value turns the metric into PASS/WARN only; nothing here can FAIL a run on this branch.",
+    "_status": "WARN-only (branch tools/anim-weight-metrics, 2026-12-14). A null threshold = not set: measured and reported (verdict INFO). A non-null value (Tychus round 1b, see _weight_classes_status) turns the metric into PASS/WARN only; nothing here can FAIL a run.",
     "_units": "Lengths are divided by L = the creature's pelvis height in the reference pose (component Z, floor verified at 0 +/- 1 cm); creature height H = max(reference-pose mesh bounds top, head bone reference Z). Times in ms. Speeds per L per s, accelerations per L per s^2.",
     "player_reference": {
       "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
@@ -113,48 +113,54 @@
       "torso_capsule": "segment pelvis -> neck role bone, radius = half the reference-pose distance between the two shoulder role bones",
       "planted_band_cm": "reuses planted_foot_slide.planted_height_cm"
     },
+    "exempt_clips": {
+      "_note": "Threshold key -> clip asset names graded without that key (reported only). Tychus round 1b: leap/pounce clips leave the floor by design; Push (shove) and Stomp (troll Thrust = retargeted Foot Stomp) have no fast weapon head.",
+      "planted_feet_mean_min": ["A_Goblin_LeapAttack", "A_Goblin_BeastPounce"],
+      "head_peak_speed_per_L_s_min": ["A_John_1P_Exouch_Push", "A_HighlandTroll_Thrust"]
+    },
+    "_weight_classes_status": "Tychus round 1b values (WARN-only, never FAIL). Hang/vacc limits apply to attacks only, bob limits to walk/run only; stride ratio is graded on forward walk/run clips only (back/side clips are reported). root_vacc_peak stays null until PIE phase B; one_p hand dip is medium only.",
     "weight_classes": {
       "light": {
         "hang_float": {
-          "pelvis_hang_ms_max": null,
-          "pelvis_vacc_peak_per_L_s2_min": null,
+          "pelvis_hang_ms_max": 260,
+          "pelvis_vacc_peak_per_L_s2_min": 8.0,
           "root_vacc_peak_per_L_s2_min": null,
-          "bob_amplitude_per_L_min": null,
-          "bob_amplitude_per_L_max": null,
-          "bobs_per_stride_min": null,
-          "bobs_per_stride_max": null
+          "bob_amplitude_per_L_min": 0.025,
+          "bob_amplitude_per_L_max": 0.095,
+          "bobs_per_stride_min": 1.5,
+          "bobs_per_stride_max": 2.3
         },
         "attack_planted": {
-          "planted_feet_mean_min": null,
-          "planted_slide_per_L_max": null
+          "planted_feet_mean_min": 0.6,
+          "planted_slide_per_L_max": 0.25
         },
         "stride_speed": {
-          "root_vs_stride_speed_ratio_min": null,
-          "root_vs_stride_speed_ratio_max": null
+          "root_vs_stride_speed_ratio_min": 0.8,
+          "root_vs_stride_speed_ratio_max": 1.35
         },
         "anticipation_impact": {
-          "windup_to_active_ratio_min": null,
-          "windup_to_active_ratio_max": null,
-          "head_peak_speed_per_L_s_min": null,
-          "head_time_to_peak_ms_max": null,
-          "impact_decel_per_L_s2_min": null,
-          "followthrough_ms_min": null,
-          "followthrough_ms_max": null,
-          "recovery_ms_min": null
+          "windup_to_active_ratio_min": 1.8,
+          "windup_to_active_ratio_max": 8.0,
+          "head_peak_speed_per_L_s_min": 12.0,
+          "head_time_to_peak_ms_max": 100,
+          "impact_decel_per_L_s2_min": 60.0,
+          "followthrough_ms_min": 45,
+          "followthrough_ms_max": 350,
+          "recovery_ms_min": 200
         },
         "attack_facing": {
-          "root_facing_deg_max": null,
-          "chest_facing_deg_max": null
+          "root_facing_deg_max": 55,
+          "chest_facing_deg_max": 70
         },
         "impact_height": {
-          "impact_height_frac_min": null,
-          "impact_below_player_band_cm_max": null
+          "impact_height_frac_min": 0.45,
+          "impact_below_player_band_cm_max": 55
         },
         "telegraph_visibility": {
-          "windup_visible_frac_min": null
+          "windup_visible_frac_min": 0.7
         },
         "weight_transfer": {
-          "pelvis_toward_target_per_L_min": null
+          "pelvis_toward_target_per_L_min": 0.05
         },
         "one_p_impact": {
           "hand_dip_per_L_min": null
@@ -162,91 +168,91 @@
       },
       "medium": {
         "hang_float": {
-          "pelvis_hang_ms_max": null,
-          "pelvis_vacc_peak_per_L_s2_min": null,
+          "pelvis_hang_ms_max": 280,
+          "pelvis_vacc_peak_per_L_s2_min": 9.0,
           "root_vacc_peak_per_L_s2_min": null,
-          "bob_amplitude_per_L_min": null,
-          "bob_amplitude_per_L_max": null,
-          "bobs_per_stride_min": null,
-          "bobs_per_stride_max": null
+          "bob_amplitude_per_L_min": 0.02,
+          "bob_amplitude_per_L_max": 0.08,
+          "bobs_per_stride_min": 1.5,
+          "bobs_per_stride_max": 2.3
         },
         "attack_planted": {
-          "planted_feet_mean_min": null,
-          "planted_slide_per_L_max": null
+          "planted_feet_mean_min": 0.7,
+          "planted_slide_per_L_max": 0.25
         },
         "stride_speed": {
-          "root_vs_stride_speed_ratio_min": null,
-          "root_vs_stride_speed_ratio_max": null
+          "root_vs_stride_speed_ratio_min": 0.8,
+          "root_vs_stride_speed_ratio_max": 1.3
         },
         "anticipation_impact": {
-          "windup_to_active_ratio_min": null,
-          "windup_to_active_ratio_max": null,
-          "head_peak_speed_per_L_s_min": null,
-          "head_time_to_peak_ms_max": null,
-          "impact_decel_per_L_s2_min": null,
-          "followthrough_ms_min": null,
-          "followthrough_ms_max": null,
-          "recovery_ms_min": null
+          "windup_to_active_ratio_min": 1.3,
+          "windup_to_active_ratio_max": 9.0,
+          "head_peak_speed_per_L_s_min": 15.0,
+          "head_time_to_peak_ms_max": 100,
+          "impact_decel_per_L_s2_min": 65.0,
+          "followthrough_ms_min": 45,
+          "followthrough_ms_max": 380,
+          "recovery_ms_min": 200
         },
         "attack_facing": {
-          "root_facing_deg_max": null,
-          "chest_facing_deg_max": null
+          "root_facing_deg_max": 50,
+          "chest_facing_deg_max": 65
         },
         "impact_height": {
-          "impact_height_frac_min": null,
-          "impact_below_player_band_cm_max": null
+          "impact_height_frac_min": 0.55,
+          "impact_below_player_band_cm_max": 35
         },
         "telegraph_visibility": {
-          "windup_visible_frac_min": null
+          "windup_visible_frac_min": 0.75
         },
         "weight_transfer": {
-          "pelvis_toward_target_per_L_min": null
+          "pelvis_toward_target_per_L_min": 0.15
         },
         "one_p_impact": {
-          "hand_dip_per_L_min": null
+          "hand_dip_per_L_min": 0.06
         }
       },
       "heavy": {
         "hang_float": {
-          "pelvis_hang_ms_max": null,
-          "pelvis_vacc_peak_per_L_s2_min": null,
+          "pelvis_hang_ms_max": 320,
+          "pelvis_vacc_peak_per_L_s2_min": 10.0,
           "root_vacc_peak_per_L_s2_min": null,
-          "bob_amplitude_per_L_min": null,
-          "bob_amplitude_per_L_max": null,
-          "bobs_per_stride_min": null,
-          "bobs_per_stride_max": null
+          "bob_amplitude_per_L_min": 0.03,
+          "bob_amplitude_per_L_max": 0.085,
+          "bobs_per_stride_min": 1.6,
+          "bobs_per_stride_max": 2.3
         },
         "attack_planted": {
-          "planted_feet_mean_min": null,
-          "planted_slide_per_L_max": null
+          "planted_feet_mean_min": 1.15,
+          "planted_slide_per_L_max": 0.2
         },
         "stride_speed": {
-          "root_vs_stride_speed_ratio_min": null,
-          "root_vs_stride_speed_ratio_max": null
+          "root_vs_stride_speed_ratio_min": 0.85,
+          "root_vs_stride_speed_ratio_max": 1.25
         },
         "anticipation_impact": {
-          "windup_to_active_ratio_min": null,
-          "windup_to_active_ratio_max": null,
-          "head_peak_speed_per_L_s_min": null,
-          "head_time_to_peak_ms_max": null,
-          "impact_decel_per_L_s2_min": null,
-          "followthrough_ms_min": null,
-          "followthrough_ms_max": null,
-          "recovery_ms_min": null
+          "windup_to_active_ratio_min": 2.5,
+          "windup_to_active_ratio_max": 8.0,
+          "head_peak_speed_per_L_s_min": 14.0,
+          "head_time_to_peak_ms_max": 110,
+          "impact_decel_per_L_s2_min": 70.0,
+          "followthrough_ms_min": 100,
+          "followthrough_ms_max": 450,
+          "recovery_ms_min": 450
         },
         "attack_facing": {
-          "root_facing_deg_max": null,
-          "chest_facing_deg_max": null
+          "root_facing_deg_max": 45,
+          "chest_facing_deg_max": 55
         },
         "impact_height": {
-          "impact_height_frac_min": null,
-          "impact_below_player_band_cm_max": null
+          "impact_height_frac_min": 0.55,
+          "impact_below_player_band_cm_max": 25
         },
         "telegraph_visibility": {
-          "windup_visible_frac_min": null
+          "windup_visible_frac_min": 0.85
         },
         "weight_transfer": {
-          "pelvis_toward_target_per_L_min": null
+          "pelvis_toward_target_per_L_min": 0.2
         },
         "one_p_impact": {
           "hand_dip_per_L_min": null

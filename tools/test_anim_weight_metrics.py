@@ -306,10 +306,19 @@ def test_helpers_and_fail_closed() -> None:
         check("missing_role_bone_errors", True)
     worst = [biped("attack3p", 73, "atk", chest_yaw=lambda f: 170.0, pos_fn=lambda f, b: (REF[b][0], 0, 40.0) if b.startswith("foot") else None,
                    head=lambda f: strike(f, low=True, behind=True), grip=lambda f: grip_at(f, behind=True))]
-    verdicts = {r["verdict"] for d in worst for r in awm.grade_weight(d, ctx(timings={GP + "/Test/atk": TIMING}))}
-    check("weight_metrics_never_fail_with_real_thresholds", asm.FAIL not in verdicts and asm.WARN not in verdicts, str(verdicts))
-    nulls = [v for cls in TH["weight_metrics"]["weight_classes"].values() for m in cls.values() for v in m.values()]
-    check("all_weight_thresholds_null_on_this_branch", nulls and all(v is None for v in nulls), str(nulls))
+    for cls in TH["weight_metrics"]["weight_classes"]:
+        verdicts = {r["verdict"] for d in worst
+                    for r in awm.grade_weight(d, ctx(th=TH, weight_class=cls, timings={GP + "/Test/atk": TIMING}))}
+        check(f"weight_metrics_never_fail_with_real_thresholds_{cls}", asm.FAIL not in verdicts and asm.WARN in verdicts, str(verdicts))
+    # Tychus round 1b: everything set except root vertical accel (PIE phase B) and 1P hand dip outside medium.
+    nulls = sorted((c, k) for c, cls in TH["weight_metrics"]["weight_classes"].items() for m in cls.values() for k, v in m.items()
+                   if v is None)
+    want = sorted([(c, "root_vacc_peak_per_L_s2_min") for c in ("heavy", "light", "medium")]
+                  + [("heavy", "hand_dip_per_L_min"), ("light", "hand_dip_per_L_min")])
+    check("weight_thresholds_null_only_where_tychus_left_them", nulls == want, str(nulls))
+    ex = TH["weight_metrics"]["exempt_clips"]
+    check("exempt_clips_keys_are_threshold_keys", all(k in {k for ks in awm.WEIGHT_THRESHOLD_MAP.values() for k, _, _ in ks}
+                                                      for k in ex if not k.startswith("_")), str(list(ex)))
     keys = {(m, k) for m, ks in awm.WEIGHT_THRESHOLD_MAP.items() for k, _, _ in ks}
     for cls, block in TH["weight_metrics"]["weight_classes"].items():
         have = {(m, k) for m, ks in block.items() for k in ks}
