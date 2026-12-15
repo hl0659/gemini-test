@@ -22,6 +22,7 @@ AshenCombat.Director.TwelveEnemySoak120s
 AshenCombat.Death.RagdollAndRespawn
 AshenCombat.EnemyAnim.MontageNotifiesWarpAndReplication
 AshenCombat.Foundations.AudioVFXDataAssetAndTrail
+AshenCombat.Gore.GoblinShamanHeadAccessory
 AshenCombat.Gore.LiveDismembermentWeaponDropAndLoot
 AshenCombat.JohnAshenSpireDualMeshAndPerspective
 AshenCombat.JohnAshenSpireStep2LocomotionAndHandPoses
