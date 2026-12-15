@@ -46,6 +46,7 @@ void AAshenHUD::DrawHUD()
 	TopRightStackWidth = 332.f * HudDpiScale;
 	TopRightStackX = Canvas->ClipX - TopRightStackWidth - 24.f * HudDpiScale;
 	TopRightStackBottom = 18.f * HudDpiScale;
+	BottomLeftVitalsRight = 0.f;
 
 	AAshenCharacter* Knight = Cast<AAshenCharacter>(GetOwningPawn());
 	if (!Knight)
@@ -157,6 +158,11 @@ void AAshenHUD::DrawHUD()
 		const float MpPct = Attrs->GetMaxMana() > 0.f ? Attrs->GetMana() / Attrs->GetMaxMana() : 0.f;
 		const float PoPct = Attrs->GetMaxPosture() > 0.f ? Attrs->GetPosture() / Attrs->GetMaxPosture() : 0.f;
 
+		{
+			float LabW = 0.f, LabH = 0.f;
+			GetTextSize(FString::Printf(TEXT("STA %.0f / %.0f"), Attrs->GetMaxStamina(), Attrs->GetMaxStamina()), LabW, LabH, GEngine->GetSmallFont(), 0.92f);
+			BottomLeftVitalsRight = BX + BW + 10.f + LabW + 16.f;
+		}
 		DrawBar(BX, BY,        BW, 16.f, HpPct, FLinearColor(0.58f, 0.12f, 0.12f, 0.92f),
 			FString::Printf(TEXT("HP  %.0f / %.0f"), Attrs->GetHealth(), Attrs->GetMaxHealth()));
 		DrawBar(BX, BY + 25.f, BW, 13.f, StPct, FLinearColor(0.32f, 0.50f, 0.28f, 0.92f),
@@ -181,7 +187,8 @@ void AAshenHUD::DrawHUD()
 		const float CardH = 68.f;
 		const float CardGap = 12.f;
 		const float TotalW = CardW * 4.f + CardGap * 3.f;
-		const float StartX = CX - TotalW * 0.5f;
+		// Centered, but never over the vitals' value labels (narrow windows): shift right instead.
+		const float StartX = FMath::Max(CX - TotalW * 0.5f, BottomLeftVitalsRight);
 		const float CardY = Canvas->ClipY - 94.f;
 
 		for (int32 i = 0; i < 4; ++i)
@@ -510,7 +517,7 @@ void AAshenHUD::DrawSquadBarkSubtitles()
 		const float PadY = 5.f;
 		const float BoxW = TextW + PadX * 2.f;
 		const float BoxH = FMath::Max(22.f, TextH + PadY * 2.f);
-		const float BoxX = CX - BoxW * 0.5f;
+		const float BoxX = FMath::Max(CX - BoxW * 0.5f, BottomLeftVitalsRight);
 		const float BoxY = CurY - BoxH;
 
 		DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.72f * Fade), BoxX, BoxY, BoxW, BoxH);
@@ -755,7 +762,7 @@ void AAshenHUD::DrawLootPromptsAndPouch(AAshenCharacter* Knight)
 		float TW = 0.f;
 		float TH = 0.f;
 		GetTextSize(Toast, TW, TH, GEngine->GetSmallFont(), 0.96f);
-		const float BX = CX - (TW + 24.f) * 0.5f;
+		const float BX = FMath::Max(CX - (TW + 24.f) * 0.5f, BottomLeftVitalsRight);
 		const float BY = Canvas->ClipY - 134.f;
 		DrawRect(FLinearColor(0.04f, 0.04f, 0.05f, 0.78f * Fade), BX, BY, TW + 24.f, 26.f);
 		DrawText(Toast, FLinearColor(0.98f, 0.86f, 0.44f, 0.98f * Fade), BX + 12.f, BY + 5.f, GEngine->GetSmallFont(), 0.96f);

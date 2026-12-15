@@ -126,7 +126,7 @@ void AAshenDungeonHUD::DrawHUD()
 	if (DGM->GetExpeditionState() != EAshenExpeditionState::PlayerSlainRespawning)
 	{
 		const float PromptW = 580.f;
-		const float PromptX = CX - PromptW * 0.5f;
+		const float PromptX = FMath::Max(CX - PromptW * 0.5f, GetBottomLeftVitalsRight());
 		const float PromptY = Canvas->ClipY - 154.f;
 
 		if (DGM->IsPlayerNearClassSoulShard())

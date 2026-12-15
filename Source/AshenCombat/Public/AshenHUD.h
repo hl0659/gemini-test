@@ -67,6 +67,8 @@ public:
 	float GetTopRightStackWidth() const { return TopRightStackWidth; }
 	float GetTopRightStackBottom() const { return TopRightStackBottom; }
 	/** Engine DPI scale for the canvas size (same curve the project's UI settings use); 1.0 at 1080p. */
+	/** Right edge (incl. value labels) of the bottom-left vitals; bottom-center elements keep clear of it. Valid after Super::DrawHUD(). */
+	float GetBottomLeftVitalsRight() const { return BottomLeftVitalsRight; }
 	float GetHudDpiScale() const { return HudDpiScale; }
 
 private:
@@ -81,6 +83,7 @@ private:
 	TArray<FAshenHUDSubtitleEntry> ActiveSubtitles;
 	bool bShowDevOverlays = true;
 	float HudDpiScale = 1.f;
+	float BottomLeftVitalsRight = 0.f;
 	float TopRightStackX = 0.f;
 	float TopRightStackWidth = 0.f;
 	float TopRightStackBottom = 0.f;
