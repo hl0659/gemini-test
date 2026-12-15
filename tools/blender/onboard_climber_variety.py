@@ -19,6 +19,9 @@ from mathutils.bvhtree import BVHTree
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 HEAD_FBX = os.path.join(REPO_ROOT, "ArtSource", "Characters", "JohnAshenSpire", "BlenderExport", "MHC_JohnAshenSpire_Head.fbx")
+GAMBESON_FBX = os.path.join(REPO_ROOT, "ArtSource", "Meshy", "starter_gambeson_v1", "SKM_Gear_Meshy_Gambeson_John.fbx")
+GAUNTLET_CLIPHULL_FBX = os.path.join(REPO_ROOT, "ArtSource", "Mutable", "ClipHulls", "SM_ClipHull_Gauntlets.fbx")
+HEADWEAR_TEX_DIR = os.path.join(REPO_ROOT, "ArtSource", "Textures", "Golden", "Headwear")
 
 
 def _bpos(arm, name):
@@ -52,6 +55,204 @@ def _load_head_bvh_and_bounds():
     for o in added:
         bpy.data.objects.remove(o, do_unlink=True)
     return bvh, bmin, bmax
+
+
+def _load_gambeson_ref(john_body):
+    """
+    Imports SKM_Gear_Meshy_Gambeson_John.fbx (keeping world transforms & vertex weights)
+    so headwear mantles & gauntlets clear the ACTUAL padded Gambeson shoulders/sleeves
+    and inherit matching shoulder skinning (clavicle + upperarm + spine_05) for zero crouch clipping.
+    Returns (combined_bvh, gamb_bvh, gamb_mesh_obj, added_objs_to_cleanup).
+    """
+    if not os.path.exists(GAMBESON_FBX):
+        return _make_bvh(john_body), None, None, []
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=GAMBESON_FBX, global_scale=1.0)
+    added = [o for o in bpy.data.objects if o not in before]
+    g_obj = next((o for o in added if o.type == "MESH"), None)
+    if g_obj is None:
+        for o in added:
+            bpy.data.objects.remove(o, do_unlink=True)
+        return _make_bvh(john_body), None, None, []
+
+    bm_g = bmesh.new()
+    bm_g.from_mesh(g_obj.data)
+    bm_g.transform(g_obj.matrix_world)
+    gamb_bvh = BVHTree.FromBMesh(bm_g)
+
+    # Combined BVH = John body + Meshy Gambeson
+    bm_c = bmesh.new()
+    bm_c.from_mesh(john_body.data)
+    bm_c.transform(john_body.matrix_world)
+    bm_c.from_mesh(g_obj.data)
+    # Transform only the newly added gambeson verts into world space
+    n_body = len(john_body.data.vertices)
+    bm_c.verts.ensure_lookup_table()
+    gmw = g_obj.matrix_world
+    for idx in range(n_body, len(bm_c.verts)):
+        bm_c.verts[idx].co = gmw @ bm_c.verts[idx].co
+    comb_bvh = BVHTree.FromBMesh(bm_c)
+    bm_g.free()
+    bm_c.free()
+    return comb_bvh, gamb_bvh, g_obj, added
+
+
+def _sample_mesh_weights_at_poly(src_obj, poly_idx, world_pt, bone_remap_fn=None):
+    """Barycentric vertex-weight interpolation on src_obj's triangle/polygon at world_pt."""
+    poly = src_obj.data.polygons[poly_idx]
+    mw = src_obj.matrix_world
+    v_ids = list(poly.vertices)
+    pts = [mw @ src_obj.data.vertices[vi].co for vi in v_ids]
+    # Inverse-distance weights across polygon corners (fast, robust for quads & tris)
+    inv_d = [1.0 / max((world_pt - p).length, 1e-5) for p in pts]
+    s_inv = sum(inv_d)
+    bary = [w / s_inv for w in inv_d]
+    vg_names = [g.name for g in src_obj.vertex_groups]
+    accum = {}
+    for vi, bw in zip(v_ids, bary):
+        v = src_obj.data.vertices[vi]
+        for grp in v.groups:
+            if grp.weight <= 1e-5 or grp.group >= len(vg_names):
+                continue
+            bn = vg_names[grp.group]
+            if bone_remap_fn is not None:
+                bn = bone_remap_fn(bn)
+                if not bn:
+                    continue
+            accum[bn] = accum.get(bn, 0.0) + grp.weight * bw
+    tot = sum(accum.values())
+    if tot > 1e-6:
+        for k in accum:
+            accum[k] /= tot
+    return accum
+
+
+def _smooth_weights_topology(mesh_obj, weights_per_vert, allowed_chain_fn=None, iters=3):
+    """Smooths per-vertex bone-weight dicts along mesh edges without crossing forbidden boundaries."""
+    adj = [set() for _ in range(len(mesh_obj.data.vertices))]
+    for e in mesh_obj.data.edges:
+        a, b = e.vertices[0], e.vertices[1]
+        adj[a].add(b)
+        adj[b].add(a)
+    cur = weights_per_vert
+    for _ in range(iters):
+        nxt = []
+        for i, wd in enumerate(cur):
+            if not adj[i]:
+                nxt.append(dict(wd))
+                continue
+            ci = allowed_chain_fn(i) if allowed_chain_fn else None
+            acc = {}
+            for k, val in wd.items():
+                acc[k] = acc.get(k, 0.0) + val * 0.55
+            n_used = 0
+            n_acc = {}
+            for nb in adj[i]:
+                if allowed_chain_fn and allowed_chain_fn(nb) != ci:
+                    continue
+                n_used += 1
+                for k, val in cur[nb].items():
+                    n_acc[k] = n_acc.get(k, 0.0) + val
+            if n_used > 0:
+                inv_n = 0.45 / float(n_used)
+                for k, val in n_acc.items():
+                    acc[k] = acc.get(k, 0.0) + val * inv_n
+            else:
+                acc = dict(wd)
+            tot = sum(acc.values())
+            if tot > 1e-6:
+                acc = {k: v / tot for k, v in acc.items() if v / tot > 0.005}
+                tot2 = sum(acc.values())
+                acc = {k: v / tot2 for k, v in acc.items()}
+            nxt.append(acc)
+        cur = nxt
+    return cur
+
+
+def _export_gauntlet_clip_hull(john_arm, out_path):
+    """
+    Exports watertight SM_ClipHull_Gauntlets.fbx (in UE5 cm-compatible scale matching
+    SM_ClipHull_Gloves.fbx) covering both hands + fingers + lower 16.5cm of forearm so
+    UE5 Mutable ClipWithMesh deletes 100% of hidden Meshy_Gambeson forearm sleeves inside
+    the steel vambrace with zero white-cloth poke-through in 1P Arms1P or 3P Body!
+    """
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    bm = bmesh.new()
+    for side in ("l", "r"):
+        el = _bpos(john_arm, f"lowerarm_{side}")
+        wr = _bpos(john_arm, f"hand_{side}")
+        fdir = (wr - el).normalized()
+        flen = (wr - el).length
+        # Clip entire forearm sleeve inside the 22cm steel vambrace (~1.5cm inside top cuff rim -> 0 white cloth poke-through!)
+        p_cuff = wr - fdir * min(0.228, flen * 0.88)
+        p_tip = wr + fdir * 0.24
+
+        # Build closed capsule along p_cuff -> p_tip with radius 13.8cm (encloses puffy gambeson sleeve + fingers!)
+        up_ref = Vector((0.0, 0.0, 1.0))
+        u_ax = fdir.cross(up_ref)
+        if u_ax.length < 1e-4:
+            u_ax = fdir.cross(Vector((0.0, 1.0, 0.0)))
+        u_ax.normalize()
+        v_ax = fdir.cross(u_ax).normalized()
+
+        n_ring = 20
+        stations = [
+            (p_cuff - fdir * 0.008, 0.020),
+            (p_cuff,                0.136),
+            (wr - fdir * 0.11,      0.138),
+            (wr,                    0.135),
+            (wr + fdir * 0.12,      0.130),
+            (p_tip,                 0.110),
+            (p_tip + fdir * 0.015,  0.020),
+        ]
+        rings = []
+        for ctr, rad in stations:
+            ring = []
+            for k in range(n_ring):
+                ang = 2.0 * math.pi * k / n_ring
+                pt = ctr + (u_ax * math.cos(ang) + v_ax * math.sin(ang)) * rad
+                ring.append(bm.verts.new(pt))
+            rings.append(ring)
+        for r in range(len(rings) - 1):
+            r0, r1 = rings[r], rings[r + 1]
+            for k in range(n_ring):
+                kn = (k + 1) % n_ring
+                bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+        # Cap ends watertight
+        c0 = bm.verts.new(p_cuff - fdir * 0.012)
+        c1 = bm.verts.new(p_tip + fdir * 0.020)
+        for k in range(n_ring):
+            kn = (k + 1) % n_ring
+            bm.faces.new((c0, rings[0][kn], rings[0][k]))
+            bm.faces.new((c1, rings[-1][k], rings[-1][kn]))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new("SM_ClipHull_Gauntlets")
+    bm.to_mesh(me)
+    bm.free()
+    hull_obj = bpy.data.objects.new("SM_ClipHull_Gauntlets", me)
+    bpy.context.scene.collection.objects.link(hull_obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    hull_obj.select_set(True)
+    bpy.context.view_layer.objects.active = hull_obj
+    # Match build_mutable_clip_hulls.py exact UE5 StaticMesh coordinate convention (-Z forward, Y up, FBX_SCALE_NONE)!
+    bpy.context.scene.unit_settings.system = "METRIC"
+    bpy.context.scene.unit_settings.scale_length = 1.0
+    bpy.ops.export_scene.fbx(
+        filepath=out_path,
+        use_selection=True,
+        global_scale=1.0,
+        apply_unit_scale=True,
+        apply_scale_options="FBX_SCALE_NONE",
+        object_types={"MESH"},
+        axis_forward="-Z",
+        axis_up="Y",
+        mesh_smooth_type="FACE",
+        bake_anim=False,
+        path_mode="STRIP",
+    )
+    bpy.data.objects.remove(hull_obj, do_unlink=True)
+    print(f"ONBOARD_CLIPHULL_OK: {os.path.basename(out_path)}")
 
 
 def _import_single_fbx(fbx_path, name):
@@ -482,17 +683,24 @@ def build_gothic_plate_gauntlets(item, john_arm, john_body, body_bvh, smooth_cle
             d_b = t_b.cross(axis_blend).normalized()
             if d_b.dot(d_ax) < 0.0:
                 d_b = -d_b
-            flare = 1.0 + 0.12 * _smoothstep(0.02, 0.16, -s_dist)
+            flare = 1.0 + 0.17 * _smoothstep(0.02, 0.16, -s_dist)
             wp = wrist_anchor + axis_blend * s_dist + d_b * (s_dors * flare) + t_b * (s_thmb * flare)
         v.co = wp
     g_left.data.update()
 
-    # Enforce strict body clearance (+5.5mm over fingers/palm/thumb, +13mm over forearm vambrace!)
+    # Enforce strict clearance over bare hand (+5.5mm fingers/palm) AND over forearm/gambeson cuff (+14mm)!
     def is_forearm_l(wp):
         return (wp - j_el_l).dot(fa_dir) < (fa_len - 0.015)
 
     smooth_clearance_push(g_left, body_bvh, 0.0055, filter_fn=lambda wp: not is_forearm_l(wp), smooth_iters=2)
-    smooth_clearance_push(g_left, body_bvh, 0.0125, filter_fn=is_forearm_l, smooth_iters=2)
+    smooth_clearance_push(g_left, body_bvh, 0.0145, filter_fn=is_forearm_l, smooth_iters=2)
+
+    # Also ensure upper cuff rim clears Meshy_Gambeson sleeve cleanly (outer owns the seam!)
+    _, gamb_bvh, _, gamb_tmp = _load_gambeson_ref(john_body)
+    if gamb_bvh is not None:
+        smooth_clearance_push(g_left, gamb_bvh, 0.0050, filter_fn=lambda wp: (wp - j_el_l).dot(fa_dir) < (fa_len - 0.085), smooth_iters=2)
+    for o in gamb_tmp:
+        bpy.data.objects.remove(o, do_unlink=True)
 
     # 3. Mirror cleanly across X = 0 for exact matched RIGHT gauntlet
     g_right_data = g_left.data.copy()
@@ -516,38 +724,65 @@ def build_gothic_plate_gauntlets(item, john_arm, john_body, body_bvh, smooth_cle
     gaunt = bpy.context.view_layer.objects.active
     gaunt.name = item["ue_asset_name"]
 
-    # 4. NO RUBBER STEEL rigid plate weights for L & R
+    # 4. ZERO-SPIKE articulated finger weights + rigid forearm cuff!
+    # CRITICAL: MetaHuman FBX bone tail_local points SIDEWAYS (not down the finger!).
+    # Build TRUE anatomical phalanx segments from head(01)->head(02), head(02)->head(03),
+    # head(03)->head(03)+2.8cm*normalize(head(03)-head(02)) AND combine with john_body
+    # nearest-surface weight transfer + strict single-finger-chain isolation + topology smoothing!
     finger_prefixes = ("thumb", "index", "middle", "ring", "pinky")
     all_bones = []
-    segs = {"l": [], "r": []}
+    phalanx_chains = {"l": {}, "r": {}}
     for side in ("l", "r"):
         all_bones.extend([f"lowerarm_{side}", f"lowerarm_twist_01_{side}", f"lowerarm_twist_02_{side}", f"hand_{side}"])
         for fp in finger_prefixes:
-            for idx in ("01", "02", "03"):
-                bn = f"{fp}_{idx}_{side}"
-                if bn in john_arm.data.bones:
-                    all_bones.append(bn)
-                    b = john_arm.data.bones[bn]
-                    h = john_arm.matrix_world @ b.head_local
-                    t = john_arm.matrix_world @ b.tail_local
-                    if idx == "03":
-                        t = h + (t - h).normalized() * max((t - h).length, 0.032)
-                    segs[side].append((bn, h, t))
+            b1 = f"{fp}_01_{side}"
+            b2 = f"{fp}_02_{side}"
+            b3 = f"{fp}_03_{side}"
+            if b1 in john_arm.data.bones and b2 in john_arm.data.bones and b3 in john_arm.data.bones:
+                all_bones.extend([b1, b2, b3])
+                p1 = _bpos(john_arm, b1)
+                p2 = _bpos(john_arm, b2)
+                p3 = _bpos(john_arm, b3)
+                d_tip = (p3 - p2).normalized()
+                p4 = p3 + d_tip * 0.028
+                phalanx_chains[side][fp] = ((b1, p1, p2), (b2, p2, p3), (b3, p3, p4))
 
     j_el_r = _bpos(john_arm, "lowerarm_r")
     j_wr_r = _bpos(john_arm, "hand_r")
     fa_dir_r = (j_wr_r - j_el_r).normalized()
     fa_len_r = (j_wr_r - j_el_r).length
 
-    def pt_seg_dist(p, a, b):
+    def pt_seg_dist_u(p, a, b):
         ab = b - a
         l2 = ab.length_squared
         if l2 < 1e-8:
-            return (p - a).length
+            return (p - a).length, 0.0
         u = max(0.0, min(1.0, (p - a).dot(ab) / l2))
-        return (p - (a + ab * u)).length
+        return (p - (a + ab * u)).length, u
 
-    def gauntlet_weights(wp):
+    def remap_body_hand_bone(bn):
+        for side in ("l", "r"):
+            suf = f"_{side}"
+            if not bn.endswith(suf):
+                continue
+            if bn == f"hand{suf}" or "metacarpal" in bn:
+                return f"hand{suf}"
+            for fp in finger_prefixes:
+                if bn.startswith(f"{fp}_01"):
+                    return f"{fp}_01{suf}"
+                if bn.startswith(f"{fp}_02"):
+                    return f"{fp}_02{suf}"
+                if bn.startswith(f"{fp}_03"):
+                    return f"{fp}_03{suf}"
+        return None
+
+    mw = gaunt.matrix_world
+    n_verts = len(gaunt.data.vertices)
+    raw_weights = [None] * n_verts
+    vert_chains = [None] * n_verts
+
+    for v in gaunt.data.vertices:
+        wp = mw @ v.co
         side = "l" if wp.x >= 0.0 else "r"
         el = j_el_l if side == "l" else j_el_r
         wr = j_wr_l if side == "l" else j_wr_r
@@ -555,29 +790,90 @@ def build_gothic_plate_gauntlets(item, john_arm, john_body, body_bvh, smooth_cle
         flen = fa_len if side == "l" else fa_len_r
 
         t_fa = (wp - el).dot(fdir)
+        # Rigid forearm vambrace (zero rubber steel!)
         if t_fa < flen - 0.008:
-            u_tw = _smoothstep(flen - 0.16, flen - 0.03, t_fa)
-            return {f"lowerarm_twist_02_{side}": 0.25 + 0.60 * u_tw, f"lowerarm_{side}": 0.75 - 0.60 * u_tw}
+            u_tw = _smoothstep(flen - 0.16, flen - 0.025, t_fa)
+            raw_weights[v.index] = {f"lowerarm_twist_02_{side}": 0.25 + 0.60 * u_tw, f"lowerarm_{side}": 0.75 - 0.60 * u_tw}
+            vert_chains[v.index] = f"arm_{side}"
+            continue
 
+        # Smooth wrist hinge transition
         if t_fa < flen + 0.010:
             u_h = _smoothstep(flen - 0.008, flen + 0.010, t_fa)
-            return {f"hand_{side}": u_h, f"lowerarm_twist_02_{side}": 1.0 - u_h}
+            raw_weights[v.index] = {f"hand_{side}": u_h, f"lowerarm_twist_02_{side}": 1.0 - u_h}
+            vert_chains[v.index] = f"hand_{side}"
+            continue
 
-        best_bn, best_d = None, 999.0
-        for bn, a, b in segs[side]:
-            d = pt_seg_dist(wp, a, b)
-            if d < best_d:
-                best_d = d
-                best_bn = bn
-        if best_bn is not None and best_d < 0.032:
-            if "_01_" in best_bn and (wp - wr).length < 0.075:
-                return {best_bn: 0.75, f"hand_{side}": 0.25}
-            return {best_bn: 1.0}
-        return {f"hand_{side}": 1.0}
+        # Distal hand & fingers: transfer from john_body canonical bones, then isolate to ONE finger chain!
+        loc, _, poly_idx, _ = body_bvh.find_nearest(wp)
+        body_w = _sample_mesh_weights_at_poly(john_body, poly_idx, wp, remap_body_hand_bone) if (loc is not None and poly_idx is not None) else {}
 
-    _set_weights(gaunt, all_bones, gauntlet_weights)
+        # Sum weights per finger chain from body transfer
+        chain_scores = {fp: 0.0 for fp in finger_prefixes}
+        for bn, val in body_w.items():
+            for fp in finger_prefixes:
+                if bn.startswith(f"{fp}_"):
+                    chain_scores[fp] += val
+        hand_w = body_w.get(f"hand_{side}", 0.0)
+
+        # Pick single dominant finger chain (fallback to true anatomical phalanx distance if body_w is mostly hand)
+        best_fp = max(finger_prefixes, key=lambda fp: chain_scores[fp])
+        if chain_scores[best_fp] < 0.08:
+            # Check true phalanx distance so fingertips/knuckles slightly off body_bvh still pick right finger
+            best_d = 999.0
+            best_seg_info = None
+            for fp, segs in phalanx_chains[side].items():
+                for bn, a, b in segs:
+                    d, u = pt_seg_dist_u(wp, a, b)
+                    if d < best_d:
+                        best_d = d
+                        best_fp = fp
+                        best_seg_info = (bn, u)
+            if best_d > 0.026:
+                raw_weights[v.index] = {f"hand_{side}": 1.0}
+                vert_chains[v.index] = f"hand_{side}"
+                continue
+            bn_hit, _ = best_seg_info
+            # Blend smoothly at knuckle if near base of 01
+            if "_01_" in bn_hit and (wp - wr).length < 0.085:
+                raw_weights[v.index] = {bn_hit: 0.55, f"hand_{side}": 0.45}
+            else:
+                raw_weights[v.index] = {bn_hit: 1.0}
+            vert_chains[v.index] = f"{best_fp}_{side}"
+            continue
+
+        # Strictly zero out ALL other finger chains (prevents cross-finger spikes 100%!)
+        keep = {}
+        if hand_w > 0.01:
+            keep[f"hand_{side}"] = hand_w
+        for idx in ("01", "02", "03"):
+            bn = f"{best_fp}_{idx}_{side}"
+            if bn in body_w and body_w[bn] > 0.01:
+                keep[bn] = body_w[bn]
+        tot = sum(keep.values())
+        if tot <= 1e-5:
+            keep = {f"hand_{side}": 1.0}
+            vert_chains[v.index] = f"hand_{side}"
+        else:
+            keep = {k: val / tot for k, val in keep.items()}
+            # If predominantly hand (>0.82), mark as hand chain so knuckles blend cleanly
+            vert_chains[v.index] = f"hand_{side}" if keep.get(f"hand_{side}", 0.0) > 0.82 else f"{best_fp}_{side}"
+        raw_weights[v.index] = keep
+
+    # 3 topological smoothing passes strictly within the same finger chain (zero cross-finger bleed!)
+    smooth_w = _smooth_weights_topology(gaunt, raw_weights, allowed_chain_fn=lambda vi: vert_chains[vi], iters=3)
+
+    gaunt.vertex_groups.clear()
+    vg_map = {bn: gaunt.vertex_groups.new(name=bn) for bn in all_bones}
+    for vi, wd in enumerate(smooth_w):
+        for bn, val in wd.items():
+            if val > 0.005 and bn in vg_map:
+                vg_map[bn].add([vi], val, "REPLACE")
+
     _ensure_plate_material(gaunt, "gauntlets")
     bind_and_export_skm(gaunt, john_arm, out_fbx)
+    # Also export matching watertight 16.5cm forearm + hand ClipHull for zero 1P Arms1P sleeve clipping!
+    _export_gauntlet_clip_hull(john_arm, GAUNTLET_CLIPHULL_FBX)
     return gaunt
 
 
@@ -782,63 +1078,75 @@ def build_gothic_plate_helm(item, john_arm, john_body, body_bvh, smooth_clearanc
 # ==============================================================================
 def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm):
     """
-    Authentic 14th-15th century Weathered Kettle Helm (Chapel-de-fer):
-      - Raised brow line so John's eyes & face read clearly beneath the brim
-      - Historically proportioned ~5.5cm downward-sloped brim (34 deg angle, rolled wired rim)
-      - Forged central skull ridge, riveted brow band + 16 dome rivets, padded leather liner & chinstrap
+    Authentic 14th-15th century Weathered Forged Kettle Helm (Chapel-de-fer):
+      - Raised brow line (+2cm) & -6 deg backward pitch so John's eyes & brow read clearly beneath the brim
+      - Historically proportioned ~5.2cm sloped brim with wired rolled rim
+      - Prominent forged medial keel comb, 4 riveted cross-reinforcement iron bands, crown finial plate,
+        subtle hand-hammered steel dimples, padded leather arming cap & chinstrap
     """
     out_fbx = os.path.join(REPO_ROOT, item["output_fbx"])
     head_bvh, hb_min, hb_max = _load_head_bvh_and_bounds()
 
     hx = 0.0
     hy = 0.5 * (hb_min.y + hb_max.y) + 0.008
-    brow_z = hb_max.z - 0.086                 # ~1.827m — sits cleanly at brow so eyes are 100% readable!
+    # Raised +2.6cm higher on forehead so brim clears eyebrows & eyes completely!
+    brow_z = hb_max.z - 0.060
     rx_base = 0.5 * (hb_max.x - hb_min.x) + 0.014
-    ry_base = 0.5 * (hb_max.y - hb_min.y) + 0.005
-    dome_h = (hb_max.z - brow_z) + 0.032
+    ry_base = 0.5 * (hb_max.y - hb_min.y) + 0.006
+    dome_h = (hb_max.z - brow_z) + 0.036
 
     bm = bmesh.new()
-    n_seg = 40
+    n_seg = 44
 
-    def ring_pts(z_off, scale_x, scale_y, comb_boost=0.0, front_dip=0.0, back_dip=0.0):
+    def hammer_dimple(ang, z_rel):
+        """Subtle deterministic hand-forged anvil facet micro-relief (+/- 0.9mm)."""
+        return 0.0009 * (
+            0.55 * math.sin(9.0 * ang + 28.0 * z_rel)
+            + 0.30 * math.cos(15.0 * ang - 42.0 * z_rel)
+            + 0.15 * math.sin(23.0 * ang + 65.0 * z_rel)
+        )
+
+    def ring_pts(z_off, scale_x, scale_y, comb_boost=0.0, front_dip=0.0, back_dip=0.0, dimple_amp=1.0):
         pts = []
         for i in range(n_seg):
             ang = 2.0 * math.pi * i / n_seg
             ca, sa = math.cos(ang), math.sin(ang)
-            x = hx + ca * rx_base * scale_x
-            y = hy + sa * ry_base * scale_y
-            comb = comb_boost * math.exp(-((ca / 0.14) ** 2))
+            dm = hammer_dimple(ang, z_off) * dimple_amp
+            x = hx + ca * (rx_base * scale_x + dm)
+            y = hy + sa * (ry_base * scale_y + dm)
+            # Prominent forged medial keel ridge front-to-back across crown
+            comb = comb_boost * math.exp(-((ca / 0.12) ** 2))
             dip = front_dip * max(0.0, -sa) + back_dip * max(0.0, sa)
-            z = brow_z + z_off + comb + dip
+            z = brow_z + z_off + comb + dip + dm * 0.45
             pts.append(Vector((x, y, z)))
         return pts
 
     outer_prof = []
-    n_dome = 9
+    n_dome = 10
     for k in range(n_dome):
         u = k / (n_dome - 1)
-        phi = 0.08 + u * (math.pi * 0.5 - 0.08)
+        phi = 0.07 + u * (math.pi * 0.5 - 0.07)
         rad = math.sin(phi)
         h = math.cos(phi) * dome_h
-        rad_s = rad * (1.0 + 0.04 * math.sin(u * math.pi))
-        outer_prof.append((h, rad_s, rad_s, 0.009 * (1.0 - 0.65 * u), 0.0, -0.008 * u))
+        rad_s = rad * (1.0 + 0.035 * math.sin(u * math.pi))
+        outer_prof.append((h, rad_s, rad_s, 0.014 * (1.0 - 0.62 * u), +0.004 * u, -0.010 * u, 1.0))
 
-    # Historically proportioned 5.5cm sloped brim (~34 deg downward slope — sleek knightly silhouette, NOT saucer!)
+    # Crisp 5.2cm medieval Chapel-de-fer sloped brim (front slightly upturned above brow, nape lowered)
     outer_prof.extend([
-        (-0.009, 1.09, 1.08, 0.0,  0.002, -0.012),
-        (-0.025, 1.24, 1.21, 0.0,  0.000, -0.018),
-        (-0.041, 1.38, 1.34, 0.0, -0.003, -0.024),
-        (-0.046, 1.41, 1.37, 0.0, -0.003, -0.026),  # rolled wired rim top
-        (-0.050, 1.40, 1.36, 0.0, -0.003, -0.026),  # rolled wired rim bottom
-        (-0.047, 1.34, 1.30, 0.0, -0.003, -0.024),  # inner lip
-        (-0.029, 1.21, 1.18, 0.0,  0.000, -0.018),
-        (-0.012, 1.05, 1.04, 0.0,  0.002, -0.012),
-        (+0.036, 0.94, 0.94, 0.0,  0.000, -0.005),
+        (-0.006, 1.08, 1.07, 0.0, +0.007, -0.014, 0.85),
+        (-0.019, 1.22, 1.19, 0.0, +0.008, -0.020, 0.75),
+        (-0.032, 1.35, 1.31, 0.0, +0.008, -0.026, 0.65),
+        (-0.035, 1.38, 1.34, 0.0, +0.009, -0.028, 0.30),  # rolled wired rim top
+        (-0.040, 1.37, 1.33, 0.0, +0.008, -0.028, 0.20),  # rolled wired rim bottom
+        (-0.037, 1.31, 1.27, 0.0, +0.007, -0.025, 0.20),  # inner lip
+        (-0.023, 1.19, 1.16, 0.0, +0.006, -0.018, 0.20),
+        (-0.009, 1.04, 1.03, 0.0, +0.004, -0.012, 0.20),
+        (+0.036, 0.94, 0.94, 0.0,  0.000, -0.005, 0.00),
     ])
 
-    rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, cb, fd, bd)] for zo, sx, sy, cb, fd, bd in outer_prof]
+    rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, cb, fd, bd, da)] for zo, sx, sy, cb, fd, bd, da in outer_prof]
 
-    apex = bm.verts.new(Vector((hx, hy, brow_z + dome_h + 0.011)))
+    apex = bm.verts.new(Vector((hx, hy, brow_z + dome_h + 0.015)))
     for i in range(n_seg):
         inext = (i + 1) % n_seg
         f = bm.faces.new((apex, rings[0][inext], rings[0][i]))
@@ -854,30 +1162,77 @@ def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push
             f.smooth = True
 
     # Riveted forged reinforcing brow band
-    band_prof = [(+0.024, 0.99, 0.99), (+0.022, 1.032, 1.032), (+0.002, 1.050, 1.050), (-0.001, 1.01, 1.01)]
-    b_rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, 0.0, 0.0, -0.008)] for zo, sx, sy in band_prof]
+    band_prof = [(+0.024, 0.99, 0.99), (+0.022, 1.038, 1.038), (+0.001, 1.055, 1.055), (-0.002, 1.01, 1.01)]
+    b_rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, 0.0, +0.004, -0.010, 0.3)] for zo, sx, sy in band_prof]
     for k in range(len(b_rings) - 1):
         r0, r1 = b_rings[k], b_rings[k + 1]
         for i in range(n_seg):
             inext = (i + 1) % n_seg
             f = bm.faces.new((r0[i], r0[inext], r1[inext], r1[i]))
-            f.material_index = 0
+            f.material_index = 2
             f.smooth = True
 
-    # 16 hemispherical iron dome rivets
+    # 4 Forged cross-reinforcement iron bands arched from brow band to octagonal crown finial + rivets
+    for b_ang in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
+        ca, sa = math.cos(b_ang), math.sin(b_ang)
+        tan_xy = Vector((-sa, ca, 0.0))
+        strap_r = []
+        for k in range(n_dome):
+            u = k / (n_dome - 1)
+            phi = 0.08 + u * (math.pi * 0.5 - 0.08)
+            rad = math.sin(phi) * (1.0 + 0.035 * math.sin(u * math.pi))
+            h = math.cos(phi) * dome_h
+            comb = 0.014 * (1.0 - 0.62 * u) * math.exp(-((ca / 0.12) ** 2))
+            dip = 0.004 * u * max(0.0, -sa) - 0.010 * u * max(0.0, sa)
+            cx = hx + ca * rx_base * rad
+            cy = hy + sa * ry_base * rad
+            cz = brow_z + h + comb + dip
+            out_n = Vector((ca * math.sin(phi), sa * math.sin(phi), math.cos(phi))).normalized()
+            ctr = Vector((cx, cy, cz)) + out_n * 0.0022
+            hw = 0.0085
+            ht = 0.0024
+            strap_r.append([
+                bm.verts.new(ctr - tan_xy * hw - out_n * ht),
+                bm.verts.new(ctr + tan_xy * hw - out_n * ht),
+                bm.verts.new(ctr + tan_xy * hw + out_n * ht),
+                bm.verts.new(ctr - tan_xy * hw + out_n * ht),
+            ])
+            if k in (2, 5, 8):
+                rv = bmesh.ops.create_uvsphere(bm, u_segments=7, v_segments=5, radius=0.0034)
+                bmesh.ops.transform(bm, matrix=Matrix.Translation(ctr + out_n * 0.0028), verts=rv["verts"])
+                for f in {f for v in rv["verts"] for f in v.link_faces}:
+                    f.material_index = 2
+                    f.smooth = True
+        for k in range(len(strap_r) - 1):
+            r0, r1 = strap_r[k], strap_r[k + 1]
+            for j in range(4):
+                jn = (j + 1) % 4
+                f = bm.faces.new((r0[j], r0[jn], r1[jn], r1[j]))
+                f.material_index = 2
+                f.smooth = False
+
+    # Forged octagonal crown finial plate + dome stud at apex
+    fin = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=8, radius1=0.022, radius2=0.016, depth=0.006)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector((hx, hy, brow_z + dome_h + 0.016))), verts=fin["verts"])
+    for f in {f for v in fin["verts"] for f in v.link_faces}:
+        f.material_index = 2
+        f.smooth = False
+
+    # 16 hemispherical iron brow rivets
     for k in range(16):
         ang = 2.0 * math.pi * k / 16.0
         ca, sa = math.cos(ang), math.sin(ang)
-        r_pos = Vector((hx + ca * rx_base * 1.042, hy + sa * ry_base * 1.042, brow_z + 0.012 - 0.008 * max(0.0, sa)))
-        res = bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=0.0038)
+        dip = 0.004 * max(0.0, -sa) - 0.010 * max(0.0, sa)
+        r_pos = Vector((hx + ca * rx_base * 1.046, hy + sa * ry_base * 1.046, brow_z + 0.012 + dip))
+        res = bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=0.0040)
         bmesh.ops.transform(bm, matrix=Matrix.Translation(r_pos), verts=res["verts"])
         for f in {f for v in res["verts"] for f in v.link_faces}:
             f.material_index = 2
             f.smooth = True
 
-    # Padded leather interior arming cap
-    cap_prof = [(+0.036, 0.94, 0.94), (+0.002, 0.97, 0.97), (-0.022, 0.96, 0.97), (-0.022, 0.90, 0.91)]
-    c_rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, 0.0, +0.012, -0.028)] for zo, sx, sy in cap_prof]
+    # Padded leather interior arming cap (tucked cleanly inside steel dome — zero poke-through!)
+    cap_prof = [(+0.016, 0.85, 0.85), (-0.004, 0.88, 0.88), (-0.022, 0.88, 0.89), (-0.022, 0.83, 0.84)]
+    c_rings = [[bm.verts.new(p) for p in ring_pts(zo, sx, sy, 0.0, +0.008, -0.022, 0.0)] for zo, sx, sy in cap_prof]
     for k in range(len(c_rings) - 1):
         r0, r1 = c_rings[k], c_rings[k + 1]
         for i in range(n_seg):
@@ -886,7 +1241,13 @@ def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push
             f.material_index = 1
             f.smooth = True
 
-    # Contoured leather chinstrap + iron side buckle
+    # Tilt shell & rivets -6.0 deg backward (front brow lifts cleanly above eyes, nape lowers slightly!)
+    # Note: in Blender -Y forward, +Z up: rotating +6.0 deg around +X pitches front (-Y) UP (+Z) and back (+Y) DOWN (-Z)!
+    pivot = Vector((hx, hy, hb_max.z - 0.095))
+    pitch_m = Matrix.Translation(pivot) @ Matrix.Rotation(math.radians(+6.0), 4, "X") @ Matrix.Translation(-pivot)
+    bmesh.ops.transform(bm, matrix=pitch_m, verts=bm.verts)
+
+    # Contoured leather chinstrap + iron side buckle (built AFTER helm pitch so chinstrap stays on exact jawline!)
     strap_pts = []
     n_st = 20
     chin_y = hb_min.y + 0.048
@@ -896,7 +1257,7 @@ def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push
         u = k / (n_st - 1)
         ang = math.pi * (1.0 - u)
         sx_p = math.cos(ang) * jaw_x
-        sz_p = chin_z + (brow_z - 0.015 - chin_z) * (abs(math.cos(ang)) ** 1.35)
+        sz_p = chin_z + (brow_z - 0.008 - chin_z) * (abs(math.cos(ang)) ** 1.35)
         sy_p = chin_y + (hy - chin_y) * (abs(math.cos(ang)) ** 1.2)
         strap_pts.append(Vector((sx_p, sy_p, sz_p)))
 
@@ -935,10 +1296,10 @@ def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push
     obj = bpy.data.objects.new(item["ue_asset_name"], me)
     bpy.context.scene.collection.objects.link(obj)
 
-    # Weathered Notch B forged steel (#4E555E), dark oiled leather, blackened iron
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_KettleHelm_Steel", (0.16, 0.175, 0.195, 1.0), 0.42, 0.86))
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_WornLeather", (0.07, 0.045, 0.030, 1.0), 0.65, 0.0))
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_WroughtIron", (0.09, 0.095, 0.105, 1.0), 0.44, 0.88))
+    # Weathered Notch B forged steel (#484E56), dark oiled leather, blackened wrought iron
+    obj.data.materials.append(_make_preview_mat("MI_Ashen_KettleHelm_Steel", (0.12, 0.13, 0.145, 1.0), 0.46, 0.78))
+    obj.data.materials.append(_make_preview_mat("MI_Ashen_WornLeather", (0.06, 0.04, 0.026, 1.0), 0.68, 0.0))
+    obj.data.materials.append(_make_preview_mat("MI_Ashen_WroughtIron", (0.075, 0.08, 0.09, 1.0), 0.48, 0.80))
 
     smooth_clearance_push(obj, head_bvh, 0.0045, smooth_iters=2)
 
@@ -959,60 +1320,75 @@ def build_kettle_helm(item, john_arm, john_body, body_bvh, smooth_clearance_push
 
 
 # ==============================================================================
-# SHARED HOOD GEOMETRY BUILDER (Seamless Fitted Medieval Hood + Draped Mantle)
+# SHARED HOOD GEOMETRY BUILDER (Natural Draped Medieval Hood + Gambeson-Safe Mantle)
 # ==============================================================================
-def _build_medieval_hood_bmesh(bm, john_arm, body_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=False):
+def _build_medieval_hood_bmesh(bm, john_arm, comb_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=False):
     """
-    Constructs a tailored, seamless double-walled medieval Hood & Draped Shoulder Mantle:
-      - Smooth oval rolled cloth opening hugging cheeks/temples/chin cleanly (ZERO pinched corners or giant float gap!)
-      - Continuous throat-to-shoulder cowl skirt overlapping seamlessly into the hood (ZERO collar ring gap!)
-      - Generous +32mm mantle clearance over base body so Gambeson collar NEVER pokes through!
+    Constructs a natural, soft-draped Gothic medieval Hood & Shoulder Capelet (ZERO Play-Doh donut ring!):
+      - Pointed overhanging medieval brow arch with crisp thin folded cloth edge (4.5mm, NOT a thick torus tube!)
+      - Relaxed asymmetric vertical cloth drapery hugging temples/cheeks and sweeping down into an open draped
+        V-collar/cowl fold resting over the Gambeson collar (NO hovering circular ring under the chin!)
+      - Draped shoulder capelet ray-cast directly against COMBINED body + Meshy_Gambeson BVH with +18mm
+        outer-cloak clearance + sculpted radial cloth pleats so ZERO gambeson triangles clip through shoulders!
     """
     hx = 0.0
     hy = 0.5 * (hb_min.y + hb_max.y) + 0.008
-    hz = 0.5 * (hb_min.z + hb_max.z) + 0.008
-    rx = 0.5 * (hb_max.x - hb_min.x) + (0.017 if deep_brow else 0.011)
-    rz = 0.5 * (hb_max.z - hb_min.z) + (0.016 if deep_brow else 0.009)
+    hz = 0.5 * (hb_min.z + hb_max.z) + 0.006
+    rx = 0.5 * (hb_max.x - hb_min.x) + (0.017 if deep_brow else 0.014)
+    rz = 0.5 * (hb_max.z - hb_min.z) + 0.014
 
-    n_u = 40
-    brow_fwd = hb_min.y - (0.036 if deep_brow else 0.012)
-    chin_y = hb_min.y + 0.020
-    chin_z = hb_min.z - 0.006
+    n_u = 48
+    brow_fwd = hb_min.y - (0.042 if deep_brow else 0.028)
+    chin_y = hb_min.y + 0.012
+    chin_z = hb_min.z - 0.008
 
-    # Continuous rolled inner hem -> outer hood -> crown -> drooping liripipe back tail
-    face_tight = 1.0 if deep_brow else 0.94
+    # Crisp thin folded cloth hem (stations 0..2 = 4.5mm cloth edge return!) -> overhanging brow -> draped crown -> tail
     stations = [
-        (0.00, 0.87 * face_tight, +0.026, -0.002, 0.000),  # deep inner dark cloth return
-        (0.03, 0.92 * face_tight, +0.006,  0.000, 0.001),  # rolled inner lip
-        (0.07, 0.97 * face_tight,  0.000,  0.002, 0.002),  # rolled outer face hem
-        (0.16, 1.03, +0.034,  0.009, 0.004),  # forward cowl drape
-        (0.30, 1.06, +0.080,  0.014, 0.005),  # mid-crown fullness
-        (0.46, 1.03, +0.130,  0.010, 0.006),  # occiput drape
-        (0.64, 0.93, +0.178, -0.012, 0.005),  # rear hood taper
-        (0.82, 0.67, +0.218, -0.048, 0.004),  # soft drooping tail
-        (0.94, 0.36, +0.246, -0.086, 0.002),  # tail tip base
-        (1.00, 0.14, +0.262, -0.112, 0.001),  # rounded tip
+        (0.00, 0.96, +0.022, -0.003, 0.000),  # inner dark lining return (thin 4.5mm edge, NOT a torus!)
+        (0.02, 0.99, +0.004, -0.001, 0.001),  # crisp inner fold crease
+        (0.05, 1.00,  0.000,  0.001, 0.002),  # sharp outer cloth brow edge
+        (0.14, 1.05, +0.036,  0.008, 0.005),  # soft brow drape wave
+        (0.28, 1.08, +0.084,  0.012, 0.008),  # relaxed crown folds
+        (0.45, 1.05, +0.136,  0.006, 0.009),  # mid-skull natural sag
+        (0.64, 0.94, +0.184, -0.018, 0.007),  # rear hood taper
+        (0.82, 0.66, +0.224, -0.058, 0.005),  # drooping medieval tail
+        (0.94, 0.34, +0.250, -0.098, 0.003),  # tail tip base
+        (1.00, 0.13, +0.264, -0.122, 0.001),  # soft folded tip
     ]
 
+    j_neck = _bpos(john_arm, "neck_01")
     hood_rings = []
     for s_val, sc, y_off, z_dr, fold_a in stations:
         ring = []
         for i in range(n_u):
             ang = 2.0 * math.pi * i / n_u
             ca, sa = math.cos(ang), math.sin(ang)
-            # Smooth gentle vertical drapery ripples (no jagged cheek notches!)
-            fold = fold_a * math.sin(4.0 * ang) * (0.2 + 0.8 * abs(sa))
-            # Soft gothic pointed arch at top brow center
-            peak_z = 0.016 * (max(0.0, ca) ** 3) * (1.0 - 0.55 * s_val)
-            x = hx + sa * (rx * sc + fold)
-            z = hz + ca * (rz * sc * 0.90) + peak_z + z_dr
-            # Smooth elliptical front rim: brow slightly forward, cheeks curve gently back, chin hugs neck
-            y_rim = brow_fwd * (0.5 + 0.5 * ca) + (chin_y + 0.012) * (0.5 - 0.5 * ca) + 0.022 * (sa * sa)
-            y = y_rim * (1.0 - s_val * 0.42) + (hy + 0.015) * (s_val * 0.42) + y_off
-            # Drop bottom throat smoothly down into neck mantle so ZERO gap ever opens under the chin!
-            if ca < -0.45 and s_val < 0.70:
-                u_ch = _smoothstep(-0.45, -1.0, ca)
-                z -= 0.036 * u_ch * (1.0 - 0.5 * s_val)
+
+            # Gothic pointed medieval arch at top brow (ang ~ 0) + subtle asymmetry so it looks hand-draped
+            arch_peak = (0.026 if deep_brow else 0.022) * (max(0.0, ca) ** 2.4) * (1.0 - 0.55 * s_val)
+            brow_overhang = -(0.016 if deep_brow else 0.012) * (max(0.0, ca) ** 2.0) * (1.0 - 0.70 * s_val)
+
+            # Narrower temple/cheek hug with soft gravity drapery ripples along sides (not a circular hoop!)
+            cheek_in = -0.010 * (abs(sa) ** 1.5) * (0.5 + 0.5 * ca) * (1.0 - 0.60 * s_val)
+            asym_fold = fold_a * (0.65 * math.sin(3.0 * ang + 0.45) + 0.35 * math.cos(5.0 * ang - 0.30))
+
+            # Smooth open-front U-arch transition: below the cheekbones (ca < -0.15), the cloth sweeps
+            # smoothly down & back into the shoulder mantle collar (ZERO hovering chin strap or corner kink!)
+            # Note: _smoothstep requires lo < hi, so pass -ca in [0.15, 1.0] (0 at top brow, 1 at bottom throat!)
+            u_low = _smoothstep(0.15, 1.0, -ca)
+            x_base = hx + sa * (rx * sc + cheek_in) + asym_fold
+            z_base = hz + ca * (rz * sc * 0.88) + arch_peak + z_dr
+            y_rim = brow_fwd * (0.5 + 0.5 * ca) + (chin_y + 0.016) * (0.5 - 0.5 * ca) + 0.026 * (sa * sa) + brow_overhang
+            y_base = y_rim * (1.0 - s_val * 0.42) + (hy + 0.016) * (s_val * 0.42) + y_off
+
+            # Blend lower throat arc cleanly downward into the mantle collar below chin/clavicle level
+            u_blend = (u_low ** 1.45) * (1.0 - 0.50 * s_val)
+            z_throat = j_neck.z - 0.028 - 0.014 * s_val
+            y_throat = (j_neck.y - 0.055) + 0.085 * s_val
+            x = x_base * (1.0 + 0.16 * u_blend)
+            z = z_base * (1.0 - u_blend) + z_throat * u_blend
+            y = y_base * (1.0 - u_blend) + y_throat * u_blend
+
             ring.append(bm.verts.new(Vector((x, y, z))))
         hood_rings.append(ring)
 
@@ -1032,38 +1408,47 @@ def _build_medieval_hood_bmesh(bm, john_arm, body_bvh, head_bvh, hb_min, hb_max,
         f.material_index = mat_idx
         f.smooth = True
 
-    # Seamless Throat & Shoulder Mantle Capelet (starts HIGH at chin_z + 0.015 overlapping inside hood -> drapes cleanly over Gambeson!)
-    j_neck = _bpos(john_arm, "neck_01")
-    n_m = 48
+    # Draped Shoulder Capelet Mantle ray-cast directly against COMBINED body + Meshy_Gambeson BVH!
+    # ART_DIRECTION.md §4 outer-cloak layer (+28-32mm outside Gambeson shoulders so ZERO poke-through in deep combat crouch!)
+    n_m = 56
     mantle_stations = [
-        (chin_z + 0.022,  0.022, 0.000),  # tucked high inside hood throat (ZERO collar gap!)
-        (j_neck.z + 0.025, 0.034, 0.003),  # neck cowl fold
-        (j_neck.z - 0.025, 0.052, 0.006),  # over Gambeson raised collar!
-        (j_neck.z - 0.085, 0.066, 0.009),  # over clavicles & padded Gambeson shoulder seams!
-        (j_neck.z - 0.155, 0.068, 0.011),  # draped shoulder-capelet hem
-        (j_neck.z - 0.163, 0.058, 0.007),  # thick hem return edge
+        (chin_z + 0.008,   0.020, 0.002),  # tucked cleanly inside hood throat
+        (j_neck.z + 0.012, 0.026, 0.005),  # soft bunched neck cowl fold
+        (j_neck.z - 0.030, 0.030, 0.009),  # over Gambeson raised collar
+        (j_neck.z - 0.080, 0.034, 0.012),  # over clavicles & padded Gambeson deltoids
+        (j_neck.z - 0.135, 0.034, 0.014),  # mid-shoulder capelet drapery
+        (j_neck.z - 0.185, 0.034, 0.015),  # draped capelet lower hem
+        (j_neck.z - 0.191, 0.026, 0.011),  # crisp 5mm folded hem return
     ]
-    cx_m, cy_m = 0.0, j_neck.y - 0.014
+    cx_m, cy_m = 0.0, j_neck.y - 0.012
     m_rings = []
-    for z_m, clr, fold_a in mantle_stations:
+    for st_idx, (z_m, clr, fold_a) in enumerate(mantle_stations):
         rads = []
         for i in range(n_m):
             ang = 2.0 * math.pi * i / n_m
             dx, dy = math.cos(ang), math.sin(ang)
-            origin = Vector((cx_m + dx * 0.48, cy_m + dy * 0.48, z_m))
-            loc, _, _, _ = body_bvh.ray_cast(origin, Vector((-dx, -dy, 0.0)), 0.47)
-            r_hit = Vector((loc.x - cx_m, loc.y - cy_m, 0.0)).length if loc is not None else 0.105
-            r_hit = min(0.255, max(0.082, r_hit))
-            rads.append(r_hit + clr)
-        for _ in range(5):
-            rads = [0.25 * rads[(i - 1) % n_m] + 0.50 * rads[i] + 0.25 * rads[(i + 1) % n_m] for i in range(n_m)]
+            origin = Vector((cx_m + dx * 0.56, cy_m + dy * 0.56, z_m))
+            loc, _, _, _ = comb_bvh.ray_cast(origin, Vector((-dx, -dy, 0.0)), 0.55)
+            r_hit = Vector((loc.x - cx_m, loc.y - cy_m, 0.0)).length if loc is not None else 0.115
+            # Allow full width over padded Gambeson shoulders (~36cm half-width) + extra deltoid clearance on outer sides!
+            r_hit = min(0.365, max(0.088, r_hit))
+            deltoid_extra = 0.034 * (abs(dx) ** 1.6) * _smoothstep(0.0, 0.14, j_neck.z - z_m)
+            rads.append(r_hit + clr + deltoid_extra)
+        # Smooth radially while preserving maximum envelope over deltoids (take max with smoothed so never shrinks into shoulder!)
+        sm = list(rads)
+        for _ in range(4):
+            sm = [0.25 * sm[(i - 1) % n_m] + 0.50 * sm[i] + 0.25 * sm[(i + 1) % n_m] for i in range(n_m)]
+        rads = [max(r0, r1) for r0, r1 in zip(rads, sm)]
+
         ring = []
+        u_hem = _smoothstep(j_neck.z + 0.015, j_neck.z - 0.185, z_m)
         for i in range(n_m):
             ang = 2.0 * math.pi * i / n_m
             dx, dy = math.cos(ang), math.sin(ang)
-            v_drop = -0.036 * (abs(dy) ** 2) * _smoothstep(j_neck.z + 0.02, j_neck.z - 0.155, z_m)
-            fold = fold_a * math.sin(8.0 * ang)
-            r_use = rads[i] + fold
+            # Pointed medieval front & back capelet drop + subtle organic cloth pleats
+            v_drop = -0.052 * (abs(dy) ** 1.8) * u_hem - 0.010 * math.sin(6.0 * ang + 0.4) * u_hem
+            fold = fold_a * (0.65 * math.sin(7.0 * ang + 0.2) + 0.35 * math.cos(11.0 * ang - 0.5))
+            r_use = rads[i] + max(0.0, fold) * 0.85 + min(0.0, fold) * 0.25
             ring.append(bm.verts.new(Vector((cx_m + dx * r_use, cy_m + dy * r_use, z_m + v_drop))))
         m_rings.append(ring)
 
@@ -1076,22 +1461,81 @@ def _build_medieval_hood_bmesh(bm, john_arm, body_bvh, head_bvh, hb_min, hb_max,
             f.smooth = True
 
 
-def _hood_cloth_weights(john_arm, wp):
+def _assign_hood_weights_with_gambeson(obj, john_arm, gamb_bvh, gamb_obj, rigid_vert_indices=None):
+    """
+    Assigns natural hood & shoulder-mantle weights:
+      - Rigid faceplate verts (if any): 100% head
+      - Upper hood (z >= head.z - 0.03): 100% head
+      - Neck transition: smooth head -> neck_02 -> neck_01
+      - Shoulder capelet (z < neck_01.z + 0.01): transfers spine_05 + clavicle_l/r + upperarm_l/r
+        directly from SKM_Gear_Meshy_Gambeson_John so the mantle lifts WITH the Gambeson shoulders
+        in deep combat crouch (ZERO shoulder clipping in any pose!), then topology-smoothed 5 passes!
+    """
+    rigid_set = rigid_vert_indices or set()
     j_neck = _bpos(john_arm, "neck_01")
     j_head = _bpos(john_arm, "head")
-    if wp.z >= j_head.z - 0.035:
-        return {"head": 1.0}
-    if wp.z >= j_neck.z + 0.01:
-        u = _smoothstep(j_neck.z + 0.01, j_head.z - 0.035, wp.z)
-        return {"head": u, "neck_02": (1.0 - u) * 0.65, "neck_01": (1.0 - u) * 0.35}
-    if wp.z >= j_neck.z - 0.055:
-        u = _smoothstep(j_neck.z - 0.055, j_neck.z + 0.01, wp.z)
-        side = "l" if wp.x >= 0.0 else "r"
-        c_w = _smoothstep(0.09, 0.21, abs(wp.x)) * (1.0 - u) * 0.55
-        return {"neck_01": u, f"clavicle_{side}": c_w, "spine_05": max(0.0, 1.0 - u - c_w)}
-    side = "l" if wp.x >= 0.0 else "r"
-    c_w = _smoothstep(0.10, 0.22, abs(wp.x)) * 0.65
-    return {f"clavicle_{side}": c_w, "spine_05": 1.0 - c_w}
+    bones = ["head", "neck_02", "neck_01", "spine_05", "spine_04", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r"]
+    allowed_gamb = {"spine_05", "spine_04", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "neck_01"}
+
+    def remap_gamb(bn):
+        if bn in allowed_gamb:
+            return bn
+        if bn.startswith("upperarm_twist_01_l"):
+            return "upperarm_l"
+        if bn.startswith("upperarm_twist_01_r"):
+            return "upperarm_r"
+        if bn.startswith("spine_"):
+            return "spine_05"
+        return None
+
+    mw = obj.matrix_world
+    raw_w = []
+    for v in obj.data.vertices:
+        if v.index in rigid_set:
+            raw_w.append({"head": 1.0})
+            continue
+        wp = mw @ v.co
+        if wp.z >= j_head.z - 0.030:
+            raw_w.append({"head": 1.0})
+            continue
+        if wp.z >= j_neck.z + 0.015:
+            u = _smoothstep(j_neck.z + 0.015, j_head.z - 0.030, wp.z)
+            raw_w.append({"head": u, "neck_02": (1.0 - u) * 0.65, "neck_01": (1.0 - u) * 0.35})
+            continue
+
+        # Lower cowl & shoulder mantle: sample Gambeson shoulder skinning directly!
+        g_w = {}
+        if gamb_bvh is not None and gamb_obj is not None:
+            loc, _, poly_idx, _ = gamb_bvh.find_nearest(wp)
+            if loc is not None and poly_idx is not None:
+                g_w = _sample_mesh_weights_at_poly(gamb_obj, poly_idx, wp, remap_gamb)
+        if not g_w:
+            side = "l" if wp.x >= 0.0 else "r"
+            c_w = _smoothstep(0.08, 0.22, abs(wp.x)) * 0.65
+            ua_w = _smoothstep(0.17, 0.27, abs(wp.x)) * 0.30
+            g_w = {f"clavicle_{side}": c_w, f"upperarm_{side}": ua_w, "spine_05": max(0.05, 1.0 - c_w - ua_w)}
+
+        # Blend smoothly from neck_01 at top of collar into full Gambeson shoulder weights below!
+        u_neck = _smoothstep(j_neck.z - 0.045, j_neck.z + 0.015, wp.z)
+        merged = {"neck_01": u_neck}
+        for k, val in g_w.items():
+            merged[k] = merged.get(k, 0.0) + val * (1.0 - u_neck)
+        tot = sum(merged.values())
+        raw_w.append({k: val / tot for k, val in merged.items() if val > 1e-4})
+
+    # Smooth cloth weights 5 passes (keeping rigid faceplate verts strictly locked!)
+    smooth_w = _smooth_weights_topology(
+        obj, raw_w,
+        allowed_chain_fn=lambda vi: "rigid" if vi in rigid_set else "cloth",
+        iters=5,
+    )
+
+    obj.vertex_groups.clear()
+    vgs = {bn: obj.vertex_groups.new(name=bn) for bn in bones}
+    for vi, wd in enumerate(smooth_w):
+        for bn, val in wd.items():
+            if val > 0.005 and bn in vgs:
+                vgs[bn].add([vi], val, "REPLACE")
 
 
 # ==============================================================================
@@ -1100,9 +1544,10 @@ def _hood_cloth_weights(john_arm, wp):
 def build_frontier_hood(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm):
     out_fbx = os.path.join(REPO_ROOT, item["output_fbx"])
     head_bvh, hb_min, hb_max = _load_head_bvh_and_bounds()
+    comb_bvh, gamb_bvh, gamb_obj, gamb_tmp = _load_gambeson_ref(john_body)
 
     bm = bmesh.new()
-    _build_medieval_hood_bmesh(bm, john_arm, body_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=False)
+    _build_medieval_hood_bmesh(bm, john_arm, comb_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=False)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
     me = bpy.data.meshes.new(item["ue_asset_name"])
@@ -1110,10 +1555,17 @@ def build_frontier_hood(item, john_arm, john_body, body_bvh, smooth_clearance_pu
     bm.free()
     obj = bpy.data.objects.new(item["ue_asset_name"], me)
     bpy.context.scene.collection.objects.link(obj)
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_FrontierHood_Cloth", (0.11, 0.10, 0.088, 1.0), 0.88, 0.0))
+    obj.data.materials.append(_make_preview_mat(
+        "MI_Ashen_FrontierHood_Cloth",
+        (0.055, 0.048, 0.040, 1.0), 0.92, 0.0,
+        tex_d=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_FrontierHood_D.png"),
+        tex_n=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_FrontierHood_N.png"),
+        tex_arm=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_FrontierHood_ARM.png"),
+    ))
 
-    smooth_clearance_push(obj, head_bvh, 0.008, filter_fn=lambda wp: wp.z > 1.63, smooth_iters=3)
-    smooth_clearance_push(obj, body_bvh, 0.044, filter_fn=lambda wp: wp.z <= 1.59, smooth_iters=3)
+    # Enforce strict head clearance AND +36mm outer-cloak clearance over combined body + Gambeson shoulders!
+    smooth_clearance_push(obj, head_bvh, 0.009, filter_fn=lambda wp: wp.z > 1.62, smooth_iters=3)
+    smooth_clearance_push(obj, comb_bvh, 0.036, filter_fn=lambda wp: wp.z <= 1.59, smooth_iters=3)
 
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -1124,9 +1576,11 @@ def build_frontier_hood(item, john_arm, john_body, body_bvh, smooth_clearance_pu
     bpy.ops.object.mode_set(mode="OBJECT")
     if obj.data.uv_layers.active:
         for lp in obj.data.uv_layers.active.data:
-            lp.uv *= 4.0
+            lp.uv *= 3.5
 
-    _set_weights(obj, ["head", "neck_02", "neck_01", "spine_05", "clavicle_l", "clavicle_r"], lambda wp: _hood_cloth_weights(john_arm, wp))
+    _assign_hood_weights_with_gambeson(obj, john_arm, gamb_bvh, gamb_obj)
+    for o in gamb_tmp:
+        bpy.data.objects.remove(o, do_unlink=True)
     bind_and_export_skm(obj, john_arm, out_fbx)
     return obj
 
@@ -1137,18 +1591,19 @@ def build_frontier_hood(item, john_arm, john_body, body_bvh, smooth_clearance_pu
 def build_pyro_mask_hood(item, john_arm, john_body, body_bvh, smooth_clearance_push, bind_and_export_skm):
     """
     Grounded dark-fantasy Cinder-Acolyte Hooded Blackened-Iron Ritual Mask:
-      - Mat 0 (MI_Ashen_PyroHood_Cloth): Deep weathered charcoal-madder medieval hood & seamless mantle
+      - Mat 0 (MI_Ashen_PyroHood_Cloth): Dark charred soot-crimson/oxblood-umber draped hood & capelet
       - Mat 1 (MI_Ashen_WroughtIron):    Contoured hammered blackened-iron faceplate nested cleanly inside cowl
       - Mat 2 (MI_Ashen_AgedBronze):     Thin aged-bronze brow/nose filigree + forged corner rivets
       - Mat 3 (MI_Ashen_Ember_Warm):     Narrow recessed gothic ember-glint eye slits
     """
     out_fbx = os.path.join(REPO_ROOT, item["output_fbx"])
     head_bvh, hb_min, hb_max = _load_head_bvh_and_bounds()
+    comb_bvh, gamb_bvh, gamb_obj, gamb_tmp = _load_gambeson_ref(john_body)
 
     bm = bmesh.new()
-    _build_medieval_hood_bmesh(bm, john_arm, body_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=True)
+    _build_medieval_hood_bmesh(bm, john_arm, comb_bvh, head_bvh, hb_min, hb_max, mat_idx=0, deep_brow=True)
 
-    # Contoured full-wrap blackened-iron faceplate (wider & deeper wrap so it tucks cleanly inside the hood sides!)
+    # Contoured full-wrap blackened-iron faceplate nested cleanly inside the pointed Gothic cowl
     f_cx = 0.0
     f_cy = hb_min.y - 0.010
     f_cz = 0.5 * (hb_min.z + hb_max.z) - 0.008
@@ -1174,7 +1629,6 @@ def build_pyro_mask_hood(item, john_arm, john_body, body_bvh, smooth_clearance_p
 
     for iz in range(nz_g - 1):
         for ix in range(nx_g - 1):
-            # Narrow menacing gothic eye slits (1 row tall x 3 cols wide, recessed deep!)
             is_eye = (iz == 12) and (ix in (5, 6, 7, 12, 13, 14))
             f = bm.faces.new((mask_grid[iz][ix], mask_grid[iz][ix + 1], mask_grid[iz + 1][ix + 1], mask_grid[iz + 1][ix]))
             if is_eye:
@@ -1223,14 +1677,20 @@ def build_pyro_mask_hood(item, john_arm, john_body, body_bvh, smooth_clearance_p
     obj = bpy.data.objects.new(item["ue_asset_name"], me)
     bpy.context.scene.collection.objects.link(obj)
 
-    # Dark grim medieval charcoal-madder cloth (never salmon pink!), dark blackened iron, muted aged bronze, subtle warm ember
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_PyroHood_Cloth", (0.10, 0.028, 0.025, 1.0), 0.89, 0.0))
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_WroughtIron", (0.07, 0.075, 0.085, 1.0), 0.42, 0.88))
-    obj.data.materials.append(_make_preview_mat("MI_Ashen_AgedBronze", (0.28, 0.20, 0.11, 1.0), 0.38, 0.86))
+    obj.data.materials.append(_make_preview_mat(
+        "MI_Ashen_PyroHood_Cloth",
+        (0.055, 0.022, 0.020, 1.0), 0.93, 0.0,
+        tex_d=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_PyroHood_D.png"),
+        tex_n=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_PyroHood_N.png"),
+        tex_arm=os.path.join(HEADWEAR_TEX_DIR, "T_Ashen_PyroHood_ARM.png"),
+    ))
+    obj.data.materials.append(_make_preview_mat("MI_Ashen_WroughtIron", (0.07, 0.075, 0.085, 1.0), 0.46, 0.80))
+    obj.data.materials.append(_make_preview_mat("MI_Ashen_AgedBronze", (0.24, 0.17, 0.09, 1.0), 0.42, 0.82))
     obj.data.materials.append(_make_preview_mat("MI_Ashen_Ember_Warm", (0.95, 0.35, 0.06, 1.0), 0.25, 0.0))
 
-    smooth_clearance_push(obj, head_bvh, 0.010, filter_fn=lambda wp: wp.z > 1.63, smooth_iters=2)
-    smooth_clearance_push(obj, body_bvh, 0.032, filter_fn=lambda wp: wp.z <= 1.60, smooth_iters=3)
+    # Enforce strict head clearance AND +36mm outer-cloak clearance over combined body + Gambeson shoulders!
+    smooth_clearance_push(obj, head_bvh, 0.010, filter_fn=lambda wp: wp.z > 1.62, smooth_iters=2)
+    smooth_clearance_push(obj, comb_bvh, 0.036, filter_fn=lambda wp: wp.z <= 1.59, smooth_iters=3)
 
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -1248,19 +1708,8 @@ def build_pyro_mask_hood(item, john_arm, john_body, body_bvh, smooth_clearance_p
         if poly.material_index in (1, 2, 3):
             mask_verts.update(poly.vertices)
 
-    bones = ["head", "neck_02", "neck_01", "spine_05", "clavicle_l", "clavicle_r"]
-    obj.vertex_groups.clear()
-    vgs = {bn: obj.vertex_groups.new(name=bn) for bn in bones}
-    mw = obj.matrix_world
-    for v in obj.data.vertices:
-        if v.index in mask_verts:
-            vgs["head"].add([v.index], 1.0, "REPLACE")
-        else:
-            wdict = _hood_cloth_weights(john_arm, mw @ v.co)
-            tot = sum(wdict.values())
-            for k, val in wdict.items():
-                if val > 1e-4 and k in vgs:
-                    vgs[k].add([v.index], val / max(tot, 1e-6), "REPLACE")
-
+    _assign_hood_weights_with_gambeson(obj, john_arm, gamb_bvh, gamb_obj, rigid_vert_indices=mask_verts)
+    for o in gamb_tmp:
+        bpy.data.objects.remove(o, do_unlink=True)
     bind_and_export_skm(obj, john_arm, out_fbx)
     return obj

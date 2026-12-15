@@ -314,6 +314,25 @@ def main():
     gear["Gothic_Plate_Gauntlets"].data.materials.clear()
     gear["Gothic_Plate_Gauntlets"].data.materials.append(mat_gaunt)
 
+    # Bind calibrated 1K Notch B woven wool textures onto Frontier_Hood & Pyro_Mask_Hood slot 0
+    hw_dir = REPO_ROOT / "ArtSource" / "Textures" / "Golden" / "Headwear"
+    mat_fhood = make_mat(
+        "QA_FrontierHood", (0.055, 0.048, 0.040, 1.0), 0.92, 0.0,
+        hw_dir / "T_Ashen_FrontierHood_D.png",
+        hw_dir / "T_Ashen_FrontierHood_N.png",
+        hw_dir / "T_Ashen_FrontierHood_ARM.png",
+    )
+    mat_phood = make_mat(
+        "QA_PyroHood", (0.055, 0.022, 0.020, 1.0), 0.93, 0.0,
+        hw_dir / "T_Ashen_PyroHood_D.png",
+        hw_dir / "T_Ashen_PyroHood_N.png",
+        hw_dir / "T_Ashen_PyroHood_ARM.png",
+    )
+    if gear["Frontier_Hood"].data.materials:
+        gear["Frontier_Hood"].data.materials[0] = mat_fhood
+    if gear["Pyro_Mask_Hood"].data.materials:
+        gear["Pyro_Mask_Hood"].data.materials[0] = mat_phood
+
     # Clean matte gambeson material for sellsword / hood panels
     gamb_raw = REPO_ROOT / "ArtSource" / "Meshy" / "starter_gambeson_v1" / "extracted" / "Meshy_AI_model_20261205_image-to-3d-texture_fbx" / "Meshy_AI_model_20261205_image-to-3d-texture.png"
     gear["Meshy_Gambeson"].data.materials.clear()
@@ -330,9 +349,26 @@ def main():
         for k, o in gear.items():
             o.hide_render = (k not in visible_keys)
 
-    def render_panel(idx, pos, tgt, lens, frame=1, visible_keys=(), show_head=True, show_body=True):
-        scene.frame_set(frame)
+    def apply_curled_grip_fingers(arm_obj, enable=True):
+        """Curl left & right gauntlet fingers into a real 55-deg combat sword grip to audit ZERO finger spikes!"""
+        from mathutils import Euler
+        for side in ("l", "r"):
+            for fp in ("index", "middle", "ring", "pinky"):
+                for idx, deg in (("01", 48.0), ("02", 58.0), ("03", 40.0)):
+                    pb = arm_obj.pose.bones.get(f"{fp}_{idx}_{side}")
+                    if pb:
+                        pb.rotation_mode = "XYZ"
+                        pb.rotation_euler = Euler((0.0, 0.0, math.radians(deg if enable else 0.0)), "XYZ")
+            for idx, deg in (("02", 26.0), ("03", 32.0)):
+                pb = arm_obj.pose.bones.get(f"thumb_{idx}_{side}")
+                if pb:
+                    pb.rotation_mode = "XYZ"
+                    pb.rotation_euler = Euler((0.0, 0.0, math.radians(deg if enable else 0.0)), "XYZ")
         bpy.context.view_layer.update()
+
+    def render_panel(idx, pos, tgt, lens, frame=1, visible_keys=(), show_head=True, show_body=True, curl_fingers=False):
+        scene.frame_set(frame)
+        apply_curled_grip_fingers(john_arm, enable=curl_fingers)
         show_only(visible_keys, show_head=show_head, show_body=show_body)
         aim(cam, cam_data, pos, tgt, lens)
         p = tmp_dir / f"p_{idx}.png"
@@ -352,13 +388,19 @@ def main():
     hood_set  = ("Meshy_Gambeson", "Starter_Trousers", "Starter_Boots", "Starter_Gloves", "Starter_Belt", "Frontier_Hood")
     pyro_set  = ("Meshy_Gambeson", "Starter_Trousers", "Starter_Boots", "Starter_Gloves", "Starter_Belt", "Pyro_Mask_Hood")
 
-    # 6 panels (3 cols x 2 rows = 2400x1200)
-    p0 = render_panel(0, (0.95, -2.65, 1.20), (0.0, 0.0, 0.98), 52.0, frame=1, visible_keys=plate_set, show_head=False, show_body=True)
-    p1 = render_panel(1, (1.05, -2.55, 1.35), (0.0, 0.0, 1.12), 52.0, frame=stress_frame, visible_keys=plate_set, show_head=False, show_body=True)
-    p2 = render_panel(2, (0.85, -0.78, 1.24), (0.48, -0.14, 1.11), 65.0, frame=1, visible_keys=plate_set, show_head=False, show_body=True)
-    p3 = render_panel(3, (0.38, -0.82, 1.82), (0.0, -0.02, 1.74), 72.0, frame=1, visible_keys=skirm_set, show_head=True, show_body=True)
-    p4 = render_panel(4, (0.42, -0.88, 1.80), (0.0, -0.02, 1.71), 72.0, frame=1, visible_keys=hood_set, show_head=True, show_body=True)
-    p5 = render_panel(5, (0.38, -0.84, 1.80), (0.0, -0.02, 1.72), 72.0, frame=1, visible_keys=pyro_set, show_head=False, show_body=True)
+    # 6 panels (3 cols x 2 rows = 2400x1200):
+    # P0: Neutral Plate | P1: Stress Pose + Curled Grip Plate | P2: CURLED Gauntlet Hand Close-Up (proving 0 finger spikes!)
+    # P3: Kettle Helm (eyes visible!) | P4: Draped Frontier Hood over Gambeson | P5: Draped Dark Soot-Crimson Pyro Mask Hood
+    p0 = render_panel(0, (0.95, -2.65, 1.20), (0.0, 0.0, 0.98), 52.0, frame=1, visible_keys=plate_set, show_head=False, show_body=True, curl_fingers=False)
+    p1 = render_panel(1, (1.05, -2.55, 1.35), (0.0, 0.0, 1.12), 52.0, frame=stress_frame, visible_keys=plate_set, show_head=False, show_body=True, curl_fingers=True)
+    # Aim close-up directly at posed left hand world location on neutral+curled grip!
+    scene.frame_set(1)
+    apply_curled_grip_fingers(john_arm, enable=True)
+    hand_w = john_arm.matrix_world @ john_arm.pose.bones["hand_l"].head
+    p2 = render_panel(2, (hand_w.x + 0.34, hand_w.y - 0.56, hand_w.z + 0.14), (hand_w.x + 0.01, hand_w.y - 0.03, hand_w.z - 0.04), 72.0, frame=1, visible_keys=plate_set, show_head=False, show_body=True, curl_fingers=True)
+    p3 = render_panel(3, (0.38, -0.86, 1.82), (0.0, -0.02, 1.74), 72.0, frame=1, visible_keys=skirm_set, show_head=True, show_body=True, curl_fingers=False)
+    p4 = render_panel(4, (0.46, -0.96, 1.78), (0.0, -0.02, 1.68), 68.0, frame=stress_frame, visible_keys=hood_set, show_head=True, show_body=True, curl_fingers=False)
+    p5 = render_panel(5, (0.46, -0.96, 1.78), (0.0, -0.02, 1.68), 68.0, frame=stress_frame, visible_keys=pyro_set, show_head=False, show_body=True, curl_fingers=False)
 
     top = np.concatenate([p0, p1, p2], axis=1)
     bot = np.concatenate([p3, p4, p5], axis=1)

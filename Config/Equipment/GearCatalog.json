@@ -230,7 +230,7 @@
       "mutable_option": "Gothic_Plate_Gauntlets",
       "equipped_mesh": "/Game/Art/Gear/GothicPlate/SKM_Gear_GothicPlate_Gauntlets_John.SKM_Gear_GothicPlate_Gauntlets_John",
       "world_drop_mesh": "",
-      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Gloves.SM_ClipHull_Gloves",
+      "clip_hull_mesh": "/Game/Art/Gear/Mutable/ClipHulls/SM_ClipHull_Gauntlets.SM_ClipHull_Gauntlets",
       "own_tags": [],
       "clip_target_tags": ["BaseSkin", "ChestSleeves"],
       "shoulder_bulk": 0.0,

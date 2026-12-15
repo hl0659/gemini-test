@@ -116,7 +116,7 @@ def _shoot_all():
     pps.set_editor_property("override_auto_exposure_max_brightness", True)
     pps.set_editor_property("auto_exposure_max_brightness", 1.0)
     pps.set_editor_property("override_auto_exposure_bias", True)
-    pps.set_editor_property("auto_exposure_bias", 0.25)
+    pps.set_editor_property("auto_exposure_bias", 0.0)
     cap_comp.post_process_settings = pps
 
     def shoot(fname, loc, tgt, fov=45.0):
@@ -135,8 +135,8 @@ def _shoot_all():
     # Panel 2: Tight Headwear & Shoulders Bust Close-Up under Neutral 6500K (all 4 heads visible!)
     shoot("p1_heads_closeup_6500k.png", unreal.Vector(-15, 420, 152), unreal.Vector(-15, 0, 146), fov=50.0)
 
-    # Panel 3: Split-Rig 1P Arms1P check (Gothic_Plate_Gauntlets + Meshy_Gambeson sleeves, ZERO torso/helm leaks!)
-    arms_light = add_studio_light(actor_sub, "ArmsKey", unreal.Vector(700, 180, 175), unreal.Vector(700, 0, 120), 65.0, 35.0, (1.0, 0.99, 0.98), cast_shadows=False)
+    # Panel 3: Split-Rig 1P Arms1P check (Gothic_Plate_Gauntlets + Meshy_Gambeson sleeves, ZERO torso/helm/sleeve leaks!)
+    arms_light = add_studio_light(actor_sub, "ArmsKey", unreal.Vector(700, 180, 175), unreal.Vector(700, 0, 120), 48.0, 35.0, (1.0, 0.99, 0.98), cast_shadows=False)
     shoot("p2_arms1p_gauntlets.png", unreal.Vector(700, 145, 130), unreal.Vector(700, 0, 118), fov=52.0)
 
     # Panel 4: Warm Dungeon Torchlight Check on the 4-Climber lineup!
@@ -313,7 +313,7 @@ def main():
     if studio_mat:
         backdrop.static_mesh_component.set_material(0, studio_mat)
 
-    # Locked 1.0x exposure PostProcessVolume
+    # Locked 1.0x exposure PostProcessVolume (EV100 = 0.0 matching L_LookDevStudio standard!)
     ppv = actor_sub.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 100), unreal.Rotator(0, 0, 0))
     ppv.set_editor_property("unbound", True)
     s = ppv.settings
@@ -324,17 +324,17 @@ def main():
     s.set_editor_property("override_auto_exposure_max_brightness", True)
     s.set_editor_property("auto_exposure_max_brightness", 1.0)
     s.set_editor_property("override_auto_exposure_bias", True)
-    s.set_editor_property("auto_exposure_bias", 0.25)
+    s.set_editor_property("auto_exposure_bias", 0.0)
     s.set_editor_property("override_bloom_intensity", True)
-    s.set_editor_property("bloom_intensity", 0.12)
+    s.set_editor_property("bloom_intensity", 0.10)
     ppv.settings = s
 
-    # Neutral 6500K 3-point studio lighting (SpotLights — avoids UE 5.9 RectLight VSM driver fault)
+    # Neutral 6500K 3-point studio lighting (balanced EV100=0.0 SpotLights — zero chrome blowout!)
     tgt_mid = unreal.Vector(0, 0, 110)
     studio_lights = [
-        add_studio_light(actor_sub, "Key6500K", unreal.Vector(220, 340, 260), tgt_mid, 110.0, 50.0, (1.0, 0.99, 0.98), cast_shadows=True),
-        add_studio_light(actor_sub, "Fill6500K", unreal.Vector(-280, 260, 190), tgt_mid, 50.0, 60.0, (0.94, 0.97, 1.0), cast_shadows=False),
-        add_studio_light(actor_sub, "Rim6500K", unreal.Vector(0, -200, 240), tgt_mid, 65.0, 45.0, (0.96, 0.98, 1.0), cast_shadows=False),
+        add_studio_light(actor_sub, "Key6500K", unreal.Vector(220, 340, 260), tgt_mid, 78.0, 50.0, (1.0, 0.99, 0.98), cast_shadows=True),
+        add_studio_light(actor_sub, "Fill6500K", unreal.Vector(-280, 260, 190), tgt_mid, 34.0, 60.0, (0.94, 0.97, 1.0), cast_shadows=False),
+        add_studio_light(actor_sub, "Rim6500K", unreal.Vector(0, -200, 240), tgt_mid, 42.0, 45.0, (0.96, 0.98, 1.0), cast_shadows=False),
     ]
 
     climbers = [
