@@ -1,3 +1,6 @@
+# Normalize line endings: text files are LF in the repo; LFS/binary rules below override this.
+* text=auto
+
 # Ashen Spire — Git LFS rules (Infra #3, going-forward only — 2026-12-08)
 # New and modified binary assets matching these patterns are stored as LFS pointers.
 # Note: `lockable` is intentionally omitted so Unreal Editor and headless asset builders
