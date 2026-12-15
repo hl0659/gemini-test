@@ -1,5 +1,5 @@
 {
-  "$schema_note": "Single Source of Truth dismemberment & gore contract for Floor 1 Goblin (SKM_Monster_Goblin_Floor1). Consumed by tools/blender/build_goblin_gore_parts.py and tools/ue5_import_goblin_gore.py -> /Game/Data/AI/DA_Gore_Goblin_Floor1.",
+  "$schema_note": "Single Source of Truth dismemberment & gore contract for Floor 1 Goblin (SKM_Monster_Goblin_Floor1). Consumed by tools/blender/build_goblin_gore_parts.py and tools/ue5_onboard_creature.py --creature Goblin --steps gore -> /Game/Data/AI/DA_Gore_Goblin_Floor1.",
   "skeletal_mesh": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1.SKM_Monster_Goblin_Floor1",
   "skeleton": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1_Skeleton.SKM_Monster_Goblin_Floor1_Skeleton",
   "gore_flesh_material": "/Game/Art/Materials/MI_Ashen_GoreFlesh.MI_Ashen_GoreFlesh",

@@ -14,7 +14,7 @@ Reads `Config/Gore/Goblin.json` and `ArtSource/Exports/Goblin/Goblin_Floor1_Mast
      still skinned cleanly to `SK_Ashen_Goblin` so UE 5.9 can copy the exact bent elbow/knee
      pose on sever before simulating ragdoll physics!
   4. `ArtSource/Exports/Goblin/Gore/goblin_gore_manifest.json` — Exact UE5 component-space
-     cut centers & normals so `tools/ue5_import_goblin_gore.py` computes bone-local socket
+     cut centers & normals so `tools/ue5_onboard_creature.py --steps gore` computes bone-local socket
      offsets directly inside UE 5.9 with zero axis-conversion error.
   5. `ArtSource/QA/Goblin_Gore_Parts_QA.png` — Visual Cycles QA sheet of the severed parts & stumps.
 """
