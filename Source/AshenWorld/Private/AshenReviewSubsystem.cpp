@@ -148,6 +148,13 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bFramesInspect = FramesView.Equals(TEXT("inspect"), ESearchCase::IgnoreCase);
 	FParse::Value(FCommandLine::Get(), TEXT("ReviewAudio="), AudioWavPath);
 	FParse::Value(FCommandLine::Get(), TEXT("ReviewDemo="), DemoName);
+	// -ReviewFramesSec=<s>: a capture run records that long instead of the station's probe length (graded over it too).
+	float FramesSec = 0.f;
+	if (!FramesDir.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("ReviewFramesSec="), FramesSec) && FramesSec > 0.f)
+	{
+		for (FAshenReviewStation& Station : Manifest.Stations) { Station.Probe.DurationSec = FramesSec; }
+		UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] capture run: probe length %.1f s on every station (-ReviewFramesSec)"), FramesSec);
+	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAshenReviewSubsystem::TickReview), 0.0f);
 	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] active (hub %s, %d allow-listed spawner(s))"), *HubMap, AllowedSpawners.Num());
@@ -473,6 +480,28 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 
 namespace AshenReviewProbe
 {
+	/** "player", "<archetype>:melee" / "<archetype>:spell" for enemies (a goblin hit by a packmate or a shaman), else the class. */
+	FString HitSource(const FAshenMeleeHitInfo& Info, const UWorld* World)
+	{
+		const AActor* Attacker = Info.Attacker.Get();
+		if (!Attacker)
+		{
+			return TEXT("unknown");
+		}
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		if (PC && Attacker == PC->GetPawn())
+		{
+			return TEXT("player");
+		}
+		if (const AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(Attacker))
+		{
+			const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController());
+			const UAshenEnemyArchetype* Arch = AI ? AI->GetArchetype() : nullptr;
+			return (Arch ? Arch->GetName() : FString(TEXT("enemy"))) + (Info.bIsMagical ? TEXT(":spell") : TEXT(":melee"));
+		}
+		return Attacker->GetClass()->GetName();
+	}
+
 	constexpr double SampleSeconds = 0.1;
 	constexpr double FrameSeconds = 0.05;
 	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
@@ -564,6 +593,8 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	ProbeCrowded.Reset();
 	ProbeFacingDeg.Reset();
 	ProbeExcludedCreatures = 0;
+	ProbeEngagerCounts.Reset();
+	ProbeCrowdedByState.Reset();
 	FrameIndex = 0;
 	NextFrameSeconds = 0.0;
 	IFileManager::Get().Delete(*AshenReviewProbe::JsonPathFor(S.Id), false, true, true);  // never grade a stale file
@@ -590,19 +621,19 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	if (bFramesInspect && PC && Player)
 	{
-		// Fixed external inspection camera: behind-left of the idle player and above, looking 6 m ahead of them
-		// so the whole pack is in frame while it closes in and attacks (the 1P camera only sees the front).
+		// Fixed external inspection camera, placed from the idle player (the 1P camera only sees the front).
 		const FVector Fwd = Player->GetActorForwardVector().GetSafeNormal2D();
 		const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
 		const FVector PlayerLoc = Player->GetActorLocation();
-		FVector CamLoc = PlayerLoc - Fwd * 650.f - Right * 380.f + FVector(0.f, 0.f, 420.f);
-		FVector LookAt = PlayerLoc + Fwd * 600.f;
-		float Fov = 70.f;
+		// High and steep over the player so a pack that wraps round (flanks, rear) is all in frame.
+		FVector CamLoc = PlayerLoc - Fwd * 420.f - Right * 150.f + FVector(0.f, 0.f, 1150.f);
+		FVector LookAt = PlayerLoc + Fwd * 120.f;
+		float Fov = 80.f;
 		FCollisionQueryParams CamTrace(SCENE_QUERY_STAT(AshenReviewInspectCam), false, Player);
 		FHitResult CamHit;
 		if (World->LineTraceSingleByChannel(CamHit, PlayerLoc + FVector(0.f, 0.f, 80.f), CamLoc, ECC_Visibility, CamTrace))
 		{
-			// Walls behind the player (a room doorway): hang the camera high just inside the room, under the ceiling,
+			// A ceiling or walls in the way (a room doorway): hang the camera high just inside the room, under the ceiling,
 			// looking forward and down across the room instead.
 			const FVector Up = PlayerLoc + FVector(0.f, 0.f, 600.f);
 			const float CeilingZ = World->LineTraceSingleByChannel(CamHit, PlayerLoc, Up, ECC_Visibility, CamTrace) ? CamHit.ImpactPoint.Z : Up.Z;
@@ -748,6 +779,22 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 			C.Pawn = E;
 			C.Name = E->GetName();
 			C.StartLoc = E->GetActorLocation();
+			if (UAshenCombatComponent* HitCombat = E->GetCombatComponent())
+			{
+				TWeakObjectPtr<APawn> WeakE(E);
+				HitCombat->OnReceivedHit.AddWeakLambda(this, [this, WeakE](const FAshenMeleeHitInfo& Info, EAshenHitOutcome)
+				{
+					for (FProbeCreature& Hit : ProbeCreatures)
+					{
+						if (Hit.Pawn == WeakE)
+						{
+							Hit.LastHitSource = AshenReviewProbe::HitSource(Info, Hit.Pawn.IsValid() ? Hit.Pawn->GetWorld() : nullptr);
+							Hit.HitsBySource.FindOrAdd(Hit.LastHitSource)++;
+							break;
+						}
+					}
+				});
+			}
 			FNavLocation Projected;
 			C.bStartOnNav = NavSys && NavSys->ProjectPointToNavigation(C.StartLoc, Projected, FVector(50.f, 50.f, 250.f));
 			USkeletalMeshComponent* Mesh = E->GetMesh();
@@ -794,7 +841,12 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 	{
 		AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
 		if (!E) { C.bLost |= !C.bSeenDefeated; continue; }  // a pawn that vanished without being seen defeated
-		if (E->IsDefeated()) { C.bSeenDefeated = true; continue; }
+		if (E->IsDefeated())
+		{
+			if (!C.bSeenDefeated) { C.KilledBy = C.LastHitSource.IsEmpty() ? TEXT("no-hit") : C.LastHitSource; }
+			C.bSeenDefeated = true;
+			continue;
+		}
 		++C.Samples;
 		const FVector Loc = E->GetActorLocation();
 		C.MaxMovedCm = FMath::Max(C.MaxMovedCm, FVector::Dist2D(Loc, C.StartLoc));
@@ -817,7 +869,13 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 			if (CMC && CMC->IsMovingOnGround())
 			{
 				++C.GroundSamples;
-				C.MaxFloorGapCm = FMath::Max(C.MaxFloorGapCm, FMath::Abs((Loc.Z - Half) - Hit.ImpactPoint.Z));
+				const double Gap = FMath::Abs((Loc.Z - Half) - Hit.ImpactPoint.Z);
+				if (Gap > C.MaxFloorGapCm)
+				{
+					C.MaxFloorGapCm = Gap;
+					const AActor* Base = CMC->CurrentFloor.HitResult.GetActor();
+					C.FloorGapAt = FString::Printf(TEXT("%s@%.2fs"), Base ? *Base->GetName() : TEXT("None"), World->GetTimeSeconds() - ProbeStartGameSeconds);
+				}
 			}
 		}
 	}
@@ -913,9 +971,11 @@ void UAshenReviewSubsystem::SampleProbePack(UWorld* World, const APawn* Player, 
 		}
 		Live.Add({ &C, E, bEligible });
 	}
-	int32 Eligible = 0, Crowded = 0;
+	int32 Eligible = 0, Crowded = 0, Engagers = 0;
 	for (const FLive& L : Live)
 	{
+		const AAshenAIController* EngAI = Cast<AAshenAIController>(L.E->GetController());
+		Engagers += (EngAI && EngAI->GetCombatContext().bEngaged) ? 1 : 0;
 		FProbeCreature& C = *L.C;
 		if (!L.bEligible)
 		{
@@ -934,7 +994,18 @@ void UAshenReviewSubsystem::SampleProbePack(UWorld* World, const APawn* Player, 
 		{
 			ProbeSpacingCm.Add(Nearest);
 			C.NearestCm.Add(Nearest);
-			Crowded += Nearest < P.CrowdRadiusCm ? 1 : 0;
+			if (Nearest < P.CrowdRadiusCm)
+			{
+				++Crowded;
+				FString Key = TEXT("?");
+				if (EngAI)
+				{
+					const FAshenAICombatContext& CC = EngAI->GetCombatContext();
+					Key = FString::Printf(TEXT("%s%s"), *StaticEnum<EAshenAIBrainTask>()->GetNameStringByValue(static_cast<int64>(CC.ActiveTask)),
+						CC.bEngaged ? TEXT("/engaged") : (CC.FeintRemainingSec > 0.f ? TEXT("/feint") : TEXT("/orbit")));
+				}
+				ProbeCrowdedByState.FindOrAdd(Key) += 1;
+			}
 		}
 		const FVector ToPlayer = (Player->GetActorLocation() - Loc).GetSafeNormal2D();
 		const FVector Fwd = L.E->GetActorForwardVector().GetSafeNormal2D();
@@ -958,6 +1029,7 @@ void UAshenReviewSubsystem::SampleProbePack(UWorld* World, const APawn* Player, 
 		else { C.IdleRunSec = 0.0; }
 	}
 	if (Eligible > 0) { ProbeCrowded.Add(Crowded); }
+	ProbeEngagerCounts.Add(Engagers);
 }
 
 void UAshenReviewSubsystem::FinishProbe(UWorld* World)
@@ -1008,6 +1080,9 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	double MovedMin = N ? TNumericLimits<double>::Max() : 0.0, DistMin = TNumericLimits<double>::Max();
 	double GapMax = 0.0, PitchMax = 0.0, HeadMin = TNumericLimits<double>::Max(), BodyPitchMax = 0.0, IdleMax = 0.0;
 	FString IdleMaxWho;
+	int32 Deaths = 0;                 // reported, not judged (who kills goblins while the player stands idle)
+	TMap<FString, int32> KilledBy;
+	TMap<FString, int32> HitsAll;
 	TArray<TSharedPtr<FJsonValue>> JsonCreatures;
 	for (const FProbeCreature& C : ProbeCreatures)
 	{
@@ -1041,6 +1116,7 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		J->SetBoolField(TEXT("on_nav"), C.bStartOnNav);
 		J->SetNumberField(TEXT("ground_samples"), C.GroundSamples);
 		J->SetNumberField(TEXT("floor_gap_max_cm"), C.MaxFloorGapCm);
+		J->SetStringField(TEXT("floor_gap_at"), C.FloorGapAt);
 		J->SetNumberField(TEXT("pitch_max_deg"), C.MaxPitchDeg);
 		J->SetNumberField(TEXT("root_tilt_max_deg"), C.MaxRootTiltDeg);
 		J->SetStringField(TEXT("pitch_montage"), C.PitchMontage);
@@ -1060,6 +1136,11 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		J->SetNumberField(TEXT("samples"), C.Samples);
 		J->SetBoolField(TEXT("lost"), C.bLost);
 		J->SetBoolField(TEXT("defeated"), C.bSeenDefeated);
+		J->SetStringField(TEXT("killed_by"), C.KilledBy);
+		TSharedRef<FJsonObject> Hits = MakeShared<FJsonObject>();
+		for (const TPair<FString, int32>& Pair : C.HitsBySource) { Hits->SetNumberField(Pair.Key, Pair.Value); HitsAll.FindOrAdd(Pair.Key) += Pair.Value; }
+		J->SetObjectField(TEXT("hits_by_source"), Hits);
+		if (C.bSeenDefeated) { ++Deaths; KilledBy.FindOrAdd(C.KilledBy)++; }
 		JsonCreatures.Add(MakeShared<FJsonValueObject>(J));
 	}
 	if (N < P.MinCreatures) { ProbeProblems.Add(FString::Printf(TEXT("%d creature(s) at the first sample, expected at least %d"), N, P.MinCreatures)); }
@@ -1077,12 +1158,18 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents
 		&& bSpacingOk && bCrowdOk && bFacingOk && ProbeProblems.Num() == 0;
 	const double Elapsed = World->GetTimeSeconds() - ProbeStartGameSeconds;
+	TArray<double> EngagerSamples;
+	for (int32 Count : ProbeEngagerCounts) { EngagerSamples.Add(Count); }
+	const double EngagersMedian = AshenReviewProbe::Quantile(EngagerSamples, 0.5);
+	const double EngagersMax = AshenReviewProbe::Quantile(EngagerSamples, 1.0);
+	FString KilledByText;
+	for (const TPair<FString, int32>& Pair : KilledBy) { KilledByText += FString::Printf(TEXT("%s%s:%d"), KilledByText.IsEmpty() ? TEXT("") : TEXT(","), *Pair.Key, Pair.Value); }
 
-	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f body_pitch_max_deg=%.1f/%.0f spacing_median_cm=%.0f/%.0f crowded_p90=%.0f/%d idle_max_s=%.1f/%.1f(%s) facing_median_deg=%.1f/%.0f pack_samples=%d excluded=%d stalls=%d problems=%d frames=%d duration_s=%.1f"),
+	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f body_pitch_max_deg=%.1f/%.0f spacing_median_cm=%.0f/%.0f crowded_p90=%.0f/%d idle_max_s=%.1f/%.1f(%s) facing_median_deg=%.1f/%.0f pack_samples=%d excluded=%d stalls=%d problems=%d frames=%d duration_s=%.1f engagers_median=%.0f engagers_max=%.0f deaths=%d killed_by=%s"),
 		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents, Vocals, Steps, AllSounds,
 		MovedMin, DistMin, GapMax, PitchMax, HeadMin, BodyPitchMax, P.MaxBodyPitchDeg, SpacingMedian, P.MinSpacingMedianCm, CrowdedP90, P.MaxCrowded,
 		IdleMax, P.MaxIdleSec, IdleMaxWho.IsEmpty() ? TEXT("-") : *IdleMaxWho, FacingMedianAll, P.MinFacingMedianDeg, ProbeSpacingCm.Num(), ProbeExcludedCreatures,
-		Stalls, ProbeProblems.Num(), FrameIndex, Elapsed);
+		Stalls, ProbeProblems.Num(), FrameIndex, Elapsed, EngagersMedian, EngagersMax, Deaths, KilledByText.IsEmpty() ? TEXT("-") : *KilledByText);
 	for (const FString& Problem : ProbeProblems) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: %s"), *Problem); }
 	if (bPass) { UE_LOG(LogAshenWorld, Display, TEXT("%s"), *Line); }
 	else { UE_LOG(LogAshenWorld, Error, TEXT("%s"), *Line); }
@@ -1109,6 +1196,20 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Root->SetNumberField(TEXT("body_pitch_max_deg"), BodyPitchMax);
 	Root->SetNumberField(TEXT("pack_samples"), ProbeSpacingCm.Num());
 	Root->SetNumberField(TEXT("excluded_creatures"), ProbeExcludedCreatures);
+	Root->SetNumberField(TEXT("engagers_median"), EngagersMedian);
+	Root->SetNumberField(TEXT("engagers_max"), EngagersMax);
+	{
+		TSharedRef<FJsonObject> ByState = MakeShared<FJsonObject>();
+		for (const TPair<FString, int32>& Pair : ProbeCrowdedByState) { ByState->SetNumberField(Pair.Key, Pair.Value); }
+		Root->SetObjectField(TEXT("crowded_by_state"), ByState);
+	}
+	Root->SetNumberField(TEXT("deaths"), Deaths);
+	TSharedRef<FJsonObject> KilledByJson = MakeShared<FJsonObject>();
+	for (const TPair<FString, int32>& Pair : KilledBy) { KilledByJson->SetNumberField(Pair.Key, Pair.Value); }
+	Root->SetObjectField(TEXT("killed_by"), KilledByJson);
+	TSharedRef<FJsonObject> HitsJson = MakeShared<FJsonObject>();
+	for (const TPair<FString, int32>& Pair : HitsAll) { HitsJson->SetNumberField(Pair.Key, Pair.Value); }
+	Root->SetObjectField(TEXT("hits_on_creatures_by_source"), HitsJson);
 	TSharedRef<FJsonObject> Expect = MakeShared<FJsonObject>();
 	Expect->SetNumberField(TEXT("min_creatures"), P.MinCreatures);
 	Expect->SetNumberField(TEXT("min_moved_cm"), P.MinMovedCm);

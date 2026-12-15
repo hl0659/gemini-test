@@ -16,7 +16,8 @@
 .PARAMETER Stations       1-based station numbers. Default: every station in the manifest.
 .PARAMETER Manifest       Manifest file passed to the game as -ReviewManifest= (default: the build's own).
 .PARAMETER FramesStations Station numbers that also save a PNG every 0.05 s of game time (20 fps; the run sims on a fixed 0.025 s step) (-ReviewFrames=).
-.PARAMETER FramesView     1p (gameplay camera) or inspect (fixed external camera behind and above the player).
+.PARAMETER FramesView     1p (gameplay camera) or inspect (fixed high external camera over the player; under a ceiling, high inside the room).
+.PARAMETER FramesSec      Capture runs only: probe length in seconds when frames are saved (-ReviewFramesSec=; 0 = the station's own).
 .PARAMETER RecordAudio    Capture runs only: sound on (offline -DeterministicAudio device, silent on the speakers) and the
   master submix recorded to <station dir>\audio.wav during the probe (-ReviewAudio=). A missing or silent WAV fails the station.
 .PARAMETER Demo           Capture runs only: scripted player input during the probe (-ReviewDemo=move|fireball|heavy).
@@ -31,6 +32,7 @@ param(
     [string]$OutDir = "",
     [string[]]$FramesStations = @(),
     [ValidateSet("1p", "inspect")][string]$FramesView = "1p",
+    [ValidateRange(0, 60)][int]$FramesSec = 0,
     [switch]$RecordAudio,
     [ValidateSet("", "move", "fireball", "heavy")][string]$Demo = "",
     [ValidateRange(20, 600)][int]$TimeoutSec = 90
@@ -68,7 +70,7 @@ foreach ($n in $Stations) {
     # -ReviewProbe on every station: probe stations sample their enemies; the others still log REVIEW_PROBE_NAV.
     $gameArgs = @("-ReviewHub", "-ReviewAutoStation=$n", "-ReviewAutoHide", "-ReviewProbe")
     if ($Manifest) { $gameArgs += "-ReviewManifest=$manifestPath" }
-    if ($FramesStations -contains $n) { $gameArgs += "-ReviewFrames=$(Join-Path $dir 'frames')"; $gameArgs += "-ReviewFramesView=$FramesView" }
+    if ($FramesStations -contains $n) { $gameArgs += "-ReviewFrames=$(Join-Path $dir 'frames')"; $gameArgs += "-ReviewFramesView=$FramesView"; if ($FramesSec -gt 0) { $gameArgs += "-ReviewFramesSec=$FramesSec" } }
     $wav = Join-Path $dir "audio.wav"
     if ($RecordAudio) { $gameArgs += "-ReviewAudio=$wav" }
     if ($Demo) { $gameArgs += "-ReviewDemo=$Demo" }

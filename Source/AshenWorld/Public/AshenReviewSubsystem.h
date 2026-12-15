@@ -33,8 +33,9 @@ struct FInputActionInstance;
  * ReviewProbe_<id>.json next to the log. The idle player's vitals are refilled every 1 s so it outlives the pack.
  * Besides moving/engaging/grounding it grades posture every frame (mesh pitch, root-bone tilt, pelvis->head lean, head
  * height) and the pack every 0.1 s (nearest-neighbour spacing, crowding, stand-still time, yaw error to the player).
- * -ReviewFrames=<dir> saves a PNG every 0.1 s while the probe runs (for an mp4); -ReviewFramesView=inspect takes them from a
- * fixed external inspection camera behind and above the player instead of the 1P camera.
+ * -ReviewFrames=<dir> saves a PNG every 0.05 s of game time while the probe runs (for an mp4); -ReviewFramesView=inspect takes
+ * them from a fixed high external camera over the player (in-room under a ceiling) instead of the 1P camera;
+ * -ReviewFramesSec=<s> sets the capture run's probe length.
  * -ReviewManifest=<file> reads that manifest instead of Config/Review/review_manifest.json (unattended checks only).
  */
 UCLASS(Config = Game)
@@ -98,6 +99,7 @@ private:
 		double MinPlayerDistCm = TNumericLimits<double>::Max();
 		double PeakSpeed = 0.0;
 		double MaxFloorGapCm = 0.0;
+		FString FloorGapAt;  // "<base actor>@<s>" for the largest gap (reporting only)
 		double MaxPitchDeg = 0.0;
 		double MinHeadHeightCm = TNumericLimits<double>::Max();
 		int32 GroundSamples = 0;
@@ -124,6 +126,11 @@ private:
 		FString MaxIdleTask;                   // brain task during the longest stand-still
 		TArray<double> FacingErrDeg;
 		TArray<double> NearestCm;
+		// Who hit this creature (FAshenMeleeHitInfo::Attacker, classed by AshenReviewProbe::HitSource), and the last hit
+		// before it was defeated.
+		TMap<FString, int32> HitsBySource;
+		FString LastHitSource;
+		FString KilledBy;
 	};
 	/** Posture sample for one creature (every probe tick). */
 	void SampleProbePosture(UWorld* World, FProbeCreature& C, double Now);
@@ -132,6 +139,8 @@ private:
 	TArray<double> ProbeSpacingCm;    // nearest-neighbour distance per eligible creature per sample
 	TArray<int32> ProbeCrowded;       // eligible creatures with a neighbour inside crowd_radius_cm, per sample
 	TArray<double> ProbeFacingDeg;    // |yaw error to the player| per eligible creature per sample
+	TArray<int32> ProbeEngagerCounts;  // pack skirmish engage claims held at each 0.1 s pack sample
+	TMap<FString, int32> ProbeCrowdedByState;  // crowded samples by the crowded creature's brain state (reporting only)
 	int32 ProbeExcludedCreatures = 0; // enemies outside creature_radius_cm / sight at the first sample
 	double ProbeLastPackSampleSeconds = 0.0;
 
