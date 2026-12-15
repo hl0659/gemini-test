@@ -151,19 +151,42 @@ namespace AshenEnemyAIBuilderInternal
 	}
 
 	/**
-	 * Goblin Shaman rally move multiplier from Config/Animation/Goblin_Locomotion.json (ai_speed_reference), next to the
-	 * clip speeds that bound it (rallied ChaseSpeed must stay within Run_F x max_play_rate). Missing/invalid data -> 0,
-	 * which fails UAshenEnemyArchetype::Validate (rally multiplier must be >= 1), so the build fails closed.
+	 * Goblin locomotion data from Config/Animation/Goblin_Locomotion.json (the clips' measured planted-foot speeds): prowl
+	 * and chase move speeds at play rate 1.0, the Shaman rally multiplier and the turn-in-place block. Missing/invalid data
+	 * leaves zeros, which fail UAshenEnemyArchetype::Validate (WalkSpeed > 0, rally >= 1), so the build fails closed.
 	 */
-	float LoadGoblinRallyMoveSpeedMultiplier()
+	AshenLocomotion::FLocomotionData LoadGoblinLocomotion()
 	{
 		AshenLocomotion::FLocomotionData Loco;
-		if (!AshenLocomotion::LoadLocomotionData(TEXT("Goblin"), Loco) || !(Loco.RallyMoveSpeedMultiplier > 0.f))
+		if (!AshenLocomotion::LoadLocomotionData(TEXT("Goblin"), Loco) || !(Loco.ProwlSpeed > 0.f) || !(Loco.RallyMoveSpeedMultiplier > 0.f))
 		{
-			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("Goblin_Locomotion.json: missing or invalid data / ai_speed_reference.rally_move_speed_multiplier"));
-			return 0.f;
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("Goblin_Locomotion.json: missing or invalid data / ai_speed_reference (prowl, chase, rally_move_speed_multiplier)"));
+			return AshenLocomotion::FLocomotionData();
 		}
-		return Loco.RallyMoveSpeedMultiplier;
+		return Loco;
+	}
+
+	/** Archetype turn-in-place from the locomotion JSON (threshold, 180 cut-over, idle/prowl speed cap, montages). */
+	void ApplyTurnInPlace(UAshenEnemyArchetype* A, const AshenLocomotion::FLocomotionData& Loco)
+	{
+		const AshenLocomotion::FTurnInPlaceSpec& Spec = Loco.TurnInPlace;
+		FAshenTurnInPlaceTuning& T = A->TurnInPlace;
+		T = FAshenTurnInPlaceTuning();
+		if (!Spec.bPresent)
+		{
+			return;
+		}
+		T.bEnabled = true;
+		T.ThresholdDeg = Spec.ThresholdDeg;
+		T.Use180AboveDeg = Spec.Use180AboveDeg;
+		T.MaxSpeedCmS = Loco.ProwlSpeed * Spec.MaxSpeedFracOfProwl;
+		T.CooldownSec = Spec.CooldownSec;
+		TSoftObjectPtr<UAnimMontage>* Slots[4] = { &T.Left90, &T.Right90, &T.Left180, &T.Right180 };
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FString Pkg = AshenLocomotion::TurnMontagePackage(Spec, i);
+			*Slots[i] = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(FString::Printf(TEXT("%s.%s"), *Pkg, *FPaths::GetBaseFilename(Pkg))));
+		}
 	}
 
 	void ConfigureFrontliner(UAshenEnemyArchetype* A)
@@ -575,7 +598,10 @@ namespace AshenEnemyAIBuilderInternal
 		A->bChecksPackMorale = true;
 		A->TellLeadSec = 0.42f;
 		SetPoise(A, true, 2, 2.0f, 0.9f);
-		SetVitals(A, 54.f, 40.f, 7.f, 100.f, 7.f, 14.f, 410.f, 610.f, 1.05f, 0.90f, 0.85f, 2.0f);
+		// Move speeds = the prowl/chase clips' planted-foot speeds (play rate 1.0; Hayden 2026-12-15: looks first, may be slower than the player).
+		const AshenLocomotion::FLocomotionData Loco = LoadGoblinLocomotion();
+		SetVitals(A, 54.f, 40.f, 7.f, 100.f, 7.f, 14.f, Loco.ProwlSpeed, Loco.ChaseSpeed, 1.05f, 0.90f, 0.85f, 2.0f);
+		ApplyTurnInPlace(A, Loco);
 		// Reckless caster (Hayden 2026-12-09): bRespectsFriendlyFire=false -> lobs sloppy AoE cinderballs even scorching Swarmers!
 		A->bIsRangedCaster = true;
 		A->RangedCastMinCm = 340.f;
@@ -597,7 +623,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->RallyCooldownSec = 9.0f;
 		A->RallyRadiusCm = 1250.f;
 		A->RallyDurationSec = 6.0f;
-		A->RallyMoveSpeedMultiplier = LoadGoblinRallyMoveSpeedMultiplier(); // data: Goblin_Locomotion.json (John 2026-12-15)
+		A->RallyMoveSpeedMultiplier = Loco.RallyMoveSpeedMultiplier; // data: Goblin_Locomotion.json (John 2026-12-15)
 		A->RallyAttackSpeedMultiplier = 1.18f;
 		A->MeshScale = 1.04f; // slightly taller hunched silhouette + 139 cm Totem Staff
 		A->bShowHelm = false;
@@ -619,7 +645,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->PreferredSlot = EAshenSlotKind::Flank;
 		A->PreferredSpacingMinCm = 115.f;
 		A->PreferredSpacingMaxCm = 200.f;
-		// Hayden A3 calls (DECISIONS.md): fast (slightly faster than Lv1 player 430/660), relentless aggression, practically 0 block!
+		// Hayden A3 calls (DECISIONS.md): relentless aggression, practically 0 block. Speed: from the clips (see SetVitals below).
 		SetTemperament(A, 0.92f, 0.0f, 0.65f, 3, 0.08f, 0.85f, 0.0f, 0.0f, 0.0f);
 		A->ReactionDelayMinSec = 0.18f;
 		A->ReactionDelayMaxSec = 0.30f;
@@ -634,7 +660,10 @@ namespace AshenEnemyAIBuilderInternal
 		A->PackSkirmish.bEnabled = true;
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
-		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 455.f, 690.f, 1.15f, 0.95f, 0.90f, 1.9f);
+		// Move speeds = the prowl/chase clips' planted-foot speeds (play rate 1.0; Hayden 2026-12-15: looks first, may be slower than the player).
+		const AshenLocomotion::FLocomotionData Loco = LoadGoblinLocomotion();
+		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, Loco.ProwlSpeed, Loco.ChaseSpeed, 1.15f, 0.95f, 0.90f, 1.9f);
+		ApplyTurnInPlace(A, Loco);
 		A->MeshScale = 1.0f; // 150 cm A-pose / ~140 cm hunched native mesh scale
 		A->bShowHelm = false;
 		A->bUseArmorTint = false;

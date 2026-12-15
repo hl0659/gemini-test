@@ -16,7 +16,7 @@
  "anim_blueprint": "/Game/Art/Animations/Goblin/ABP_Ashen_Goblin",
  "max_play_rate": 1.5,
  "ai_speed_reference": {
-  "_note": "AI move speeds must not exceed the prowl/chase clip's speed_cm_s x max_play_rate: each archetype's WalkSpeed (prowl) and ChaseSpeed (chase); if any listed archetype has a pack rally buff, every listed archetype's ChaseSpeed x that RallyMoveSpeedMultiplier (chase).",
+  "_note": "AI move speeds come from here (archetype builder, play rate 1.0): each listed archetype's WalkSpeed = the prowl clip's speed_cm_s and ChaseSpeed = the chase clip's speed_cm_s (Hayden 2026-12-15 via John: looks first, goblins may be slower than the player). Test AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate keeps every speed (and chase x a rallier's RallyMoveSpeedMultiplier) within clip speed x max_play_rate.",
   "prowl": "A_Goblin_Walk_F",
   "chase": "A_Goblin_Run_F",
   "archetypes": [
@@ -25,6 +25,22 @@
   ],
   "rally_move_speed_multiplier": 1.06,
   "_rally_note": "Shaman Pack Frenzy Rally move multiplier (read by the archetype builder into DA_Archetype_GoblinShaman). John 2026-12-15: 1.22 -> 1.06 so rallied chase 690 x 1.06 = 731 cm/s stays within Run_F 488 x 1.5 = 732 (still above the 660 player sprint)."
+ },
+ "turn_in_place": {
+  "_note": "Root-motion turn in place (fix/goblin-rework-stage2). At or below prowl speed x max_speed_frac_of_prowl, a target more than threshold_deg off facing plays the 90 clip, at or above use_180_above_deg the 180 clip (left/right by sign). The anim builder makes montage_dir/AM_<clip minus A_> from these clips; the archetype builder binds the same montages and the thresholds into each listed archetype's TurnInPlace. Below the threshold the normal turn-while-moving stays.",
+  "threshold_deg": 60.0,
+  "use_180_above_deg": 135.0,
+  "max_speed_frac_of_prowl": 1.1,
+  "cooldown_s": 0.35,
+  "blend_in_s": 0.15,
+  "blend_out_s": 0.2,
+  "montage_dir": "/Game/Art/Animations/Goblin/Montages",
+  "clips": {
+   "left_90": "A_Goblin_TurnInPlace_L90",
+   "right_90": "A_Goblin_TurnInPlace_R90",
+   "left_180": "A_Goblin_TurnInPlace_L180",
+   "right_180": "A_Goblin_TurnInPlace_R180"
+  }
  },
  "clips": {
   "A_Goblin_Idle": {
