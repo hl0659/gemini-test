@@ -576,7 +576,16 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	{
 		ProbeProblems.Add(TEXT("no UAshenAudioSubsystem in the world to count sound events"));
 	}
-	if (!FramesDir.IsEmpty()) { IFileManager::Get().MakeDirectory(*FramesDir, true); }
+	if (!FramesDir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*FramesDir, true);
+		// Frame runs simulate on a fixed step of half the frame period and take frames on game time, so the frames are a
+		// true 20 fps of game time however slow the screenshots are (the run takes longer in wall-clock time).
+		FApp::SetFixedDeltaTime(AshenReviewProbe::FrameSeconds * 0.5);
+		FApp::SetUseFixedTimeStep(true);
+		NextFrameSeconds = ProbeStartGameSeconds;
+		UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe frames: fixed %.3f s sim step, a frame every %.2f s of game time"), AshenReviewProbe::FrameSeconds * 0.5, AshenReviewProbe::FrameSeconds);
+	}
 	APlayerController* PC = World->GetFirstPlayerController();
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	if (bFramesInspect && PC && Player)
@@ -689,9 +698,9 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 	const double Now = World->GetTimeSeconds();
 	TickDemo(World);
 
-	if (!FramesDir.IsEmpty() && FPlatformTime::Seconds() >= NextFrameSeconds && !FScreenshotRequest::IsScreenshotRequested())
+	if (!FramesDir.IsEmpty() && Now >= NextFrameSeconds - 1e-4 && !FScreenshotRequest::IsScreenshotRequested())
 	{
-		NextFrameSeconds = FPlatformTime::Seconds() + AshenReviewProbe::FrameSeconds;
+		NextFrameSeconds += AshenReviewProbe::FrameSeconds;
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FramesDir, FString::Printf(TEXT("frame_%04d.png"), FrameIndex++)),
 			/*bShowUI*/ false, /*bAddFilenameSuffix*/ false);
 	}

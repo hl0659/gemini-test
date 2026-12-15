@@ -15,7 +15,7 @@
   dev run (-game on this checkout; not evidence for a Review Build).
 .PARAMETER Stations       1-based station numbers. Default: every station in the manifest.
 .PARAMETER Manifest       Manifest file passed to the game as -ReviewManifest= (default: the build's own).
-.PARAMETER FramesStations Station numbers that also save a PNG every 0.05 s (20 fps) during the probe (-ReviewFrames=).
+.PARAMETER FramesStations Station numbers that also save a PNG every 0.05 s of game time (20 fps; the run sims on a fixed 0.025 s step) (-ReviewFrames=).
 .PARAMETER FramesView     1p (gameplay camera) or inspect (fixed external camera behind and above the player).
 .PARAMETER RecordAudio    Capture runs only: sound on (offline -DeterministicAudio device, silent on the speakers) and the
   master submix recorded to <station dir>\audio.wav during the probe (-ReviewAudio=). A missing or silent WAV fails the station.
