@@ -1,32 +1,32 @@
-## 2026-12-14 — Claude — Goblin locomotion grounding, code side   (branch: fix/goblin-locomotion-grounding, commits: 513fda3..HEAD)
+## 2026-12-15 — Claude — Goblin locomotion grounding, code side   (branch: fix/goblin-locomotion-grounding, commits: 513fda3..HEAD)
 
-Status: Checked (mechanics). Lands only with Tychus's art/wave1-goblin-skitter-loco (John, option A).
+Status: Checked (code + measurements). Visual: needs Tychus gate, then Hayden live PIE. Lands with art/wave1-goblin-skitter-loco (merged here at b2d024f, 4813b1c).
 
 Changed:
-- `Config/Animation/Goblin_Locomotion.json`: one source for clip speed (measured from foot tracks), foot-down times, blend-space samples, max play rate 1.5, AI reference clips.
-- `AshenEnemyAnimBuilder.cpp`: BS_Goblin_CombatLocomotion samples from the JSON (no hardcoded speeds); ABP_Ashen_Goblin wires LocoBlendSpeed/LocoPlayRate and gets the per-heading top-speed ring as class defaults. Exact pin names (old substring "Y" also matched "PlayRate").
-- `AshenEnemyAnimInstance`: LocoPlayRate = clamp(speed / top sample, 1, 1.5); Enemy3P unchanged (empty table → rate 1).
-- `tools/ue5_apply_locomotion_markers.py --creature <Id>` (Kael gate: no per-creature tools): sync markers from `<Id>_Locomotion.json` `sync_markers`; args via `ASHEN_SCRIPT_ARGS` or argv; idempotent, `--mode verify`.
-- `AshenLocomotionDataTests.cpp` + `tools/expected_tests.txt` (`[RULE-5 REVIEW]` rename): for every `*_Locomotion.json`, blend space/ABP match it (`Anim.LocomotionData`); each `ai_speed_reference` archetype's walk/chase and rallied chase <= clip speed x 1.5 (`AI.LocomotionSpeedsWithinClipPlayRate`).
+- `Config/Animation/Goblin_Locomotion.json`: re-measured on Tychus's clips. Speed = median planted-foot speed (no-slide capsule speed); foot-down = first frame in the 2.5 cm planted band. `rally_move_speed_multiplier` 1.06.
+- `AshenEnemyAnimBuilder.cpp` / `AshenEnemyAnimInstance`: blend space + ABP play-rate ring from the JSON; LocoPlayRate in [1, 1.5].
+- `AshenEnemyAIBuilder.cpp`: Shaman RallyMoveSpeedMultiplier read from the JSON (was C++ 1.22; missing key fails Validate).
+- Assets: BS_Goblin_CombatLocomotion, ABP_Ashen_Goblin, Foot_L_Down/Foot_R_Down on 16 clips (no keys changed), DA_Archetype_GoblinShaman.
+- `tools/ue5_apply_locomotion_markers.py --creature <Id>`; `AshenLocomotionDataTests.cpp` (every `*_Locomotion.json`).
+- `[RULE-5 REVIEW]` f063d12 (test rename) and 8433891 (Shaman rally test: multiplier == archetype data, > 1.0, was > 1.15).
 
 Checked (command → result):
-- Scratch audit (anim-weight-metrics grader, light class 0.80-1.35): forward ratio Walk_F 2.33 → 1.00, Run_F 2.82 → 1.00 (by construction).
-- `run_checks.ps1 -All -SkipBuild` (UBT built separately: `Result: Succeeded`) → Logic `Passed=37, Expected=38, Failed=1` (speed test, then named GoblinSpeedsWithinClipPlayRate, intended: 455/690/842 cm/s vs carry 180/366); Render `PASS (7/7)`.
-- Marker tool on main clips: `LOCO_MARKERS_OK creature=Goblin mode=apply clips=16 markers=128`; verify (argv) OK; verify on unmarked clips → rc=1 RuntimeError. Marked clips discarded.
-- Renamed tests after rebuild: `LocomotionData` Success; `LocomotionSpeedsWithinClipPlayRate` Fail (intended, 6 lines: 455/690/410/610/842/744 vs 180/366).
-- `python tools/check_repo.py` → `0 problems`.
+- Speeds Walk_F 327.9, Run_F 488.0 cm/s; Tychus 315.3 / 476.3 (+4.0% / +2.5%). 11 of 16 clips are > 2% above his (max +4.9% Run_R). Contact frames identical (walk f0/f14, run f0/f13). foot_backward_speed reads 15-25% low on these short stances (Run_F 385).
+- Audit (light, 0.80-1.35): stride ratio Walk 1.11-1.22, Run 1.26-1.34, all PASS (was 2.24-4.72). Foot slide 0.9-2.7 cm PASS (was 32-42 on walk). Bob 2.00/stride.
+- `LOCO_MARKERS_OK creature=Goblin mode=apply clips=16 markers=32`, then verify OK.
+- `run_checks.ps1 -Logic -SkipBuild` → `PASS (38/38 logic tests succeeded ...)` (UBT `Result: Succeeded`). `check_repo.py` → `0 problems`.
+- Offscreen capture `AshenCapture.VT2Feel.Goblin` (-RenderOffscreen) → Success, 150/150 frames; modelled capsule/feet ratio on moving frames 1.00 (was 2.76).
 
 Not checked:
-- Locomotion in live PIE: `vt2_harness.py --scenarios Goblin` gives only 19 moving frames, no planted frame outside a montage; slide max 14.13 → 16.65 cm/frame comes from attack frames. Prowl/rally not captured.
-- Sync markers in the blend space (not committed; they go on Tychus's clips). Hayden live feel.
+- `run_checks -Render`: waits for polite-unreal-jobs (offscreen render runner).
+- Locomotion slide in PIE: the Goblin capture has 19 moving frames, none planted outside a montage; its slide max 12.01 cm/frame comes from attack frames. Prowl and rally not captured. Hayden live feel.
 
 Known problems / still broken:
-- At today's AI speeds goblins still float (est. capsule/feet 2.76 → 1.67). Clips must carry walk ≥ 303, run ≥ 460 cm/s.
-- Rally (John, option a): 1.22 was our number, not Hayden's (his call is only "slightly faster than a Lv1 player"); at the 1.5x cap 690 x 1.22 = 842 needs a 561 cm/s run. Drop to 1.06 (≈735 cm/s, needs run ≥ 488) once Tychus's run is measured, else the largest value the test allows (2 dp), set from data. Pending; DECISIONS.md updated.
-- Main clips: Walk_* foot slide 32-42 cm, Run_B 22 cm (Tychus). The anim-weight-metrics grader parses blend-space speeds from C++; it must read this JSON instead.
+- Rally margin is thin: 690 x 1.06 = 731.4 vs carry 732.0. A Run_F re-measure below 487.6 fails the speed test.
+- tools/anim-weight-metrics reads blend-space speeds from C++ and uses foot_backward_speed. It should read this JSON and a planted-foot speed.
 
 Needs from Hayden:
-- Nothing now.
+- Live PIE feel of goblin walk/chase/rally after Tychus's gate.
 
 Next step:
-- When Tychus's clips land: re-measure, update the JSON, rebuild BS/ABP, apply markers, rerun tests + capture.
+- Tychus visual gate on Saved/QA/GoblinLoco/final; Kael final code gate; -Render once offscreen runner lands.
