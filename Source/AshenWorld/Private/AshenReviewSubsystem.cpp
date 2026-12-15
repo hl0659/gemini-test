@@ -728,6 +728,13 @@ void UAshenReviewSubsystem::TickDemo(UWorld* World)
 			UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] demo: fireball cast=%d at %s (%.0f cm)"), bCast, *GetNameSafe(Nearest), NearestDist);
 		}
 	}
+	else if (DemoName == TEXT("strafe"))
+	{
+		// Slow sideways walk (half stick) facing the nearest enemy, switching side every 3 s, so the pack has to turn to follow.
+		Face(Nearest);
+		const bool bRight = FMath::Fmod(FMath::Max(0.0, T - 0.5), 6.0) < 3.0;
+		Knight->ApplyScriptedMoveInput(T >= 0.5 ? FVector2D(bRight ? 0.5f : -0.5f, 0.f) : FVector2D::ZeroVector);
+	}
 	else if (DemoName == TEXT("advance"))
 	{
 		// Walk at the nearest enemy for the whole probe, stopping at arm's length (a player walking into the pack).
