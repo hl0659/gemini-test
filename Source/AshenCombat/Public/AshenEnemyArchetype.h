@@ -171,7 +171,7 @@ struct ASHENCOMBAT_API FAshenPackSkirmishTuning
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.5"))
 	float FeintIntervalSecMax = 5.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.0"))
-	float FeintInCm = 170.f;
+	float FeintInCm = 260.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.1"))
 	float FeintSec = 0.55f;
 
