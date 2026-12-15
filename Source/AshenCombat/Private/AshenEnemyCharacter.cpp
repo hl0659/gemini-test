@@ -15,6 +15,7 @@
 #include "AshenCombatModule.h"
 #include "AshenCombatVFXSubsystem.h"
 #include "AshenEnemyAnimInstance.h"
+#include "AshenEnemyAudioComponent.h"
 #include "AshenEnemyVisualProfile.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
@@ -111,6 +112,7 @@ AAshenEnemyCharacter::AAshenEnemyCharacter()
 	CombatComponent = CreateDefaultSubobject<UAshenCombatComponent>(TEXT("CombatComponent"));
 	GoreComponent = CreateDefaultSubobject<UAshenGoreComponent>(TEXT("GoreComponent"));
 	VisualsComponent = CreateDefaultSubobject<UAshenEnemyVisualsComponent>(TEXT("VisualsComponent"));
+	EnemyAudioComponent = CreateDefaultSubobject<UAshenEnemyAudioComponent>(TEXT("EnemyAudioComponent"));
 
 	AIControllerClass = AAshenAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;

@@ -336,6 +336,34 @@ namespace AshenEnemyAIBuilderInternal
 		};
 	}
 
+	/** Goblin vocals + clawed footsteps (Tychus's ElevenLabs takes, Config/Audio/ElevenLabsCues.json; imported by tools/ue5_build_combat_foundations_assets.py). */
+	void SetGoblinCreatureSounds(UAshenEnemyVisualProfile* VP)
+	{
+		auto List = [](const TCHAR* Stem, int32 Count)
+		{
+			TArray<TSoftObjectPtr<USoundBase>> Out;
+			for (int32 i = 1; i <= Count; ++i)
+			{
+				const FString Name = FString::Printf(TEXT("SFX_Goblin_%s_%02d"), Stem, i);
+				Out.Add(TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Audio/Combat/%s.%s"), *Name, *Name))));
+			}
+			return Out;
+		};
+		FAshenCreatureSoundSet& S = VP->CreatureSounds;
+		S = FAshenCreatureSoundSet();
+		S.AttackVocals = List(TEXT("Attack"), 3);
+		S.WindupVocals = List(TEXT("Windup"), 3);
+		S.HurtVocals = List(TEXT("Hurt"), 3);
+		S.DeathVocals = List(TEXT("Death"), 2);
+		S.ChatterVocals = List(TEXT("Chatter"), 3);
+		S.Footsteps = List(TEXT("StepStone"), 4);
+		S.StrideCm = 65.f;          // short goblin legs: ~one step per 65 cm (speed-based stride fallback)
+		S.FootstepVolume = 0.75f;
+		S.VocalVolume = 1.0f;
+		S.VocalPitchMin = 0.95f;
+		S.VocalPitchMax = 1.08f;
+	}
+
 	bool BuildGoblinVisualProfile()
 	{
 		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_Goblin_Floor1"));
@@ -404,6 +432,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->FeralRoarPitchMin  = 0.94f;
 		VP->FeralRoarPitchMax  = 1.08f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
+		SetGoblinCreatureSounds(VP);
 
 		FString Err;
 		if (!VP->Validate(Err))
@@ -475,6 +504,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->FeralRoarPitchMin  = 0.95f;
 		VP->FeralRoarPitchMax  = 1.06f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
+		SetGoblinCreatureSounds(VP);  // the shaman is a goblin too: same vocal family and clawed feet
 
 		FString Err;
 		if (!VP->Validate(Err))

@@ -2,6 +2,7 @@
 
 #include "AshenProjectileVfxSettings.h"
 #include "AshenEnemyVisualsComponent.h"
+#include "AshenEnemyAudioComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
@@ -686,6 +687,7 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 	E.MontageCastEmber   = LoadOptionalReact(Profile->MontageCastSpell,   TEXT("CastSpell"));
 	E.MontageRally       = LoadOptionalReact(Profile->MontageRally,       TEXT("Rally"));
 	E.CachedFeralRoarSFX = !Profile->FeralRoarSFX.IsNull() ? Profile->FeralRoarSFX.LoadSynchronous() : nullptr;
+	if (E.EnemyAudioComponent) { E.EnemyAudioComponent->Configure(&Profile->CreatureSounds); }
 
 	if (E.CombatComponent)
 	{
@@ -733,6 +735,7 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 
 	E.RoleWindupSFX = nullptr;
 	E.RoleImpactSFX = nullptr;
+	if (E.EnemyAudioComponent) { E.EnemyAudioComponent->Configure(nullptr); }
 	if (E.PyroCastLight) { E.PyroCastLight->SetVisibility(false); E.PyroCastLight->SetIntensity(0.f); }
 
 	// Data-driven VisualProfile path (Goblin and future A4 creatures — Rule 6: fail loud & never fall back to MetaHuman/John)
