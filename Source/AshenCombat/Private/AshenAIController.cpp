@@ -863,14 +863,6 @@ void AAshenAIController::FaceTargetLoosely(const AActor* Target, float DeltaTime
 		return;
 	}
 	const float TargetYaw = ToTarget.Rotation().Yaw;
-	if (AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(MyPawn))
-	{
-		// Far off facing at idle/prowl: a root-motion turn-in-place montage turns the body; don't spin the capsule meanwhile.
-		if (Enemy->IsTurningInPlace() || Enemy->TryStartTurnInPlace(TargetYaw))
-		{
-			return;
-		}
-	}
 	float DesiredYaw = TargetYaw + CombatContext.FacingOffsetDeg;
 	// Body follows the feet: turn part of the way toward the movement direction (sideways skitter while circling).
 	const FVector Vel = MyPawn->GetVelocity();
@@ -878,6 +870,15 @@ void AAshenAIController::FaceTargetLoosely(const AActor* Target, float DeltaTime
 	{
 		const float MoveDelta = FRotator::NormalizeAxis(Vel.Rotation().Yaw - TargetYaw);
 		DesiredYaw += FMath::Clamp(MoveDelta * Tuning.MoveFacingWeight, -Tuning.MoveFacingMaxDeg, Tuning.MoveFacingMaxDeg);
+	}
+	if (AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(MyPawn))
+	{
+		// Far off the loose facing at idle/prowl: a root-motion turn-in-place montage turns the body; don't spin the capsule
+		// meanwhile. Measured against DesiredYaw (not the raw target yaw), which already sits up to offset + move bias off target.
+		if (Enemy->IsTurningInPlace() || Enemy->TryStartTurnInPlace(DesiredYaw))
+		{
+			return;
+		}
 	}
 	const FRotator NewRot = FMath::RInterpTo(MyPawn->GetActorRotation(), FRotator(0.f, DesiredYaw, 0.f), DeltaTime, Tuning.FacingInterpSpeed);
 	MyPawn->SetActorRotation(NewRot);
