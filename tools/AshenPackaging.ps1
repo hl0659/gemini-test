@@ -44,13 +44,15 @@ function Join-AshenArgs {
 # Review folders, all derived from the one variable ASHEN_REVIEW_DIR (tools/AshenEnv.ps1): Current = the fixed build
 # folder; Previous and Cache are its siblings. Cache holds everything large a cook writes (loose cooked output, staging,
 # file-system DDC unless ASHEN_PACKAGE_DDC is set) so it stays off the system drive and the shared Zen store.
+# Cooked ends in the platform folder on purpose: UAT staging uses -CookOutputDir as-is only when its last folder is the
+# cook platform (CopyBuildToStagingDirectory.Automation.cs), else it appends \Windows while the cooker does not.
 function Get-AshenReviewPaths {
     $cur = Get-AshenReviewDir
     $parent = Split-Path -Parent $cur
     $cache = Join-Path $parent "Cache"
     $ddc = if ($env:ASHEN_PACKAGE_DDC) { $env:ASHEN_PACKAGE_DDC } else { Join-Path $cache "DDC" }
     return @{ Current = $cur; Previous = (Join-Path $parent "Previous"); Parent = $parent; Cache = $cache
-              Cooked = (Join-Path $cache "Cooked"); Staged = (Join-Path $cache "Staged"); DDC = $ddc }
+              Cooked = (Join-Path $cache "Cooked\Windows"); Staged = (Join-Path $cache "Staged"); DDC = $ddc }
 }
 
 # The only place BuildCookRun arguments are built. -CookOnly: cook smoke on prebuilt editor binaries (no stage/pak).
