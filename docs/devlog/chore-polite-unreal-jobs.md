@@ -1,4 +1,4 @@
-## 2026-12-14 — Builder (Claude) — Polite Unreal jobs   (branch: chore/polite-unreal-jobs, commits: 52bcf11..HEAD)
+## 2026-12-14 — Builder (Claude) — Polite Unreal jobs   (branch: chore/polite-unreal-jobs, commits: bd4464e..b46401e + docs commit)
 
 Status: Checked (code); offscreen capture size is a known defect (below)
 
