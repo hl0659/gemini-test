@@ -2146,11 +2146,13 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 			{
 				UAnimSequence* Seq = ClipPtr->LoadSynchronous();
 				TestNotNull(FString::Printf(TEXT("Weapon clip loads: %s"), *ClipPtr->ToString()), Seq);
+#if WITH_EDITOR
 				if (Seq && BodySkel)
 				{
 					TestTrue(FString::Printf(TEXT("Weapon clip compatible with John skeleton: %s"), *Seq->GetName()),
 						BodySkel->IsCompatibleForEditor(Seq->GetSkeleton()));
 				}
+#endif
 			}
 
 			// A0 Review #1/#2/#3: Verify combat clip blade-tip sweep direction signs match PerformActiveBladeSweep
@@ -2245,7 +2247,9 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(FString::Printf(TEXT("Niagara loads: %s"), *Pkg), NS);
 		if (NS)
 		{
+#if WITH_EDITOR
 			NS->WaitForCompilationComplete();
+#endif
 			TestTrue(FString::Printf(TEXT("Niagara system valid: %s"), *Pkg), NS->IsValid());
 		}
 	}

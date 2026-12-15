@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "build": "Sample manifest - the Review Build worker replaces this file for each build",
+  "stations": [
+    {
+      "id": "goblin_pack",
+      "title": "Goblin pack of 8",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
+      "judge_only": [
+        "How the pack spreads out and closes in on you",
+        "Whether hits on goblins read clearly"
+      ],
+      "known_broken": [
+        "Goblin animation set is still placeholder"
+      ],
+      "notes": "Fight with the left mouse button; right mouse button blocks."
+    },
+    {
+      "id": "duel_frontliner",
+      "title": "1v1 duel: Frontliner",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": { "function": "StartLive1v1Duel", "args": [] },
+      "judge_only": [
+        "Parry and block timing against a single enemy"
+      ],
+      "known_broken": []
+    },
+    {
+      "id": "gym_torchlight",
+      "title": "Dungeon gym: torchlit chamber",
+      "map": "/Game/Maps/L_DungeonGym",
+      "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon",
+      "viewpoint": { "lookdev": "Chamber Torchlight" },
+      "judge_only": [
+        "Torch fire and the light it throws on stone",
+        "Overall darkness of the chamber"
+      ],
+      "known_broken": [
+        "F6 lookdev panel is a dev tool; ignore its look"
+      ]
+    },
+    {
+      "id": "gym_studio",
+      "title": "Dungeon gym: neutral 6500K studio",
+      "map": "/Game/Maps/L_DungeonGym",
+      "lookdev_preset": "Floor1_Neutral_6500K",
+      "viewpoint": { "lookdev": "Neutral 6500K Studio" },
+      "judge_only": [
+        "Material colour and roughness under neutral light"
+      ],
+      "known_broken": []
+    },
+    {
+      "id": "mini_dungeon",
+      "title": "Mini dungeon (seeded run)",
+      "map": "/Game/Maps/L_MiniDungeon",
+      "judge_only": [
+        "Room-to-room flow of the generated layout"
+      ],
+      "known_broken": [
+        "Rooms are still grey-box cubes"
+      ]
+    }
+  ]
+}
