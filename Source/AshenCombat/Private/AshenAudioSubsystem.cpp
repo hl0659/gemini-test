@@ -46,6 +46,7 @@ void UAshenAudioSubsystem::Deinitialize()
 	CachedSoftSounds.Empty();
 	LastEventPlayTimeSec.Empty();
 	LastGroupPlayTimeSec.Empty();
+	FalloffAttenuations.Empty();
 	VoiceConcurrency = nullptr;
 	TelemetryEvents.Empty();
 	bRecordTelemetry = false;
@@ -424,7 +425,8 @@ bool UAshenAudioSubsystem::PlayLabeledSound(
 	float PitchMin,
 	float PitchMax,
 	int32 RandomSeed,
-	AActor* VoiceOwner)
+	AActor* VoiceOwner,
+	float FalloffCmOverride)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Sound || IsRunningCommandlet())
@@ -446,24 +448,48 @@ bool UAshenAudioSubsystem::PlayLabeledSound(
 		Concurrency = VoiceConcurrency.Get();
 	}
 	const float Pitch = ComputeSeededPitch(PitchMin, PitchMax, RandomSeed);
+	USoundAttenuation* Attenuation = FalloffCmOverride > 0.f ? GetAttenuationWithFalloff(FalloffCmOverride) : CachedAttenuation3D.Get();
 	UGameplayStatics::PlaySoundAtLocation(World, Sound, WorldLocation, FRotator::ZeroRotator, Volume, Pitch, 0.f,
-		CachedAttenuation3D.Get(), Concurrency, VoiceOwner);
+		Attenuation, Concurrency, VoiceOwner);
 	RecordTelemetryEvent(EAshenCombatSoundEvent::IdleFidget, Sound, WorldLocation, Volume, Pitch, false, true, Label ? Label : TEXT("DirectSpatial"));
 	return true;
 }
 
-bool UAshenAudioSubsystem::TryClaimGroupSlot(FName Group, float MinGapSec)
+USoundAttenuation* UAshenAudioSubsystem::GetAttenuationWithFalloff(float FalloffCm)
+{
+	if (!CachedAttenuation3D || FalloffCm <= 0.f)
+	{
+		return CachedAttenuation3D.Get();
+	}
+	const int32 Key = FMath::RoundToInt(FalloffCm);
+	if (TObjectPtr<USoundAttenuation>* Found = FalloffAttenuations.Find(Key))
+	{
+		return Found->Get();
+	}
+	// Outer = transient package (same reason as VoiceConcurrency: active sounds must not keep the world alive).
+	USoundAttenuation* Atten = NewObject<USoundAttenuation>(GetTransientPackage(), NAME_None, RF_Transient);
+	Atten->Attenuation = CachedAttenuation3D->Attenuation;
+	Atten->Attenuation.FalloffDistance = static_cast<float>(Key);
+	FalloffAttenuations.Add(Key, Atten);
+	return Atten;
+}
+
+bool UAshenAudioSubsystem::IsGroupSlotFree(FName Group, float MinGapSec) const
 {
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	if (const double* Last = LastGroupPlayTimeSec.Find(Group))
+	const double* Last = LastGroupPlayTimeSec.Find(Group);
+	return !Last || Now - *Last >= static_cast<double>(MinGapSec);
+}
+
+bool UAshenAudioSubsystem::TryClaimGroupSlot(FName Group, float MinGapSec)
+{
+	if (!IsGroupSlotFree(Group, MinGapSec))
 	{
-		if (Now - *Last < static_cast<double>(MinGapSec))
-		{
-			return false;
-		}
+		return false;
 	}
-	LastGroupPlayTimeSec.Add(Group, Now);
+	const UWorld* World = GetWorld();
+	LastGroupPlayTimeSec.Add(Group, World ? World->GetTimeSeconds() : 0.0);
 	return true;
 }
 

@@ -95,13 +95,20 @@ public:
 		float PitchMin = 0.96f,
 		float PitchMax = 1.04f,
 		int32 RandomSeed = 0,
-		AActor* VoiceOwner = nullptr);
+		AActor* VoiceOwner = nullptr,
+		float FalloffCmOverride = 0.f);
+
+	/** CombatAttenuation3D copy with FalloffDistance = FalloffCm (cached per value, transient). Null without a base attenuation. */
+	USoundAttenuation* GetAttenuationWithFalloff(float FalloffCm);
 
 	/**
 	 * World-wide limiter for a sound group shared by many creatures (pack chatter, pack hurt vocals): returns true and claims
 	 * the slot when at least MinGapSec passed since the group last played, else false. Keeps an 8-goblin pack from a choir.
 	 */
 	bool TryClaimGroupSlot(FName Group, float MinGapSec);
+
+	/** Same test as TryClaimGroupSlot without claiming (server-side pre-check before a multicast that claims on play). */
+	bool IsGroupSlotFree(FName Group, float MinGapSec) const;
 
 	/** Random index in [0, Num) that never equals LastIndex when Num > 1 (no immediate repeat). Returns INDEX_NONE for Num <= 0. */
 	static int32 PickNoRepeat(int32 Num, int32 LastIndex, FRandomStream& Stream);
@@ -160,6 +167,9 @@ private:
 	TObjectPtr<USoundConcurrency> VoiceConcurrency = nullptr;
 
 	TMap<FName, double> LastGroupPlayTimeSec;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<USoundAttenuation>> FalloffAttenuations;
 
 	TMap<EAshenCombatSoundEvent, double> LastEventPlayTimeSec;
 	TArray<FAshenAudioTelemetryEvent> TelemetryEvents;
