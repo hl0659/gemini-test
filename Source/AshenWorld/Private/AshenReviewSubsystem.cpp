@@ -793,8 +793,8 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 	for (FProbeCreature& C : ProbeCreatures)
 	{
 		AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
-		if (!E) { C.bLost = true; continue; }
-		if (E->IsDefeated()) { continue; }
+		if (!E) { C.bLost |= !C.bSeenDefeated; continue; }  // a pawn that vanished without being seen defeated
+		if (E->IsDefeated()) { C.bSeenDefeated = true; continue; }
 		++C.Samples;
 		const FVector Loc = E->GetActorLocation();
 		C.MaxMovedCm = FMath::Max(C.MaxMovedCm, FVector::Dist2D(Loc, C.StartLoc));
@@ -835,8 +835,9 @@ void UAshenReviewSubsystem::SampleProbePosture(UWorld* World, FProbeCreature& C,
 {
 	AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
 	USkeletalMeshComponent* Mesh = E ? E->GetMesh() : nullptr;
-	// Declared knockdown, ragdoll and death poses are allowed to lie on the floor.
-	if (!E || !Mesh || E->IsDefeated() || E->IsKnockedDown() || E->IsRagdolling()) { return; }
+	// Declared knockdown, posture-break (groggy collapse), ragdoll and death poses are allowed to slump or lie on the floor.
+	const UAshenCombatComponent* PostureCombat = E ? E->GetCombatComponent() : nullptr;
+	if (!E || !Mesh || E->IsDefeated() || E->IsKnockedDown() || E->IsRagdolling() || (PostureCombat && PostureCombat->IsPostureBroken())) { return; }
 	const UAnimInstance* Anim = Mesh->GetAnimInstance();
 	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
 	const double T = Now - ProbeStartGameSeconds;
@@ -1024,10 +1025,10 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		Attacks += C.Attacks; Stalls += C.Stalls;
 		MovedMin = FMath::Min(MovedMin, C.MaxMovedCm); DistMin = FMath::Min(DistMin, C.MinPlayerDistCm);
 		GapMax = FMath::Max(GapMax, C.MaxFloorGapCm); PitchMax = FMath::Max(PitchMax, C.MaxPitchDeg); HeadMin = FMath::Min(HeadMin, C.MinHeadHeightCm);
-		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_CREATURE station=%s name=%s pass=%d moved_cm=%.0f player_dist_min_cm=%.0f own_range_cm=%.0f attacks=%d ranged_holds=%d stalls=%d on_nav=%d ground_samples=%d floor_gap_max_cm=%.1f pitch_max_deg=%.1f root_tilt_max_deg=%.1f pitch_montage=%s body_pitch_max_deg=%.1f body_pitch_montage=%s body_pitch_t=%.2f head_min_cm=%.0f head_min_montage=%s head_min_t=%.2f head_min_staggered=%d peak_speed=%.0f pack_samples=%d idle_max_s=%.1f idle_task=%s facing_median_deg=%.1f nearest_median_cm=%.0f lost=%d"),
+		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_CREATURE station=%s name=%s pass=%d moved_cm=%.0f player_dist_min_cm=%.0f own_range_cm=%.0f attacks=%d ranged_holds=%d stalls=%d on_nav=%d ground_samples=%d floor_gap_max_cm=%.1f pitch_max_deg=%.1f root_tilt_max_deg=%.1f pitch_montage=%s body_pitch_max_deg=%.1f body_pitch_montage=%s body_pitch_t=%.2f head_min_cm=%.0f head_min_montage=%s head_min_t=%.2f head_min_staggered=%d peak_speed=%.0f pack_samples=%d idle_max_s=%.1f idle_task=%s facing_median_deg=%.1f nearest_median_cm=%.0f lost=%d defeated=%d"),
 			*S.Id, *C.Name, bPass, C.MaxMovedCm, C.MinPlayerDistCm, C.OwnRangeCm, C.Attacks, C.RangedHolds, C.Stalls, C.bStartOnNav, C.GroundSamples, C.MaxFloorGapCm,
 			C.MaxPitchDeg, C.MaxRootTiltDeg, *C.PitchMontage, C.MaxBodyPitchDeg, *C.BodyPitchMontage, C.BodyPitchTimeS, C.MinHeadHeightCm, *C.HeadMinMontage, C.HeadMinTimeS,
-			C.bHeadMinStaggered, C.PeakSpeed, C.PackSamples, C.MaxIdleSec, *C.MaxIdleTask, FacingMedian, NearestMedian, C.bLost);
+			C.bHeadMinStaggered, C.PeakSpeed, C.PackSamples, C.MaxIdleSec, *C.MaxIdleTask, FacingMedian, NearestMedian, C.bLost, C.bSeenDefeated);
 		TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 		J->SetStringField(TEXT("name"), C.Name);
 		J->SetBoolField(TEXT("pass"), bPass);
@@ -1058,6 +1059,7 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		J->SetNumberField(TEXT("peak_speed"), C.PeakSpeed);
 		J->SetNumberField(TEXT("samples"), C.Samples);
 		J->SetBoolField(TEXT("lost"), C.bLost);
+		J->SetBoolField(TEXT("defeated"), C.bSeenDefeated);
 		JsonCreatures.Add(MakeShared<FJsonValueObject>(J));
 	}
 	if (N < P.MinCreatures) { ProbeProblems.Add(FString::Printf(TEXT("%d creature(s) at the first sample, expected at least %d"), N, P.MinCreatures)); }

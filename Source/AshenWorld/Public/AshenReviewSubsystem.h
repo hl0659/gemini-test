@@ -103,6 +103,7 @@ private:
 		int32 GroundSamples = 0;
 		int32 Samples = 0;
 		bool bLost = false;
+		bool bSeenDefeated = false;  // defeated during the probe (a corpse cleaned up later is not "lost")
 		FName HeadBone = NAME_None;
 		FString HeadMinMontage;   // montage playing at the lowest head sample (None = locomotion)
 		double HeadMinTimeS = 0.0;
