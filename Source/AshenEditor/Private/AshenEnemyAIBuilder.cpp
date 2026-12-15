@@ -11,13 +11,11 @@
 #include "AshenLootTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
-#include "Components/BrushComponent.h"
 #include "Components/StateTreeAIComponentSchema.h"
 #include "Engine/DataTable.h"
-#include "Engine/Polys.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
-#include "Model.h"
+#include "ActorFactories/ActorFactory.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationSystem.h"
@@ -877,23 +875,15 @@ bool UAshenEnemyAIBuilder::BuildAndVerifyNavMesh(UWorld* World, FVector CenterCm
 	}
 	NavVol->SetActorLabel(TEXT("TestRoom_NavMeshBounds"));
 
-	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(NavVol);
+	// Build the brush the way the editor's volume factory does. CreateBrushForVolumeActor also runs
+	// FBSPOps::csgPrepMovingBrush, which builds the brush model's bounds. The hand-built brush this replaced skipped it:
+	// the editor still computed bounds from the verts, but the cooked game read a zero-size volume, so the navmesh was
+	// recreated with 3 tiles and the 27 baked tiles were dropped (Review Build #2: goblins never moved in L_CombatTestRoom).
+	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(GetTransientPackage());
 	CubeBuilder->X = FMath::Max(100.f, BoxSizeCm.X);
 	CubeBuilder->Y = FMath::Max(100.f, BoxSizeCm.Y);
 	CubeBuilder->Z = FMath::Max(100.f, BoxSizeCm.Z);
-	NavVol->BrushType = Brush_Add;
-	NavVol->BrushBuilder = CubeBuilder;
-	NavVol->Brush = NewObject<UModel>(NavVol, NAME_None, RF_Transactional);
-	NavVol->Brush->Initialize(NavVol, true);
-	NavVol->Brush->Polys = NewObject<UPolys>(NavVol->Brush, NAME_None, RF_Transactional);
-	CubeBuilder->Build(World, NavVol);
-	if (UBrushComponent* BrushComp = NavVol->GetBrushComponent())
-	{
-		BrushComp->Brush = NavVol->Brush;
-		BrushComp->BuildSimpleBrushCollision();
-		BrushComp->UpdateBounds();
-	}
-	NavVol->PostEditChange();
+	UActorFactory::CreateBrushForVolumeActor(NavVol, CubeBuilder);
 
 	const FBox NavBounds = NavVol->GetComponentsBoundingBox(true);
 	if (!NavBounds.IsValid || NavBounds.GetSize().X < BoxSizeCm.X * 0.5f || NavBounds.GetSize().Y < BoxSizeCm.Y * 0.5f)
