@@ -1,0 +1,15 @@
+{
+  "_comment": "Highland Troll roar variants. 'asset' = /Game SoundWave path played by cue SC_Ashen_Fab_TrollRoar (random node). Entries with 'cc0_source' are built from that CC0 recording by tools/build_vt2_sfx_pack.py; ElevenLabs 'troll_roar_variant' takes in Config/Audio/ElevenLabsCues.json are numbered after them (01.. when there are none). To add a vocal: import the WAV, append {\"asset\": \"/Game/...\"}.",
+  "cue": "SC_Ashen_Fab_TrollRoar",
+  "variants": [
+    {
+      "asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_01"
+    },
+    {
+      "asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_02"
+    },
+    {
+      "asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_03"
+    }
+  ]
+}

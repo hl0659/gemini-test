@@ -333,6 +333,8 @@ protected:
 
 	UPROPERTY() TObjectPtr<USoundBase> RoleWindupSFX;
 	UPROPERTY() TObjectPtr<USoundBase> RoleImpactSFX;
+	/** Heavy melee swing whoosh (Highland Troll maul); played at the Active phase. Null = none. */
+	UPROPERTY() TObjectPtr<USoundBase> RoleSwingSFX;
 
 	FTransform BaseSpawnTransform;
 	FTransform InitialSpawnTransform;

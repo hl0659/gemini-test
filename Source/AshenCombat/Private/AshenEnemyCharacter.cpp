@@ -18,6 +18,7 @@
 #include "AshenEnemyVisualProfile.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenProjectileVfxSettings.h"
 #include "AshenGameplayTags.h"
 #include "AshenGoreComponent.h"
 #include "AshenHUD.h"
@@ -844,10 +845,10 @@ bool AAshenEnemyCharacter::TriggerRivalEmberCast(AActor* TargetActor, float Extr
 		const bool bStaffCaster = (ActiveVisualProfile && ActiveVisualProfile->bHasStaffTipEmberLight);
 		if (bStaffCaster)
 		{
-			PyroCastLight->SetLightColor(bIsRally ? FLinearColor(0.76f, 0.36f, 1.0f) : FLinearColor(1.0f, 0.38f, 0.12f));
+			PyroCastLight->SetLightColor(bIsRally ? UAshenProjectileVfxSettings::Get()->ShamanRallyColor : UAshenProjectileVfxSettings::Get()->ShamanCastColor);
 		}
 		PyroCastLight->SetVisibility(true);
-		PyroCastLight->SetIntensity(bStaffCaster ? (bIsRally ? 65.f : 52.f) : (bIsRally ? 190.f : 140.f));
+		PyroCastLight->SetIntensity(UAshenProjectileVfxSettings::Get()->ClampCastLightCd(bStaffCaster ? (bIsRally ? 65.f : 52.f) : (bIsRally ? 190.f : 140.f)));
 	}
 	if (UAshenEnemyAnimInstance* EnemyAnim = GetEnemy3PAnimInstance())
 	{
@@ -901,7 +902,7 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 		const float Pulse = bEmberProjectileLaunched
 			? (bStaffIdleGlow ? 14.f : 0.f)
 			: (PulseBase + PulseAmp * FMath::Sin(EmberCastRemaining * 22.f));
-		PyroCastLight->SetIntensity(Pulse);
+		PyroCastLight->SetIntensity(UAshenProjectileVfxSettings::Get()->ClampCastLightCd(Pulse));
 	}
 
 	if (!bEmberProjectileLaunched && EmberCastRemaining <= ActiveCastReleaseRemainingSec)
@@ -973,7 +974,7 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 					{
 						// Precision single-target Fire Bolt: zero AoE splash so allies engaged in melee are safe (friendly fire still applies on direct hit).
 						Bolt->SetActorScale3D(FVector(0.36f));
-						Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, TSoftObjectPtr<USoundBase>());
+						Bolt->InitializeFireball(this, AimDir, 13.f, 10.f, 0.f, 95.f, ActiveArchetype ? ActiveArchetype->ImpactSFX : TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Cinderball);
 					}
 					else
 					{
@@ -982,7 +983,21 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 						const float SplashRadius  = ActiveArchetype ? ActiveArchetype->RangedSplashRadiusCm : 165.f;
 						const float SplashForce   = ActiveArchetype ? ActiveArchetype->RangedSplashKnockdownForce : 210.f;
 						Bolt->SetActorScale3D(FVector(0.68f));
-						Bolt->InitializeFireball(this, AimDir, SplashDmg, SplashPosture, SplashRadius, SplashForce, TSoftObjectPtr<USoundBase>());
+						Bolt->InitializeFireball(this, AimDir, SplashDmg, SplashPosture, SplashRadius, SplashForce, ActiveArchetype ? ActiveArchetype->ImpactSFX : TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Cinderball);
+					}
+					if (ActiveArchetype && !ActiveArchetype->CastSFX.IsNull() && !IsRunningCommandlet())
+					{
+						if (USoundBase* CastSound = ActiveArchetype->CastSFX.LoadSynchronous())
+						{
+							if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
+							{
+								AudioSub->PlaySpatialSoundDirect(CastSound, MuzzleLoc, 0.95f, 0.92f, 1.04f);
+							}
+						}
+						else
+						{
+							UE_LOG(LogAshenCombat, Error, TEXT("AAshenEnemyCharacter::TickEmberCast: CastSFX '%s' failed to load (Rule 6)."), *ActiveArchetype->CastSFX.ToString());
+						}
 					}
 				}
 			}
@@ -1203,6 +1218,13 @@ void AAshenEnemyCharacter::HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, 
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
+		if (RoleSwingSFX)
+		{
+			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
+			{
+				AudioSub->PlaySpatialSoundDirect(RoleSwingSFX, GetActorLocation() + GetActorForwardVector() * 60.f, 0.9f, 0.95f, 1.05f);
+			}
+		}
 		if (RoleImpactSFX && (EnemyRole == EAshenEnemyRole::PackSwarmer || AttackVector == EAshenAttackVector::Overhead))
 		{
 			if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)

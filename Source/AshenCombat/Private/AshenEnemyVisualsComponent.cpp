@@ -1,5 +1,6 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
+#include "AshenProjectileVfxSettings.h"
 #include "AshenEnemyVisualsComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -923,8 +924,10 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 
 	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
-		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar.MS_Ashen_TrollRoar"),
+		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar"), TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar.SC_Ashen_Fab_TrollRoar"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar"));
+		E.RoleSwingSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh.SFX_Monster_Troll_MaulWhoosh"));
+		if (!E.RoleSwingSFX) { UE_LOG(LogAshenCombat, Error, TEXT("HeavyBrute '%s': /Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh missing (Rule 6)."), *E.GetName()); }
 		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam.MS_Ashen_TrollSlam"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam"));
 		ConfigureNativeMonster(
@@ -1301,11 +1304,11 @@ void UAshenEnemyVisualsComponent::RefreshStaffEmberLight()
 	{
 		E.PyroCastLight->AttachToComponent(E.WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		E.PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, E.ActiveVisualProfile->StaffTipOffsetCm));
-		E.PyroCastLight->SetLightColor(FLinearColor(0.70f, 0.34f, 1.0f));
+		E.PyroCastLight->SetLightColor(UAshenProjectileVfxSettings::Get()->ShamanRallyColor);
 		E.PyroCastLight->SetAttenuationRadius(240.f);
 		const bool bStaffLit = !E.bIsDefeated && !E.bWeaponDropped && !E.IsWeaponArmSevered() && E.WeaponMeshComp->IsVisible();
 		E.PyroCastLight->SetVisibility(bStaffLit);
-		E.PyroCastLight->SetIntensity(bStaffLit ? 14.f : 0.f);
+		E.PyroCastLight->SetIntensity(bStaffLit ? UAshenProjectileVfxSettings::Get()->ClampCastLightCd(14.f) : 0.f);
 	}
 	else if (E.GetMesh() && E.GetMesh()->DoesSocketExist(TEXT("hand_l")))
 	{
