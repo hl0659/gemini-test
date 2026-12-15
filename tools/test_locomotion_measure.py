@@ -107,9 +107,11 @@ def test_fail_closed() -> None:
 
 
 def test_sampler_clips() -> None:
-    loco = {"clip_dir": "/Game/X", "clips": {"Idle": {"speed_cm_s": 0}, "Run": {"speed_cm_s": 400.0}}}
+    base = "/Game/Art/Animations/Goblin"
+    loco = {"clip_dir": base, "clips": {"A_Goblin_Idle": {"speed_cm_s": 0}, "A_Goblin_Run_F": {"speed_cm_s": 400.0}}}
     got = lm.sampler_clips(loco)
-    check(got == [{"path": "/Game/X/Idle", "kind": "idle", "loop": True}, {"path": "/Game/X/Run", "kind": "walk", "loop": True}],
+    check(got == [{"path": f"{base}/A_Goblin_Idle", "kind": "idle", "loop": True},
+                  {"path": f"{base}/A_Goblin_Run_F", "kind": "walk", "loop": True}],
           f"sampler_clips (got {got})")
     expect_error(lambda: lm.sampler_clips({"clips": {}}), "sampler_clips without clip_dir/clips -> MeasureError")
 
