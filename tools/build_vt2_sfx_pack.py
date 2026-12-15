@@ -77,6 +77,8 @@ def save_wav_mono(path: Path, samples: np.ndarray) -> dict:
     above = np.where(np.abs(x) >= 0.08 * p_final)[0]
     onset_ms = float(above[0]) * 1000.0 / SR if len(above) else 0.0
     peak_dbfs = 20.0 * math.log10(max(p_final, 1e-9))
+    rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+    rms_dbfs = 20.0 * math.log10(max(rms, 1e-9))
 
     pcm = np.clip(x * 32767.0, -32767, 32767).astype(np.int16)
     with wave.open(str(path), "wb") as wf:
@@ -89,6 +91,7 @@ def save_wav_mono(path: Path, samples: np.ndarray) -> dict:
         "dur_ms": round(len(x) * 1000.0 / SR, 1),
         "onset_ms": round(onset_ms, 2),
         "peak_dbfs": round(peak_dbfs, 2),
+        "rms_dbfs": round(rms_dbfs, 2),
     }
 
 
@@ -187,6 +190,14 @@ def spectral_band_pcts(x: np.ndarray) -> dict:
     hi = 100.0 * float(spec[(freqs >= 2500.0) & (freqs < 6000.0)].sum()) / tot
     air = 100.0 * float(spec[freqs >= 6000.0].sum()) / tot
     return {"cent_hz": round(cent, 1), "hi_pct": round(hi, 2), "air_pct": round(air, 2)}
+
+
+def pct_above(x: np.ndarray, hz: float) -> float:
+    if len(x) < 64:
+        return 0.0
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
+    return round(100.0 * float(spec[freqs >= hz].sum()) / (float(spec.sum()) + 1e-12), 3)
 
 
 def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float, center_hi: float, peak_frac: float = 0.35) -> np.ndarray:
@@ -381,6 +392,8 @@ def main() -> int:
             bad.append(f"{k}: duration {m['dur_ms']}ms < 80ms")
         if k == "_sfx_reel":
             continue
+        if k in built_arrays:
+            m["above_2k2_pct"] = pct_above(built_arrays[k], 2200.0)
         is_impact = any(tag in k for tag in ("HitFlesh", "GuardPush", "ParryRing", "BlockThud"))
         max_onset = 5.0 if is_impact else 60.0
         if m["onset_ms"] > max_onset:
