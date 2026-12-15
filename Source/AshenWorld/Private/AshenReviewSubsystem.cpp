@@ -594,6 +594,9 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	ProbeCrowded.Reset();
 	ProbeFacingDeg.Reset();
 	ProbeExcludedCreatures = 0;
+	ProbeSpawnSlopeDeg = -1.0;
+	ProbeSpawnEnemyMinCm = -1.0;
+	ProbeSpawnNearest.Reset();
 	ProbeEngagerCounts.Reset();
 	ProbeCrowdedByState.Reset();
 	FrameIndex = 0;
@@ -711,6 +714,12 @@ void UAshenReviewSubsystem::TickDemo(UWorld* World)
 			const bool bCast = Knight->GetSkillComponent()->HandleSkillPressed(EAshenSkillSlot::SubclassSkill);
 			UE_LOG(LogAshenWorld, Display, TEXT("[ReviewHub] demo: fireball cast=%d at %s (%.0f cm)"), bCast, *GetNameSafe(Nearest), NearestDist);
 		}
+	}
+	else if (DemoName == TEXT("advance"))
+	{
+		// Walk at the nearest enemy for the whole probe, stopping at arm's length (a player walking into the pack).
+		Face(Nearest);
+		Knight->ApplyScriptedMoveInput(Nearest && NearestDist > 150.0 ? FVector2D(0.f, 1.f) : FVector2D::ZeroVector);
 	}
 	else if (DemoName == TEXT("heavy"))
 	{
@@ -849,6 +858,28 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 			{
 				ProbeProblems.Add(FString::Printf(TEXT("player start %s is not on the navmesh"), *Player->GetActorLocation().ToCompactString()));
 			}
+			// Player start: the floor slope under the player (the spawner may have dropped it a little above the floor) and
+			// the nearest living enemy, any room, any floor.
+			const FVector PL = Player->GetActorLocation();
+			FHitResult Floor;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(AshenReviewProbeSpawn), false, Player);
+			if (World->LineTraceSingleByObjectType(Floor, PL, PL - FVector(0.f, 0.f, 400.f), FCollisionObjectQueryParams(ECC_WorldStatic), FloorParams))
+			{
+				ProbeSpawnSlopeDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<double>(Floor.ImpactNormal.Z), -1.0, 1.0)));
+			}
+			for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+			{
+				if (It->IsTrainingDummy() || It->IsDefeated()) { continue; }
+				const double D = FVector::Dist(It->GetActorLocation(), PL);
+				if (ProbeSpawnEnemyMinCm < 0.0 || D < ProbeSpawnEnemyMinCm)
+				{
+					ProbeSpawnEnemyMinCm = D;
+					ProbeSpawnNearest = It->GetName();
+				}
+			}
+			UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_SPAWN station=%s player=%s floor=%s slope_deg=%.1f nearest_enemy=%s nearest_enemy_cm=%.0f"),
+				*Manifest.Stations[ActiveStation].Id, *PL.ToCompactString(), Floor.GetActor() ? *Floor.GetActor()->GetName() : TEXT("None"),
+				ProbeSpawnSlopeDeg, ProbeSpawnNearest.IsEmpty() ? TEXT("-") : *ProbeSpawnNearest, ProbeSpawnEnemyMinCm);
 		}
 		else { ProbeProblems.Add(TEXT("no player pawn")); }
 	}
@@ -1174,8 +1205,12 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	const bool bSpacingOk = P.MinSpacingMedianCm <= 0.0 || SpacingMedian >= P.MinSpacingMedianCm;
 	const bool bCrowdOk = CrowdedP90 <= P.MaxCrowded;
 	const bool bFacingOk = P.MinFacingMedianDeg <= 0.0 || FacingMedianAll >= P.MinFacingMedianDeg;
+	// Player start: no floor under the player fails a slope check; no living enemy at all passes the distance check (the
+	// creature counts catch an empty station).
+	const bool bSpawnSlopeOk = P.SpawnMaxSlopeDeg >= 90.0 || (ProbeSpawnSlopeDeg >= 0.0 && ProbeSpawnSlopeDeg <= P.SpawnMaxSlopeDeg);
+	const bool bSpawnEnemyOk = P.SpawnMinEnemyCm <= 0.0 || ProbeSpawnEnemyMinCm < 0.0 || ProbeSpawnEnemyMinCm >= P.SpawnMinEnemyCm;
 	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents
-		&& bSpacingOk && bCrowdOk && bFacingOk && ProbeProblems.Num() == 0;
+		&& bSpacingOk && bCrowdOk && bFacingOk && bSpawnSlopeOk && bSpawnEnemyOk && ProbeProblems.Num() == 0;
 	const double Elapsed = World->GetTimeSeconds() - ProbeStartGameSeconds;
 	TArray<double> EngagerSamples;
 	for (int32 Count : ProbeEngagerCounts) { EngagerSamples.Add(Count); }
@@ -1184,11 +1219,12 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	FString KilledByText;
 	for (const TPair<FString, int32>& Pair : KilledBy) { KilledByText += FString::Printf(TEXT("%s%s:%d"), KilledByText.IsEmpty() ? TEXT("") : TEXT(","), *Pair.Key, Pair.Value); }
 
-	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f body_pitch_max_deg=%.1f/%.0f spacing_median_cm=%.0f/%.0f crowded_p90=%.0f/%d idle_max_s=%.1f/%.1f(%s) facing_median_deg=%.1f/%.0f pack_samples=%d excluded=%d stalls=%d problems=%d frames=%d duration_s=%.1f engagers_median=%.0f engagers_max=%.0f deaths=%d killed_by=%s"),
+	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f body_pitch_max_deg=%.1f/%.0f spacing_median_cm=%.0f/%.0f crowded_p90=%.0f/%d idle_max_s=%.1f/%.1f(%s) facing_median_deg=%.1f/%.0f pack_samples=%d excluded=%d stalls=%d problems=%d frames=%d duration_s=%.1f engagers_median=%.0f engagers_max=%.0f deaths=%d killed_by=%s spawn_slope_deg=%.1f/%.0f spawn_enemy_min_cm=%.0f/%.0f(%s)"),
 		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents, Vocals, Steps, AllSounds,
 		MovedMin, DistMin, GapMax, PitchMax, HeadMin, BodyPitchMax, P.MaxBodyPitchDeg, SpacingMedian, P.MinSpacingMedianCm, CrowdedP90, P.MaxCrowded,
 		IdleMax, P.MaxIdleSec, IdleMaxWho.IsEmpty() ? TEXT("-") : *IdleMaxWho, FacingMedianAll, P.MinFacingMedianDeg, ProbeSpacingCm.Num(), ProbeExcludedCreatures,
-		Stalls, ProbeProblems.Num(), FrameIndex, Elapsed, EngagersMedian, EngagersMax, Deaths, KilledByText.IsEmpty() ? TEXT("-") : *KilledByText);
+		Stalls, ProbeProblems.Num(), FrameIndex, Elapsed, EngagersMedian, EngagersMax, Deaths, KilledByText.IsEmpty() ? TEXT("-") : *KilledByText,
+		ProbeSpawnSlopeDeg, P.SpawnMaxSlopeDeg, ProbeSpawnEnemyMinCm, P.SpawnMinEnemyCm, ProbeSpawnNearest.IsEmpty() ? TEXT("-") : *ProbeSpawnNearest);
 	for (const FString& Problem : ProbeProblems) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: %s"), *Problem); }
 	if (bPass) { UE_LOG(LogAshenWorld, Display, TEXT("%s"), *Line); }
 	else { UE_LOG(LogAshenWorld, Error, TEXT("%s"), *Line); }
@@ -1217,6 +1253,9 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Root->SetNumberField(TEXT("excluded_creatures"), ProbeExcludedCreatures);
 	Root->SetNumberField(TEXT("engagers_median"), EngagersMedian);
 	Root->SetNumberField(TEXT("engagers_max"), EngagersMax);
+	Root->SetNumberField(TEXT("spawn_slope_deg"), ProbeSpawnSlopeDeg);
+	Root->SetNumberField(TEXT("spawn_enemy_min_cm"), ProbeSpawnEnemyMinCm);
+	Root->SetStringField(TEXT("spawn_nearest_enemy"), ProbeSpawnNearest);
 	{
 		TSharedRef<FJsonObject> ByState = MakeShared<FJsonObject>();
 		for (const TPair<FString, int32>& Pair : ProbeCrowdedByState) { ByState->SetNumberField(Pair.Key, Pair.Value); }
@@ -1245,6 +1284,8 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Expect->SetNumberField(TEXT("max_crowded"), P.MaxCrowded);
 	Expect->SetNumberField(TEXT("max_idle_s"), P.MaxIdleSec);
 	Expect->SetNumberField(TEXT("min_facing_median_deg"), P.MinFacingMedianDeg);
+	Expect->SetNumberField(TEXT("spawn_max_slope_deg"), P.SpawnMaxSlopeDeg);
+	Expect->SetNumberField(TEXT("spawn_min_enemy_cm"), P.SpawnMinEnemyCm);
 	Root->SetObjectField(TEXT("expect"), Expect);
 	TArray<TSharedPtr<FJsonValue>> JsonProblems;
 	for (const FString& Problem : ProbeProblems) { JsonProblems.Add(MakeShared<FJsonValueString>(Problem)); }

@@ -12,11 +12,14 @@
 #include "AshenShrineActor.h"
 #include "AshenSkillComponent.h"
 #include "AshenSkillDataAsset.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/PackageName.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
@@ -647,13 +650,55 @@ bool AAshenDungeonGameMode::ReviewStartAtGoblinRoom(int32 MinGoblins)
 {
 	EnsurePlayerBound();
 	AAshenCharacter* Knight = BoundKnight.Get();
-	if (!Knight || !DungeonBuilder.IsValid())
+	UWorld* World = GetWorld();
+	if (!Knight || !DungeonBuilder.IsValid() || !World)
 	{
 		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: no player or no dungeon builder"));
 		return false;
 	}
-	const FAshenPlacedRoomNode* Best = nullptr;
-	int32 BestGoblins = 0;
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!NavSys)
+	{
+		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: no navigation system"));
+		return false;
+	}
+
+	// Start rules: flat open floor on the pack's level, every living enemy (any room) at least MinEnemyCm away, the
+	// pack MaxPackCm or nearer and in sight, and a full nav path to it. The search is a fixed grid, so a seed always
+	// gives the same start.
+	static constexpr float MinEnemyCm = 1000.f;
+	static constexpr float MaxPackCm = 1500.f;
+	static constexpr float IdealPackCm = 1200.f;
+	static constexpr float GridCm = 100.f;
+	static constexpr float SearchCm = 3000.f;
+	static constexpr float MaxSlopeDeg = 3.f;
+	static constexpr float FloorLevelCm = 60.f;
+
+	TArray<FVector> Enemies;
+	for (const TWeakObjectPtr<AAshenEnemyCharacter>& Weak : DungeonBuilder->GetSpawnedEnemies())
+	{
+		if (const AAshenEnemyCharacter* E = Weak.Get(); E && !E->IsDefeated()) { Enemies.Add(E->GetActorLocation()); }
+	}
+
+	const UCapsuleComponent* Capsule = Knight->GetCapsuleComponent();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenReviewStart), false, Knight);
+	const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+
+	struct FCandidate
+	{
+		FVector Loc;          // capsule centre, standing on the floor
+		FVector PackCentre;   // centroid of the pack goblins in sight
+		const FAshenPlacedRoomNode* Room = nullptr;
+		int32 InSight = 0;
+		int32 PackSize = 0;
+		float NearestPack = 0.f;
+		float NearestEnemy = 0.f;
+		float Slope = 0.f;
+	};
+	TArray<FCandidate> Candidates;
+
 	for (const FAshenPlacedRoomNode& Room : DungeonBuilder->GetLayout().Rooms)
 	{
 		int32 Goblins = 0;
@@ -663,31 +708,130 @@ bool AAshenDungeonGameMode::ReviewStartAtGoblinRoom(int32 MinGoblins)
 			Goblins += (Spawn.Role == EAshenEnemyRole::Goblin) ? 1 : 0;
 			bSameFloor &= FMath::IsNearlyZero(Spawn.LocalOffset.Z, 1.f);
 		}
-		if (Goblins >= MinGoblins && bSameFloor && (!Best || Room.DepthFromShrine < Best->DepthFromShrine))
+		if (Goblins < MinGoblins || !bSameFloor) { continue; }
+
+		TArray<FVector> Pack;
+		FVector Centre = FVector::ZeroVector;
+		float PackFloorZ = TNumericLimits<float>::Max();
+		float PackGapCm = 0.f;   // worst gap between a goblin's feet and the floor under its centre (a goblin perched on a step edge)
+		for (const TWeakObjectPtr<AAshenEnemyCharacter>& Weak : DungeonBuilder->GetSpawnedEnemies())
 		{
-			Best = &Room;
-			BestGoblins = Goblins;
+			const AAshenEnemyCharacter* E = Weak.Get();
+			if (!E || E->IsDefeated() || E->GetAssignedRoomIndex() != Room.RoomIndex) { continue; }
+			const FVector L = E->GetActorLocation();
+			const float Half = E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			Pack.Add(L);
+			Centre += L;
+			PackFloorZ = FMath::Min(PackFloorZ, L.Z - Half);
+			FHitResult Under;
+			FCollisionQueryParams UnderParams(SCENE_QUERY_STAT(AshenReviewStartPack), false, E);
+			PackGapCm = World->LineTraceSingleByObjectType(Under, L, L - FVector(0.f, 0.f, Half + 200.f), Static, UnderParams)
+				? FMath::Max(PackGapCm, static_cast<float>(FMath::Abs(L.Z - Half - Under.ImpactPoint.Z))) : 1000.f;
 		}
+		if (Pack.Num() < MinGoblins) { continue; }
+		Centre /= Pack.Num();
+		// The pack itself must stand on flat floor: a goblin spawned on a step edge reads as floating to the player.
+		if (PackGapCm > 10.f)
+		{
+			UE_LOG(LogAshenWorld, Display, TEXT("ReviewStartAtGoblinRoom: pack room %d '%s' skipped: a goblin stands %.0f cm off the floor under its centre (step edge)"),
+				Room.RoomIndex, *Room.RoomLabel, PackGapCm);
+			continue;
+		}
+		const int32 CandidatesBefore = Candidates.Num();
+
+		const int32 Steps = FMath::RoundToInt(SearchCm / GridCm);
+		for (int32 IX = -Steps; IX <= Steps; ++IX)
+		{
+			for (int32 IY = -Steps; IY <= Steps; ++IY)
+			{
+				const FVector2D P(Centre.X + IX * GridCm, Centre.Y + IY * GridCm);
+				const FVector Guess(P.X, P.Y, PackFloorZ + HalfHeight);
+				float NearestEnemy = TNumericLimits<float>::Max();
+				for (const FVector& L : Enemies) { NearestEnemy = FMath::Min(NearestEnemy, static_cast<float>(FVector::Dist(L, Guess))); }
+				float NearestPack = TNumericLimits<float>::Max();
+				for (const FVector& L : Pack) { NearestPack = FMath::Min(NearestPack, static_cast<float>(FVector::Dist(L, Guess))); }
+				if (NearestEnemy < MinEnemyCm + 50.f || NearestPack > MaxPackCm - 50.f) { continue; }
+
+				// Floor under the point, on the pack's level, flat over a 1 m patch.
+				FHitResult Floor;
+				const FVector Top(P.X, P.Y, PackFloorZ + 150.f);
+				if (!World->LineTraceSingleByObjectType(Floor, Top, Top - FVector(0.f, 0.f, 250.f), Static, Params) || Floor.bStartPenetrating) { continue; }
+				const float Slope = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Floor.ImpactNormal.Z, -1.f, 1.f)));
+				if (Slope > MaxSlopeDeg || FMath::Abs(Floor.ImpactPoint.Z - PackFloorZ) > FloorLevelCm) { continue; }
+				bool bFlat = true;
+				for (const FVector2D& D : { FVector2D(50.f, 0.f), FVector2D(-50.f, 0.f), FVector2D(0.f, 50.f), FVector2D(0.f, -50.f) })
+				{
+					FHitResult Patch;
+					const FVector PTop(P.X + D.X, P.Y + D.Y, Top.Z);
+					bFlat &= World->LineTraceSingleByObjectType(Patch, PTop, PTop - FVector(0.f, 0.f, 250.f), Static, Params)
+						&& FMath::Abs(Patch.ImpactPoint.Z - Floor.ImpactPoint.Z) <= 3.f;
+				}
+				if (!bFlat) { continue; }
+
+				FCandidate C;
+				C.Loc = FVector(P.X, P.Y, Floor.ImpactPoint.Z + HalfHeight + 2.f);
+				if (World->OverlapBlockingTestByChannel(C.Loc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Params)) { continue; }
+				FNavLocation OnNav;
+				if (!NavSys->ProjectPointToNavigation(C.Loc, OnNav, FVector(50.f, 50.f, 250.f))) { continue; }
+
+				// Recount with the real standing point; sight is the probe's own test (chest to body, static geometry only).
+				C.NearestEnemy = TNumericLimits<float>::Max();
+				for (const FVector& L : Enemies) { C.NearestEnemy = FMath::Min(C.NearestEnemy, static_cast<float>(FVector::Dist(L, C.Loc))); }
+				C.NearestPack = TNumericLimits<float>::Max();
+				FVector Seen = FVector::ZeroVector;
+				for (const FVector& L : Pack)
+				{
+					C.NearestPack = FMath::Min(C.NearestPack, static_cast<float>(FVector::Dist(L, C.Loc)));
+					FHitResult Block;
+					if (FVector::Dist2D(L, C.Loc) <= MaxPackCm && FMath::Abs(L.Z - C.Loc.Z) <= 150.f
+						&& !World->LineTraceSingleByObjectType(Block, C.Loc + FVector(0.f, 0.f, 60.f), L + FVector(0.f, 0.f, 40.f), Static, Params))
+					{
+						++C.InSight;
+						Seen += L;
+					}
+				}
+				if (C.NearestEnemy < MinEnemyCm || C.NearestPack > MaxPackCm || C.InSight * 2 < Pack.Num()) { continue; }
+				C.PackCentre = Seen / C.InSight;
+				C.Room = &Room;
+				C.PackSize = Pack.Num();
+				C.Slope = Slope;
+				Candidates.Add(C);
+			}
+		}
+		UE_LOG(LogAshenWorld, Display, TEXT("ReviewStartAtGoblinRoom: pack room %d '%s' (%d goblins, depth %d): %d candidate start(s)"),
+			Room.RoomIndex, *Room.RoomLabel, Pack.Num(), Room.DepthFromShrine, Candidates.Num() - CandidatesBefore);
 	}
-	if (!Best)
+
+	// Most goblins in sight, then the shallowest room, then the pack nearest IdealPackCm away. Stable: grid order breaks ties.
+	Candidates.StableSort([](const FCandidate& A, const FCandidate& B)
 	{
-		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: seed %d has no same-floor room with >= %d goblins"), ActiveSeed, MinGoblins);
+		if (A.InSight != B.InSight) { return A.InSight > B.InSight; }
+		if (A.Room->DepthFromShrine != B.Room->DepthFromShrine) { return A.Room->DepthFromShrine < B.Room->DepthFromShrine; }
+		return FMath::Abs(A.NearestPack - IdealPackCm) < FMath::Abs(B.NearestPack - IdealPackCm);
+	});
+	const FCandidate* Pick = nullptr;
+	for (const FCandidate& C : Candidates)
+	{
+		// The pack must be able to walk to the player (and the player to the pack): a full, not partial, nav path.
+		const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, C.Loc, C.PackCentre, Knight);
+		if (Path && Path->IsValid() && !Path->IsPartial()) { Pick = &C; break; }
+	}
+	if (!Pick)
+	{
+		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: seed %d has no flat start %.0f-%.0f cm from a same-floor pack of >= %d goblins (%d candidate(s), none with a full nav path)"),
+			ActiveSeed, MinEnemyCm, MaxPackCm, MinGoblins, Candidates.Num());
 		return false;
 	}
-	// Socket 0 is the entry doorway (South, -X); the room's +X points inward toward the spawns.
-	FVector DoorPos;
-	float DoorYaw = 0.f;
-	FAshenDungeonLayoutGenerator::GetSocketWorldTransform(FAshenDungeonLayoutGenerator::GetArchetypeSpec(Best->Archetype), Best->WorldTransform, 0, DoorPos, DoorYaw);
-	const FVector Inward = Best->WorldTransform.GetRotation().GetForwardVector().GetSafeNormal2D();
-	const FVector PlayerLoc = DoorPos + Inward * 60.f + FVector(0.f, 0.f, 100.f);
-	const FRotator Facing(0.f, Inward.Rotation().Yaw, 0.f);
-	Knight->SetActorLocationAndRotation(PlayerLoc, Facing, false, nullptr, ETeleportType::TeleportPhysics);
+
+	const FRotator Facing(0.f, (Pick->PackCentre - Pick->Loc).Rotation().Yaw, 0.f);
+	Knight->SetActorLocationAndRotation(Pick->Loc, Facing, false, nullptr, ETeleportType::TeleportPhysics);
 	if (AController* Ctrl = Knight->GetController())
 	{
 		Ctrl->SetControlRotation(Facing);
 	}
-	UE_LOG(LogAshenWorld, Display, TEXT("ReviewStartAtGoblinRoom: seed %d room %d '%s' (%d goblins, depth %d); player at its entry doorway %s"),
-		ActiveSeed, Best->RoomIndex, *Best->RoomLabel, BestGoblins, Best->DepthFromShrine, *PlayerLoc.ToCompactString());
+	UE_LOG(LogAshenWorld, Display, TEXT("ReviewStartAtGoblinRoom: seed %d pack room %d '%s' (%d goblins, depth %d); player at %s on a %.1f deg floor, %d goblins in sight, nearest pack goblin %.0f cm, nearest enemy %.0f cm (%d candidate start(s))"),
+		ActiveSeed, Pick->Room->RoomIndex, *Pick->Room->RoomLabel, Pick->PackSize, Pick->Room->DepthFromShrine, *Pick->Loc.ToCompactString(),
+		Pick->Slope, Pick->InSight, Pick->NearestPack, Pick->NearestEnemy, Candidates.Num());
 	return true;
 }
 
