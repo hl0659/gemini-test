@@ -30,10 +30,10 @@ Checked (command → result):
 - `review_probe_check.ps1` on all 5 stations → `PASS - 5 station(s)`. REVIEW_PROBE_NAV has 0 zero-size volumes on all 4 station maps. L_DungeonGym and L_MiniDungeon have no probe (no creature station).
 - window_watch (scope: this agent) over packaging, cooking, every game run and ffmpeg → `WINDOW_WATCH new_visible=0 other_visible=0`.
 - run_checks -Logic → 37/37 PASS. run_checks -Render → 7/7 PASS on the second run. The first run failed on a stall warning, now Display. A 1009x546 capture flake did not repeat.
-- check_repo → OK, 0 problems. test_review_manifest → 36 checks OK. test_check_repo → 21/21.
+- CI repo-checks run 49488322138 → success. check_repo → OK, 0 problems. test_review_manifest → 36 checks OK. test_check_repo → 21/21.
 
 Not checked:
-- CI (pending push). Foot sliding: the 10 fps frames can't show it. Sound (d): off, content not landed.
+- Foot sliding: the 10 fps frames can't show it. Sound (d): off, content not landed.
 - Packaged evidence ran on 5dacebd. efc5e7c changes only the stall log level (Warning → Display).
 
 Known problems / still broken:
