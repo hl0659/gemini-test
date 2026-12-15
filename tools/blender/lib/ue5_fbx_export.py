@@ -108,3 +108,48 @@ def export_skeletal_mesh_fbx(
         embed_textures=False,
     )
     return out
+
+
+def export_armature_action_fbx(
+    filepath: str | Path,
+    armature_obj: bpy.types.Object,
+    frame_start: int,
+    frame_end: int,
+    fps: int = 60,
+) -> Path:
+    """Export the active Action on an armature (no mesh) at exact 1:1 cm and 60 FPS for UE 5.9."""
+    out = Path(filepath)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    enforce_ue5_scene_units_and_fps(fps)
+    scene = bpy.context.scene
+    scene.frame_start = int(frame_start)
+    scene.frame_end = int(frame_end)
+    scene.frame_set(int(frame_start))
+    select_only([armature_obj], active=armature_obj)
+
+    bpy.ops.export_scene.fbx(
+        filepath=str(out),
+        use_selection=True,
+        global_scale=1.0,
+        apply_unit_scale=True,
+        apply_scale_options="FBX_SCALE_NONE",
+        axis_forward="-Y",
+        axis_up="Z",
+        object_types={"ARMATURE"},
+        add_leaf_bones=False,
+        primary_bone_axis="Y",
+        secondary_bone_axis="X",
+        armature_nodetype="NULL",
+        bake_anim=True,
+        bake_anim_use_all_bones=True,
+        bake_anim_use_nla_strips=False,
+        bake_anim_use_all_actions=False,
+        bake_anim_force_startend_keying=True,
+        bake_anim_step=1.0,
+        bake_anim_simplify_factor=0.0,
+        path_mode="AUTO",
+        embed_textures=False,
+    )
+    if not out.is_file() or out.stat().st_size == 0:
+        raise RuntimeError(f"Failed exporting armature action FBX: {out}")
+    return out

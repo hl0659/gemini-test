@@ -19,6 +19,9 @@ import os
 import sys
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib.ue5_anim_import import import_fbx_anim_sequence  # noqa: E402
+
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 POSES_JSON = os.path.join(REPO, "tools", "blender", "grip_reference_poses.json")
 FBX_DIR = os.path.join(REPO, "ArtSource", "Exports", "Anims", "A15_Winner")
@@ -46,41 +49,17 @@ def _import_one(anim_name, skeleton, retarget_mesh):
     fbx = os.path.join(FBX_DIR, anim_name + ".fbx")
     if not os.path.isfile(fbx):
         raise RuntimeError(f"missing FBX {fbx} (run tools/blender/author_1p_winner.py)")
-    ui = unreal.FbxImportUI()
-    ui.set_editor_property("import_mesh", False)
-    ui.set_editor_property("import_animations", True)
-    ui.set_editor_property("import_materials", False)
-    ui.set_editor_property("import_textures", False)
-    ui.set_editor_property("skeleton", skeleton)
-    ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_ANIMATION)
-    ui.anim_sequence_import_data.set_editor_property("import_bone_tracks", True)
-    ui.anim_sequence_import_data.set_editor_property("remove_redundant_keys", False)
-    ui.anim_sequence_import_data.set_editor_property("do_not_import_curve_with_zero", False)
-    task = unreal.AssetImportTask()
-    task.set_editor_property("filename", fbx)
-    task.set_editor_property("destination_path", DEST)
-    task.set_editor_property("destination_name", anim_name)
-    task.set_editor_property("replace_existing", True)
-    task.set_editor_property("automated", True)
-    task.set_editor_property("save", True)
-    task.set_editor_property("options", ui)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    seq = unreal.load_asset(f"{DEST}/{anim_name}")
-    if not isinstance(seq, unreal.AnimSequence):
-        raise RuntimeError(
-            f"import produced no AnimSequence for {anim_name}: "
-            f"{task.get_editor_property('imported_object_paths')}"
-        )
-    if seq.get_editor_property("skeleton") != skeleton:
-        raise RuntimeError(f"{anim_name} imported onto {seq.get_editor_property('skeleton')}, not {SKELETON}")
     # Animations are authored directly on John's 6'4" rig (MHC_JohnAshenSpire_Body).
     # Without retarget_source_asset, UE's AnimationRelative / AnimationScaled modes on the shorter
     # SK_Ashen_MetaHuman base skeleton double-add John's height delta (+30 cm upward shift in 1P!).
-    seq.set_editor_property("retarget_source_asset", retarget_mesh)
-    if seq.get_editor_property("retarget_source_asset") != retarget_mesh:
-        raise RuntimeError(f"{anim_name}: failed to set retarget_source_asset to {RETARGET_SOURCE_MESH}")
-    unreal.EditorAssetLibrary.save_loaded_asset(seq, only_if_is_dirty=False)
-    return seq
+    return import_fbx_anim_sequence(
+        fbx,
+        DEST,
+        anim_name,
+        skeleton,
+        retarget_source_mesh=retarget_mesh,
+        do_not_import_curve_with_zero=False,
+    )
 
 
 def _check_clip(seq, skeleton, expected_dur, motion_bone, min_motion_deg, grip_ref_pose, saved_grip_quats):
