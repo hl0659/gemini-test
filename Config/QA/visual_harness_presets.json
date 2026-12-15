@@ -52,7 +52,9 @@
         "source": "weapon_combo",
         "weapon_da": "/Game/Data/Weapons/DA_Weapon_ArmingSword",
         "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
-        "camera_rig": "1p_swing_path"
+        "camera_rig": "1p_swing_path",
+        "label_overrides": {"L1": "SlashLeftDown", "L2": "SlashRightDown", "PushAttack": "SlashRightDown"},
+        "_label_overrides_note": "Set by Tychus 2026-12-14: L1, L2 and PushAttack are diagonal-down slashes; H1/H2 stay horizontal (enum label). Used only by the direction metric."
       },
       "ash_hound": {
         "source": "clips",
