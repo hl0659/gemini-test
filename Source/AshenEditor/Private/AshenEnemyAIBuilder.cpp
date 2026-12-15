@@ -21,6 +21,7 @@
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationSystem.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "StateTree.h"
@@ -30,6 +31,9 @@
 #include "StateTreeState.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UnrealType.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAIBuilder, Log, All);
 
@@ -149,6 +153,28 @@ namespace AshenEnemyAIBuilderInternal
 		A->BlockWeight = Block;
 		A->DodgeWeight = Dodge;
 		A->PressureBlockChancePerFlinch = PressurePerFlinch;
+	}
+
+	/**
+	 * Goblin Shaman rally move multiplier from Config/Animation/Goblin_Locomotion.json (ai_speed_reference), next to the
+	 * clip speeds that bound it (rallied ChaseSpeed must stay within Run_F x max_play_rate). Missing/unparsable -> 0,
+	 * which fails UAshenEnemyArchetype::Validate (rally multiplier must be >= 1), so the build fails closed.
+	 */
+	float LoadGoblinRallyMoveSpeedMultiplier()
+	{
+		const FString Path = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), TEXT("Goblin_Locomotion.json"));
+		FString Raw;
+		TSharedPtr<FJsonObject> Root;
+		const TSharedPtr<FJsonObject>* Ref = nullptr;
+		double Mult = 0.0;
+		if (!FFileHelper::LoadFileToString(Raw, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Raw), Root)
+			|| !Root.IsValid() || !Root->TryGetObjectField(TEXT("ai_speed_reference"), Ref)
+			|| !(*Ref)->TryGetNumberField(TEXT("rally_move_speed_multiplier"), Mult))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("Missing ai_speed_reference.rally_move_speed_multiplier in %s"), *Path);
+			return 0.f;
+		}
+		return static_cast<float>(Mult);
 	}
 
 	void ConfigureFrontliner(UAshenEnemyArchetype* A)
@@ -533,7 +559,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->RallyCooldownSec = 9.0f;
 		A->RallyRadiusCm = 1250.f;
 		A->RallyDurationSec = 6.0f;
-		A->RallyMoveSpeedMultiplier = 1.22f;
+		A->RallyMoveSpeedMultiplier = LoadGoblinRallyMoveSpeedMultiplier(); // data: Goblin_Locomotion.json (John 2026-12-15)
 		A->RallyAttackSpeedMultiplier = 1.18f;
 		A->MeshScale = 1.04f; // slightly taller hunched silhouette + 139 cm Totem Staff
 		A->bShowHelm = false;
