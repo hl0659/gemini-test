@@ -4,6 +4,11 @@ Samples every clip of one `anim_slop` set from Config/QA/visual_harness_presets.
 Config/QA/anim_slop_thresholds.json and writes one JSON per clip plus manifest.json to
 Saved/QA/AnimSlop/<set>/. The pure-Python grader (tools/anim_slop_metrics.py) reads those files.
 
+Weight metrics (same grader) also need: the held weapon's grip + head track in component space (weapon mesh and
+socket from the set's `visual_profile`, else `weapon_mesh` + `weapon_socket`; head = far end of the mesh bounds
+along socket +Z), the reference-pose top Z (creature height), and the player's reference pose (the chest-to-head
+band). Montage phase windows and blend-space ground speeds are read by the grader, not here.
+
 Never saves an asset. Weapon combo sets reuse the 1P camera rig and phase-locked anim-time mirror from
 tools/ue5_export_1p_swing_path.py (one source for the camera-space convention), sampled in game time.
 
@@ -28,6 +33,7 @@ from ashen_paths import repo_path  # noqa: E402
 import ue5_export_1p_swing_path as swing  # noqa: E402  (camera rig + phase mirror; main() is not run)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import locomotion_measure  # noqa: E402  (clip list for sets with clips_from_locomotion)
+from anim_clip_sets import resolve_clips  # noqa: E402  (same clip list as the grader)
 
 PRESETS = repo_path("Config", "QA", "visual_harness_presets.json")
 THRESHOLDS = repo_path("Config", "QA", "anim_slop_thresholds.json")
@@ -99,12 +105,66 @@ def _spawn(mesh, loc, yaw):
     return actor_sub, actor, comp
 
 
-def _sample_plain_clip(comp, skel, seq, fps: int) -> dict:
+def _resolve_weapon(cfg: dict, comp):
+    """Held weapon for weight metrics: (StaticMesh, socket, head point in socket space). None if the set has none."""
+    vp_path, mesh, socket = cfg.get("visual_profile"), None, None
+    if vp_path:
+        vp = unreal.EditorAssetLibrary.load_asset(vp_path)
+        if vp is None:
+            raise RuntimeError(f"Missing visual profile {vp_path}")
+        mesh = vp.get_editor_property("primary_weapon_mesh")
+        socket = str(vp.get_editor_property("weapon_socket_name"))
+        if mesh is not None and not isinstance(mesh, unreal.StaticMesh):
+            mesh = unreal.load_asset(str(mesh))
+    elif cfg.get("weapon_mesh"):
+        mesh = unreal.EditorAssetLibrary.load_asset(cfg["weapon_mesh"])
+        socket = cfg.get("weapon_socket", "")
+    else:
+        return None
+    if not isinstance(mesh, unreal.StaticMesh):
+        raise RuntimeError(f"Set weapon mesh missing or not a StaticMesh ({vp_path or cfg.get('weapon_mesh')})")
+    if not socket or not comp.does_socket_exist(socket):
+        raise RuntimeError(f"Weapon socket '{socket}' missing on {cfg['mesh']}")
+    bb = mesh.get_bounding_box()
+    ext = [float(bb.max.x - bb.min.x), float(bb.max.y - bb.min.y), float(bb.max.z - bb.min.z)]
+    if ext[2] < max(ext[0], ext[1]):
+        raise RuntimeError(f"Weapon {mesh.get_path_name()} long axis is not socket +Z (bounds extents {ext})")
+    head = [(float(bb.min.x) + float(bb.max.x)) / 2.0, (float(bb.min.y) + float(bb.max.y)) / 2.0, float(bb.max.z)]
+    return {"mesh": mesh.get_path_name(), "socket": socket, "head_local_cm": [_r(v) for v in head],
+            "bounds_extent_cm": [_r(v) for v in ext]}
+
+
+def _weapon_pose(comp, weapon: dict) -> tuple[list, list]:
+    t = comp.get_socket_transform(weapon["socket"], unreal.RelativeTransformSpace.RTS_COMPONENT)
+    head = t.transform_location(unreal.Vector(*weapon["head_local_cm"]))
+    return _vec(t.translation), _vec(head)
+
+
+def _player_reference(actor_sub, mesh_path: str) -> dict:
+    """Reference pose of the player body (chest-to-head band and eye height for the weight metrics)."""
+    mesh = unreal.EditorAssetLibrary.load_asset(mesh_path)
+    if not isinstance(mesh, unreal.SkeletalMesh):
+        raise RuntimeError(f"Missing player reference SkeletalMesh {mesh_path}")
+    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0.0, 0.0, -5000.0),
+                                             unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0))
+    try:
+        actor.skeletal_mesh_component.set_skeletal_mesh_asset(mesh)
+        info = _skeleton_info(actor.skeletal_mesh_component)
+    finally:
+        actor_sub.destroy_actor(actor)
+    b = mesh.get_imported_bounds()
+    info.update({"mesh": mesh_path, "lowest_z_cm": _r(float(b.origin.z) - float(b.box_extent.z)),
+                 "top_z_cm": _r(float(b.origin.z) + float(b.box_extent.z))})
+    return info
+
+
+def _sample_plain_clip(comp, skel, seq, fps: int, weapon=None) -> dict:
     play_len = float(seq.get_play_length())
     if play_len <= 1e-4:
         raise RuntimeError(f"Invalid play length {play_len}")
     n = int(math.ceil(play_len * fps - 1e-6)) + 1
     frames_pos, frames_quat, times = [], [], []
+    grip, head = [], []
     builder = unreal.AshenPillar2AssetBuilder
     for i in range(n):
         t = min(i / fps, play_len)
@@ -113,8 +173,15 @@ def _sample_plain_clip(comp, skel, seq, fps: int) -> dict:
         frames_pos.append(p)
         frames_quat.append(q)
         times.append(_r(t, 5))
-    return {"play_length_s": _r(play_len, 5), "anim_time_s": times, "pos": frames_pos, "quat": frames_quat,
-            "root_motion_enabled": bool(seq.get_editor_property("enable_root_motion"))}
+        if weapon:
+            g, h = _weapon_pose(comp, weapon)
+            grip.append(g)
+            head.append(h)
+    out = {"play_length_s": _r(play_len, 5), "anim_time_s": times, "pos": frames_pos, "quat": frames_quat,
+           "root_motion_enabled": bool(seq.get_editor_property("enable_root_motion"))}
+    if weapon:
+        out["weapon"] = {**weapon, "grip": grip, "head": head}
+    return out
 
 
 def _sample_combo_node(comp, skel, node, seq, fps: int, blade_len: float, socket: str) -> dict:
@@ -191,7 +258,9 @@ def main() -> None:
     # Reference-pose lowest vertex = min Z of the mesh's imported bounds (built from ref-pose vertices at import).
     b = mesh.get_imported_bounds()
     manifest["ref_pose_floor"] = {"lowest_z_cm": _r(float(b.origin.z) - float(b.box_extent.z)),
-                                  "source": "SkeletalMesh.get_imported_bounds() min Z (reference-pose vertices)"}
+                                  "top_z_cm": _r(float(b.origin.z) + float(b.box_extent.z)),
+                                  "source": "SkeletalMesh.get_imported_bounds() min/max Z (reference-pose vertices)"}
+    player_mesh = json.loads(THRESHOLDS.read_text(encoding="utf-8")).get("weight_metrics", {}).get("player_reference", {}).get("mesh")
 
     if cfg["source"] == "weapon_combo":
         weapon = unreal.EditorAssetLibrary.load_asset(cfg["weapon_da"])
@@ -204,11 +273,13 @@ def main() -> None:
         manifest["camera_rig"] = {"arms_offset_cm": list(swing.DEFAULT_ARMS_OFFSET), "mesh_yaw_deg": -90.0}
     else:
         actor_sub, actor, comp = _spawn(mesh, unreal.Vector(0.0, 0.0, 0.0), 0.0)
-        clips = cfg.get("clips")
         if cfg.get("clips_from_locomotion"):  # clip list comes from Config/Animation/<Id>_Locomotion.json (one source)
             loco = repo_path("Config", "Animation", f"{cfg['clips_from_locomotion']}_Locomotion.json")
             clips = locomotion_measure.sampler_clips(json.loads(loco.read_text(encoding="utf-8")))
+        else:
+            clips = resolve_clips(repo_path(), cfg)
         jobs = [(c["path"].rsplit("/", 1)[-1], c) for c in clips]
+    held_weapon = None
     manifest["expected"] = [j[0] for j in jobs]
     if not jobs:
         raise RuntimeError(f"Set '{set_name}' has zero clips")
@@ -216,6 +287,11 @@ def main() -> None:
     try:
         skel = _skeleton_info(comp)
         mesh_skel = mesh.skeleton
+        if player_mesh:
+            manifest["player_reference"] = _player_reference(actor_sub, player_mesh)
+        if cfg["source"] != "weapon_combo":
+            held_weapon = _resolve_weapon(cfg, comp)
+            manifest["weapon"] = held_weapon
         for name, job in jobs:
             try:
                 if cfg["source"] == "weapon_combo":
@@ -235,7 +311,7 @@ def main() -> None:
                     clip_path = job["path"]
                     if seq.get_skeleton() != mesh_skel:
                         raise RuntimeError(f"Skeleton mismatch for {name}")
-                    body = _sample_plain_clip(comp, skel, seq, fps)
+                    body = _sample_plain_clip(comp, skel, seq, fps, held_weapon)
                     kind, loop = job["kind"], bool(job["loop"])
                 doc = {"schema": 1, "set": set_name, "name": name, "clip": clip_path, "mesh": cfg["mesh"], "fps": fps,
                        "kind": kind, "loop": loop, "frame_count": len(body["pos"]),

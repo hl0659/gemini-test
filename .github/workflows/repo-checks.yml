@@ -36,6 +36,8 @@ jobs:
         run: python tools/test_build_vt2_sfx_pack.py
       - name: Locomotion measurement tests (synthetic clips; --check fails on drift; pure Python, no UE)
         run: python tools/test_locomotion_measure.py
+      - name: Anim weight metrics planted-defect tests + report-only audit mode (pure Python, no UE)
+        run: python tools/test_anim_weight_metrics.py
       - name: Run-checks verifier self-test (fail-closed log/manifest checks)
         run: pwsh -File tools/test_run_checks.ps1
       - name: Repo invariants
@@ -91,7 +93,8 @@ jobs:
             'tools/expected_*tests.txt' 'Source/*/Private/Tests/*' 'tools/run_checks.ps1' 'tools/CheckVerify.ps1' \
             'tools/test_run_checks.ps1' 'tools/visual_harness.py' 'tools/test_visual_harness.py' \
             'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/check_lfs_diff.py' 'tools/test_check_lfs_diff.py' 'tools/test_retarget_rig_profiles.py' \
-            'tools/anim_slop_metrics.py' 'tools/test_anim_slop_metrics.py' \
+            'tools/anim_slop_metrics.py' 'tools/test_anim_slop_metrics.py' 'tools/test_anim_weight_metrics.py' \
+            'tools/anim_weight_metrics.py' 'tools/anim_clip_sets.py' \
             'tools/measure_locomotion.py' 'tools/lib/locomotion_measure.py' 'tools/test_locomotion_measure.py' \
             'tools/pipeline/socket_contract.json' \
             'Config/QA/*' '.github/workflows/*')"

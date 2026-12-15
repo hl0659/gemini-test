@@ -255,6 +255,21 @@ def test_contact_and_slide() -> None:
     expect("slide_run_fails_on_skating_foot", legs_doc("run", frames=34, slide_extra_cms={"foot_fl": 120.0}), "foot_slide", "FAIL", LIMBS)
     expect("slide_idle_clean_passes", legs_doc("idle"), "foot_slide", "PASS", LIMBS)
     expect("slide_idle_warns_on_5cm_drift", legs_doc("idle", slide_extra_cms={"foot_fl": 5.0}), "foot_slide", "WARN", LIMBS)
+    # Offline in-place walk: a 7.5 cm slide is between the offline limits (accept 6, reject 9) -> WARN, and would FAIL
+    # the phase-B (PIE) reject of 6 cm; the same clip with a travelling root bone keeps the phase-B limits.
+    def slide_val(extra: float) -> float:
+        return next(r["value"] for r in asm.grade_clip(legs_doc("walk", slide_extra_cms={"foot_fl": extra}), TH, LIMBS)["results"]
+                    if r["metric"] == "foot_slide")
+    extra = 40.0 * 7.5 / slide_val(40.0)
+    mid = legs_doc("walk", slide_extra_cms={"foot_fl": extra})
+    v = slide_val(extra)
+    check("slide_offline_probe_lands_between_limits", 6.0 < v <= 9.0, f"{v}")
+    expect("slide_walk_offline_in_place_uses_offline_limits", mid, "foot_slide", "WARN", LIMBS)
+    moving = copy.deepcopy(mid)
+    pm = np.array(moving["pos"])
+    pm[:, 0, 1] += np.linspace(0.0, 150.0, len(pm))
+    moving["pos"] = pm.tolist()
+    expect("slide_walk_root_motion_keeps_phase_b_limits", moving, "foot_slide", "FAIL", LIMBS)
 
 
 def test_loop_seam() -> None:
