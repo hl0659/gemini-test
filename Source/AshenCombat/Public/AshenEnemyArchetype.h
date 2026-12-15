@@ -125,6 +125,103 @@ struct ASHENCOMBAT_API FAshenArchetypeAttack
 };
 
 /**
+ * Feral pack skirmish movement (goblins): at most MaxEngagers creatures fight the target at once, each from its own
+ * strike position (UAshenCombatDirectorSubsystem::RequestEngage), and pull back after a few strikes so others swap in.
+ * The rest circle in their own angular sector round the target (RequestOrbitSector: spread over the open floor, flanks
+ * and rear before the front), on alternating inner/outer rings, swaying round it and feinting in and out, and face the
+ * target loosely (own yaw offset, lag, body turned toward its movement) instead of locking dead-on.
+ * Read by FAshenST_MoveToSlot / FAshenST_MeleeAttack and AAshenAIController::FaceTargetLoosely. Off by default.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenPackSkirmishTuning
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish")
+	bool bEnabled = false;
+
+	/** Circling ring band: inner/outer neighbours sit at 20 % / 80 % of [Min, Max], jittered by a re-roll every RingRerollSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "100.0"))
+	float RingRadiusMinCm = 400.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "100.0"))
+	float RingRadiusMaxCm = 700.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
+	float RingRerollSecMin = 2.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
+	float RingRerollSecMax = 5.5f;
+	/** How far ahead along the ring the next goal sits (degrees). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "5.0", ClampMax = "90.0"))
+	float OrbitStepDeg = 32.f;
+	/** Orbit direction flips after a random time in [Min, Max] (or at once when a wall blocks the way). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
+	float OrbitFlipSecMin = 2.0f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
+	float OrbitFlipSecMax = 5.0f;
+	/** Orbit speed as a fraction of WalkSpeed (a stalking prowl; never faster than the archetype's own speeds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	float OrbitSpeedScale = 0.6f;
+	/** Orbit goals are pushed away from packmates closer than this. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0"))
+	float AllySpacingCm = 210.f;
+	/** Detour Crowd separation weight while skirmishing (agents steer off each other's bodies, not just goals). 0 = off. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0", ClampMax = "20.0"))
+	float CrowdSeparationWeight = 3.f;
+
+	/** A feint darts FeintInCm toward the target (never inside melee reach) for FeintSec at ChaseSpeed, then backs out. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.5"))
+	float FeintIntervalSecMin = 2.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.5"))
+	float FeintIntervalSecMax = 5.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.0"))
+	float FeintInCm = 260.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Feint", meta = (ClampMin = "0.1"))
+	float FeintSec = 0.55f;
+
+	/** Loose facing: a per-creature yaw offset of [Min, Max] degrees (random side), re-rolled every [Min, Max] seconds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float FacingOffsetDegMin = 8.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float FacingOffsetDegMax = 24.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.5"))
+	float FacingRerollSecMin = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.5"))
+	float FacingRerollSecMax = 3.5f;
+	/** Turn rate toward the desired yaw (RInterpTo speed; the old perfect facing used 14). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.5"))
+	float FacingInterpSpeed = 5.f;
+	/** While moving, the body turns this fraction of the way toward the movement direction, capped at MoveFacingMaxDeg. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float MoveFacingWeight = 0.45f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float MoveFacingMaxDeg = 45.f;
+
+	/** Fighters at once per target (fewer where the floor round the target is tight: half its open strike positions). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1", ClampMax = "8"))
+	int32 MaxEngagers = 3;
+	/** An engager pulls back to the circling pack after [Min, Max] strikes (or EngageMaxSec), then waits EngageCooldownSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1"))
+	int32 EngageStrikesMin = 1;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1"))
+	int32 EngageStrikesMax = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.5"))
+	float EngageMaxSec = 6.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.0"))
+	float EngageCooldownSecMin = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.0"))
+	float EngageCooldownSecMax = 4.f;
+	/** Circlers keep out of the target's front cone (half-angle) when the open floor allows: they wrap flanks and rear. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float FrontConeDeg = 30.f;
+	/** A circler sways round its sector up to this fraction of the sector half-width each way. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OrbitSwayFraction = 0.7f;
+
+	/** Seconds between nav path checks to the target (a partial path = unreachable: circle, don't park at the path end). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish", meta = (ClampMin = "0.2"))
+	float ReachCheckSec = 0.6f;
+};
+
+/**
  * Optional future world stats & skill-loadout modifiers fed into UAshenEnemyArchetype::EvaluateTemperament.
  * All defaults are neutral: a default-constructed context yields the archetype's own authored metrics.
  */
@@ -276,6 +373,10 @@ public:
 	/** True for cowardly packs that run the deterministic seeded 50/50 morale break (flee vs regroup+reinforcements) at <=50% survivors. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
 	bool bChecksPackMorale = false;
+
+	/** Feral pack skirmish movement and loose facing (goblins); off = the slot/strafe movement and perfect facing. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Behavior")
+	FAshenPackSkirmishTuning PackSkirmish;
 
 	/** Data-driven corpse loot table for this archetype (sole source of truth; authored under /Game/Data/AI/DA_LootTable_*). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Loot")

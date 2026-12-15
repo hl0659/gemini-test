@@ -43,6 +43,15 @@ struct ASHENWORLD_API FAshenReviewProbe
 	double MinHeadHeightCm = 50.0;    // min_head_height_cm: head bone above the floor trace
 	int32 MinSoundEvents = 0;         // min_sound_events: creature vocal + footstep events played through UAshenAudioSubsystem
 	                                  // ("Creature.*" telemetry labels); > 0 also needs at least one vocal and one step (0 = not checked)
+	double CreatureRadiusCm = 0.0;    // creature_radius_cm: probe only enemies this close to the player (same floor, in sight) at the
+	                                  // first sample (0 = every enemy; a whole dungeon would otherwise count rooms the player never entered)
+	double MaxBodyPitchDeg = 80.0;    // max_body_pitch_deg: pelvis->head lean from vertical (0 upright, 90 horizontal, >90 head below pelvis)
+	// Pack behaviour, sampled only on aggroed creatures that are not attacking, staggered, knocked down or casting:
+	double MinSpacingMedianCm = 0.0;  // min_spacing_median_cm: median nearest-neighbour distance (0 = not checked)
+	double CrowdRadiusCm = 80.0;      // crowd_radius_cm: two creatures closer than this are "crowded"
+	int32 MaxCrowded = 32;            // max_crowded: 90th percentile over samples of how many creatures are crowded
+	double MaxIdleSec = 60.0;         // max_idle_s: longest time one creature stands still (< 25 cm/s)
+	double MinFacingMedianDeg = 0.0;  // min_facing_median_deg: median |yaw error to the player| (0 = not checked; perfect facing = 0)
 };
 
 struct ASHENWORLD_API FAshenReviewStation

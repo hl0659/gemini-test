@@ -37,7 +37,9 @@ expect(rm.main(["x"]) == 0, "CLI must exit 0 on the shipped manifest")
 
 # Fixed fixture for the planted defects: [0] spawner+probe, [1] spawner+probe, [2] lookdev viewpoint, 3 maps.
 _PROBE = {"duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
-          "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20}
+          "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
+          "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+          "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10}
 FIXTURE = {"schema_version": 1, "build": "test fixture", "stations": [
     {"id": "goblin_pack", "title": "Goblin pack", "map": "/Game/Maps/L_CreatureArena",
      "spawner": {"function": "StartLiveGoblinPack", "args": [8, 1337]}, "probe": dict(_PROBE),
@@ -98,6 +100,8 @@ planted("probe key missing", lambda d: s0(d)["probe"].pop("min_moved_cm"), "'min
 planted("probe duration too short", lambda d: s0(d)["probe"].update(duration_s=1), "'duration_s' must be a number from 3 to 60")
 planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 1 to 32")
 planted("probe pitch out of range", lambda d: s0(d)["probe"].update(max_pitch_deg=120), "'max_pitch_deg' must be a number from 1 to 90")
+planted("probe crowded not int", lambda d: s0(d)["probe"].update(max_crowded=1.5), "'max_crowded' must be an integer from 0 to 32")
+planted("probe facing key missing", lambda d: s0(d)["probe"].pop("min_facing_median_deg"), "'min_facing_median_deg' must be a number from 0 to 90")
 planted("probe sound bool", lambda d: s0(d)["probe"].update(min_sound_events=True), "'min_sound_events' must be an integer")
 
 if failures:

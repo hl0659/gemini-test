@@ -146,6 +146,36 @@ struct ASHENCOMBAT_API FAshenDirectorTuning
 	/** Minimum wait-time lead (seconds) for an older active waiter to preempt a newer requester. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fairness")
 	float FairnessLeadSec = 0.50f;
+
+	/**
+	 * Slot nav validation (only when the world has a navmesh): every SlotNavRefreshSec each ring slot is projected onto
+	 * the navmesh; a slot that does not project, sits behind a wall from the target (nav raycast), or lands closer than
+	 * MinSlotSpacingCm to an earlier valid slot after projection is skipped, and its occupant re-picks.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.1"))
+	float SlotNavRefreshSec = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.0"))
+	float MinSlotSpacingCm = 80.f;
+
+	/** A slot an agent reported unreachable (partial path) is skipped for this long. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slots|Nav", meta = (ClampMin = "0.0"))
+	float SlotUnreachableBlockSec = 2.5f;
+
+	/** Pack skirmish: close-in strike positions round each target (engagers), checked on the navmesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skirmish", meta = (ClampMin = "4", ClampMax = "16"))
+	int32 SkirmishStrikePositions = 8;
+	/** Pack skirmish: angular sectors round each target that circling agents are spread over. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skirmish", meta = (ClampMin = "8", ClampMax = "48"))
+	int32 SkirmishOrbitSectors = 24;
+	/** An engage / orbit claim lapses if its agent stops renewing it this long (pulled back, died, lost the target). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skirmish", meta = (ClampMin = "0.1"))
+	float SkirmishLeaseSec = 0.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skirmish", meta = (ClampMin = "0.05"))
+	float SkirmishNavRefreshSec = 0.4f;
+	/** Circling agents are re-spread over the open sectors this often (and whenever one joins or leaves). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skirmish", meta = (ClampMin = "0.1"))
+	float SkirmishOrbitAssignSec = 0.5f;
 };
 
 /** Squad-level morale state (server-authoritative, resolved once per pack via deterministic seeded 50/50 coin flip). */
@@ -212,6 +242,13 @@ struct ASHENCOMBAT_API FAshenDirectorStats
 	int32 ExpiredTokenLeases = 0;
 	int32 ExpiredSlotLeases = 0;
 	int32 PeakTotalAcrossAllTargets = 0;
+	/** Slot nav checks that rejected a slot (no navmesh under it, wall from the target, or collapsed onto another slot). */
+	int32 SlotsNavRejected = 0;
+	/** Agents moved off a slot that became invalid or that they reported unreachable. */
+	int32 SlotRepicks = 0;
+	/** Pack skirmish: engage claims granted, and refused because the cap or every free strike position was taken. */
+	int32 SkirmishEngageGrants = 0;
+	int32 SkirmishEngageDenials = 0;
 	double MinObservedStartGapSec = TNumericLimits<double>::Max();
 	TMap<TObjectKey<AActor>, int32> PeakConcurrentByTarget;
 	TMap<TObjectKey<AActor>, int32> PeakHeavyByTarget;
@@ -312,6 +349,25 @@ public:
 	void ReleaseSlot(AActor* Agent, AActor* Target);
 
 	/**
+	 * Pack skirmish engage claim: at most MaxEngagers agents fight Target at once, each from its own nav-valid strike
+	 * position (StrikeRadiusCm out, spread round the target). The cap drops to half the open positions in tight spots
+	 * (a doorway). Renew every tick; false = no claim, keep circling.
+	 */
+	bool RequestEngage(AActor* Agent, AActor* Target, int32 MaxEngagers, float StrikeRadiusCm, FVector& OutStrikeLocation);
+	void ReleaseEngage(AActor* Agent, AActor* Target);
+	int32 GetEngagerCount(AActor* Target) const;
+	/**
+	 * Pack skirmish orbit sector for a circling (not engaged) agent: the circling pack is spread evenly by angle over the
+	 * open (nav-valid) sectors round Target at ProbeRadiusCm, skipping the target's front cone (FrontConeDeg half-angle)
+	 * when there is room, so the pack wraps the flanks and rear. Neighbours alternate inner/outer ring (OutRadiusAlpha).
+	 */
+	bool RequestOrbitSector(AActor* Agent, AActor* Target, float ProbeRadiusCm, float FrontConeDeg, float& OutYawDeg, float& OutHalfWidthDeg, float& OutRadiusAlpha);
+	/** Agent could not path to its slot: frees it and skips it for SlotUnreachableBlockSec (the next RequestSlot re-picks). */
+	void ReportSlotUnreachable(AActor* Agent, AActor* Target);
+	/** False when the slot failed its last nav check (tests/debug). */
+	bool IsSlotNavValid(AActor* Target, int32 SlotIndex) const;
+
+	/**
 	 * Requests an attack token (held from Windup -> Active) against Target.
 	 * Returns non-zero handle on grant, or 0 on denial with OutDenial populated.
 	 */
@@ -337,6 +393,11 @@ private:
 		float RadiusCm = 380.f;
 		TWeakObjectPtr<AActor> Occupant;
 		double LastRenewTime = 0.0;
+		// Nav validation (RefreshRingSlotNav): projected goal and whether it passed; BlockedUntil from ReportSlotUnreachable.
+		FVector NavLocation = FVector::ZeroVector;
+		bool bHasNavLocation = false;
+		bool bNavValid = true;
+		double BlockedUntil = 0.0;
 	};
 
 	struct FTargetRing
@@ -347,6 +408,7 @@ private:
 		TArray<FRingSlot> Slots;
 		int32 InUse[3] = { 0, 0, 0 };
 		double LastAttackStartTime = -1000.0;
+		double LastNavRefreshTime = -1000.0;
 	};
 
 	struct FAgentRecord
@@ -413,6 +475,40 @@ private:
 	FTargetRing& FindOrCreateRing(AActor* Target);
 	void BuildDefaultSlotsForRing(FTargetRing& Ring) const;
 	int32 AppendOverflowWaitSlot(FTargetRing& Ring) const;
+	FVector GetRawSlotLocation(const FTargetRing& Ring, const FRingSlot& Slot, const FVector& TargetLoc) const;
+	void RefreshRingSlotNav(FTargetRing& Ring, double Now);
+
+	struct FSkirmishEngager
+	{
+		TWeakObjectPtr<AActor> Agent;
+		int32 Position = INDEX_NONE;
+		double RenewTime = 0.0;
+	};
+	struct FSkirmishOrbiter
+	{
+		TWeakObjectPtr<AActor> Agent;
+		float YawDeg = 0.f;
+		float HalfWidthDeg = 30.f;
+		float RadiusAlpha = 0.5f;
+		double RenewTime = 0.0;
+	};
+	struct FSkirmishBoard
+	{
+		TArray<FSkirmishEngager> Engagers;
+		TArray<FSkirmishOrbiter> Orbiters;
+		TArray<FVector> StrikeLocations;
+		TArray<bool> StrikeValid;
+		TArray<bool> SectorValid;
+		float StrikeRadiusCm = 0.f;
+		float ProbeRadiusCm = 0.f;
+		double LastNavRefresh = -1000.0;
+		double LastOrbitAssign = -1000.0;
+		bool bOrbitDirty = true;
+	};
+	FSkirmishBoard& FindOrCreateSkirmishBoard(AActor* Target);
+	void PruneSkirmishBoard(FSkirmishBoard& Board, double Now);
+	void RefreshSkirmishNav(FSkirmishBoard& Board, AActor* Target, double Now);
+	void AssignOrbitSectors(FSkirmishBoard& Board, AActor* Target, float FrontConeDeg, double Now);
 	void CleanupExpiredAndDead(double Now);
 	void ReleaseLeaseInternal(int32 LeaseIndex, bool bExpired);
 	bool HasPriorityEventForAgent(const FAgentRecord& Record, AActor* Target, double Now) const;
@@ -428,6 +524,7 @@ private:
 	uint32 NextLeaseHandle = 1;
 
 	TMap<TObjectKey<AActor>, FTargetRing> TargetRings;
+	TMap<TObjectKey<AActor>, FSkirmishBoard> SkirmishBoards;
 	TMap<TObjectKey<AActor>, FAgentRecord> RegisteredAgents;
 	TMap<FName, FSquadState> Squads;
 	TArray<FTokenLease> ActiveLeases;

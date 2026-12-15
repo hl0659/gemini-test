@@ -117,6 +117,30 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		return false;
 	}
 
+	if (PackSkirmish.bEnabled)
+	{
+		const FAshenPackSkirmishTuning& K = PackSkirmish;
+		const struct { const TCHAR* Name; float Min; float Max; } Ranges[] = {
+			{ TEXT("RingRadiusCm"), K.RingRadiusMinCm, K.RingRadiusMaxCm }, { TEXT("RingRerollSec"), K.RingRerollSecMin, K.RingRerollSecMax },
+			{ TEXT("OrbitFlipSec"), K.OrbitFlipSecMin, K.OrbitFlipSecMax }, { TEXT("FeintIntervalSec"), K.FeintIntervalSecMin, K.FeintIntervalSecMax },
+			{ TEXT("FacingOffsetDeg"), K.FacingOffsetDegMin, K.FacingOffsetDegMax }, { TEXT("FacingRerollSec"), K.FacingRerollSecMin, K.FacingRerollSecMax },
+			{ TEXT("EngageStrikes"), static_cast<float>(K.EngageStrikesMin), static_cast<float>(K.EngageStrikesMax) },
+			{ TEXT("EngageCooldownSec"), K.EngageCooldownSecMin, K.EngageCooldownSecMax } };
+		for (const auto& R : Ranges)
+		{
+			if (R.Min > R.Max)
+			{
+				OutError = FString::Printf(TEXT("PackSkirmish %s min %.2f > max %.2f"), R.Name, R.Min, R.Max);
+				return false;
+			}
+		}
+		if (K.RingRadiusMinCm <= PreferredSpacingMaxCm)
+		{
+			OutError = FString::Printf(TEXT("PackSkirmish ring (%.0f cm) must sit outside the strike spacing (%.0f cm)"), K.RingRadiusMinCm, PreferredSpacingMaxCm);
+			return false;
+		}
+	}
+
 	if (!IsUnitInterval(Courage))
 	{
 		OutError = FString::Printf(TEXT("Courage (%.2f) out of [0, 1]"), Courage);

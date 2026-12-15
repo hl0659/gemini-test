@@ -426,9 +426,9 @@ namespace AshenEnemyAIBuilderInternal
 		};
 		TryBindVariant(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt"), TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt.AM_Goblin_SlashRight_Alt"));
 		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
-		TryBindVariant(EAshenAttackVector::Thrust,     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
+		// AM_Goblin_ShivStab is not bound: its pose folds the goblin face-down (pelvis->head lean 88 deg, head 35 cm off the
+		// floor at montage 0.76 s; review probe body_pitch). Rebind once the clip is re-authored (Art lane).
 		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust"),         TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"));
-		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
 
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
@@ -602,6 +602,9 @@ namespace AshenEnemyAIBuilderInternal
 		A->bCanUseFrontSlotsAsFallback = true;
 		A->bUsesFeralPackRoar = true;
 		A->bChecksPackMorale = true;
+		// Feral pack skirmish (Hayden RB2: no queue, no square-on row): circle 3.0-6.8 m out, feint in and out, loose facing.
+		// Struct defaults are the goblin values (FAshenPackSkirmishTuning); speeds stay the archetype's own (orbit = 0.6 x walk).
+		A->PackSkirmish.bEnabled = true;
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
 		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 455.f, 690.f, 1.15f, 0.95f, 0.90f, 1.9f);
