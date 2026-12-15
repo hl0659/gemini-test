@@ -24,6 +24,37 @@ function ConvertTo-AshenMapList {
     return $names
 }
 
+# HubMap from the review hub section of Config/DefaultGame.ini ([/Script/AshenWorld.AshenReviewSubsystem]); the same
+# value UAshenReviewSubsystem and tools/review_manifest.py read.
+function Get-AshenReviewHubMap {
+    param([string]$IniPath = (Join-Path $AshenRepoRoot "Config\DefaultGame.ini"))
+    $inside = $false
+    foreach ($line in (Get-Content -LiteralPath $IniPath)) {
+        $t = $line.Trim()
+        if ($t.StartsWith("[")) { $inside = ($t -eq "[/Script/AshenWorld.AshenReviewSubsystem]"); continue }
+        if ($inside -and $t -match '^HubMap=(/Game/[A-Za-z0-9_/]+)$') { return $Matches[1] }
+    }
+    throw "HubMap is not set in [/Script/AshenWorld.AshenReviewSubsystem] of $IniPath."
+}
+
+# Map names for a Review Build: every station map in Config/Review/review_manifest.json, then the hub map. The manifest
+# is the one source of the station list (Config/DefaultGame.ini no longer lists MapsToCook).
+function Get-AshenReviewManifestMaps {
+    param([string]$ManifestPath = (Join-Path $AshenRepoRoot "Config\Review\review_manifest.json"),
+          [string]$HubMap = (Get-AshenReviewHubMap))
+    if (-not (Test-Path -LiteralPath $ManifestPath)) { throw "Review manifest not found: $ManifestPath" }
+    $data = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $names = @()
+    foreach ($st in @($data.stations)) {
+        $m = "$($st.map)"
+        if ($m -notmatch '^/Game/[A-Za-z0-9_/]+$') { throw "Review manifest station '$($st.id)' has an invalid map '$m'." }
+        $names += ($m -split '/')[-1]
+    }
+    if ($names.Count -eq 0) { throw "Review manifest $ManifestPath has no stations." }
+    $names += ($HubMap -split '/')[-1]
+    return @($names | Select-Object -Unique)
+}
+
 # Map name -> @{ Name; Package (the /Game package path); Rel (path under Content\) }. Exactly one .umap with that name must exist.
 function Resolve-AshenMap {
     param([string]$Name)

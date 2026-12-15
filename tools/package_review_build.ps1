@@ -6,14 +6,16 @@
   Full package: RunUAT BuildCookRun -build -cook -stage -pak -archive into a temp folder next to the review folder.
   Only when the run passes (exit 0, no error lines, every map re-cooked, AshenSpire.exe archived) is it swapped in:
   old Previous deleted -> Current renamed to Previous -> new build moved to Current. A failed run never touches
-  Current or Previous. Then the desktop shortcut "Ashen Spire Review" is created once (idempotent).
+  Current or Previous. Then the desktop shortcut "Ashen Spire Review" (<exe> <HubMap> -ReviewHub) is created once (idempotent).
   UBT holds one machine-wide mutex; before each attempt the script waits (bounded) for other UnrealBuildTool
   processes to finish, printing what it waits on, and retries a ConflictingInstance failure. It never kills them.
   Large cook output (loose cooked files, staging, a file-system DDC via -ddc=AshenPackage) goes to the sibling folder
   Cache (e.g. <review root>\Cache), not the system drive or the shared Zen store (Config: bUseZenStore=False).
   Log + summary.json (phase timings, archive size, system-drive GB used): Saved\Logs\Package\<yyyyMMdd-HHmmss>\.
   Exit codes: 0 pass, 1 build/cook/verify failed, 2 environment/preflight problem (nothing was run).
-.PARAMETER Maps        Map names (comma or + separated). Default: L_CombatTestRoom, L_DungeonGym, L_MiniDungeon.
+.PARAMETER Maps        Map names (comma or + separated). Default: every station map in Config/Review/review_manifest.json
+  plus the hub map (HubMap in Config/DefaultGame.ini). A full package always adds the hub map. Before a full package the
+  manifest must pass tools/review_manifest.py.
 .PARAMETER CookOnly    -cook -skipbuild only (needs built editor binaries); no stage/pak/archive/swap/shortcut.
   Folders: $env:ASHEN_REVIEW_DIR (required; e.g. setx ASHEN_REVIEW_DIR <drive>:\AshenReview\Current) is the fixed build
   folder; its siblings are Previous (last good build) and Cache. $env:ASHEN_PACKAGE_DDC overrides Cache\DDC.
@@ -26,7 +28,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Maps = @("L_CombatTestRoom", "L_DungeonGym", "L_MiniDungeon"),
+    [string[]]$Maps = @(),
     [switch]$CookOnly,
     [switch]$NoShortcut,
     [switch]$DryRun,
@@ -110,21 +112,24 @@ function Get-AshenPhaseTimings {
 }
 
 function Set-AshenReviewShortcut {
-    param([string]$ExePath, [bool]$Preview)
+    param([string]$ExePath, [string]$Arguments, [bool]$Preview)
     $desktop = [Environment]::GetFolderPath("Desktop")
     $lnk = Join-Path $desktop $ShortcutName
     $shell = New-Object -ComObject WScript.Shell
     if (Test-Path -LiteralPath $lnk) {
         $existing = $shell.CreateShortcut($lnk)
-        if ($existing.TargetPath -ieq $ExePath) { Write-Host "[PACKAGE] shortcut unchanged: $lnk -> $ExePath"; return }
+        if ($existing.TargetPath -ieq $ExePath -and $existing.Arguments -ceq $Arguments) {
+            Write-Host "[PACKAGE] shortcut unchanged: $lnk -> $ExePath $Arguments"; return
+        }
     }
-    if ($Preview) { Write-Host "[PACKAGE][DRY-RUN] would create shortcut $lnk -> $ExePath"; return }
+    if ($Preview) { Write-Host "[PACKAGE][DRY-RUN] would create shortcut $lnk -> $ExePath $Arguments"; return }
     $s = $shell.CreateShortcut($lnk)
     $s.TargetPath = $ExePath
+    $s.Arguments = $Arguments
     $s.WorkingDirectory = Split-Path -Parent $ExePath
     $s.Description = "Ashen Spire Review Build (packaged Development)"
     $s.Save()
-    Write-Host "[PACKAGE] shortcut written: $lnk -> $ExePath"
+    Write-Host "[PACKAGE] shortcut written: $lnk -> $ExePath $Arguments"
 }
 
 function Get-AshenProcessesUnder {
@@ -148,8 +153,28 @@ function Publish-AshenReviewBuild {
 }
 
 function Invoke-AshenPackageMain {
-    $mapNames = ConvertTo-AshenMapList -Raw $Maps
     $problems = @()
+    $hubMap = $null
+    try { $hubMap = Get-AshenReviewHubMap } catch { $problems += $_.Exception.Message }
+    if (@($Maps).Count -gt 0) { $mapNames = ConvertTo-AshenMapList -Raw $Maps }
+    else {
+        $mapNames = @()
+        try { $mapNames = Get-AshenReviewManifestMaps } catch { $problems += $_.Exception.Message }
+    }
+    if (-not $CookOnly -and $hubMap) {
+        $hubName = ($hubMap -split '/')[-1]
+        if ($mapNames -notcontains $hubName) { $mapNames = @($mapNames) + $hubName }
+        $py = Get-Command python -ErrorAction SilentlyContinue
+        if (-not $py) { $problems += "python not found on PATH (needed for tools/review_manifest.py)" }
+        else {
+            $oldPref = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+            $out = & $py.Source (Join-Path $AshenRepoRoot "tools\review_manifest.py") 2>&1
+            $ErrorActionPreference = $oldPref
+            if ($LASTEXITCODE -ne 0) { $problems += "review manifest invalid: $(($out | Out-String).Trim())" }
+            else { Write-Host "$out" }
+        }
+    }
+    if (@($mapNames).Count -eq 0) { foreach ($x in $problems) { Write-Host "[PACKAGE] ENV PROBLEM: $x" -ForegroundColor Red }; return 2 }
     $resolved = @()
     foreach ($m in $mapNames) { try { $resolved += (Resolve-AshenMap -Name $m) } catch { $problems += $_.Exception.Message } }
     try {
@@ -181,7 +206,7 @@ function Invoke-AshenPackageMain {
         Write-Host "[PACKAGE][DRY-RUN] would run: $uatShown $(Join-AshenArgs $uatArgs)"
         if (-not $CookOnly) {
             Write-Host "[PACKAGE][DRY-RUN] on success: $incoming\Windows -> $($paths.Current) (old Current -> $($paths.Previous))"
-            if (-not $NoShortcut) { Set-AshenReviewShortcut -ExePath (Join-Path $paths.Current $ExeName) -Preview $true }
+            if (-not $NoShortcut) { Set-AshenReviewShortcut -ExePath (Join-Path $paths.Current $ExeName) -Arguments "$hubMap -ReviewHub" -Preview $true }
         }
         if ($problems.Count -gt 0) { foreach ($x in $problems) { Write-Host "[PACKAGE] ENV PROBLEM: $x" -ForegroundColor Red }; return 2 }
         Write-Host "[PACKAGE][DRY-RUN] OK - nothing was launched."
@@ -243,7 +268,7 @@ function Invoke-AshenPackageMain {
             Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue
             $bytes = (Get-ChildItem -LiteralPath $paths.Current -Recurse -File | Measure-Object -Property Length -Sum).Sum
             $sizeMB = [math]::Round($bytes / 1MB, 1)
-            if (-not $NoShortcut) { Set-AshenReviewShortcut -ExePath (Join-Path $paths.Current $ExeName) -Preview $false }
+            if (-not $NoShortcut) { Set-AshenReviewShortcut -ExePath (Join-Path $paths.Current $ExeName) -Arguments "$hubMap -ReviewHub" -Preview $false }
         } catch { $problemsOut += $_.Exception.Message }
     } elseif (-not $CookOnly -and (Test-Path -LiteralPath $incoming)) {
         Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue   # failed run: Current/Previous untouched
