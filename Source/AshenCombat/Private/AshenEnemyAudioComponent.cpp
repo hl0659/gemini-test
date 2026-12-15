@@ -15,6 +15,13 @@ namespace
 	constexpr int32 NumVocalKinds = static_cast<int32>(EAshenCreatureVocal::Chatter) + 1;
 	const FName HurtGroup(TEXT("Creature.Vocal.Hurt"));
 	const FName ChatterGroup(TEXT("Creature.Vocal.Chatter"));
+	const FName PackVocalGroup(TEXT("Creature.Vocal.Pack"));
+	const FName StepGroup(TEXT("Creature.Step"));
+
+	bool UsesPackVocalSlot(EAshenCreatureVocal Kind)
+	{
+		return Kind == EAshenCreatureVocal::Windup || Kind == EAshenCreatureVocal::Attack || Kind == EAshenCreatureVocal::Chatter;
+	}
 
 	void LoadList(const TArray<TSoftObjectPtr<USoundBase>>& In, TArray<TObjectPtr<USoundBase>>& Out, const TCHAR* Label, const AActor* Owner)
 	{
@@ -91,9 +98,29 @@ void UAshenEnemyAudioComponent::Configure(const FAshenCreatureSoundSet* Set)
 	ChatterIntervalMinSec = FMath::Max(0.5f, Set->ChatterIntervalMinSec);
 	ChatterIntervalMaxSec = FMath::Max(ChatterIntervalMinSec, Set->ChatterIntervalMaxSec);
 	ChatterPackGapSec = Set->ChatterPackGapSec;
+	PackVocalGapSec = FMath::Max(0.f, Set->PackVocalGapSec);
+	AttackVocalChance = FMath::Clamp(Set->AttackVocalChance, 0.f, 1.f);
+	WindupVocalChance = FMath::Clamp(Set->WindupVocalChance, 0.f, 1.f);
+	VocalFalloffCm = FMath::Max(0.f, Set->VocalFalloffCm);
+	StepPackGapSec = FMath::Max(0.f, Set->StepPackGapSec);
+	LastWindupVocalSeed = INDEX_NONE;
 	Stream.Initialize(static_cast<int32>(GetTypeHash(GetNameSafe(Owner))));
 	ChatterCountdownSec = Stream.FRandRange(ChatterIntervalMinSec * 0.5f, ChatterIntervalMaxSec);
 	bDeathVocalPlayed = false;
+}
+
+bool UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, float Chance)
+{
+	if (Chance >= 1.f)
+	{
+		return true;
+	}
+	if (Chance <= 0.f)
+	{
+		return false;
+	}
+	FRandomStream Roll(static_cast<int32>(HashCombine(GetTypeHash(SwingSeed), GetTypeHash(static_cast<int32>(Kind) + 0x5A17))));
+	return Roll.FRand() < Chance;
 }
 
 bool UAshenEnemyAudioComponent::HasVocals() const
@@ -139,11 +166,18 @@ void UAshenEnemyAudioComponent::HandlePhaseChanged(EAshenCombatPhase NewPhase, E
 	const int32 Seed = 1 + (Combat ? static_cast<int32>(Combat->GetReplicatedAttackSwingIndex()) : 0);
 	if (NewPhase == EAshenCombatPhase::Windup)
 	{
-		PlayVocalLocal(EAshenCreatureVocal::Windup, Seed);
+		if (RollSwingVocal(EAshenCreatureVocal::Windup, Seed, WindupVocalChance) && PlayVocalLocal(EAshenCreatureVocal::Windup, Seed))
+		{
+			LastWindupVocalSeed = Seed;
+		}
 	}
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
-		PlayVocalLocal(EAshenCreatureVocal::Attack, Seed);
+		// One vocal per swing: the Attack bark is skipped when this creature's Windup hiss played for the same swing.
+		if (Seed != LastWindupVocalSeed && RollSwingVocal(EAshenCreatureVocal::Attack, Seed, AttackVocalChance))
+		{
+			PlayVocalLocal(EAshenCreatureVocal::Attack, Seed);
+		}
 	}
 }
 
@@ -187,31 +221,36 @@ void UAshenEnemyAudioComponent::MulticastPlayVocal_Implementation(EAshenCreature
 	PlayVocalLocal(Kind, Seed);
 }
 
-void UAshenEnemyAudioComponent::PlayVocalLocal(EAshenCreatureVocal Kind, int32 Seed)
+bool UAshenEnemyAudioComponent::PlayVocalLocal(EAshenCreatureVocal Kind, int32 Seed)
 {
 	AAshenEnemyCharacter* E = GetEnemyOwner();
 	UWorld* World = GetWorld();
 	TArray<TObjectPtr<USoundBase>>* List = VocalList(Kind);
 	if (!E || !World || !List || List->Num() == 0 || World->GetNetMode() == NM_DedicatedServer)
 	{
-		return;
+		return false;
 	}
 	if (E->IsDefeated() && Kind != EAshenCreatureVocal::Death)
 	{
-		return;
+		return false;
 	}
 	UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>();
 	if (!Audio)
 	{
-		return;
+		return false;
+	}
+	// Cosmetic pack limiter, claimed on each machine that plays the sound (Windup/Attack/Chatter share it; Hurt/Death exempt).
+	if (PackVocalGapSec > 0.f && UsesPackVocalSlot(Kind) && !Audio->TryClaimGroupSlot(PackVocalGroup, PackVocalGapSec))
+	{
+		return false;
 	}
 	const int32 KindIdx = static_cast<int32>(Kind);
 	FRandomStream PickStream(Seed);
 	const int32 Pick = UAshenAudioSubsystem::PickNoRepeat(List->Num(), LastVocalIndex[KindIdx], PickStream);
 	LastVocalIndex[KindIdx] = Pick;
 	const float Volume = VocalVolume * (Kind == EAshenCreatureVocal::Chatter ? 0.7f : 1.f);
-	Audio->PlayLabeledSound((*List)[Pick], E->GetActorLocation() + FVector(0.f, 0.f, 40.f), VocalLabel(Kind), Volume,
-		VocalPitchMin, VocalPitchMax, Seed, E);
+	return Audio->PlayLabeledSound((*List)[Pick], E->GetActorLocation() + FVector(0.f, 0.f, 40.f), VocalLabel(Kind), Volume,
+		VocalPitchMin, VocalPitchMax, Seed, E, VocalFalloffCm);
 }
 
 void UAshenEnemyAudioComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -247,7 +286,8 @@ void UAshenEnemyAudioComponent::TickFootsteps(float DeltaTime)
 		return;
 	}
 	StrideAccumCm = FMath::Fmod(StrideAccumCm, StrideCm);
-	if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+	UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>();
+	if (Audio && (StepPackGapSec <= 0.f || Audio->TryClaimGroupSlot(StepGroup, StepPackGapSec)))
 	{
 		LastFootstepIndex = UAshenAudioSubsystem::PickNoRepeat(Footsteps.Num(), LastFootstepIndex, Stream);
 		const float HalfHeight = E->GetCapsuleComponent() ? E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 70.f;
@@ -278,7 +318,9 @@ void UAshenEnemyAudioComponent::TickChatter(float DeltaTime)
 		return;
 	}
 	UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>();
-	if (Audio && Audio->TryClaimGroupSlot(ChatterGroup, ChatterPackGapSec))
+	// The shared pack vocal slot is claimed when the multicast plays; here the server only checks it is free.
+	if (Audio && (PackVocalGapSec <= 0.f || Audio->IsGroupSlotFree(PackVocalGroup, PackVocalGapSec))
+		&& Audio->TryClaimGroupSlot(ChatterGroup, ChatterPackGapSec))
 	{
 		MulticastPlayVocal(EAshenCreatureVocal::Chatter, 1 + static_cast<int32>(Stream.RandHelper(1 << 20)));
 		ChatterCountdownSec = Stream.FRandRange(ChatterIntervalMinSec, ChatterIntervalMaxSec);

@@ -23,9 +23,12 @@ enum class EAshenCreatureVocal : uint8
 
 /**
  * Creature vocals and footsteps for AAshenEnemyCharacter, from FAshenCreatureSoundSet data (UAshenEnemyVisualProfile::CreatureSounds).
- * - Attack / Windup: from the combat phase broadcast (runs on server and clients from the replicated attack state).
+ * - Attack / Windup: from the combat phase broadcast (runs on server and clients from the replicated attack state). Each plays with
+ *   its data chance (rolled from the replicated swing index); a swing whose Windup played skips its Attack bark.
+ * - Windup / Attack / Chatter share one pack-wide gap (PackVocalGapSec); Hurt has its own gap, Death none.
  * - Hurt / Death / Chatter: decided on the server (cooldowns, pack-wide gaps), played everywhere through an unreliable multicast.
- * - Footsteps: local cosmetic, one step per StrideCm walked on the ground (speed-based stride fallback, no clip notifies yet).
+ * - Footsteps: local cosmetic, one step per StrideCm walked on the ground (speed-based stride fallback, no clip notifies yet),
+ *   limited pack-wide by StepPackGapSec.
  * Every sound goes through UAshenAudioSubsystem::PlayLabeledSound with a "Creature.*" telemetry label (the review probe counts them).
  */
 UCLASS(ClassGroup = (Ashen))
@@ -42,6 +45,9 @@ public:
 	bool HasVocals() const;
 	bool HasFootsteps() const { return Footsteps.Num() > 0; }
 
+	/** Deterministic chance roll for a swing's Windup/Attack vocal (same swing index -> same answer on every machine). */
+	static bool RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, float Chance);
+
 	/** Telemetry label for a vocal kind ("Creature.Vocal.Attack" ...). */
 	static const TCHAR* VocalLabel(EAshenCreatureVocal Kind);
 
@@ -56,7 +62,8 @@ private:
 	AAshenEnemyCharacter* GetEnemyOwner() const;
 	void HandlePhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
-	void PlayVocalLocal(EAshenCreatureVocal Kind, int32 Seed);
+	/** Returns true if the vocal started (false: no sound, defeated, or the pack vocal slot was taken). */
+	bool PlayVocalLocal(EAshenCreatureVocal Kind, int32 Seed);
 	void TickFootsteps(float DeltaTime);
 	void TickChatter(float DeltaTime);
 	TArray<TObjectPtr<USoundBase>>* VocalList(EAshenCreatureVocal Kind);
@@ -78,6 +85,12 @@ private:
 	float ChatterIntervalMinSec = 3.5f;
 	float ChatterIntervalMaxSec = 7.f;
 	float ChatterPackGapSec = 1.6f;
+	float PackVocalGapSec = 0.f;
+	float AttackVocalChance = 1.f;
+	float WindupVocalChance = 1.f;
+	float VocalFalloffCm = 0.f;
+	float StepPackGapSec = 0.f;
+	int32 LastWindupVocalSeed = INDEX_NONE;  // swing seed whose Windup vocal played (its Attack bark is skipped)
 
 	TArray<int32> LastVocalIndex;      // per EAshenCreatureVocal, for no-immediate-repeat
 	int32 LastFootstepIndex = INDEX_NONE;

@@ -87,6 +87,26 @@ struct ASHENCOMBAT_API FAshenCreatureSoundSet
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
 	float ChatterPackGapSec = 1.6f;
 
+	/** Pack-wide gap shared by Windup, Attack and Chatter vocals (0 = off): one creature voice at a time across the pack. Hurt/Death are exempt. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float PackVocalGapSec = 0.f;
+
+	/** Chance (0..1) a swing's Attack bark plays, decided from the replicated swing index so every machine agrees. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AttackVocalChance = 1.f;
+
+	/** Chance (0..1) a swing's Windup hiss plays. When it plays, the same swing's Attack bark is skipped (one vocal per swing). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WindupVocalChance = 1.f;
+
+	/** Vocal attenuation falloff distance (cm); > 0 replaces CombatAttenuation3D's falloff for this creature's vocals (tighter roll-off). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float VocalFalloffCm = 0.f;
+
+	/** Pack-wide minimum gap between any two creature footsteps (0 = off), so a pack's steps don't clatter. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0"))
+	float StepPackGapSec = 0.f;
+
 	bool IsEmpty() const
 	{
 		return AttackVocals.IsEmpty() && WindupVocals.IsEmpty() && HurtVocals.IsEmpty() && DeathVocals.IsEmpty()
