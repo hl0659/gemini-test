@@ -37,8 +37,16 @@
       "camera_mode": "external",
       "camera_pitch_deg": 0.0,
       "camera_yaw_deg": 0.0,
-      "ext_offset": [165.0, 95.0, 35.0],
-      "ext_look_at_offset": [0.0, 0.0, 10.0],
+      "ext_offset": [
+        165.0,
+        95.0,
+        35.0
+      ],
+      "ext_look_at_offset": [
+        0.0,
+        0.0,
+        10.0
+      ],
       "weapon_drawn": true,
       "lighting": "studio"
     }
@@ -46,15 +54,39 @@
   "anim_slop": {
     "_note": "Animation slop gate, phase A (offline clip metrics). Sampled headless by tools/ue5_sample_anim_clips.py, graded by tools/anim_slop_metrics.py against Config/QA/anim_slop_thresholds.json. Run: python tools/visual_harness.py --anim-slop [--run-ue].",
     "output_subdir": "Saved/QA/AnimSlop",
-    "default_sets": ["arming_sword_1p"],
+    "default_sets": [
+      "arming_sword_1p"
+    ],
     "sets": {
       "arming_sword_1p": {
         "source": "weapon_combo",
         "weapon_da": "/Game/Data/Weapons/DA_Weapon_ArmingSword",
         "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
         "camera_rig": "1p_swing_path",
-        "label_overrides": {"L1": "SlashLeftDown", "L2": "SlashRightDown", "PushAttack": "SlashRightDown"},
-        "_label_overrides_note": "Set by Tychus 2026-12-14: L1, L2 and PushAttack are diagonal-down slashes; H1/H2 stay horizontal (enum label). Used only by the direction metric."
+        "label_overrides": {
+          "L1": "SlashLeftDown",
+          "L2": "SlashRightDown",
+          "PushAttack": "SlashRightDown"
+        },
+        "_label_overrides_note": "Set by Tychus 2026-12-14: L1, L2 and PushAttack are diagonal-down slashes; H1/H2 stay horizontal (enum label). Used only by the direction metric.",
+        "view": "1p",
+        "weight_class": "medium",
+        "calibration_label": "best_available",
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_05",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        }
       },
       "ash_hound": {
         "source": "clips",
@@ -62,26 +94,1298 @@
         "mesh": "/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound",
         "limbs_from_rig_profile": "Config/Animation/RigProfiles/ash_hound.json",
         "clips": [
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Idle", "kind": "idle", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_IdleBreathe", "kind": "idle", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Ambient_LookAround", "kind": "idle", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Loop", "kind": "idle", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_F", "kind": "walk", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_L", "kind": "walk", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_R", "kind": "walk", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_F", "kind": "run", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_L", "kind": "run", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_R", "kind": "run", "loop": true},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Start", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Howl", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Front", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Left", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Right", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Bite", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_RunBite", "kind": "other", "loop": false},
-          {"path": "/Game/Art/Animations/AshHound/A_AshHound_JumpBite", "kind": "other", "loop": false}
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Idle",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_IdleBreathe",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Ambient_LookAround",
+            "kind": "idle",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_L",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_R",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Run_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Run_L",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Run_R",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Start",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Howl",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Front",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Left",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Right",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_Bite",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_RunBite",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/AshHound/A_AshHound_JumpBite",
+            "kind": "other",
+            "loop": false
+          }
+        ]
+      },
+      "john_1p_other": {
+        "source": "clips",
+        "view": "1p",
+        "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+        "weight_class": "medium",
+        "calibration_label": "best_available",
+        "_note": "1P John clips on main that are not ArmingSword combo nodes (block, guard, parry, kick, push, alternates). Existing gate only (rotation snap); weight metrics are 1P-only (see weight_metrics.one_p_skipped).",
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_05",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_BlockHit_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_BlockHit_02",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_BlockLoop",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_BlockStart",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_GuardIdle",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_ParrySnap",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_GuardIdle",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kruber_L3_Overhead",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_LightSlash_L1",
+            "kind": "other",
+            "loop": false
+          }
+        ]
+      },
+      "goblin_swarmer": {
+        "source": "clips",
+        "view": "3p",
+        "mesh": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+        "visual_profile": "/Game/Data/AI/VP_Ashen_Goblin_Floor1",
+        "montage_timings": "Config/Animation/Goblin_MontageTimings.json",
+        "ground_speed_source": "Source/AshenEditor/Private/AshenEnemyAnimBuilder.cpp",
+        "weight_class": "light",
+        "calibration_label": "unlabeled",
+        "calibration_label_by_kind": {
+          "walk": "known_bad",
+          "run": "known_bad"
+        },
+        "weapon_tags": [],
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Crouch",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Dagger",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Hunched",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_LookAround",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Looter",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Rest",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_StandBreak",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Ambient_Thief",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_BeastPounce",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_DashAttack",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Flee",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Groggy_Start",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Back",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Front",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Left",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Hit_Right",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Idle",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_LeapAttack",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_LegCrawl",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Overhead",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Overhead_Alt",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Parry",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_B",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_BL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_BR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_FL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_FR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_L",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Run_R",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_ShivStab",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Shout",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_SlashLeft",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_SlashLeft_Alt",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_SlashRight",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_SlashRight_Alt",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Thrust",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_B",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_BL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_BR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_FL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_FR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_L",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_Walk_R",
+            "kind": "walk",
+            "loop": true
+          }
+        ]
+      },
+      "goblin_shaman": {
+        "source": "clips",
+        "view": "3p",
+        "mesh": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+        "visual_profile": "/Game/Data/AI/VP_Ashen_Goblin_Shaman",
+        "montage_timings": "Config/Animation/Goblin_MontageTimings.json",
+        "ground_speed_source": "Source/AshenEditor/Private/AshenEnemyAnimBuilder.cpp",
+        "weight_class": "light",
+        "calibration_label": "unlabeled",
+        "_note": "Shaman-only clips; the shaman shares the swarmer's locomotion clips (graded in goblin_swarmer).",
+        "weapon_tags": [],
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_CastFireball",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Goblin/A_Goblin_ShamanRally",
+            "kind": "other",
+            "loop": false
+          }
+        ]
+      },
+      "enemy3p_humanoid": {
+        "source": "clips",
+        "view": "3p",
+        "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+        "weapon_mesh": "/Game/Art/Meshes/Weapons/SM_Weapon_ArmingSword_01",
+        "weapon_socket": "weapon_r_socket",
+        "montage_timings": "Config/Animation/Enemy3P_MontageTimings.json",
+        "ground_speed_source": "Source/AshenEditor/Private/AshenEnemyAnimBuilder.cpp",
+        "weight_class": "medium",
+        "calibration_label": "unlabeled",
+        "weapon_tags": [],
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_05",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_DashAttack",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_End",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Groggy_Start",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_End",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Guard_Start",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_HeavySlash",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_HeavySmash",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Back",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Front",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Left",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Hit_Right",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Idle",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Overhead",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Parry",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_B",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_BR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_FR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_L",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Run_R",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Shout",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_SlashLeft",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_SlashRight",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Soer_HeavyAttack",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Thrust",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_B",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_BR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_FR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_L",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/Enemy3P/A_Enemy3P_Walk_R",
+            "kind": "walk",
+            "loop": true
+          }
+        ]
+      },
+      "john_mocap_baseline": {
+        "source": "clips",
+        "view": "3p",
+        "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+        "weapon_mesh": "/Game/Art/Meshes/Weapons/SM_Weapon_ArmingSword_01",
+        "weapon_socket": "weapon_r_socket",
+        "ground_speed_source": "Source/AshenEditor/Private/AshenEnemyAnimBuilder.cpp",
+        "weight_class": "medium",
+        "calibration_label": "mocap_baseline",
+        "_note": "Optical mocap already in the repo on SK_Ashen_MetaHuman: Game Animation Sample locomotion (A_John_Neutral/Relaxed_*) and the 1H Sword & Shield Pro Pack combat clips (A_John_Combat_*), both retargeted by tools/ue5_retarget_gas_and_combat_to_john.py. Attack phases are auto-detected (no montage timings).",
+        "weapon_tags": [],
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_05",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Crouch_Idle_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Crouch_Loop_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_B",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_BL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_BR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_FL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_FR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_LL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Run_Loop_RL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Sprint_Loop_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Stand_Idle_Break_v01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Stand_Idle_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Stand_Turn_090_L",
+            "kind": "turn",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Stand_Turn_090_R",
+            "kind": "turn",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_B",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_BL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_BR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_FL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_FR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_LL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Neutral_Walk_Loop_RL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_B",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_BL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_BR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_FL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_FR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_LL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Run_Loop_RL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Sprint_Loop_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Stand_Idle_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_B",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_BL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_BR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_FL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_FR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_LL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_Relaxed_Walk_Loop_RL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_ragdoll_getup_stand_B",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Locomotion/A_John_ragdoll_getup_stand_F",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_01",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_02",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_03",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Attack_04",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_BlockIdle",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Block_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Cast_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Death_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_02",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_03",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Idle_04",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_02",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Impact_03",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Run_01",
+            "kind": "run",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_01",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_02",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_03",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_04",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Slash_05",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Strafe_01",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_01",
+            "kind": "walk",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/JohnAshenSpire/Combat/A_John_Combat_Walk_02",
+            "kind": "walk",
+            "loop": false
+          }
+        ]
+      },
+      "highland_troll": {
+        "source": "clips",
+        "view": "3p",
+        "mesh": "/Game/Art/Characters/Monsters/SKM_Monster_HighlandTroll/SKM_Monster_HighlandTroll",
+        "visual_profile": "/Game/Data/AI/VP_Ashen_HighlandTroll",
+        "config_git_ref": "origin/a4/highland-troll",
+        "montage_timings": "Config/Animation/HighlandTroll_MontageTimings.json",
+        "ground_speed_source": "Source/AshenEditor/Private/AshenEnemyAnimBuilder.cpp",
+        "weight_class": "heavy",
+        "calibration_label": "known_bad",
+        "_note": "Clips live on branch a4/highland-troll (not main). Assets are sampled from a scratch export of that branch's blobs; montage timings and blend-space speeds are read from config_git_ref with `git show` (read-only). On main this set fails closed with missing clips.",
+        "weapon_tags": [
+          "heavy",
+          "overhead"
+        ],
+        "roles": {
+          "pelvis": "pelvis",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulders": [
+            "upperarm_l",
+            "upperarm_r"
+          ],
+          "forward_cs": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "limbs": [
+          "foot_l",
+          "foot_r"
+        ],
+        "clips": [
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Ambient_LookAround",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Ambient_Rest",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_DashAttack",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Groggy_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Groggy_Start",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Guard_Loop",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Hit_Back",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Hit_Front",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Hit_Left",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Hit_Right",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Idle",
+            "kind": "idle",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Overhead",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Overhead_Alt",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Parry",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_B",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_BL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_BR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_F",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_FL",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_FR",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_L",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Run_R",
+            "kind": "run",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Shout",
+            "kind": "other",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_SlashLeft",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_SlashRight",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_SlashRight_Alt",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Thrust",
+            "kind": "attack3p",
+            "loop": false
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_B",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_BL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_BR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_F",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_FL",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_FR",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_L",
+            "kind": "walk",
+            "loop": true
+          },
+          {
+            "path": "/Game/Art/Animations/HighlandTroll/A_HighlandTroll_Walk_R",
+            "kind": "walk",
+            "loop": true
+          }
         ]
       }
-    }
+    },
+    "audit_sets": [
+      "arming_sword_1p",
+      "john_1p_other",
+      "goblin_swarmer",
+      "goblin_shaman",
+      "enemy3p_humanoid",
+      "john_mocap_baseline",
+      "highland_troll"
+    ]
   }
 }
