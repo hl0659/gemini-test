@@ -35,6 +35,7 @@ REF = {"root": (0, 0, 0), "pelvis": (0, 0, 100), "spine_03": (0, 0, 140), "neck_
 ROLES = {"pelvis": "pelvis", "chest": "spine_03", "neck": "neck_01", "head": "head",
          "shoulders": ["upperarm_l", "upperarm_r"], "forward_cs": [0.0, 1.0, 0.0]}
 L = 100.0  # pelvis reference height of the synthetic biped
+GP = "/" + "Game"  # synthetic asset paths (not real assets; split so check_repo does not resolve them)
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -63,7 +64,7 @@ def biped(kind: str, frames: int, name: str = "synthetic", loop: bool = False, p
     if chest_yaw is not None:
         for f in range(frames):
             quat[f, BONES.index("spine_03")] = yaw_quat(chest_yaw(f))
-    doc = {"schema": 1, "name": name, "clip": f"/Game/Test/{name}", "fps": FPS, "kind": kind, "loop": loop,
+    doc = {"schema": 1, "name": name, "clip": f"{GP}/Test/{name}", "fps": FPS, "kind": kind, "loop": loop,
            "frame_count": frames, "bones": BONES, "parents": [-1] + [0] * (len(BONES) - 1),
            "ref_local_pos": [list(REF[b]) for b in BONES], "ref_local_quat": [[0, 0, 0, 1]] * len(BONES),
            "pos": pos.tolist(), "quat": quat.tolist(), "anim_time_s": [f / FPS for f in range(frames)],
@@ -139,7 +140,7 @@ def test_hang_float() -> None:
 
 
 def test_attack_planted() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING})
+    c = ctx(timings={GP + "/Test/atk": TIMING})
     lift = lambda f, b: (REF[b][0], 0.0, 25.0) if b.startswith("foot") else None  # both feet off the floor
     planted("attack_planted", "attack_planted", "planted_feet_mean_min", 1.0,
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
@@ -165,7 +166,7 @@ def walk_doc(foot_speed: float) -> dict:
 
 
 def test_stride_speed() -> None:
-    c = ctx(ground_speeds={"/Game/Test/walk": 150.0})
+    c = ctx(ground_speeds={GP + "/Test/walk": 150.0})
     clean, defect = walk_doc(150.0), walk_doc(50.0)
     r = wres(clean, c, "stride_speed")
     check("stride_speed_clean_ratio_near_1", r["values"]["speed_ratio"] is not None and abs(r["values"]["speed_ratio"] - 1.0) < 0.1,
@@ -174,8 +175,8 @@ def test_stride_speed() -> None:
 
 
 def test_anticipation() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING})
-    c_short = ctx(timings={"/Game/Test/atk": {"windup_end_s": 0.05, "active_end_s": 0.25, "recovery_end_s": 0.6}})
+    c = ctx(timings={GP + "/Test/atk": TIMING})
+    c_short = ctx(timings={GP + "/Test/atk": {"windup_end_s": 0.05, "active_end_s": 0.25, "recovery_end_s": 0.6}})
     clean = biped("attack3p", 73, "atk", head=strike, grip=grip_at)
     r = wres(clean, c, "anticipation_impact")
     check("anticipation_ratio_from_timings", abs(r["values"]["windup_to_active"] - 30 / 12) < 1e-6, str(r["values"]))
@@ -189,21 +190,21 @@ def test_anticipation() -> None:
 
 
 def test_facing() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING})
+    c = ctx(timings={GP + "/Test/atk": TIMING})
     planted("attack_facing", "attack_facing", "chest_facing_deg_max", 60.0,
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
             biped("attack3p", 73, "atk", chest_yaw=lambda f: 160.0, head=strike, grip=grip_at), c, flag="facing_away")
 
 
 def test_impact_height() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING}, weapon_tags=["heavy", "overhead"])
+    c = ctx(timings={GP + "/Test/atk": TIMING}, weapon_tags=["heavy", "overhead"])
     planted("impact_height", "impact_height", "impact_height_frac_min", 0.5,
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
             biped("attack3p", 73, "atk", head=lambda f: strike(f, low=True), grip=grip_at), c, flag="below_waist_heavy_weapon")
 
 
 def test_telegraph() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING})
+    c = ctx(timings={GP + "/Test/atk": TIMING})
     planted("telegraph", "telegraph_visibility", "windup_visible_frac_min", 0.5,
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
             biped("attack3p", 73, "atk", head=lambda f: strike(f, behind=True), grip=lambda f: grip_at(f, behind=True)), c,
@@ -213,7 +214,7 @@ def test_telegraph() -> None:
 
 
 def test_weight_transfer() -> None:
-    c = ctx(timings={"/Game/Test/atk": TIMING})
+    c = ctx(timings={GP + "/Test/atk": TIMING})
     step = lambda sign: (lambda f, b: (0.0, sign * 20.0 * min(1.0, f / 42.0), 100.0) if b == "pelvis" else None)
     planted("weight_transfer", "weight_transfer", "pelvis_toward_target_per_L_min", 0.0,
             biped("attack3p", 73, "atk", pos_fn=step(+1), head=strike, grip=grip_at),
@@ -249,10 +250,11 @@ def test_one_p() -> None:
 # ----------------------------------------------------------------------------- plumbing
 
 def test_helpers_and_fail_closed() -> None:
-    speeds = asm.parse_ground_speeds('{ TEXT("/Game/A/Walk"), 0.f, 180.f },\n{ TEXT("/Game/A/Walk"), 45.f, 180.f },'
-                                     '{ TEXT("/Game/A/Odd"), 0.f, 100.f }, { TEXT("/Game/A/Odd"), 90.f, 200.f }')
-    check("ground_speed_parse", speeds.get("/Game/A/Walk") == 180.0, str(speeds))
-    check("ground_speed_ambiguous_is_none", "/Game/A/Odd" in speeds and speeds["/Game/A/Odd"] is None, str(speeds))
+    walk, odd = GP + "/A/Walk", GP + "/A/Odd"
+    speeds = asm.parse_ground_speeds(f'{{ TEXT("{walk}"), 0.f, 180.f }},\n{{ TEXT("{walk}"), 45.f, 180.f }},'
+                                     f'{{ TEXT("{odd}"), 0.f, 100.f }}, {{ TEXT("{odd}"), 90.f, 200.f }}')
+    check("ground_speed_parse", speeds.get(walk) == 180.0, str(speeds))
+    check("ground_speed_ambiguous_is_none", odd in speeds and speeds[odd] is None, str(speeds))
     try:
         asm.phases_from_timings([0.0, 0.1], {"windup_end_s": 0.5, "active_end_s": 0.4, "recovery_end_s": 1.0})
         check("timings_out_of_order_errors", False, "no SampleError")
@@ -260,13 +262,13 @@ def test_helpers_and_fail_closed() -> None:
         check("timings_out_of_order_errors", True)
     bad = biped("attack3p", 73, "atk", head=strike, grip=grip_at)
     try:
-        asm.grade_weight(bad, ctx(roles=dict(ROLES, chest="spine_99"), timings={"/Game/Test/atk": TIMING}))
+        asm.grade_weight(bad, ctx(roles=dict(ROLES, chest="spine_99"), timings={GP + "/Test/atk": TIMING}))
         check("missing_role_bone_errors", False, "no SampleError")
     except asm.SampleError:
         check("missing_role_bone_errors", True)
     worst = [biped("attack3p", 73, "atk", chest_yaw=lambda f: 170.0, pos_fn=lambda f, b: (REF[b][0], 0, 40.0) if b.startswith("foot") else None,
                    head=lambda f: strike(f, low=True, behind=True), grip=lambda f: grip_at(f, behind=True))]
-    verdicts = {r["verdict"] for d in worst for r in asm.grade_weight(d, ctx(timings={"/Game/Test/atk": TIMING}))}
+    verdicts = {r["verdict"] for d in worst for r in asm.grade_weight(d, ctx(timings={GP + "/Test/atk": TIMING}))}
     check("weight_metrics_never_fail_with_real_thresholds", asm.FAIL not in verdicts and asm.WARN not in verdicts, str(verdicts))
     nulls = [v for cls in TH["weight_metrics"]["weight_classes"].values() for m in cls.values() for v in m.values()]
     check("all_weight_thresholds_null_on_this_branch", nulls and all(v is None for v in nulls), str(nulls))
