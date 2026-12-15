@@ -143,13 +143,15 @@
   - `tools/ue5_lookdev_studio.py` + `tools/run_lookdev_studio.ps1` — Builds `/Game/Maps/L_LookDevStudio` (with hard active-world `SAFETY ABORT` guard), imports baked mesh & textures with untainted `MI_Ashen_*` (`AlbedoGain=1.0`, `Tint=(1,1,1)`, `RoughnessBias=0.0`), captures 6 DX12 Lumen studio views (incl. 180 cm scale bar, PBR spheres, Warm Torchlight check) with exposure sanity gate.
 - **Shared Look-Dev Gym & VFX Helpers (`tools/`):**
   - `tools/lib/ue5_gym_common.py` — Shared UE 5.9 gym importer, survival-kit chamber/corridor builder, torch/crate spawners, oppressive post-process, DX12 Lumen still capture rig, `capture_video_clip()`, and synced 2-angle `capture_splitscreen_video_clip()`.
+  - `tools/lib/ue5_anim_import.py`, `tools/lib/ue5_anim_pose.py`, `tools/lib/ue5_anim_sampling.py` — Shared UE 5.9 animation FBX importer, combat hand-grip finger baker, and 60 FPS clip sampler helpers used by `tools/ue5_import_goblin_skitter_loco.py`, `tools/ue5_retarget_goblin_anims.py`, and `tools/ue5_sample_anim_clips.py`.
   - `tools/CheckVerify.ps1` + `tools/test_run_checks.ps1` — Shared logic/render manifest + PIE telemetry + capture-size (1280x722) verifier and fail-closed self-test (the old run_pie_verify.ps1 was retired 2026-12-07 for `run_checks.ps1 -Render`).
   - `tools/visual_harness.py` + `tools/test_visual_harness.py` — Tier 1 Unattended Visual Harness (real-PIE preset runner, pure-numpy SSIM, contact sheet, morning report).
   - `tools/ue5_sample_anim_clips.py` (UE, read-only) → `Saved/QA/AnimSlop/<set>/*.json` per-frame bones + 1P blade; reuses the camera rig/phase mirror of `tools/ue5_export_1p_swing_path.py`. `tools/anim_slop_metrics.py` = pure-numpy metric math; `tools/test_anim_slop_metrics.py` = planted-defect tests.
   - `tools/dungeon/mission_graph.py` + `tools/dungeon/test_mission_graph.py` — Seeded cyclic dungeon mission-graph generator, fail-closed state-space BFS validators, 500-seed batch, and Pillow renderer (Milestone B Spike C).
   - `tools/blender/sim_torch_fire_dual.py`, `tools/blender/render_vdb_to_4k_flipbook.py`, `tools/pipeline/compute_fire_optflow.py` — Blender 5.2 Mantaflow `res=96` + opaque-black 64-sample OptiX denoised 4K `8×8` fire & 2K smoke flipbook baker + NumPy/SciPy pyramidal Optical-Flow motion vector generator.
 - **Blender QA Gate & Shared Libs (Rigs, Anims, Meshy Cleanup):**
-  - `tools/blender/lib/ue5_fbx_export.py` — Canonical 1:1 cm FBX static/skeletal exporter (always restores `60 FPS` before export).
+  - `tools/blender/lib/ue5_fbx_export.py` — Canonical 1:1 cm FBX static/skeletal/action exporter (always restores `60 FPS` before export).
+  - `tools/blender/lib/procedural_ik.py` — Reusable Blender 5.2 analytical 2-bone IK, grounded biped foot/turn-step trajectory solver, socket-contract weapon aiming, and shortest-arc quaternion keying (used by `tools/blender/author_goblin_skitter_loco.py`).
   - `tools/blender/lib/rigid_armor.py` — Rigid 1-bone / per-island plate armor binding + `socket_contract.json` orientation audit.
   - `tools/blender/lib/socket_preview.py` — Mounted `weapon_r_socket` / `shield_l_socket` preview renderer with wearer proxy + RGB axes.
   - `tools/blender/ashen_normalize_qa.py` — cm scale, pivot, normals, UVs, `MI_*`, `UCX_*`, FBX export, JSON report, 4-view PNG sheet.

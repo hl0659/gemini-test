@@ -21,6 +21,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ashen_paths import repo_path
+from lib.ue5_anim_pose import GOBLIN_FINGER_BONES as FINGER_BONES, bake_combat_hand_grip
 
 GOBLIN_MESH_PATH = "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1.SKM_Monster_Goblin_Floor1"
 
@@ -320,59 +321,7 @@ def _retarget_one(src_pkg: str, out_name: str, want_rm: bool, src_skm, gob_skm, 
     return seq
 
 
-FINGER_BONES = [
-    f"{fname}_{idx:02d}_{side}"
-    for side in ("r", "l")
-    for fname in ("thumb", "index", "middle", "ring", "pinky")
-    for idx in (1, 2, 3)
-]
-
-
-def _bake_combat_hand_grip(clips: dict, gob_skm) -> None:
-    """Copy clenched right-hand cleaver grip + left-hand feral claw from A_Goblin_HandPose_Combat onto all
-    Goblin clips so fingers stay tightly wrapped around the weapon in raw AnimSequences, Persona, reels, and PIE."""
-    handpose = unreal.load_asset(f"{OUT_PKG}/A_Goblin_HandPose_Combat.A_Goblin_HandPose_Combat")
-    if not isinstance(handpose, unreal.AnimSequence):
-        raise RuntimeError("Missing A_Goblin_HandPose_Combat for finger grip bake")
-
-    # Sample exact parent-relative transforms for all 30 finger bones from A_Goblin_HandPose_Combat @ t=0.0
-    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
-    finger_rel = {}
-    try:
-        comp = actor.skeletal_mesh_component
-        comp.set_skeletal_mesh_asset(gob_skm)
-        unreal.AshenPillar2AssetBuilder.pose_skeletal_mesh_at_time(comp, handpose, 0.0)
-        for bn in FINGER_BONES:
-            parent_bn = comp.get_parent_bone(bn)
-            t_b = comp.get_socket_transform(bn, unreal.RelativeTransformSpace.RTS_COMPONENT)
-            t_p = comp.get_socket_transform(parent_bn, unreal.RelativeTransformSpace.RTS_COMPONENT)
-            finger_rel[bn] = unreal.MathLibrary.make_relative_transform(t_b, t_p)
-    finally:
-        actor_sub.destroy_actor(actor)
-
-    for cname, seq in clips.items():
-        if cname in ("A_Goblin_Flee", "A_Goblin_LegCrawl"):
-            continue
-        n_keys = int(unreal.AnimationLibrary.get_num_frames(seq))
-        if n_keys < 2:
-            continue
-        ctrl = seq.controller
-        ctrl.open_bracket("BakeGoblinHandGrip")
-        try:
-            for bn, t_rel in finger_rel.items():
-                if hasattr(ctrl, "add_bone_curve"):
-                    ctrl.add_bone_curve(bn)
-                elif hasattr(ctrl, "add_bone_track"):
-                    ctrl.add_bone_track(bn)
-                pos_k = [t_rel.translation] * n_keys
-                rot_k = [t_rel.rotation] * n_keys
-                scl_k = [unreal.Vector(1.0, 1.0, 1.0)] * n_keys
-                ctrl.set_bone_track_keys(bn, pos_k, rot_k, scl_k)
-        finally:
-            ctrl.close_bracket()
-        eal.save_loaded_asset(seq, only_if_is_dirty=False)
-    unreal.log(f"[GOBLIN_GRIP] Baked clenched cleaver fist + feral claw ({len(FINGER_BONES)} finger bones) onto {len(clips) - 1} clips")
+# Finger-grip baking lives in tools/lib/ue5_anim_pose.py::bake_combat_hand_grip
 
 
 def _bake_jaw_opening(seq: unreal.AnimSequence, gob_skm, t0_frac: float, t1_frac: float, max_open_roll_deg: float):
@@ -806,7 +755,7 @@ def main() -> None:
                 seq = _retarget_one(src_pkg, out_name, want_rm, m_skm, gob_skm, gob_skel, rtg_m)
                 clips[out_name] = seq
             _postprocess_shaman_clips(clips, gob_skm)
-            _bake_combat_hand_grip(clips, gob_skm)
+            bake_combat_hand_grip(clips, gob_skm, handpose_asset_path=f"{OUT_PKG}/A_Goblin_HandPose_Combat.A_Goblin_HandPose_Combat")
             for cname, (f0, f1, peak_deg) in JAW_PROFILES.items():
                 if cname in clips:
                     _bake_jaw_opening(clips[cname], gob_skm, f0, f1, peak_deg)
@@ -855,7 +804,7 @@ def main() -> None:
         for src_pkg, out_name, want_rm in FREE_IDLE_CLIPS:
             clips[out_name] = _retarget_one(src_pkg, out_name, want_rm, free_idle_skm, gob_skm, gob_skel, rtg_free_idle)
 
-        _bake_combat_hand_grip(clips, gob_skm)
+        bake_combat_hand_grip(clips, gob_skm, handpose_asset_path=f"{OUT_PKG}/A_Goblin_HandPose_Combat.A_Goblin_HandPose_Combat")
         report = _measure_and_audit(clips, gob_skm)
         for cname, info in report.items():
             unreal.log(f"[GOBLIN_AMBIENT_AUDIT] {cname:28s} dur={info['duration_s']:.2f}s min_z={info['pose_min_z_cm']} hunch={info['hunch_cm']}")
@@ -927,7 +876,7 @@ def main() -> None:
     _postprocess_shaman_clips(clips, gob_skm)
 
     # Bake clenched cleaver fist + feral claw fingers onto all combat/loco clips
-    _bake_combat_hand_grip(clips, gob_skm)
+    bake_combat_hand_grip(clips, gob_skm, handpose_asset_path=f"{OUT_PKG}/A_Goblin_HandPose_Combat.A_Goblin_HandPose_Combat")
 
     # Stabilize A_Goblin_Idle neck_01/head so goblins stay eyes-locked forward in combat instead of looking around
     if "A_Goblin_Idle" in clips:

@@ -25,25 +25,20 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ashen_paths import repo_path  # noqa: E402
+from lib.ue5_anim_sampling import (  # noqa: E402
+    quat_to_list as _quat,
+    round_finite as _r,
+    sample_plain_clip as _sample_plain_clip,
+    sample_pose as _sample_pose,
+    skeleton_info as _skeleton_info,
+    spawn_skeletal_mesh as _spawn,
+    vec_to_list as _vec,
+    write_sample_json as _write,
+)
 import ue5_export_1p_swing_path as swing  # noqa: E402  (camera rig + phase mirror; main() is not run)
 
 PRESETS = repo_path("Config", "QA", "visual_harness_presets.json")
 THRESHOLDS = repo_path("Config", "QA", "anim_slop_thresholds.json")
-
-
-def _r(v: float, nd: int = 4) -> float:
-    f = float(v)
-    if not math.isfinite(f):
-        raise RuntimeError(f"Non-finite sample value {v}")
-    return round(f, nd)
-
-
-def _vec(v) -> list:
-    return [_r(v.x), _r(v.y), _r(v.z)]
-
-
-def _quat(q) -> list:
-    return [_r(q.x, 6), _r(q.y, 6), _r(q.z, 6), _r(q.w, 6)]
 
 
 def _enum_name(e) -> str:
@@ -51,68 +46,11 @@ def _enum_name(e) -> str:
     return "".join(p.capitalize() for p in str(raw).split("_"))
 
 
-def _skeleton_info(comp) -> dict:
-    n = int(comp.get_num_bones())
-    if n <= 0:
-        raise RuntimeError("Mesh has zero bones")
-    names = [str(comp.get_bone_name(i)) for i in range(n)]
-    index = {b: i for i, b in enumerate(names)}
-    parents = []
-    for b in names:
-        p = str(comp.get_parent_bone(b))
-        parents.append(index.get(p, -1) if p not in ("None", "") else -1)
-    ref_local = [comp.get_ref_pose_transform(i) for i in range(n)]
-    return {
-        "bones": names,
-        "parents": parents,
-        "ref_local_pos": [_vec(t.translation) for t in ref_local],
-        "ref_local_quat": [_quat(t.rotation) for t in ref_local],
-    }
-
-
-def _sample_pose(comp, names: list[str]) -> tuple[list, list]:
-    pos, quat = [], []
-    for b in names:
-        t = comp.get_socket_transform(b, unreal.RelativeTransformSpace.RTS_COMPONENT)
-        pos.append(_vec(t.translation))
-        quat.append(_quat(t.rotation))
-    return pos, quat
-
-
 def _load_anim(path: str):
     seq = unreal.EditorAssetLibrary.load_asset(path)
     if not isinstance(seq, unreal.AnimSequence):
         raise RuntimeError(f"Missing or non-AnimSequence clip: {path}")
     return seq
-
-
-def _spawn(mesh, loc, yaw):
-    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    actor = actor_sub.spawn_actor_from_class(unreal.SkeletalMeshActor, loc, unreal.Rotator(roll=0.0, pitch=0.0, yaw=0.0))
-    if actor is None:
-        raise RuntimeError("Failed to spawn transient SkeletalMeshActor")
-    comp = actor.skeletal_mesh_component
-    comp.set_skeletal_mesh_asset(mesh)
-    comp.set_world_location_and_rotation(loc, unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw), False, True)
-    return actor_sub, actor, comp
-
-
-def _sample_plain_clip(comp, skel, seq, fps: int) -> dict:
-    play_len = float(seq.get_play_length())
-    if play_len <= 1e-4:
-        raise RuntimeError(f"Invalid play length {play_len}")
-    n = int(math.ceil(play_len * fps - 1e-6)) + 1
-    frames_pos, frames_quat, times = [], [], []
-    builder = unreal.AshenPillar2AssetBuilder
-    for i in range(n):
-        t = min(i / fps, play_len)
-        builder.pose_skeletal_mesh_at_time(comp, seq, t)
-        p, q = _sample_pose(comp, skel["bones"])
-        frames_pos.append(p)
-        frames_quat.append(q)
-        times.append(_r(t, 5))
-    return {"play_length_s": _r(play_len, 5), "anim_time_s": times, "pos": frames_pos, "quat": frames_quat,
-            "root_motion_enabled": bool(seq.get_editor_property("enable_root_motion"))}
 
 
 def _sample_combo_node(comp, skel, node, seq, fps: int, blade_len: float, socket: str) -> dict:
@@ -162,10 +100,7 @@ def _sample_combo_node(comp, skel, node, seq, fps: int, blade_len: float, socket
     return out
 
 
-def _write(out_dir: Path, name: str, doc: dict) -> str:
-    path = out_dir / f"{name}.json"
-    path.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
-    return path.name
+# JSON sample writer lives in tools/lib/ue5_anim_sampling.py::write_sample_json
 
 
 def main() -> None:
