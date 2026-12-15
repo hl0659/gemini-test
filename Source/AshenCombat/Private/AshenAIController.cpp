@@ -726,7 +726,9 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 					bLoggedMoveStall = true;
 					FNavLocation SelfProj;
 					const bool bSelfOnNav = NavSys->ProjectPointToNavigation(PawnLoc, SelfProj, FVector(50.f, 50.f, 250.f));
-					UE_LOG(LogAshenCombat, Warning, TEXT("AAshenAIController '%s': move stalled (%.0f cm in %.1f s toward %s, pawn on navmesh: %s); treating it as failed and steering directly. Further stalls are counted in BrainTelemetry.MoveStalls."),
+					// Display, not Warning: tests that disable an enemy on purpose (AshenPIE.A15 hides it and turns off its collision) stall
+					// too, and the fail-closed -Render gate counts warnings. The gate for real stalls is the review probe (MoveStalls).
+					UE_LOG(LogAshenCombat, Display, TEXT("AAshenAIController '%s': move stalled (%.0f cm in %.1f s toward %s, pawn on navmesh: %s); treating it as failed and steering directly. Further stalls are counted in BrainTelemetry.MoveStalls."),
 						*GetNameSafe(this), Progress, MoveStallWindowSec, *EffectiveGoal.ToCompactString(), bSelfOnNav ? TEXT("yes") : TEXT("NO"));
 				}
 				StopMovement();
