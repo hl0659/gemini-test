@@ -357,11 +357,20 @@ namespace AshenEnemyAIBuilderInternal
 		S.DeathVocals = List(TEXT("Death"), 2);
 		S.ChatterVocals = List(TEXT("Chatter"), 3);
 		S.Footsteps = List(TEXT("StepStone"), 4);
-		S.StrideCm = 65.f;          // short goblin legs: ~one step per 65 cm (speed-based stride fallback)
-		S.FootstepVolume = 0.75f;
-		S.VocalVolume = 1.0f;
+		// Pack mix (Tychus ear gate, RB2): sparse steps under fewer, quieter, closer voices.
+		S.StrideCm = 160.f;         // one step per 160 cm (speed-based stride fallback; clips carry no notifies yet)
+		S.StepPackGapSec = 0.11f;   // pack-wide: at most one goblin step per 0.11 s
+		S.FootstepVolume = 0.30f;   // 0.40 x the player walk step volume (0.75, AshenFirstPersonRigComponent)
+		S.VocalVolume = 0.65f;
 		S.VocalPitchMin = 0.95f;
 		S.VocalPitchMax = 1.08f;
+		S.VocalFalloffCm = 1200.f;  // half of SA_Combat_3D's 2400 cm falloff: distant goblins fade out
+		S.PackVocalGapSec = 1.1f;   // Windup/Attack/Chatter share one pack voice slot
+		S.HurtPackGapSec = 0.35f;   // Hurt keeps its own gap; Death is never limited
+		S.AttackVocalChance = 0.5f;
+		S.WindupVocalChance = 0.5f;
+		S.ChatterIntervalMinSec = 7.0f;
+		S.ChatterIntervalMaxSec = 11.0f;
 	}
 
 	bool BuildGoblinVisualProfile()
