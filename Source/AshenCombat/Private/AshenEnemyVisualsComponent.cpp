@@ -1,5 +1,6 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
+#include "AshenProjectileVfxSettings.h"
 #include "AshenEnemyVisualsComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -1303,11 +1304,11 @@ void UAshenEnemyVisualsComponent::RefreshStaffEmberLight()
 	{
 		E.PyroCastLight->AttachToComponent(E.WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		E.PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, E.ActiveVisualProfile->StaffTipOffsetCm));
-		E.PyroCastLight->SetLightColor(FLinearColor(0.70f, 0.34f, 1.0f));
+		E.PyroCastLight->SetLightColor(UAshenProjectileVfxSettings::Get()->ShamanRallyColor);
 		E.PyroCastLight->SetAttenuationRadius(240.f);
 		const bool bStaffLit = !E.bIsDefeated && !E.bWeaponDropped && !E.IsWeaponArmSevered() && E.WeaponMeshComp->IsVisible();
 		E.PyroCastLight->SetVisibility(bStaffLit);
-		E.PyroCastLight->SetIntensity(bStaffLit ? 14.f : 0.f);
+		E.PyroCastLight->SetIntensity(bStaffLit ? UAshenProjectileVfxSettings::Get()->ClampCastLightCd(14.f) : 0.f);
 	}
 	else if (E.GetMesh() && E.GetMesh()->DoesSocketExist(TEXT("hand_l")))
 	{
