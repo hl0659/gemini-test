@@ -3,7 +3,7 @@
 Status: Checked (visual sign-off pending Tychus gate and Hayden live PIE)
 
 Changed:
-- `tools/ue5_fix_1p_anim_slop.py`: reproducible UE Python bone-curve fixer using `AnimationDataController::set_bone_track_keys` (idempotent H1 edge-lead roll + shortest-arc SLERP / geodesic smoothing); zero threshold or combo-timing changes.
+- `tools/ue5_fix_1p_anim_slop.py` (added in `db4ad14`, removed in follow-up cleanup commit per Kael code gate / Rule 8 — one-off repair script with fixed key windows remains reproducible in git history at `db4ad14`; zero threshold or combo-timing changes).
 - `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kruber_L3_Overhead.uasset` (`L3` + `john_1p_other`): removed Recovery Gram-Schmidt wrist flip on `hand_r` + `lowerarm_twist_01/02_r` (keys 13..18); `arming_sword_1p/L3` snap `90.28 -> 21.48 deg/f` (5 -> 0 failing steps), `john_1p_other` snap `73.87 -> 18.91 deg/f` (2 -> 0 failing steps).
 - `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_Push.uasset` (`Push`): unwrapped `+/-115 deg` forearm twist flips on `lowerarm_twist_01/02_l` & `_r` and smoothed `hand_r`/`hand_l` windup & recovery arcs while preserving the flat-blade Sasuke shove (`keys 5..12`); snap `89.66 -> 29.36 deg/f` (14 -> 0 failing steps).
 - `Content/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Exouch_L3_SweepRL.uasset` (`H1`): smoothed `hand_r`/`lowerarm_r`/`upperarm_r` spikes and rolled `hand_r` earlier around the `weapon_r_socket` blade axis (`+30 deg` apex / `+50 deg` entry, keys 2..16); `edge_lead` `50.94 -> 13.53 deg` (f22 `50.9 -> 7.1 deg`, PASS), `flat_facing` `0.567 -> 0.230` (PASS), `windup_plane` `WARN 34.25 -> PASS 33.46`, `rotation_snap` `41.18 -> 30.96 deg/f` (4 -> 0 failing steps).
