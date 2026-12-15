@@ -1942,6 +1942,7 @@ void AAshenEnemyCharacter::RespawnForNewDuel()
 	}
 
 	if (WeaponMeshComp) { WeaponMeshComp->SetVisibility(WeaponMeshComp->GetStaticMesh() != nullptr); }
+	if (HeadAccessoryMeshComp) { HeadAccessoryMeshComp->SetVisibility(HeadAccessoryMeshComp->GetStaticMesh() != nullptr); }
 	bIsFrenzied = false;
 	FrenzyRemainingSec = 0.f;
 	FrenzyMoveSpeedMult = 1.f;

@@ -143,7 +143,7 @@ void UAshenGoreComponent::ClearAllDismembermentVisuals()
 	AttachedStumpComps.Reset();
 	ZoneToStumpComp.Reset();
 
-	const AAshenEnemyCharacter* Owner = GetEnemyOwner();
+	AAshenEnemyCharacter* Owner = GetEnemyOwner();
 	if (ActiveGoreProfile && Owner && Owner->GetMesh())
 	{
 		USkeletalMeshComponent* Mesh = Owner->GetMesh();
@@ -156,6 +156,10 @@ void UAshenGoreComponent::ClearAllDismembermentVisuals()
 				Mesh->UnHideBoneByName(HideBone);
 			}
 		}
+	}
+	if (Owner && !Owner->bAshDissolveStarted && Owner->HeadAccessoryMeshComp && Owner->HeadAccessoryMeshComp->GetStaticMesh())
+	{
+		Owner->HeadAccessoryMeshComp->SetVisibility(true);
 	}
 	AppliedSeveredZoneMask = 0;
 }
@@ -379,8 +383,24 @@ bool UAshenGoreComponent::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenS
 		return false;
 	}
 
-	// Sample exact bone world transform & spawn skinned gib BEFORE hiding HideBone so bone pose is intact!
+	// Sample exact bone world transform & any head/limb accessory attached under Zone.HideBone BEFORE hiding the bone!
 	const FTransform HideBoneWorldXform = Mesh->GetSocketTransform(Zone.HideBone, RTS_World);
+	UStaticMeshComponent* SeveredHeadAccessoryComp = nullptr;
+	FTransform HeadAccessoryWorldXform = FTransform::Identity;
+	if (UStaticMeshComponent* HeadAcc = Owner->GetHeadAccessoryMeshComp())
+	{
+		if (HeadAcc->GetStaticMesh() && HeadAcc->IsVisible())
+		{
+			const FName AttachSocket = HeadAcc->GetAttachSocketName();
+			const FName AttachBone = !AttachSocket.IsNone() ? Mesh->GetSocketBoneName(AttachSocket) : NAME_None;
+			if (AttachBone == Zone.HideBone || (!AttachBone.IsNone() && Mesh->BoneIsChildOf(AttachBone, Zone.HideBone)))
+			{
+				SeveredHeadAccessoryComp = HeadAcc;
+				HeadAccessoryWorldXform = HeadAcc->GetComponentTransform();
+			}
+		}
+	}
+
 	const FVector SafeDir = FVector(Evt.ImpulseDir).IsNearlyZero() ? -Owner->GetActorForwardVector() : FVector(Evt.ImpulseDir).GetSafeNormal();
 	const FVector GibImpulse = (SafeDir + FVector(0.f, 0.f, 0.35f)).GetSafeNormal() * Zone.SeverImpulse;
 
@@ -400,8 +420,39 @@ bool UAshenGoreComponent::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenS
 				LastSpawnedGibActor = AAshenSeveredGibActor::SpawnRigidGib(
 					World, RigidGibSM, GibWorldXform, GibImpulse,
 					Evt.RandomSeed, ActiveGoreProfile->MaxWorldGibs, ActiveGoreProfile->GibLifetimeSec);
+				// Carry any attached head accessory (e.g. Goblin Shaman skull headdress) onto the tumbling severed head gib!
+				if (SeveredHeadAccessoryComp && LastSpawnedGibActor.IsValid() && LastSpawnedGibActor->GetRigidMeshComp())
+				{
+					AAshenSeveredGibActor* GibActor = LastSpawnedGibActor.Get();
+					UStaticMeshComponent* GibRoot = GibActor->GetRigidMeshComp();
+					UStaticMeshComponent* GibAccessory = NewObject<UStaticMeshComponent>(
+						GibActor, MakeUniqueObjectName(GibActor, UStaticMeshComponent::StaticClass(), TEXT("SeveredHeadAccessory")));
+					if (GibAccessory)
+					{
+						GibAccessory->SetStaticMesh(SeveredHeadAccessoryComp->GetStaticMesh());
+						for (int32 MatIdx = 0; MatIdx < SeveredHeadAccessoryComp->GetNumOverrideMaterials(); ++MatIdx)
+						{
+							if (UMaterialInterface* OverrideMat = SeveredHeadAccessoryComp->GetMaterial(MatIdx))
+							{
+								GibAccessory->SetMaterial(MatIdx, OverrideMat);
+							}
+						}
+						GibAccessory->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+						GibAccessory->SetCastShadow(true);
+						GibAccessory->bReceivesDecals = false;
+						GibAccessory->SetupAttachment(GibRoot);
+						GibAccessory->SetRelativeTransform(HeadAccessoryWorldXform.GetRelativeTransform(GibWorldXform));
+						GibAccessory->RegisterComponent();
+					}
+				}
 			}
 		}
+	}
+
+	// Hide severed head accessory on the decapitated body immediately (also covers late-join / relevancy catch-up)
+	if (SeveredHeadAccessoryComp)
+	{
+		SeveredHeadAccessoryComp->SetVisibility(false);
 	}
 
 	// Remove any descendant stump caps attached under Zone.HideBone so severing UpperArm after LowerArm leaves zero floating stumps.

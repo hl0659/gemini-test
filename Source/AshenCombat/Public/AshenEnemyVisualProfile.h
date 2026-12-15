@@ -48,6 +48,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	TSoftObjectPtr<UMaterialInterface> MaterialOverride;
 
+	// --- Optional Head / Crown Silhouette Accessory (e.g. Goblin Shaman ritual skull headdress) ---
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals|Accessory")
+	TSoftObjectPtr<UStaticMesh> HeadAccessoryMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals|Accessory")
+	FName HeadAccessorySocketName = TEXT("head_accessory_socket");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals|Accessory")
+	FVector HeadAccessoryRelativeLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals|Accessory")
+	FRotator HeadAccessoryRelativeRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals|Accessory")
+	FVector HeadAccessoryRelativeScale = FVector::OneVector;
+
 	// --- Capsule & Mesh Placement ---
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Placement", meta = (ClampMin = "15.0"))
 	float CapsuleRadiusCm = 32.f;

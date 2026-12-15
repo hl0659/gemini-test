@@ -27,6 +27,11 @@ bool UAshenEnemyVisualProfile::Validate(FString& OutError) const
 		OutError = TEXT("VisualProfile must bind at least one AttackMontage");
 		return false;
 	}
+	if (!HeadAccessoryMesh.IsNull() && HeadAccessorySocketName.IsNone())
+	{
+		OutError = TEXT("VisualProfile HeadAccessoryMesh requires a non-None HeadAccessorySocketName");
+		return false;
+	}
 	OutError.Empty();
 	return true;
 }
