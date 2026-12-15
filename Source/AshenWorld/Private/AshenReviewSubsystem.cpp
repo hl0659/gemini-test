@@ -474,7 +474,7 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 namespace AshenReviewProbe
 {
 	constexpr double SampleSeconds = 0.1;
-	constexpr double FrameSeconds = 0.1;
+	constexpr double FrameSeconds = 0.05;
 	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
 	constexpr double StillSpeedCmS = 25.0;  // slower than this counts as standing still (max_idle_s)
 
@@ -581,17 +581,32 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	if (bFramesInspect && PC && Player)
 	{
-		// Fixed external inspection camera: behind-left of the idle player and above, looking 6 m ahead of them,
+		// Fixed external inspection camera: behind-left of the idle player and above, looking 6 m ahead of them
 		// so the whole pack is in frame while it closes in and attacks (the 1P camera only sees the front).
 		const FVector Fwd = Player->GetActorForwardVector().GetSafeNormal2D();
 		const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
-		const FVector CamLoc = Player->GetActorLocation() - Fwd * 650.f - Right * 380.f + FVector(0.f, 0.f, 420.f);
-		const FVector LookAt = Player->GetActorLocation() + Fwd * 600.f;
+		const FVector PlayerLoc = Player->GetActorLocation();
+		FVector CamLoc = PlayerLoc - Fwd * 650.f - Right * 380.f + FVector(0.f, 0.f, 420.f);
+		FVector LookAt = PlayerLoc + Fwd * 600.f;
+		float Fov = 70.f;
+		FCollisionQueryParams CamTrace(SCENE_QUERY_STAT(AshenReviewInspectCam), false, Player);
+		FHitResult CamHit;
+		if (World->LineTraceSingleByChannel(CamHit, PlayerLoc + FVector(0.f, 0.f, 80.f), CamLoc, ECC_Visibility, CamTrace))
+		{
+			// Walls behind the player (a room doorway): hang the camera high just inside the room, under the ceiling,
+			// looking forward and down across the room instead.
+			const FVector Up = PlayerLoc + FVector(0.f, 0.f, 600.f);
+			const float CeilingZ = World->LineTraceSingleByChannel(CamHit, PlayerLoc, Up, ECC_Visibility, CamTrace) ? CamHit.ImpactPoint.Z : Up.Z;
+			CamLoc = PlayerLoc + Fwd * 80.f;
+			CamLoc.Z = FMath::Min(PlayerLoc.Z + 420.f, CeilingZ - 50.f);
+			LookAt = PlayerLoc + Fwd * 520.f - FVector(0.f, 0.f, 80.f);
+			Fov = 95.f;
+		}
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.ObjectFlags |= RF_Transient;
 		if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamLoc, (LookAt - CamLoc).Rotation(), SpawnParams))
 		{
-			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			Cam->GetCameraComponent()->SetFieldOfView(Fov);
 			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
 			PC->SetViewTarget(Cam);
 			UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe frames from the external inspection camera at %s"), *CamLoc.ToCompactString());
@@ -926,7 +941,8 @@ void UAshenReviewSubsystem::SampleProbePack(UWorld* World, const APawn* Player, 
 			{
 				C.MaxIdleSec = C.IdleRunSec;
 				const AAshenAIController* AI = Cast<AAshenAIController>(L.E->GetController());
-				C.MaxIdleTask = AI ? StaticEnum<EAshenAIBrainTask>()->GetNameStringByValue(static_cast<int64>(AI->GetCombatContext().ActiveTask)) : TEXT("?");
+				C.MaxIdleTask = AI ? FString::Printf(TEXT("%s%s@%.0fcm"), *StaticEnum<EAshenAIBrainTask>()->GetNameStringByValue(static_cast<int64>(AI->GetCombatContext().ActiveTask)),
+					AI->GetCombatContext().bOrbiting ? TEXT("/orbit") : TEXT("/slot"), AI->GetCombatContext().DistanceCm) : TEXT("?");
 			}
 		}
 		else { C.IdleRunSec = 0.0; }
