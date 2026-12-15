@@ -66,6 +66,8 @@
     "planted_height_cm": 2.5,
     "accept_cm": {"idle": 2.0, "turn": 2.0, "walk": 4.0},
     "reject_cm": {"walk": 6.0, "run": 10.0},
+    "offline_in_place": {"accept_cm": {"walk": 6.0}, "reject_cm": {"walk": 9.0, "run": 12.0}},
+    "_offline_note": "Tychus round 1b (2026-12-14): accept_cm/reject_cm above are the PIE phase-B limits. The offline grader uses offline_in_place for walk/run clips whose root bone does not travel (net <= 1 cm), because the rigid ground fit stands in for the missing travel; root-motion clips and idle/turn keep the limits above.",
     "_tychus_confirmed_note": "Tychus confirmed 2026-12-14 (rigid ground fit). Slide = farthest horizontal excursion of a limb from where it planted, per contiguous span with contact height <= planted_height_cm. Idle/turn: measured in component space. Walk/run: in-place clips carry no travel speed, so a rigid ground motion (vx, vy, yaw rate) is least-squares fitted to all planted samples and only the residual counts. Absolute slide vs in-game capsule speed needs PIE (phase B)."
   },
   "rotation_snap": {

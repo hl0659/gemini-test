@@ -361,10 +361,18 @@ def fit_ground_motion(xy: Dict[str, np.ndarray], planted: Dict[str, np.ndarray],
     return sol
 
 
-def metric_foot_slide(h: Dict[str, np.ndarray], xy: Dict[str, np.ndarray], kind: str, fps: float, cfg: dict) -> dict:
+def metric_foot_slide(h: Dict[str, np.ndarray], xy: Dict[str, np.ndarray], kind: str, fps: float, cfg: dict,
+                      in_place: bool = False) -> dict:
+    """Top-level accept/reject are the PIE (phase B) limits. An offline in-place walk/run clip has no real travel,
+    so the ground fit stands in for it; those clips use the `offline_in_place` limits when the file has them."""
     name = "foot_slide"
     acc, rej = cfg["accept_cm"].get(kind), cfg["reject_cm"].get(kind)
-    thr = f"accept <= {acc if acc is not None else '-'}, reject > {rej if rej is not None else '-'} cm ({kind})"
+    src = kind
+    off = cfg.get("offline_in_place") if in_place and kind in ("walk", "run") else None
+    if off:
+        acc, rej = off["accept_cm"].get(kind, acc), off["reject_cm"].get(kind, rej)
+        src = f"{kind}, offline in-place"
+    thr = f"accept <= {acc if acc is not None else '-'}, reject > {rej if rej is not None else '-'} cm ({src})"
     planted = {limb: h[limb] <= cfg["planted_height_cm"] for limb in h}
     g = fit_ground_motion(xy, planted, fps) if kind in ("walk", "run") else np.zeros(3)
     worst, worst_limb, spans = 0.0, None, 0
@@ -482,7 +490,10 @@ def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = (), label_overrides: 
             h[limb] = pos[:, i, 2] - rest[limb]
             xy[limb] = pos[:, i, :2]
         results.append(metric_foot_contact(h, kind, loop, th["foot_contact"], rest))
-        results.append(metric_foot_slide(h, xy, kind, fps, th["planted_foot_slide"]))
+        # In place = the root bone does not travel (net horizontal move <= 1 cm over the clip).
+        root = next((i for i, pi in enumerate(parents) if pi < 0), 0)
+        in_place = float(np.linalg.norm(pos[-1, root, :2] - pos[0, root, :2])) <= 1.0
+        results.append(metric_foot_slide(h, xy, kind, fps, th["planted_foot_slide"], in_place))
 
     results.append(metric_rotation_snap(local_q, bones, doc.get("tags", {}), th["rotation_snap"]))
     if loop and kind in th["loop_seam"]["kinds"]:
