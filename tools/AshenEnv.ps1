@@ -35,34 +35,6 @@ function Invoke-AshenPolite {
     try { & $Command } finally { $__ashenSelf.PriorityClass = $__ashenOldPrio }
 }
 
-# Offscreen PIE (-RenderOffscreen) writes its window size back to the saved per-project settings and loses the window
-# frame each session, so captures shrink run after run (954x502 -> 622x362 seen). Call this before every editor launch
-# that captures PIE: it resets the saved PIE window to 1280x722 (the windowed client size) and returns the matching
-# -ini: command-line override for the same keys. Python launchers call it through tools/ashen_paths.py.
-$AshenPieWindow = @{ NewWindowWidth = "1280"; NewWindowHeight = "722"; NewWindowPosition = "(X=0,Y=0)"; CenterNewWindow = "False" }
-function Reset-AshenPieWindowSize {
-    $section = "[/Script/UnrealEd.LevelEditorPlaySettings]"
-    $ini = Join-Path $AshenRepoRoot "Saved\Config\WindowsEditor\EditorPerProjectUserSettings.ini"
-    $lines = if (Test-Path -LiteralPath $ini) { @(Get-Content -LiteralPath $ini) } else { @() }
-    $out = New-Object System.Collections.Generic.List[string]
-    $inSection = $false; $found = $false
-    foreach ($l in $lines) {
-        if ($l -match '^\s*\[') {
-            if ($inSection) { foreach ($k in $AshenPieWindow.Keys) { $out.Add("$k=$($AshenPieWindow[$k])") } }
-            $inSection = ($l.Trim() -eq $section); if ($inSection) { $found = $true }
-            $out.Add($l); continue
-        }
-        if ($inSection -and $l -match '^\s*(NewWindowWidth|NewWindowHeight|NewWindowPosition|CenterNewWindow)\s*=') { continue }
-        $out.Add($l)
-    }
-    if ($inSection) { foreach ($k in $AshenPieWindow.Keys) { $out.Add("$k=$($AshenPieWindow[$k])") } }
-    if (-not $found) { $out.Add($section); foreach ($k in $AshenPieWindow.Keys) { $out.Add("$k=$($AshenPieWindow[$k])") } }
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ini) | Out-Null
-    Set-Content -LiteralPath $ini -Value $out -Encoding UTF8
-    $pairs = @("NewWindowWidth", "NewWindowHeight", "CenterNewWindow") | ForEach-Object { "$section`:$_=$($AshenPieWindow[$_])" }
-    return "-ini:EditorPerProjectUserSettings:" + ($pairs -join ",")
-}
-
 # UBT reads a project-scope <project>\Saved\UnrealBuildTool\BuildConfiguration.xml (UBT 5.9 XmlConfig.cs). Saved\ is
 # not in git and UBT creates an empty default there, so this writes ours idempotently before each build.
 # 24 actions = one per physical core (8P+16E on the i9-13900K), the cap that stops UBT climbing to 32 (bAllCores);

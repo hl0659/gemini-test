@@ -133,11 +133,11 @@ function Invoke-AshenRenderSuite {
         "`"$Project`"",
         "`"-ExecCmds=Automation RunTests $Filter; Quit`"",
         "`"-abslog=$renderLog`"",
-        "-RenderOffscreen", "-ResX=1280", "-ResY=722", (Reset-AshenPieWindowSize),
+        "-RenderOffscreen", "-ResX=1280", "-ResY=722",
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
-    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. Reset-AshenPieWindowSize pins
-    # the PIE window to the windowed 1280x722 client size (offscreen otherwise shrinks it every run; see devlog).
+    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. The 1280x722 capture size is
+    # pinned in C++ (Source/AshenEditor/Private/AshenPIEViewportPin.cpp), not by the saved PIE window size.
     $proc = Invoke-AshenPolite { Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow }
     $null = $proc.Handle  # Required in Windows PowerShell 5.1 so $proc.ExitCode populates after WaitForExit
     $finished = $proc.WaitForExit($RenderTimeoutSeconds * 1000)
