@@ -74,50 +74,50 @@ TArray<FAshenLookDevPreset> FAshenLookDevPreset::MakeBuiltInDefaults()
 {
 	TArray<FAshenLookDevPreset> Out;
 
-	// 0. Mood B: Subterranean Dungeon (Default in L_DungeonGym — Notch B 2300K amber + physical Prussian-slate crypt fill, zero black lift)
+	// 0. Mood B: Subterranean Dungeon (Default in L_DungeonGym — Notch B 2400K amber + natural damp-slate seepage fill, zero black lift)
 	{
 		FAshenLookDevPreset P;
 		P.PresetId = TEXT("Floor1_MoodB_SubterraneanDungeon");
 		P.DisplayName = TEXT("Mood B: Subterranean Dungeon");
 		P.MoodLayer = TEXT("MoodB_Dungeon");
 		P.bOpenSkyRoof = false;
-		P.ExposureBias = -0.18f;
-		P.FilmSlope = 0.88f;
-		P.FilmToe = 0.52f;
-		P.AmbientOcclusionIntensity = 0.76f;
-		P.BloomIntensity = 0.28f;
+		P.ExposureBias = -0.16f;
+		P.FilmSlope = 0.87f;
+		P.FilmToe = 0.50f;
+		P.AmbientOcclusionIntensity = 0.70f;
+		P.BloomIntensity = 0.26f;
 		P.BloomThreshold = 1.35f;
-		P.VignetteIntensity = 0.30f;
+		P.VignetteIntensity = 0.26f;
 		P.WhiteTempK = 6500.f;
 		P.WhiteTint = 0.00f;
-		P.GlobalSaturation = 1.00f;
-		P.GlobalContrast = 1.03f;
-		P.ShadowCoolness = 0.16f;
+		P.GlobalSaturation = 0.98f;
+		P.GlobalContrast = 1.02f;
+		P.ShadowCoolness = 0.06f;
 		P.HighlightWarmth = 0.02f;
-		P.ShadowTintColor = FLinearColor(0.286f, 0.571f, 1.000f, 1.f);
+		P.ShadowTintColor = FLinearColor(0.48f, 0.56f, 0.66f, 1.f);
 		P.ShadowOffsetStrength = 0.0f;
-		P.FogDensity = 0.016f;
-		P.FogStartDistanceCm = 100.f;
-		P.VolumetricExtinction = 1.45f;
-		P.VolumetricScattering = 0.62f;
-		P.FogInscatterBrightness = 0.022f;
-		P.FogInscatterColor = FLinearColor(0.006f, 0.022f, 0.044f, 1.f);
+		P.FogDensity = 0.015f;
+		P.FogStartDistanceCm = 120.f;
+		P.VolumetricExtinction = 1.35f;
+		P.VolumetricScattering = 0.60f;
+		P.FogInscatterBrightness = 0.014f;
+		P.FogInscatterColor = FLinearColor(0.011f, 0.014f, 0.018f, 1.f);
 		P.DirectionalInscatterColor = FLinearColor(0.f, 0.f, 0.f, 1.f);
 		P.DirectionalInscatterExponent = 6.0f;
 		P.DirectionalInscatterStartDistCm = 900.f;
 		P.SkyMieScatteringScale = 0.003996f;
 		P.SkyMieAnisotropy = 0.80f;
-		P.TorchIntensityScale = 0.52f;
-		P.TorchTemperatureK = 2300.f;
-		P.TorchVolScatterScale = 0.85f;
-		P.ColdSeepageCd = 10.0f;
-		P.ColdSeepageColor = FLinearColor(0.22f, 0.44f, 0.70f, 1.f);
+		P.TorchIntensityScale = 0.54f;
+		P.TorchTemperatureK = 2400.f;
+		P.TorchVolScatterScale = 0.80f;
+		P.ColdSeepageCd = 3.0f;
+		P.ColdSeepageColor = FLinearColor(0.55f, 0.65f, 0.76f, 1.f);
 		P.SunIntensityLux = 0.0f;
 		P.SunPitchDeg = -26.f;
 		P.SunYawDeg = -38.f;
 		P.SunTemperatureK = 5800.f;
 		P.SkyLightIntensity = 0.0f;
-		P.SkyLightColor = FLinearColor(0.38f, 0.54f, 0.68f, 1.f);
+		P.SkyLightColor = FLinearColor(0.48f, 0.56f, 0.66f, 1.f);
 		Out.Add(P);
 	}
 
