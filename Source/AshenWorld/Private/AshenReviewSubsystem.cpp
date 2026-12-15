@@ -379,7 +379,9 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildHubPanel() const
 
 TSharedRef<SWidget> UAshenReviewSubsystem::BuildHiddenPill() const
 {
-	return AshenReviewUI::Text(TEXT("[I] Show review card     [0] Hub"), 12, AshenReviewUI::DimColor);
+	TSharedRef<STextBlock> Pill = AshenReviewUI::Text(TEXT("[I] Show review card     [0] Hub"), 12, AshenReviewUI::DimColor);
+	Pill->SetAutoWrapText(false);  // the pill has no fixed width; wrapping would split "[0] Hub"
+	return Pill;
 }
 
 TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
