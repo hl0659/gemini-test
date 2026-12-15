@@ -109,6 +109,11 @@ namespace AshenCoopPIE
 					Settings->GetPlayNumberOfClients(SavedNumClients);
 					Settings->GetRunUnderOneProcess(SavedRunUnderOneProcess);
 					SavedLaunchSeparateServer = Settings->bLaunchSeparateServer;
+					// PIE saves its last window size here on shutdown; without this the 2-client session leaves later
+					// capture tests at the client's 640x480 window (AshenPIEViewportPin also pins the viewport itself).
+					SavedWindowSize = FIntPoint(Settings->NewWindowWidth, Settings->NewWindowHeight);
+					SavedWindowPosition = Settings->NewWindowPosition;
+					bSavedCenterNewWindow = Settings->CenterNewWindow;
 					bSavedPlaySettings = true;
 
 					Settings->SetPlayNetMode(EPlayNetMode::PIE_ListenServer);
@@ -346,6 +351,10 @@ namespace AshenCoopPIE
 				Settings->SetPlayNumberOfClients(SavedNumClients);
 				Settings->SetRunUnderOneProcess(SavedRunUnderOneProcess);
 				Settings->bLaunchSeparateServer = SavedLaunchSeparateServer;
+				Settings->NewWindowWidth = SavedWindowSize.X;
+				Settings->NewWindowHeight = SavedWindowSize.Y;
+				Settings->NewWindowPosition = SavedWindowPosition;
+				Settings->CenterNewWindow = bSavedCenterNewWindow;
 			}
 		}
 
@@ -365,6 +374,9 @@ namespace AshenCoopPIE
 		int32 SavedNumClients = 1;
 		bool SavedRunUnderOneProcess = true;
 		bool SavedLaunchSeparateServer = false;
+		FIntPoint SavedWindowSize = FIntPoint::ZeroValue;
+		FIntPoint SavedWindowPosition = FIntPoint::ZeroValue;
+		bool bSavedCenterNewWindow = false;
 		int32 BaseAttacks = 0;
 		uint8 BaseSequence = 0;
 	};

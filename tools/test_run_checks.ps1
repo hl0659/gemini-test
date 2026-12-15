@@ -92,6 +92,27 @@ foreach ($mf in @("expected_tests.txt", "expected_render_tests.txt")) {
 }
 
 # 9. Polite Unreal jobs (tools/AshenEnv.ps1): the UBT config writer and the priority wrapper can fail
+# Capture-size check: right size passes; wrong size and an empty folder fail closed.
+$sizeChecks = 0
+$capDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ashen_caps_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $capDir | Out-Null
+function New-FakePng([string]$Path, [int]$W, [int]$H) {
+    $wh = [System.BitConverter]::GetBytes([int]$W)[3..0] + [System.BitConverter]::GetBytes([int]$H)[3..0]  # big-endian
+    $b = [byte[]](@(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13) + [System.Text.Encoding]::ASCII.GetBytes("IHDR") + $wh)
+    [System.IO.File]::WriteAllBytes($Path, $b)
+}
+try {
+    $since = (Get-Date).AddSeconds(-5)
+    $r = Test-AshenCaptureSizes -Root $capDir -Since $since; $sizeChecks++
+    if ($r.Passed) { $problems += "capture-size check passed an empty folder" }
+    New-FakePng (Join-Path $capDir "a.png") 1280 722
+    $r = Test-AshenCaptureSizes -Root $capDir -Since $since; $sizeChecks++
+    if (-not $r.Passed -or $r.Histogram -ne "1280x722=1") { $problems += "capture-size check failed a 1280x722 capture ($($r.Histogram))" }
+    New-FakePng (Join-Path $capDir "b.png") 1280 690
+    $r = Test-AshenCaptureSizes -Root $capDir -Since $since; $sizeChecks++
+    if ($r.Passed) { $problems += "capture-size check passed a 1280x690 capture" }
+} finally { Remove-Item -LiteralPath $capDir -Recurse -Force }
+
 . (Join-Path $PSScriptRoot "AshenEnv.ps1")
 $politeChecks = 0
 $realRoot = $AshenRepoRoot
@@ -138,5 +159,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 
-Write-Host "[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid, $politeChecks polite-job helper checks" -ForegroundColor Green
+Write-Host "[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid, $politeChecks polite-job helper checks, $sizeChecks capture-size checks" -ForegroundColor Green
 exit 0

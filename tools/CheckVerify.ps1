@@ -128,3 +128,33 @@ function Test-AshenPieTelemetry {
         Telemetry = $t
     }
 }
+
+# Every PIE capture written since $Since under $Root must be exactly Width x Height (the 1280x722 reference size).
+# Reads the PNG IHDR header. Fails closed on zero captures, a non-PNG file, or any other size.
+function Test-AshenCaptureSizes {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][datetime]$Since,
+        [int]$Width = 1280,
+        [int]$Height = 722
+    )
+    $hist = @{}; $failures = @()
+    $files = @(Get-ChildItem -LiteralPath $Root -Filter *.png -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since })
+    foreach ($f in $files) {
+        $b = New-Object byte[] 24
+        $fs = [System.IO.File]::OpenRead($f.FullName)
+        try { $n = $fs.Read($b, 0, 24) } finally { $fs.Dispose() }
+        if ($n -lt 24 -or [System.Text.Encoding]::ASCII.GetString($b, 12, 4) -ne "IHDR") { $failures += "not a PNG: $($f.FullName)"; continue }
+        $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor [int]$b[19]
+        $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor [int]$b[23]
+        $hist["${w}x${h}"] = 1 + [int]$hist["${w}x${h}"]
+        if ($w -ne $Width -or $h -ne $Height) { $failures += "${w}x${h}: $($f.FullName)" }
+    }
+    if ($files.Count -eq 0) { $failures += "no PNG captures written under $Root since $Since" }
+    return [PSCustomObject]@{
+        Passed    = ($failures.Count -eq 0)
+        Count     = $files.Count
+        Histogram = (($hist.Keys | Sort-Object | ForEach-Object { "$_=$($hist[$_])" }) -join ", ")
+        Failures  = $failures
+    }
+}

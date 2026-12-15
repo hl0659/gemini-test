@@ -127,16 +127,17 @@ function Invoke-AshenRenderSuite {
     if (Test-Path $qaVerifyDir) {
         Get-ChildItem -Path $qaVerifyDir -Include *.png, *.json -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
+    $renderStart = Get-Date
     Write-Host "[TESTS][RENDER] Running UE 5.9 Automation (real DX12 PIE, timeout=${RenderTimeoutSeconds}s): $Filter..."
     $procArgs = @(
         "`"$Project`"",
         "`"-ExecCmds=Automation RunTests $Filter; Quit`"",
         "`"-abslog=$renderLog`"",
-        "-RenderOffscreen", "-ResX=1280", "-ResY=722", (Reset-AshenPieWindowSize),
+        "-RenderOffscreen", "-ResX=1280", "-ResY=722",
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
-    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. Reset-AshenPieWindowSize pins
-    # the PIE window to the windowed 1280x722 client size (offscreen otherwise shrinks it every run; see devlog).
+    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. The 1280x722 capture size is
+    # pinned in C++ (Source/AshenEditor/Private/AshenPIEViewportPin.cpp), not by the saved PIE window size.
     $proc = Invoke-AshenPolite { Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow }
     $null = $proc.Handle  # Required in Windows PowerShell 5.1 so $proc.ExitCode populates after WaitForExit
     $finished = $proc.WaitForExit($RenderTimeoutSeconds * 1000)
@@ -176,6 +177,15 @@ function Invoke-AshenRenderSuite {
         $t = $tele.Telemetry
         Write-Host "[TESTS][RENDER] PIE telemetry OK (FPS=$($t.avg_fps), Moved=$($t.player_moved_cm)cm, Mutable=$($t.mutable_active))" -ForegroundColor Green
     }
+
+    # Every PIE capture this run wrote must be the 1280x722 reference size (AshenPIEViewportPin pins the viewport).
+    $sizes = Test-AshenCaptureSizes -Root (Join-Path $RepoRoot "Saved\QA") -Since $renderStart
+    if (-not $sizes.Passed) {
+        Write-Host "[TESTS][RENDER] FAIL — capture size (expected 1280x722; $($sizes.Count) PNGs: $($sizes.Histogram)):" -ForegroundColor Red
+        $sizes.Failures | Select-Object -First 20 | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+        return $false
+    }
+    Write-Host "[TESTS][RENDER] Capture sizes OK ($($sizes.Count) PNGs: $($sizes.Histogram))" -ForegroundColor Green
 
     Write-Host "[TESTS][RENDER] PASS ($($verdict.PassedCount)/$($verdict.ExpectedCount) render tests succeeded, names match $ManifestLabel, 0 automation warnings/errors)" -ForegroundColor Green
     $verdict.ResultLines | ForEach-Object { Write-Host "  $($_.Trim())" }

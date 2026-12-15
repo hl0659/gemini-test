@@ -11,7 +11,6 @@ Use from any script under tools/ (any depth):
     from ashen_paths import REPO_ROOT, repo_path
 """
 import os
-import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(os.environ.get("ASHEN_REPO_ROOT") or Path(__file__).resolve().parents[1])
@@ -55,18 +54,6 @@ def ue_polite_kwargs() -> dict:
     if prio not in flags:
         raise RuntimeError(f"ASHEN_UE_PRIORITY='{prio}' is not Normal, BelowNormal or Idle.")
     return {"creationflags": flags[prio]} if os.name == "nt" else {}
-
-
-def ue_pie_window_args() -> list:
-    """Reset the saved PIE window size and return the matching -ini: override, so offscreen PIE captures come out at
-    the windowed 1280x722. The one implementation is Reset-AshenPieWindowSize in tools/AshenEnv.ps1."""
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                        ". ./tools/AshenEnv.ps1; Reset-AshenPieWindowSize"],
-                       cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    arg = r.stdout.strip().splitlines()[-1].strip() if r.returncode == 0 and r.stdout.strip() else ""
-    if not arg.startswith("-ini:"):
-        raise RuntimeError(f"Reset-AshenPieWindowSize failed (rc={r.returncode}): {r.stderr.strip()}")
-    return [arg]
 
 
 def fab_vault_root() -> Path:

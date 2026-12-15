@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from ashen_paths import ue_pie_window_args, ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
+from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
 VT2_REF_PATH = REPO_ROOT / "Saved" / "Reference" / "VT2" / "measurements.json"
 
 SCENARIO_TO_TEST = {
@@ -85,7 +85,6 @@ def run_ue_capture(scenarios: Sequence[str], out_dir: Path, vfx_off: bool = Fals
         "-nop4",
         "-nosplash",
         "-RenderOffscreen",
-        *ue_pie_window_args(),
         "-NoSound",
         "-NoVerifyGC",
         "-UseFixedTimeStep",
