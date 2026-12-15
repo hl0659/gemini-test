@@ -1,8 +1,8 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
-#include "AshenProjectileVfxSettings.h"
 #include "AshenEnemyVisualsComponent.h"
 #include "AshenEnemyAudioComponent.h"
+#include "AshenProjectileVfxSettings.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
