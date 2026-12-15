@@ -17,11 +17,10 @@ Checked (command → result):
 - FAIL before (old AI + new probe, uncooked -game): goblin_pack `body_pitch_max_deg=67.4/75 spacing_median_cm=123/120 crowded_p90=2/2 facing_median_deg=2.9/10`; mini_dungeon `body_pitch_max_deg=88.4/75 spacing_median_cm=98/120 crowded_p90=6/2 facing_median_deg=1.3/10`.
 - Packaged at 66348e2: `review_probe_check` → `PASS - 5 station(s)` (goblin_pack spacing 218, crowded 1, idle 0.8, facing 23.7, body 67.9; mini_dungeon 149 / 2 / 1.1 / 21.9 / 67.7).
 - Packaged at 04f8449: `FAIL - 2 of 5 station(s)`. goblin_pack `engaged=7/8`; mini_dungeon `spacing_median_cm=114/120 crowded_p90=3/2`. Capture run: goblin_pack `idle_max_s=2.3/2.0`, mini_dungeon PASS.
-- run_checks -Logic → `PASS (38/38 ...)`; -Render -SkipBuild → `PASS (7/7 ...) FPS=84.1`; check_repo OK; test_review_manifest `38 checks`; check_lfs_diff `0 problems`; window_watch `new_visible=0`.
+- run_checks -Logic → `PASS (38/38 ...)`; -Render -SkipBuild → `PASS (7/7 ...) FPS=84.1`; check_repo OK; test_review_manifest `38 checks`; check_lfs_diff `0 problems`; window_watch `new_visible=0`; CI repo-checks run 49513586812 → success.
 
 Not checked:
 - Visual read by Tychus/Hayden. Captures: Saved/QA/GoblinSpacing/captures/*.mp4 (20 fps, inspect camera; local only). I see a loose arc and mixed facing, no square-on row. The arena pack stays mostly in front of the player; the room is a dense, milling mob, not clear flanking.
-- CI result at push time — see the PR checks.
 
 Known problems / still broken:
 - The pack metrics are flaky near the thresholds. Mini-dungeon crowding is at the two-attempt cap: the player at the doorway halves the strike ring and committers stack. Next idea: gate commits on free strike positions.
