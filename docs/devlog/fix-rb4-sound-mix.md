@@ -31,3 +31,26 @@ Not checked:
 - GearRattle "flank" trigger (no flank signal in code); slot empty until Part 2.
 
 Needs from Hayden: nothing. Next step: Part 2 (28 cues, sha256 manifest) when Kael sends paths.
+
+## 2026-12-15 — Claude (Builder) — RB4 sound mix, Part 2 (Tychus's 28 cues)   (branch: fix/rb4-sound-mix, commits: 3e7c0f2..HEAD)
+
+Status: Checked (code/data). Audio by ear: Tychus, then Hayden.
+
+Changed:
+- ArtSource/Audio/ElevenLabs + Config/Audio/ElevenLabsCues.json: 28 WAVs from E:\AshenAudio\ElevenLabs\_selected_48k (RB3_BatchA/B); sha256 of all 28 matched his manifests. No runtime highpass_hz on any (180/120 Hz baked in; the 200 Hz on StepStone_02/04 is gone).
+- AshenEnemyAIBuilder.cpp: Windup 4, Chatter 6, StepStone 6, GearRattle 4 (Attack stays 01-03; Hurt, Death, Player_StepStone untouched); FeralRoarSFX -> SC_Ashen_Fab_GoblinAggro (Windup_04, Attack_01, Attack_02; gain 0.55, pitch 0.95-1.05).
+- ue5_build_combat_foundations_assets.py: GoblinRoar cue spec -> GoblinAggro; SC_Ashen_Fab_GoblinRoar.uasset deleted. Only VP_Ashen_Goblin_Floor1 (GoblinSwarmer) pointed at it; the shaman uses ShamanRally.
+- [RULE-5 REVIEW] 3e7c0f2: test counts Windup 3->4, Chatter 3->6, Footsteps 4->6; new GearRattle and FeralRoar asserts.
+- Import: py -3 tools/build_vt2_sfx_pack.py, then the foundations + enemy AI scripts in the editor; 87 unrelated resaved assets reverted.
+
+Checked (command → result):
+- run_checks.ps1 -Logic -SkipBuild → [TESTS] PASS (38/38 ...); check_repo.py OK 0 problems; check_lfs_diff.py OK 59 valid pointers, 0 problems
+- Probe, 1P frames + audio, stations 1,5 → PASS. Per 10 s: pack roars 3 (all SC_Ashen_Fab_GoblinAggro, no GoblinRoar event), steps 57, vocals 3, GearRattle 9; dungeon steps 77, vocals 8, GearRattle 10.
+- Taps demo 13 s: MoveStart 1, MoveStop 1, Heavy 1.
+- mp4: E:\AshenReview\rb4-sound-mix\captures\part2\{s1_s5\01_goblin_pack\goblin_pack.mp4, s1_s5\05_mini_dungeon\mini_dungeon.mp4, s4_taps\04_player_movement\player_movement.mp4}
+
+Not checked:
+- By ear that 00:00 has no hiss: only that the old cue no longer plays (0 GoblinRoar events) and the new one does.
+- Station 4 still FAILs the probe (no creatures, temp manifest); media is valid.
+
+Noticed, not touched: SFX_VT2_GoblinRoar_01..03 are still generated and only feed the audition reel.
