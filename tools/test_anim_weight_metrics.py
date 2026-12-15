@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Planted-defect tests for the WARN-only weight metrics (tools/anim_slop_metrics.py grade_weight) and the
+"""Planted-defect tests for the WARN-only weight metrics (tools/anim_weight_metrics.py grade_weight) and the
 report-only audit mode (python tools/visual_harness.py --anim-audit).
 
 Thresholds in Config/QA/anim_slop_thresholds.json are null on purpose (Tychus sets them later), so each test
@@ -22,6 +22,7 @@ TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 import anim_slop_metrics as asm  # noqa: E402
+import anim_weight_metrics as awm  # noqa: E402
 import visual_harness as vh  # noqa: E402
 
 TH = json.loads((REPO / "Config" / "QA" / "anim_slop_thresholds.json").read_text(encoding="utf-8"))
@@ -107,13 +108,13 @@ def with_threshold(metric: str, key: str, value: float) -> dict:
 
 
 def wres(doc: dict, c: dict, metric: str) -> dict:
-    return next(r for r in asm.grade_weight(doc, c) if r["metric"] == metric)
+    return next(r for r in awm.grade_weight(doc, c) if r["metric"] == metric)
 
 
 def planted(name: str, metric: str, key: str, limit: float, clean: dict, defect: dict, c: dict, flag: str = "") -> None:
     """Real (null) thresholds -> INFO for both; test threshold -> clean PASS, defect WARN."""
     rc, rd = wres(clean, c, metric), wres(defect, c, metric)
-    check(f"{name}_null_threshold_is_info", rc["verdict"] == asm.INFO and rd["verdict"] == asm.INFO, f"{rc['verdict']} {rd['verdict']}")
+    check(f"{name}_null_threshold_is_info", rc["verdict"] == awm.INFO and rd["verdict"] == awm.INFO, f"{rc['verdict']} {rd['verdict']}")
     c2 = dict(c, th=with_threshold(metric, key, limit))
     rc, rd = wres(clean, c2, metric), wres(defect, c2, metric)
     check(f"{name}_clean_passes", rc["verdict"] == asm.PASS, f"{rc['verdict']} {rc['values']}")
@@ -186,7 +187,7 @@ def test_anticipation() -> None:
     rd = wres(early, dict(c_short, th=with_threshold("anticipation_impact", "windup_to_active_ratio_min", 1.0)), "anticipation_impact")
     check("anticipation_clean_passes", rc["verdict"] == asm.PASS, str(rc))
     check("anticipation_no_windup_warns", rd["verdict"] == asm.WARN, str(rd))
-    check("anticipation_null_is_info", r["verdict"] == asm.INFO, r["verdict"])
+    check("anticipation_null_is_info", r["verdict"] == awm.INFO, r["verdict"])
 
 
 def test_facing() -> None:
@@ -209,7 +210,7 @@ def test_telegraph() -> None:
             biped("attack3p", 73, "atk", head=strike, grip=grip_at),
             biped("attack3p", 73, "atk", head=lambda f: strike(f, behind=True), grip=lambda f: grip_at(f, behind=True)), c,
             flag="weapon_hidden_most_of_windup")
-    d = asm.segment_distance(np.array([0.0, 250, 170]), np.array([0.0, -40, 130]), np.array([0.0, 0, 100]), np.array([0.0, 0, 160]))
+    d = awm.segment_distance(np.array([0.0, 250, 170]), np.array([0.0, -40, 130]), np.array([0.0, 0, 100]), np.array([0.0, 0, 160]))
     check("segment_distance_through_capsule_is_zero", d < 1e-6, str(d))
 
 
@@ -239,11 +240,11 @@ def one_p_doc(dip_cm: float) -> dict:
 def test_one_p() -> None:
     c = ctx(view="1p")
     planted("one_p_hand_dip", "one_p_impact", "hand_dip_per_L_min", 0.05, one_p_doc(12.0), one_p_doc(0.0), c)
-    rs = {r["metric"]: r for r in asm.grade_weight(one_p_doc(12.0), c)}
+    rs = {r["metric"]: r for r in awm.grade_weight(one_p_doc(12.0), c)}
     check("one_p_skips_3p_metrics", all(rs[m]["verdict"] == asm.NA and rs[m]["detail"].startswith("1P:")
                                         for m in ("hang_float", "attack_planted", "stride_speed", "attack_facing",
                                                   "impact_height", "telegraph_visibility", "weight_transfer")), str(rs))
-    check("one_p_measures_anticipation", rs["anticipation_impact"]["verdict"] == asm.INFO, str(rs["anticipation_impact"]))
+    check("one_p_measures_anticipation", rs["anticipation_impact"]["verdict"] == awm.INFO, str(rs["anticipation_impact"]))
     check("one_p_camera_dip_na", rs["one_p_impact"]["values"]["camera_dip_cm"] is None)
 
 
@@ -251,28 +252,28 @@ def test_one_p() -> None:
 
 def test_helpers_and_fail_closed() -> None:
     walk, odd = GP + "/A/Walk", GP + "/A/Odd"
-    speeds = asm.parse_ground_speeds(f'{{ TEXT("{walk}"), 0.f, 180.f }},\n{{ TEXT("{walk}"), 45.f, 180.f }},'
+    speeds = awm.parse_ground_speeds(f'{{ TEXT("{walk}"), 0.f, 180.f }},\n{{ TEXT("{walk}"), 45.f, 180.f }},'
                                      f'{{ TEXT("{odd}"), 0.f, 100.f }}, {{ TEXT("{odd}"), 90.f, 200.f }}')
     check("ground_speed_parse", speeds.get(walk) == 180.0, str(speeds))
     check("ground_speed_ambiguous_is_none", odd in speeds and speeds[odd] is None, str(speeds))
     try:
-        asm.phases_from_timings([0.0, 0.1], {"windup_end_s": 0.5, "active_end_s": 0.4, "recovery_end_s": 1.0})
+        awm.phases_from_timings([0.0, 0.1], {"windup_end_s": 0.5, "active_end_s": 0.4, "recovery_end_s": 1.0})
         check("timings_out_of_order_errors", False, "no SampleError")
     except asm.SampleError:
         check("timings_out_of_order_errors", True)
     bad = biped("attack3p", 73, "atk", head=strike, grip=grip_at)
     try:
-        asm.grade_weight(bad, ctx(roles=dict(ROLES, chest="spine_99"), timings={GP + "/Test/atk": TIMING}))
+        awm.grade_weight(bad, ctx(roles=dict(ROLES, chest="spine_99"), timings={GP + "/Test/atk": TIMING}))
         check("missing_role_bone_errors", False, "no SampleError")
     except asm.SampleError:
         check("missing_role_bone_errors", True)
     worst = [biped("attack3p", 73, "atk", chest_yaw=lambda f: 170.0, pos_fn=lambda f, b: (REF[b][0], 0, 40.0) if b.startswith("foot") else None,
                    head=lambda f: strike(f, low=True, behind=True), grip=lambda f: grip_at(f, behind=True))]
-    verdicts = {r["verdict"] for d in worst for r in asm.grade_weight(d, ctx(timings={GP + "/Test/atk": TIMING}))}
+    verdicts = {r["verdict"] for d in worst for r in awm.grade_weight(d, ctx(timings={GP + "/Test/atk": TIMING}))}
     check("weight_metrics_never_fail_with_real_thresholds", asm.FAIL not in verdicts and asm.WARN not in verdicts, str(verdicts))
     nulls = [v for cls in TH["weight_metrics"]["weight_classes"].values() for m in cls.values() for v in m.values()]
     check("all_weight_thresholds_null_on_this_branch", nulls and all(v is None for v in nulls), str(nulls))
-    keys = {(m, k) for m, ks in asm.WEIGHT_THRESHOLD_MAP.items() for k, _, _ in ks}
+    keys = {(m, k) for m, ks in awm.WEIGHT_THRESHOLD_MAP.items() for k, _, _ in ks}
     for cls, block in TH["weight_metrics"]["weight_classes"].items():
         have = {(m, k) for m, ks in block.items() for k in ks}
         check(f"threshold_keys_match_code_{cls}", have == keys, f"missing {keys - have}, extra {have - keys}")

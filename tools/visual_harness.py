@@ -515,7 +515,8 @@ def write_anim_slop_report(report_path: Path, data: Dict[str, object], threshold
             lines.append(f"- ERROR: {e}")
     weight_sets = [r for r in data["sets"] if any(c.get("weight") for c in r["clips"])]
     if weight_sets:
-        lines += ["", "### Weight metrics (WARN-only, thresholds null = INFO)", ""] + asm.format_weight_table(weight_sets)
+        import anim_weight_metrics as awm
+        lines += ["", "### Weight metrics (WARN-only, thresholds null = INFO)", ""] + awm.format_weight_table(weight_sets)
     lines += ["", "### Anim gate not checked",
               "- Phase B runtime checks (crab-slide, crosshair occlusion, camera near-plane): not built yet.",
               "- Foot slide against the real in-game capsule speed (offline clips carry no travel speed).",
@@ -575,6 +576,7 @@ WEIGHT_JSON = "anim_weight_results.json"
 def run_anim_audit(args) -> int:
     """Part 1 + Part 2 of the weight-metrics task: report-only. Exit 1 only on errors / missing clips / zero clips."""
     import anim_slop_metrics as asm
+    import anim_weight_metrics as awm
 
     out = args.audit_dir
     for stale in (AUDIT_TABLE, WEIGHT_TABLE, WEIGHT_JSON):
@@ -607,9 +609,9 @@ def run_anim_audit(args) -> int:
         ["# Weight metrics (WARN-only; every threshold null = INFO)", ""] + head + errs
         + ["- Calibration labels: " + "; ".join(f"{k} = {', '.join(sorted(v))}" for k, v in sorted(labels.items())),
            "- Units: lengths / L (reference-pose pelvis height), times ms. Primary value per metric below; all values in "
-           f"`{WEIGHT_JSON}`.", "", "## Per clip", ""] + asm.format_weight_table(result["sets"])
-        + ["", "## Summary by calibration label", ""] + asm.weight_summary(result["sets"], "calibration")
-        + ["", "## Summary by weight class", ""] + asm.weight_summary(result["sets"], "weight_class")) + "\n", encoding="utf-8")
+           f"`{WEIGHT_JSON}`.", "", "## Per clip", ""] + awm.format_weight_table(result["sets"])
+        + ["", "## Summary by calibration label", ""] + awm.weight_summary(result["sets"], "calibration")
+        + ["", "## Summary by weight class", ""] + awm.weight_summary(result["sets"], "weight_class")) + "\n", encoding="utf-8")
     (out / WEIGHT_JSON).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     for e in result["errors"]:
         print(f"[ANIM_AUDIT] ERROR {e}", file=sys.stderr)

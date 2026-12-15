@@ -88,6 +88,7 @@ jobs:
             'tools/test_run_checks.ps1' 'tools/visual_harness.py' 'tools/test_visual_harness.py' \
             'tools/check_repo.py' 'tools/test_check_repo.py' 'tools/check_lfs_diff.py' 'tools/test_check_lfs_diff.py' 'tools/test_retarget_rig_profiles.py' \
             'tools/anim_slop_metrics.py' 'tools/test_anim_slop_metrics.py' 'tools/test_anim_weight_metrics.py' \
+            'tools/anim_weight_metrics.py' 'tools/anim_clip_sets.py' \
             'tools/pipeline/socket_contract.json' \
             'Config/QA/*' '.github/workflows/*')"
           if [ -z "$CHANGED" ]; then
