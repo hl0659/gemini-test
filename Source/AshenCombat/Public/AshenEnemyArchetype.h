@@ -125,9 +125,11 @@ struct ASHENCOMBAT_API FAshenArchetypeAttack
 };
 
 /**
- * Feral pack skirmish movement (goblins): a creature that is not about to strike circles the target on its own ring
- * outside attack range instead of queueing on a slot, keeps clear of packmates, darts in and out (feints), and faces
- * the target loosely (own yaw offset, lag, body turned toward its movement) instead of locking dead-on.
+ * Feral pack skirmish movement (goblins): at most MaxEngagers creatures fight the target at once, each from its own
+ * strike position (UAshenCombatDirectorSubsystem::RequestEngage), and pull back after a few strikes so others swap in.
+ * The rest circle in their own angular sector round the target (RequestOrbitSector: spread over the open floor, flanks
+ * and rear before the front), on alternating inner/outer rings, swaying round it and feinting in and out, and face the
+ * target loosely (own yaw offset, lag, body turned toward its movement) instead of locking dead-on.
  * Read by FAshenST_MoveToSlot / FAshenST_MeleeAttack and AAshenAIController::FaceTargetLoosely. Off by default.
  */
 USTRUCT(BlueprintType)
@@ -138,11 +140,11 @@ struct ASHENCOMBAT_API FAshenPackSkirmishTuning
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish")
 	bool bEnabled = false;
 
-	/** Each creature orbits on its own ring radius, re-rolled in [Min, Max] every RingRerollSec. */
+	/** Circling ring band: inner/outer neighbours sit at 20 % / 80 % of [Min, Max], jittered by a re-roll every RingRerollSec. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "100.0"))
-	float RingRadiusMinCm = 300.f;
+	float RingRadiusMinCm = 400.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "100.0"))
-	float RingRadiusMaxCm = 680.f;
+	float RingRadiusMaxCm = 700.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
 	float RingRerollSecMin = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.5"))
@@ -192,6 +194,27 @@ struct ASHENCOMBAT_API FAshenPackSkirmishTuning
 	float MoveFacingWeight = 0.45f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Facing", meta = (ClampMin = "0.0", ClampMax = "90.0"))
 	float MoveFacingMaxDeg = 45.f;
+
+	/** Fighters at once per target (fewer where the floor round the target is tight: half its open strike positions). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1", ClampMax = "8"))
+	int32 MaxEngagers = 3;
+	/** An engager pulls back to the circling pack after [Min, Max] strikes (or EngageMaxSec), then waits EngageCooldownSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1"))
+	int32 EngageStrikesMin = 1;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "1"))
+	int32 EngageStrikesMax = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.5"))
+	float EngageMaxSec = 6.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.0"))
+	float EngageCooldownSecMin = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Engage", meta = (ClampMin = "0.0"))
+	float EngageCooldownSecMax = 4.f;
+	/** Circlers keep out of the target's front cone (half-angle) when the open floor allows: they wrap flanks and rear. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float FrontConeDeg = 30.f;
+	/** A circler sways round its sector up to this fraction of the sector half-width each way. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish|Orbit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float OrbitSwayFraction = 0.7f;
 
 	/** Seconds between nav path checks to the target (a partial path = unreachable: circle, don't park at the path end). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skirmish", meta = (ClampMin = "0.2"))

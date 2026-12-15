@@ -123,7 +123,9 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		const struct { const TCHAR* Name; float Min; float Max; } Ranges[] = {
 			{ TEXT("RingRadiusCm"), K.RingRadiusMinCm, K.RingRadiusMaxCm }, { TEXT("RingRerollSec"), K.RingRerollSecMin, K.RingRerollSecMax },
 			{ TEXT("OrbitFlipSec"), K.OrbitFlipSecMin, K.OrbitFlipSecMax }, { TEXT("FeintIntervalSec"), K.FeintIntervalSecMin, K.FeintIntervalSecMax },
-			{ TEXT("FacingOffsetDeg"), K.FacingOffsetDegMin, K.FacingOffsetDegMax }, { TEXT("FacingRerollSec"), K.FacingRerollSecMin, K.FacingRerollSecMax } };
+			{ TEXT("FacingOffsetDeg"), K.FacingOffsetDegMin, K.FacingOffsetDegMax }, { TEXT("FacingRerollSec"), K.FacingRerollSecMin, K.FacingRerollSecMax },
+			{ TEXT("EngageStrikes"), static_cast<float>(K.EngageStrikesMin), static_cast<float>(K.EngageStrikesMax) },
+			{ TEXT("EngageCooldownSec"), K.EngageCooldownSecMin, K.EngageCooldownSecMax } };
 		for (const auto& R : Ranges)
 		{
 			if (R.Min > R.Max)

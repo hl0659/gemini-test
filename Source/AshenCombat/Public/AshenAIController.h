@@ -126,9 +126,23 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	bool bTargetUnreachable = false;
 	float ReachCheckTimer = 0.f;
 	float OrbitFlipCooldown = 0.f;     // min gap between wall/partial-path flips
-	/** True while MoveToSlot circles on the skirmish ring (telemetry/debug). */
 	float OrbitStillSec = 0.f;         // time spent nearly still while orbiting (stuck breaker)
+	/** True while MoveToSlot circles on the skirmish ring (telemetry/debug). */
 	bool bOrbiting = false;
+	// Engage claim (Director RequestEngage): fighting from StrikeLocation until EngageStrikeBudget strikes or EngageMaxSec.
+	bool bEngaged = false;
+	FVector StrikeLocation = FVector::ZeroVector;
+	float EngageHeldSec = 0.f;
+	int32 EngageStrikes = 0;
+	int32 EngageStrikeBudget = 1;
+	float EngageCooldown = 0.f;        // after pulling back, circle at least this long before asking again
+	// Orbit sector (Director RequestOrbitSector) and the sway round it.
+	float OrbitSectorYawDeg = 0.f;
+	float OrbitSectorHalfDeg = 30.f;
+	float OrbitRadiusAlpha = 0.5f;
+	float OrbitSwayDeg = 0.f;
+	float OrbitEscapeSec = 0.f;        // > 0 while walking to a nearby reachable point after the stuck breaker fired
+	FVector OrbitEscapeGoal = FVector::ZeroVector;
 };
 
 /** Counters that let headless tests prove behaviour instead of trusting summaries. */
@@ -169,6 +183,8 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 UnreachableTargetChecks = 0;
 	int32 SkirmishFeints = 0;
 	int32 SkirmishOrbitFlips = 0;
+	int32 SkirmishEngages = 0;
+	int32 SkirmishEngageReleases = 0;
 };
 
 /**

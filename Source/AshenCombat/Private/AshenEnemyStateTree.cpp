@@ -437,10 +437,19 @@ namespace
 		AI->GetBrainTelemetry().SkirmishOrbitFlips++;
 	}
 
+	/** This circler's ring: its sector's inner or outer band (alternating with its neighbours), jittered by its own re-roll. */
+	float SkirmishRingRadius(const FAshenAICombatContext& Ctx, const FAshenPackSkirmishTuning& K)
+	{
+		const float Mid = 0.5f * (K.RingRadiusMinCm + K.RingRadiusMaxCm);
+		const float Band = FMath::Lerp(K.RingRadiusMinCm, K.RingRadiusMaxCm, Ctx.OrbitRadiusAlpha);
+		return FMath::Clamp(Band + 0.25f * (Ctx.SkirmishRingCm - Mid), K.RingRadiusMinCm, K.RingRadiusMaxCm);
+	}
+
 	/**
-	 * Next goal on this creature's skirmish ring: OrbitStepDeg ahead in its orbit direction (or, mid-feint, in toward the
-	 * target), pushed off packmates, projected onto the navmesh. A wall in the way (nav raycast from the feet) flips the
-	 * orbit; both ways blocked falls back to FindBestSightlineVantage on the same ring. False when nothing usable was found.
+	 * Next goal for a circler: toward its own sector (Director RequestOrbitSector, plus its sway) along its ring, at most
+	 * OrbitStepDeg round per goal so it walks round the target rather than through it; mid-feint, in toward the target.
+	 * Pushed off packmates and projected onto the navmesh; a wall in the way (nav raycast from the feet) tries the sector
+	 * point directly, then FindBestSightlineVantage. False when nothing usable was found.
 	 */
 	bool ComputeSkirmishGoal(AAshenAIController* AI, const UAshenEnemyArchetype* Arch, const FVector& MyLoc, const FVector& TargetLoc, FVector& OutGoal, bool& bOutFeint)
 	{
@@ -451,6 +460,7 @@ namespace
 		{
 			ToSelf = FVector::ForwardVector;
 		}
+		const float Ring = SkirmishRingRadius(Ctx, K);
 		TArray<FVector> Allies;
 		GatherLivingAllyLocations(AI, Allies);
 		UWorld* World = AI->GetWorld();
@@ -503,7 +513,7 @@ namespace
 		bOutFeint = Ctx.FeintRemainingSec > 0.f;
 		if (bOutFeint)
 		{
-			const float InRadius = FMath::Max(MeleeReachCm(Arch) + 40.f, Ctx.SkirmishRingCm - K.FeintInCm);
+			const float InRadius = FMath::Max(MeleeReachCm(Arch) + 40.f, Ring - K.FeintInCm);
 			if (Settle(TargetLoc + ToSelf * InRadius, false))
 			{
 				return true;
@@ -511,19 +521,19 @@ namespace
 			bOutFeint = false;
 			Ctx.FeintRemainingSec = 0.f;
 		}
-		for (int32 Attempt = 0; Attempt < 2; ++Attempt)
+		const float CurYaw = ToSelf.Rotation().Yaw;
+		const float Delta = FMath::FindDeltaAngleDegrees(CurYaw, Ctx.OrbitSectorYawDeg + Ctx.OrbitSwayDeg);
+		const float Step = FMath::Clamp(Delta, -K.OrbitStepDeg, K.OrbitStepDeg);
+		if (Settle(TargetLoc + FRotator(0.f, CurYaw + Step, 0.f).Vector() * Ring, true))
 		{
-			const FVector Dir = ToSelf.RotateAngleAxis(Ctx.OrbitSign * K.OrbitStepDeg, FVector::UpVector);
-			if (Settle(TargetLoc + Dir * Ctx.SkirmishRingCm, true))
-			{
-				return true;
-			}
-			if (Attempt == 0)
-			{
-				FlipOrbit(AI, K);  // a wall or the edge of the floor this way: circle back the other way
-			}
+			return true;
 		}
-		return FindBestSightlineVantage(AI, MyLoc, TargetLoc, Allies, Ctx.SkirmishRingCm, 60.f, 0.f, OutGoal);
+		FlipOrbit(AI, K);  // a wall this way: sway back the other way
+		if (Settle(TargetLoc + FRotator(0.f, CurYaw + Delta, 0.f).Vector() * Ring, true))
+		{
+			return true;
+		}
+		return FindBestSightlineVantage(AI, MyLoc, TargetLoc, Allies, Ring, 60.f, 0.f, OutGoal);
 	}
 
 	void FinishAttackCycle(AAshenAIController* AI)
@@ -723,6 +733,11 @@ bool AshenAIBrain::CanMeleeAttack(const AAshenAIController* AI)
 	const UAshenCombatComponent* Combat = AI->GetEnemyCombat();
 	if (Ctx.bInChokeAmbush || !Arch || Arch->bIsRangedCaster || !Ctx.Target.IsValid() || !Ctx.bSameElevation
 		|| Combat->GetPhase() != EAshenCombatPhase::Idle || Combat->IsDisarmed() || Enemy->IsCastingEmber())
+	{
+		return false;
+	}
+	// Pack skirmishers only strike while they hold one of the target's few engage claims (the rest circle and wait).
+	if (IsPackSkirmishing(AI, Arch) && !Ctx.bEngaged)
 	{
 		return false;
 	}
@@ -999,6 +1014,54 @@ void FAshenST_CombatContextEvaluator::Tick(FStateTreeExecutionContext& Context, 
 			Ctx.SlotIndex = INDEX_NONE;
 			Ctx.SlotKind = EAshenSlotKind::Wait;
 		}
+	}
+
+	// Pack skirmish engage cap: hold (renew) or claim one of the target's few strike positions; pull back after a few
+	// strikes so a circling packmate swaps in. Everyone else takes an angular sector of the circling pack.
+	if (IsPackSkirmishing(AI, Arch) && Director)
+	{
+		const FAshenPackSkirmishTuning& K = Arch->PackSkirmish;
+		const float StrikeRadius = FMath::Max(105.f, MeleeReachCm(Arch) - 18.f);
+		const UAshenCombatComponent* MyCombat = AI->GetEnemyCombat();
+		const bool bMidAttack = Ctx.ActiveTask == EAshenAIBrainTask::MeleeAttack
+			|| (MyCombat && MyCombat->GetPhase() != EAshenCombatPhase::Idle);
+		Ctx.EngageCooldown = FMath::Max(0.f, Ctx.EngageCooldown - DeltaTime);
+		if (Ctx.bEngaged)
+		{
+			Ctx.EngageHeldSec += DeltaTime;
+			const bool bDone = Ctx.EngageStrikes >= Ctx.EngageStrikeBudget || Ctx.EngageHeldSec > K.EngageMaxSec
+				|| Ctx.bTargetUnreachable || !Ctx.bSameElevation;
+			if (bDone && !bMidAttack)
+			{
+				Director->ReleaseEngage(Enemy, Target);
+				Ctx.bEngaged = false;
+				Ctx.EngageCooldown = AI->GetAIRng().FRandRange(K.EngageCooldownSecMin, K.EngageCooldownSecMax);
+				Telemetry.SkirmishEngageReleases++;
+			}
+			else if (!Director->RequestEngage(Enemy, Target, K.MaxEngagers, StrikeRadius, Ctx.StrikeLocation) && !bMidAttack)
+			{
+				Ctx.bEngaged = false;  // the strike position closed (target moved against a wall): circle and ask again
+			}
+		}
+		else if (Ctx.EngageCooldown <= 0.f && !Ctx.bTargetUnreachable && Ctx.bSameElevation && Ctx.FeintRemainingSec <= 0.f
+			&& Director->RequestEngage(Enemy, Target, K.MaxEngagers, StrikeRadius, Ctx.StrikeLocation))
+		{
+			Ctx.bEngaged = true;
+			Ctx.EngageHeldSec = 0.f;
+			Ctx.EngageStrikes = 0;
+			Ctx.EngageStrikeBudget = AI->GetAIRng().RandRange(K.EngageStrikesMin, FMath::Max(K.EngageStrikesMin, K.EngageStrikesMax));
+			Telemetry.SkirmishEngages++;
+		}
+		if (!Ctx.bEngaged)
+		{
+			Director->RequestOrbitSector(Enemy, Target, 0.5f * (K.RingRadiusMinCm + K.RingRadiusMaxCm), K.FrontConeDeg,
+				Ctx.OrbitSectorYawDeg, Ctx.OrbitSectorHalfDeg, Ctx.OrbitRadiusAlpha);
+		}
+	}
+	else if (Ctx.bEngaged)
+	{
+		if (Director) { Director->ReleaseEngage(Enemy, Target); }
+		Ctx.bEngaged = false;
 	}
 
 	// Director ring slot (renews the slot lease every tick)
@@ -1532,36 +1595,45 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 	const FVector TargetLoc = Target->GetActorLocation();
 	const FVector ToSelf2D = (MyLoc - TargetLoc).GetSafeNormal2D();
 
-	// Feral pack skirmish (goblins): strike only when a Front/Flank slot, the cooldown, a free attack token and a full path
-	// line up; otherwise circle on an own-radius ring outside attack range, clear of packmates, with feints in and out.
-	// Facing stays loose (own offset, lag, body toward the feet) instead of dead-on.
+	// Feral pack skirmish (goblins): an engager (Director engage claim, capped per target) runs in to its own strike
+	// position and fights from there, swaying round it; everyone else circles in its own sector of the pack outside
+	// attack range, clear of packmates, with feints in and out. Facing stays loose (own offset, lag, body toward the feet).
 	if (IsPackSkirmishing(AI, Arch))
 	{
 		const FAshenPackSkirmishTuning& K = Arch->PackSkirmish;
 		UAshenCombatDirectorSubsystem* Director = AI->GetDirector();
-		const bool bStrikeSlot = Ctx.SlotIndex != INDEX_NONE && (Ctx.SlotKind == EAshenSlotKind::Front || Ctx.SlotKind == EAshenSlotKind::Flank);
-		const bool bTokenOpen = !Director || Director->GetActiveTokenCountForTarget(Target) < Director->GetTuning().MaxConcurrentAttackers_K;
-		const bool bCommit = bStrikeSlot && bTokenOpen && !Ctx.bTargetUnreachable && Ctx.bSameElevation
-			&& (Ctx.AttackCooldownRemaining <= 0.f || Ctx.DistanceCm > MeleeReachCm(Arch) + 200.f)  // the run-in covers the cooldown
-			&& Ctx.FeintRemainingSec <= 0.f;
 		AI->FaceTargetLoosely(Target, DeltaTime, K);
-		if (bCommit)
+		if (Ctx.bEngaged)
 		{
 			Ctx.bOrbiting = false;
-			const float StrikeRadius = FMath::Max(105.f, MeleeReachCm(Arch) - 18.f);
-			const FVector Bearing = (Ctx.SlotLocation - TargetLoc).GetSafeNormal2D();
-			FVector Goal = TargetLoc + (Bearing.IsNearlyZero() ? ToSelf2D : Bearing) * StrikeRadius;
-			if (Ctx.DistanceCm > MeleeReachCm(Arch) + 45.f && !ToSelf2D.IsNearlyZero())
+			Ctx.OrbitStillSec = 0.f;
+			Ctx.OrbitEscapeSec = 0.f;
+			const float Reach = MeleeReachCm(Arch);
+			const float StrikeRadius = FMath::Max(105.f, Reach - 18.f);
+			// Sway round the strike position (a waiting engager shuffles, it does not park in a queue).
+			Ctx.OrbitSwayDeg += Ctx.OrbitSign * 45.f * DeltaTime;
+			if (FMath::Abs(Ctx.OrbitSwayDeg) > 25.f)
+			{
+				Ctx.OrbitSwayDeg = FMath::Sign(Ctx.OrbitSwayDeg) * 25.f;
+				Ctx.OrbitSign = -Ctx.OrbitSign;
+			}
+			const float StrikeYaw = (Ctx.StrikeLocation - TargetLoc).Rotation().Yaw;
+			FVector Goal = TargetLoc + FRotator(0.f, StrikeYaw + Ctx.OrbitSwayDeg, 0.f).Vector() * StrikeRadius;
+			if (Ctx.DistanceCm > Reach + 45.f && !ToSelf2D.IsNearlyZero())
 			{
 				const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToSelf2D).GetSafeNormal2D();
-				Goal += Tangent * (Ctx.ApproachArcSign * FMath::Clamp((Ctx.DistanceCm - MeleeReachCm(Arch)) * 0.42f, 45.f, 145.f));
+				Goal += Tangent * (Ctx.ApproachArcSign * FMath::Clamp((Ctx.DistanceCm - Reach) * 0.42f, 45.f, 145.f));
 			}
 			Goal.Z = MyLoc.Z;
-			if (Director && AI->HadRecentPartialPath(0.3))
+			if (AI->HadRecentPartialPath(0.3))
 			{
-				Director->ReportSlotUnreachable(MyPawn, Target);  // this slot can't be reached from here: re-pick next tick
+				// Can't get to this strike position: hand it back and circle for a moment.
+				if (Director) { Director->ReleaseEngage(MyPawn, Target); }
+				Ctx.bEngaged = false;
+				Ctx.EngageCooldown = 1.0f;
+				return YieldStatus;
 			}
-			AI->MoveTowardLocation(Goal, 35.f, Arch->ChaseSpeed);
+			AI->MoveTowardLocation(Goal, 10.f, Ctx.DistanceCm > Reach + 120.f ? Arch->ChaseSpeed : Arch->WalkSpeed);
 			return YieldStatus;
 		}
 
@@ -1569,11 +1641,38 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		// Stuck breaker: two packmates pinned on each other's goals (or a goal that settles on the spot) flip the orbit and
 		// take a new ring, so a circling goblin never stands still.
 		Ctx.OrbitStillSec = MyPawn->GetVelocity().Size2D() < 40.f ? Ctx.OrbitStillSec + DeltaTime : 0.f;
-		if (Ctx.OrbitStillSec > 0.7f)
+		if (Ctx.OrbitStillSec > 0.5f)
 		{
+			// Pinned (a pillar, a packmate, a corner where every ring goal settles on the spot): walk to a nearby reachable
+			// point outside attack range, then come back round the other way; with no such point, dart in.
 			Ctx.OrbitStillSec = 0.f;
+			Ctx.OrbitEscapeSec = 0.f;  // a blocked escape picks a new point
 			Ctx.SkirmishRingCm = AI->GetAIRng().FRandRange(K.RingRadiusMinCm, K.RingRadiusMaxCm);
 			FlipOrbit(AI, K);
+			const UNavigationSystemV1* EscapeNav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(AI->GetWorld());
+			const float MinFromTarget = MeleeReachCm(Arch) + 80.f;
+			for (int32 Try = 0; EscapeNav && Try < 6 && Ctx.OrbitEscapeSec <= 0.f; ++Try)
+			{
+				const float Yaw = AI->GetAIRng().FRandRange(0.f, 360.f);
+				const FVector Candidate = MyLoc + FRotator(0.f, Yaw, 0.f).Vector() * AI->GetAIRng().FRandRange(120.f, 280.f);
+				FNavLocation Proj;
+				if (FVector::Dist2D(Candidate, TargetLoc) >= MinFromTarget && FVector::Dist2D(Candidate, TargetLoc) <= K.RingRadiusMaxCm + 100.f
+					&& EscapeNav->ProjectPointToNavigation(Candidate, Proj, FVector(60.f, 60.f, 200.f)) && FVector::Dist2D(Proj.Location, MyLoc) > 100.f)
+				{
+					const ANavigationData* NavData = EscapeNav->GetDefaultNavDataInstance();
+					FVector RayHit;
+					if (!NavData || !NavData->Raycast(MyLoc, Proj.Location, RayHit, NavData->GetDefaultQueryFilter()))
+					{
+						Ctx.OrbitEscapeGoal = Proj.Location;
+						Ctx.OrbitEscapeSec = 1.2f;
+					}
+				}
+			}
+			if (Ctx.OrbitEscapeSec <= 0.f && !Ctx.bTargetUnreachable && Ctx.bSameElevation && Ctx.FeintRemainingSec <= 0.f)
+			{
+				Ctx.FeintRemainingSec = K.FeintSec;
+				AI->GetBrainTelemetry().SkirmishFeints++;
+			}
 		}
 		if (Ctx.FeintTimer <= 0.f && Ctx.FeintRemainingSec <= 0.f && !Ctx.bTargetUnreachable && Ctx.bSameElevation)
 		{
@@ -1585,7 +1684,26 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 		{
 			FlipOrbit(AI, K);  // the ring ahead is cut off (partial path): go round the other way, never park at the path end
 		}
-		FVector Goal = TargetLoc + ToSelf2D * Ctx.SkirmishRingCm;
+		if (Ctx.OrbitEscapeSec > 0.f)
+		{
+			Ctx.OrbitEscapeSec -= DeltaTime;
+			if (FVector::Dist2D(MyLoc, Ctx.OrbitEscapeGoal) > 50.f)
+			{
+				AI->MoveTowardLocation(Ctx.OrbitEscapeGoal, 30.f, Arch->WalkSpeed);
+				return YieldStatus;
+			}
+			Ctx.OrbitEscapeSec = 0.f;
+		}
+		// Sway round the own sector at prowl speed, turning back at its edges.
+		const float SwayLimit = Ctx.OrbitSectorHalfDeg * K.OrbitSwayFraction;
+		const float RingNow = SkirmishRingRadius(Ctx, K);
+		Ctx.OrbitSwayDeg += Ctx.OrbitSign * FMath::RadiansToDegrees(Arch->WalkSpeed * K.OrbitSpeedScale / FMath::Max(RingNow, 100.f)) * DeltaTime;
+		if (FMath::Abs(Ctx.OrbitSwayDeg) > SwayLimit)
+		{
+			Ctx.OrbitSwayDeg = FMath::Sign(Ctx.OrbitSwayDeg) * SwayLimit;
+			FlipOrbit(AI, K);
+		}
+		FVector Goal = TargetLoc + ToSelf2D * RingNow;
 		bool bFeint = false;
 		ComputeSkirmishGoal(AI, Arch, MyLoc, TargetLoc, Goal, bFeint);
 		if (!bFeint && Arch->bUsesFeralPackRoar && Ctx.DistanceCm >= 230.f && Ctx.DistanceCm <= K.RingRadiusMaxCm + 60.f)
@@ -1596,7 +1714,7 @@ EStateTreeRunStatus FAshenST_MoveToSlot::Tick(FStateTreeExecutionContext& Contex
 			}
 		}
 		// Rush in to the ring at the archetype's own chase speed, then prowl round it (no speed above the archetype's).
-		const bool bClosingIn = Ctx.DistanceCm > Ctx.SkirmishRingCm + 250.f;
+		const bool bClosingIn = Ctx.DistanceCm > RingNow + 250.f;
 		const float Speed = (bFeint || bClosingIn) ? Arch->ChaseSpeed
 			: (FVector::Dist2D(MyLoc, Goal) > 320.f ? Arch->WalkSpeed : Arch->WalkSpeed * K.OrbitSpeedScale);
 		AI->MoveTowardLocation(Goal, 30.f, Speed);
@@ -1790,6 +1908,10 @@ EStateTreeRunStatus FAshenST_MeleeAttack::EnterState(FStateTreeExecutionContext&
 	Ctx.LastAttackVector = static_cast<uint8>(Vector);
 	Ctx.bWantsGapCloser = false;
 	Telemetry.MeleeAttacksStarted++;
+	if (Ctx.bEngaged)
+	{
+		++Ctx.EngageStrikes;  // pack skirmish: pull back after the budget so a circler swaps in
+	}
 	if (Atk->bIsGapCloser)
 	{
 		Telemetry.GapCloserAttacksStarted++;
