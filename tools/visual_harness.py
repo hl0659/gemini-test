@@ -32,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from ashen_paths import ue_pie_window_args, ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
+from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
 DEFAULT_PRESETS = REPO_ROOT / "Config" / "QA" / "visual_harness_presets.json"
 DEFAULT_ANIM_THRESHOLDS = REPO_ROOT / "Config" / "QA" / "anim_slop_thresholds.json"
 ANIM_SAMPLER = REPO_ROOT / "tools" / "ue5_sample_anim_clips.py"
@@ -418,7 +418,6 @@ def run_ue_harness(output_dir: Path) -> int:
         "-nop4",
         "-nosplash",
         "-RenderOffscreen",
-        *ue_pie_window_args(),
         "-NoSound",
         "-NoVerifyGC",
         "-ResX=1280",
