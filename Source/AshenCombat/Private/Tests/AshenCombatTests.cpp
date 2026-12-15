@@ -467,6 +467,76 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenEnemyMeleeSkipsAlliesTest,
+	"AshenCombat.Combat.EnemyMeleeSkipsAllies",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenEnemyMeleeSkipsAlliesTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// Attacker faces +X; a packmate and the player both sit inside its swing arc.
+	AAshenEnemyCharacter* Attacker = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Packmate = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(110.f, -40.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(110.f, 40.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Attacker || !Packmate || !Player)
+	{
+		AddError(TEXT("Attacker/Packmate/Player failed to spawn"));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Attacker->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	Packmate->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	for (AAshenEnemyCharacter* Goblin : { Attacker, Packmate })
+	{
+		// Hold the AI still so only the manual swing runs.
+		if (AAshenAIController* AI = Cast<AAshenAIController>(Goblin->GetController()))
+		{
+			if (UBrainComponent* Brain = AI->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("AllyMeleeTest"));
+			}
+			AI->HaltMovement();
+		}
+	}
+
+	const float PackmateHpBefore = Packmate->GetAttributeSet()->GetHealth();
+	const float PlayerHpBefore = Player->GetAttributeSet()->GetHealth();
+
+	UAshenCombatComponent* AttackerCombat = Attacker->GetCombatComponent();
+	AttackerCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+	bool bReachedActive = false;
+	for (int32 Step = 0; Step < 100; ++Step)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		bReachedActive |= (AttackerCombat->GetPhase() == EAshenCombatPhase::Active);
+		if (bReachedActive && AttackerCombat->GetPhase() != EAshenCombatPhase::Active)
+		{
+			break;
+		}
+	}
+
+	TestTrue(TEXT("Attacker swing reached Active"), bReachedActive);
+	TestTrue(TEXT("Swing still damages the player"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
+	TestEqual(TEXT("Swing deals no damage to the overlapped packmate"), Packmate->GetAttributeSet()->GetHealth(), PackmateHpBefore);
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenAnimInstanceBlendAndHitstopTest,
 	"AshenCombat.AnimInstance.BlendAndHitstop",
 	AshenCombatTestHelpers::TestFlags)

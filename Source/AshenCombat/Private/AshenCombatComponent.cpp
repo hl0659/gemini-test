@@ -1991,6 +1991,17 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 			continue;
 		}
 
+		// Enemy melee never hurts its own side (goblin pack members circling the player). The sweep is the single path
+		// every melee swing takes. Rival Climbers are neutral, not packmates, so they are not filtered.
+		if (const AAshenEnemyCharacter* AttackerEnemy = Cast<AAshenEnemyCharacter>(OwnerChar))
+		{
+			const AAshenEnemyCharacter* TargetEnemy = Cast<AAshenEnemyCharacter>(HitActor);
+			if (TargetEnemy && !AttackerEnemy->IsRivalClimber() && !TargetEnemy->IsRivalClimber())
+			{
+				continue;
+			}
+		}
+
 		// Wall & floor occlusion guard: prevent melee hits connecting through solid dungeon walls or ceiling slabs!
 		{
 			FHitResult WallHit;
