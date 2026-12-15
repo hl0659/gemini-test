@@ -31,6 +31,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ashen_paths import repo_path  # noqa: E402
 import ue5_export_1p_swing_path as swing  # noqa: E402  (camera rig + phase mirror; main() is not run)
+from anim_clip_sets import resolve_clips  # noqa: E402  (same clip list as the grader)
 
 PRESETS = repo_path("Config", "QA", "visual_harness_presets.json")
 THRESHOLDS = repo_path("Config", "QA", "anim_slop_thresholds.json")
@@ -270,7 +271,7 @@ def main() -> None:
         manifest["camera_rig"] = {"arms_offset_cm": list(swing.DEFAULT_ARMS_OFFSET), "mesh_yaw_deg": -90.0}
     else:
         actor_sub, actor, comp = _spawn(mesh, unreal.Vector(0.0, 0.0, 0.0), 0.0)
-        jobs = [(c["path"].rsplit("/", 1)[-1], c) for c in cfg["clips"]]
+        jobs = [(c["path"].rsplit("/", 1)[-1], c) for c in resolve_clips(repo_path(), cfg)]
     held_weapon = None
     manifest["expected"] = [j[0] for j in jobs]
     if not jobs:
