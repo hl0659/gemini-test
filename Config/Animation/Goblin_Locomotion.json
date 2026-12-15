@@ -1,17 +1,27 @@
 {
- "_note": "Single source for goblin locomotion clip speeds. speed_cm_s = ground speed the feet carry (mean backward foot speed = stride length x cadence, tools/anim_slop_metrics.py foot_backward_speed). foot_down_s = per-foot plant times (s). Read by UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation (blend-space sample speeds, ABP play-rate table), tools/ue5_apply_goblin_locomotion_markers.py (Foot_L_Down/Foot_R_Down sync markers) and AshenCombat.Anim.GoblinLocomotionData (test). Re-measure and replace these numbers whenever a clip changes.",
+ "_note": "Single source for goblin locomotion clip speeds. speed_cm_s = ground speed the feet carry (mean backward foot speed = stride length x cadence, tools/anim_slop_metrics.py foot_backward_speed). foot_down_s = per-foot plant times (s). Read by UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation (blend-space sample speeds, ABP play-rate table), tools/ue5_apply_locomotion_markers.py --creature Goblin (sync markers named in sync_markers) and AshenCombat.Anim.LocomotionData / AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate (tests, every Config/Animation/*_Locomotion.json). Re-measure and replace these numbers whenever a clip changes.",
  "measured": {
   "date": "2026-12-14",
   "clips_at": "main ae36d80",
   "method": "ue5_sample_anim_clips.py at 60 fps + foot_backward_speed (branch tools/anim-weight-metrics 03e4109); foot-down = first frame of each stance segment (foot_contact._builder_stance_split_fraction), L/R forced to alternate"
  },
  "clip_dir": "/Game/Art/Animations/Goblin",
- "blend_space": "BS_Goblin_CombatLocomotion",
+ "sync_marker_track": "FootSync",
+ "sync_markers": {
+  "foot_l": "Foot_L_Down",
+  "foot_r": "Foot_R_Down"
+ },
+ "blend_space": "/Game/Art/Animations/Goblin/BS_Goblin_CombatLocomotion",
+ "anim_blueprint": "/Game/Art/Animations/Goblin/ABP_Ashen_Goblin",
  "max_play_rate": 1.5,
  "ai_speed_reference": {
-  "_note": "AI move speeds must not exceed these forward clips' speed_cm_s x max_play_rate (prowl = archetype WalkSpeed, chase = ChaseSpeed, rally = ChaseSpeed x Shaman RallyMoveSpeedMultiplier).",
+  "_note": "AI move speeds must not exceed the prowl/chase clip's speed_cm_s x max_play_rate: each archetype's WalkSpeed (prowl) and ChaseSpeed (chase); if any listed archetype has a pack rally buff, every listed archetype's ChaseSpeed x that RallyMoveSpeedMultiplier (chase).",
   "prowl": "A_Goblin_Walk_F",
-  "chase": "A_Goblin_Run_F"
+  "chase": "A_Goblin_Run_F",
+  "archetypes": [
+   "/Game/Data/AI/DA_Archetype_GoblinSwarmer",
+   "/Game/Data/AI/DA_Archetype_GoblinShaman"
+  ]
  },
  "clips": {
   "A_Goblin_Idle": {
