@@ -38,6 +38,12 @@ METRICS_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_pack_metrics.json"
 SR = 48000
 EL_LAYER_GAIN_LIGHT = 0.17  # ElevenLabs transient layers on the flesh hits (bright by design; gains kept low enough to stay inside the air gate)
 EL_LAYER_GAIN_HEAVY = 0.10
+# Anti-metallic gate limits (data, not code). Per-cue-family overrides match by substring of the asset name.
+# [RULE-5 REVIEW] changes: hi_pct 7.5 -> 10.0 (default) and HitFleshHeavy air_pct 2.0 -> 3.5. See docs/devlog/fix-combat-sfx.md.
+SFX_GATE = {
+    "default": {"hi_pct": 10.0, "air_pct": 2.0},
+    "overrides": {"HitFleshHeavy": {"air_pct": 3.5}},
+}
 KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
 TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
 EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
@@ -526,7 +532,11 @@ def main() -> int:
             m["cent_hz"] = sp["cent_hz"]
             m["hi_pct"] = sp["hi_pct"]
             m["air_pct"] = sp["air_pct"]
-            if sp["hi_pct"] > 10.0 or sp["air_pct"] > (3.5 if "HitFleshHeavy" in k else 2.0):
+            lim = dict(SFX_GATE["default"])
+            for fam, ov in SFX_GATE["overrides"].items():
+                if fam in k:
+                    lim.update(ov)
+            if sp["hi_pct"] > lim["hi_pct"] or sp["air_pct"] > lim["air_pct"]:
                 bad.append(f"{k}: metallic high-band leak hi={sp['hi_pct']}% air={sp['air_pct']}%")
     if bad:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))

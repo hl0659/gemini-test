@@ -130,7 +130,7 @@ function Invoke-AshenRenderSuite {
         "`"$Project`"",
         "`"-ExecCmds=Automation RunTests $Filter; Quit`"",
         "`"-abslog=$renderLog`"",
-        "-RenderOffScreen", "-ResX=960", "-ResY=540",
+        "-Windowed", "-ResX=960", "-ResY=540",
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
     $proc = Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow
