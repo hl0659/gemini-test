@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Self-test for tools/review_manifest.py (CI: repo-checks). The shipped sample manifest must pass, and every planted
-defect must be caught with its own message. Run: python tools/test_review_manifest.py  (exit 1 on any failure)."""
+"""Self-test for tools/review_manifest.py (CI: repo-checks). The shipped manifest must pass, and every planted
+defect must be caught with its own message. Defects are planted in a fixed FIXTURE (one station of each kind), not in
+the shipped manifest, so a Review Build can ship any valid station list (e.g. one map, no lookdev station).
+Run: python tools/test_review_manifest.py  (exit 1 on any failure)."""
 from __future__ import annotations
 
 import copy
@@ -30,13 +32,31 @@ expect("StartLiveGoblinPack" in allowed and len(allowed) >= 1, f"AllowedSpawners
 expect(len(presets) >= 2, f"lookdev preset ids from Config/LookDev, got {presets}")
 
 base_errs = rm.validate(sample, hub_map=hub, allowed=allowed, presets=presets)
-expect(base_errs == [], f"shipped sample manifest must pass, got {base_errs}")
-expect(rm.main(["x"]) == 0, "CLI must exit 0 on the shipped sample")
-expect(len(rm.station_maps(sample)) >= 3, "sample must cover today's 3 maps")
+expect(base_errs == [], f"shipped manifest must pass, got {base_errs}")
+expect(rm.main(["x"]) == 0, "CLI must exit 0 on the shipped manifest")
+
+# Fixed fixture for the planted defects: [0] spawner+probe, [1] spawner+probe, [2] lookdev viewpoint, 3 maps.
+_PROBE = {"duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+          "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20}
+FIXTURE = {"schema_version": 1, "build": "test fixture", "stations": [
+    {"id": "goblin_pack", "title": "Goblin pack", "map": "/Game/Maps/L_CreatureArena",
+     "spawner": {"function": "StartLiveGoblinPack", "args": [8, 1337]}, "probe": dict(_PROBE),
+     "judge_only": ["x"], "known_broken": []},
+    {"id": "duel", "title": "Duel", "map": "/Game/Maps/L_CreatureArena",
+     "spawner": {"function": "StartLive1v1Duel", "args": []}, "probe": dict(_PROBE, min_creatures=1, min_sound_events=0),
+     "judge_only": ["x"], "known_broken": []},
+    {"id": "gym_torchlight", "title": "Gym", "map": "/Game/Maps/L_DungeonGym",
+     "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon", "viewpoint": {"lookdev": "Chamber Torchlight"},
+     "judge_only": ["x"], "known_broken": []},
+    {"id": "mini_dungeon", "title": "Mini dungeon", "map": "/Game/Maps/L_MiniDungeon", "judge_only": ["x"], "known_broken": []},
+]}
+fixture_errs = rm.validate(FIXTURE, hub_map=hub, allowed=allowed, presets=presets)
+expect(fixture_errs == [], f"test fixture must pass before defects are planted, got {fixture_errs}")
+expect(len(rm.station_maps(FIXTURE)) >= 3, "fixture covers 3 maps")
 
 
 def planted(name: str, mutate, needle: str, *, hub_map: str | None = None, allow: list[str] | None = None) -> None:
-    data = copy.deepcopy(sample)
+    data = copy.deepcopy(FIXTURE)
     mutate(data)
     errs = rm.validate(data, hub_map=hub if hub_map is None else hub_map,
                        allowed=allowed if allow is None else allow, presets=presets)
@@ -71,7 +91,7 @@ planted("viewpoint short vector", lambda d: d["stations"][2].update(viewpoint={"
         "lists of 3 numbers")
 planted("hub map missing", lambda d: None, "HubMap", hub_map="/Game/Maps/" + "L_NoHub")
 # Behaviour probe expectations (same fixtures as AshenWorld.ReviewHub.SampleManifestStationsAndAllowList).
-expect(sum(1 for st in sample["stations"] if "probe" in st) >= 2, "sample must probe the two creature stations")
+expect(sum(1 for st in sample["stations"] if "probe" in st) >= 2, "shipped manifest must probe at least two creature stations")
 planted("probe not an object", lambda d: s0(d).update(probe=5), "'probe' must be an object")
 planted("unknown probe key", lambda d: s0(d)["probe"].update(min_fps=30), "unknown key 'min_fps'")
 planted("probe key missing", lambda d: s0(d)["probe"].pop("min_moved_cm"), "'min_moved_cm' must be a number from 0 to 5000")
