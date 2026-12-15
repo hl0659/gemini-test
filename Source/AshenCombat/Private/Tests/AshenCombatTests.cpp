@@ -5430,9 +5430,40 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	const float Ally1HpBefore = Ally1->GetAttributeSet()->GetHealth();
 	const FVector BlastCenter = 0.5f * (Player->GetActorLocation() + Ally1->GetActorLocation());
 	SpawnedBolt->Detonate(BlastCenter, nullptr);
-	TestTrue(TEXT("Reckless Cinderball damaged Player"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
-	TestTrue(TEXT("Reckless Cinderball scorched allied Goblin Swarmer (friendly fire!)"), Ally1->GetAttributeSet()->GetHealth() < Ally1HpBefore);
+	const float PlayerDmg = PlayerHpBefore - Player->GetAttributeSet()->GetHealth();
+	const float AllyDmg = Ally1HpBefore - Ally1->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Reckless Cinderball damaged Player"), PlayerDmg > 0.f);
+	TestTrue(TEXT("Reckless Cinderball scorched allied Goblin Swarmer (friendly fire!)"), AllyDmg > 0.f);
 	TestTrue(TEXT("Reckless Cinderball detonation hit >= 2 combatants (Player + allied Swarmer)"), SpawnedBolt->GetLastDetonationHitCount() >= 2);
+	// Hayden 2026-12-15: goblin allies take ~25% of the splash and are never knocked down; the player keeps the full blast.
+	TestTrue(TEXT("Shaman archetype: ally splash multiplier 0.25, no ally knockdown"),
+		FMath::IsNearlyEqual(ShamanArch->RangedSplashAllyDamageMultiplier, 0.25f) && !ShamanArch->bRangedSplashKnocksDownAllies);
+	TestTrue(TEXT("Shaman and its Swarmer are pack allies; the player is not"),
+		UAshenCombatComponent::IsPackAlly(Shaman, Ally1) && !UAshenCombatComponent::IsPackAlly(Shaman, Player));
+	TestFalse(TEXT("Allied Swarmer is not knocked down by the Shaman's splash"), Ally1->IsKnockedDown());
+	TestEqual(TEXT("Only the player's hit carried knockdown (ally hit had none)"), SpawnedBolt->GetLastDetonationKnockdownCount(), 1);
+	// Same spot, same distance (BlastCenter is the midpoint), so the ally's share of the player's damage is ~the multiplier.
+	AddInfo(FString::Printf(TEXT("Cinderball splash: player %.2f HP, allied Swarmer %.2f HP (ratio %.3f)"), PlayerDmg, AllyDmg, PlayerDmg > 0.f ? AllyDmg / PlayerDmg : -1.f));
+	TestTrue(FString::Printf(TEXT("Allied Swarmer takes ~25%% of the player's splash damage (ratio %.3f in 0.20-0.30)"), PlayerDmg > 0.f ? AllyDmg / PlayerDmg : -1.f),
+		PlayerDmg > 0.f && AllyDmg / PlayerDmg >= 0.20f && AllyDmg / PlayerDmg <= 0.30f);
+	// Control: a full-effect cinderball (default ally splash 1.0 + knockdown) at the same spot. The player takes the same
+	// damage as from the Shaman's (it is never scaled) and both hits carry knockdown.
+	{
+		AAshenFireballProjectile* Control = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), BlastCenter + FVector(0.f, 0.f, 300.f), FRotator::ZeroRotator, Params);
+		TestNotNull(TEXT("Control cinderball spawned"), Control);
+		if (Control)
+		{
+			Control->InitializeFireball(Shaman, FVector(0.f, 0.f, -1.f), ShamanArch->RangedSplashDamage, ShamanArch->RangedSplashPostureDamage,
+				ShamanArch->RangedSplashRadiusCm, ShamanArch->RangedSplashKnockdownForce, TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Cinderball);
+			Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+			const float PlayerHpControl = Player->GetAttributeSet()->GetHealth();
+			Control->Detonate(BlastCenter, nullptr);
+			const float PlayerDmgControl = PlayerHpControl - Player->GetAttributeSet()->GetHealth();
+			TestTrue(FString::Printf(TEXT("Player takes full splash damage from the Shaman (%.2f vs full-effect %.2f)"), PlayerDmg, PlayerDmgControl),
+				FMath::IsNearlyEqual(PlayerDmg, PlayerDmgControl, 0.01f));
+			TestEqual(TEXT("Full-effect control: both hits carry knockdown"), Control->GetLastDetonationKnockdownCount(), Control->GetLastDetonationHitCount());
+		}
+	}
 
 	// Verify Pack Frenzy expires cleanly once Shaman rally cooldown prevents re-rallying
 	ShamanAI->GetCombatContext().RallyCooldownRemaining = 60.f;
