@@ -179,6 +179,36 @@
           1.0
         ],
         "notes": "Floor 1 Goblin cleaver/shiv right-hand grip calibrated & verified directly in UE 5.9 hand_r space (+Z pinky->index with 15deg saber cant, +X cutting edge out of knuckles)."
+      },
+      "head_accessory_socket": {
+        "archetype": "Head_Accessory",
+        "bone": "head",
+        "location_cm": [
+          0.0,
+          -16.151,
+          2.324
+        ],
+        "axis_x": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "axis_y": [
+          0.0,
+          -0.0545,
+          0.9985
+        ],
+        "axis_z": [
+          0.0,
+          -0.9985,
+          -0.0545
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "notes": "Floor 1 Goblin Shaman skull-headdress socket anchored to head bone -> maps SM_Prop_GoblinShamanHeaddress_01 origin (0,0,0) directly to cranium anchor (0,+2.0,+141.5)cm in UE5 component space with identity axes."
       }
     }
   },
