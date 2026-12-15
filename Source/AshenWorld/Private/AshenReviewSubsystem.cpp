@@ -898,6 +898,9 @@ void UAshenReviewSubsystem::SampleProbePosture(UWorld* World, FProbeCreature& C,
 	if (!E || !Mesh || E->IsDefeated() || E->IsKnockedDown() || E->IsRagdolling() || (PostureCombat && PostureCombat->IsPostureBroken())) { return; }
 	const UAnimInstance* Anim = Mesh->GetAnimInstance();
 	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	// The same groggy kneel also plays on a guard bash that does not break posture (GuardBroken outcome, 0.85 s stagger),
+	// where IsPostureBroken() is false; it is the declared collapse pose either way.
+	if (Montage && Montage->GetName().Contains(TEXT("Groggy"))) { return; }
 	const double T = Now - ProbeStartGameSeconds;
 
 	// Mesh pitch: the component (actor + root-motion rotation) and the root bone's tilt against its reference pose.
