@@ -1,9 +1,10 @@
 {
- "_note": "Single source for goblin locomotion clip speeds. speed_cm_s = ground speed the feet carry (mean backward foot speed = stride length x cadence, tools/anim_slop_metrics.py foot_backward_speed). foot_down_s = per-foot plant times (s). Read by UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation (blend-space sample speeds, ABP play-rate table), tools/ue5_apply_locomotion_markers.py --creature Goblin (sync markers named in sync_markers) and AshenCombat.Anim.LocomotionData / AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate (tests, every Config/Animation/*_Locomotion.json). Re-measure and replace these numbers whenever a clip changes.",
+ "_note": "Single source for goblin locomotion clip speeds. speed_cm_s = ground speed the feet carry = median root-relative horizontal speed of a planted foot (no-slide capsule speed), mean of foot_l/foot_r. foot_down_s = per-foot plant times (s). Read by UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation (blend-space sample speeds, ABP play-rate table), tools/ue5_apply_locomotion_markers.py --creature Goblin (sync markers named in sync_markers) and AshenCombat.Anim.LocomotionData / AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate (tests, every Config/Animation/*_Locomotion.json). Re-measure and replace these numbers whenever a clip changes.",
  "measured": {
-  "date": "2026-12-14",
-  "clips_at": "main ae36d80",
-  "method": "ue5_sample_anim_clips.py at 60 fps + foot_backward_speed (branch tools/anim-weight-metrics 03e4109); foot-down = first frame of each stance segment (foot_contact._builder_stance_split_fraction), L/R forced to alternate"
+  "date": "2026-12-15",
+  "clips_at": "art/wave1-goblin-skitter-loco 4813b1c",
+  "method": "ue5_sample_anim_clips.py at 60 fps; planted = within planted_foot_slide.planted_height_cm (2.5 cm) of the foot's lowest point; speed = median planted-foot speed; foot-down = first frame entering the planted band (cyclic). foot_backward_speed (anim-weight-metrics) reads ~15-25% low on these short-stance clips because it averages the whole backward sweep.",
+  "cross_check": "Tychus devlog art-wave1-goblin-skitter-loco: contact frames identical (walk f0/f14, run f0/f13); speeds +0.3..+4.9% vs his foot column"
  },
  "clip_dir": "/Game/Art/Animations/Goblin",
  "sync_marker_track": "FootSync",
@@ -21,7 +22,9 @@
   "archetypes": [
    "/Game/Data/AI/DA_Archetype_GoblinSwarmer",
    "/Game/Data/AI/DA_Archetype_GoblinShaman"
-  ]
+  ],
+  "rally_move_speed_multiplier": 1.06,
+  "_rally_note": "Shaman Pack Frenzy Rally move multiplier (read by the archetype builder into DA_Archetype_GoblinShaman). John 2026-12-15: 1.22 -> 1.06 so rallied chase 690 x 1.06 = 731 cm/s stays within Run_F 488 x 1.5 = 732 (still above the 660 player sprint)."
  },
  "clips": {
   "A_Goblin_Idle": {
@@ -29,274 +32,178 @@
    "foot_down_s": null
   },
   "A_Goblin_Walk_B": {
-   "speed_cm_s": 97.8,
+   "speed_cm_s": 274.0,
    "foot_down_s": {
     "foot_l": [
-     0.05,
-     1.05,
-     2.0667,
-     3.05
+     0.0
     ],
     "foot_r": [
-     0.55,
-     1.55,
-     2.55,
-     3.5333
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_BL": {
-   "speed_cm_s": 95.9,
+   "speed_cm_s": 264.1,
    "foot_down_s": {
     "foot_l": [
-     0.05,
-     1.0333,
-     2.0667,
-     3.05
+     0.0
     ],
     "foot_r": [
-     0.5,
-     1.5167,
-     2.5333,
-     3.5333
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_L": {
-   "speed_cm_s": 117.1,
+   "speed_cm_s": 270.0,
    "foot_down_s": {
     "foot_l": [
-     0.5167,
-     1.4333,
-     2.3833,
-     3.3
+     0.0
     ],
     "foot_r": [
-     0.0333,
-     0.9667,
-     1.9,
-     2.8333
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_FL": {
-   "speed_cm_s": 124.4,
+   "speed_cm_s": 306.0,
    "foot_down_s": {
     "foot_l": [
-     0.8167,
-     1.8,
-     2.8333,
-     3.8167
+     0.0
     ],
     "foot_r": [
-     0.2833,
-     1.3,
-     2.3,
-     3.3
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_F": {
-   "speed_cm_s": 120.3,
+   "speed_cm_s": 327.9,
    "foot_down_s": {
     "foot_l": [
-     0.8,
-     1.8,
-     2.8,
-     3.8
+     0.0
     ],
     "foot_r": [
-     0.2833,
-     1.3,
-     2.2667,
-     3.2833
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_FR": {
-   "speed_cm_s": 124.8,
+   "speed_cm_s": 305.9,
    "foot_down_s": {
     "foot_l": [
-     0.7833,
-     1.7667,
-     2.7833,
-     3.7667
+     0.0
     ],
     "foot_r": [
-     0.2833,
-     1.2833,
-     2.2833,
-     3.2833
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_R": {
-   "speed_cm_s": 113.1,
+   "speed_cm_s": 270.0,
    "foot_down_s": {
     "foot_l": [
-     0.2833,
-     1.2833,
-     2.25,
-     3.25
+     0.0
     ],
     "foot_r": [
-     0.7833,
-     1.7833,
-     2.8,
-     3.7833
+     0.2333
     ]
    }
   },
   "A_Goblin_Walk_BR": {
-   "speed_cm_s": 97.0,
+   "speed_cm_s": 264.0,
    "foot_down_s": {
     "foot_l": [
-     0.0333,
-     1.0,
-     2.0167,
-     3.0333
+     0.0
     ],
     "foot_r": [
-     0.5167,
-     1.5333,
-     2.55,
-     3.5833
+     0.2333
     ]
    }
   },
   "A_Goblin_Run_B": {
-   "speed_cm_s": 146.2,
+   "speed_cm_s": 394.5,
    "foot_down_s": {
     "foot_l": [
-     0.05,
-     0.6833,
-     1.3333,
-     1.9667
+     0.0
     ],
     "foot_r": [
-     0.3667,
-     1.0,
-     1.65,
-     2.2833
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_BL": {
-   "speed_cm_s": 159.0,
+   "speed_cm_s": 378.7,
    "foot_down_s": {
     "foot_l": [
-     0.6167,
-     1.2667,
-     1.9,
-     2.55
+     0.0
     ],
     "foot_r": [
-     0.3,
-     0.9333,
-     1.5833,
-     2.2167
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_L": {
-   "speed_cm_s": 170.6,
+   "speed_cm_s": 390.3,
    "foot_down_s": {
     "foot_l": [
-     0.0333,
-     0.6167,
-     1.2,
-     1.8
+     0.0
     ],
     "foot_r": [
-     0.3333,
-     0.9,
-     1.5167,
-     2.1
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_FL": {
-   "speed_cm_s": 249.2,
+   "speed_cm_s": 461.3,
    "foot_down_s": {
     "foot_l": [
-     0.4833,
-     1.0833,
-     1.7167,
-     2.3333
+     0.0
     ],
     "foot_r": [
-     0.15,
-     0.7833,
-     1.3833,
-     2.0167
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_F": {
-   "speed_cm_s": 244.3,
+   "speed_cm_s": 488.0,
    "foot_down_s": {
     "foot_l": [
-     0.4833,
-     1.1167,
-     1.7333,
-     2.3667
+     0.0
     ],
     "foot_r": [
-     0.15,
-     0.8,
-     1.4167,
-     2.0333
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_FR": {
-   "speed_cm_s": 257.0,
+   "speed_cm_s": 457.7,
    "foot_down_s": {
     "foot_l": [
-     0.4667,
-     1.0833,
-     1.7167,
-     2.3333
+     0.0
     ],
     "foot_r": [
-     0.15,
-     0.7833,
-     1.4167,
-     2.05
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_R": {
-   "speed_cm_s": 166.4,
+   "speed_cm_s": 389.7,
    "foot_down_s": {
     "foot_l": [
-     0.55,
-     1.1667,
-     1.7833,
-     2.3833
+     0.0
     ],
     "foot_r": [
-     0.25,
-     0.8667,
-     1.4833,
-     2.0667
+     0.2167
     ]
    }
   },
   "A_Goblin_Run_BR": {
-   "speed_cm_s": 157.0,
+   "speed_cm_s": 378.4,
    "foot_down_s": {
     "foot_l": [
-     0.6167,
-     1.2833,
-     1.9167,
-     2.5333
+     0.0
     ],
     "foot_r": [
-     0.3167,
-     0.9667,
-     1.6167,
-     2.2333
+     0.2167
     ]
    }
   }
