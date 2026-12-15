@@ -21,6 +21,7 @@ Outputs:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import wave
@@ -37,7 +38,49 @@ METRICS_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_pack_metrics.json"
 SR = 48000
 KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
 TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
+EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
+# Valid manifest targets. TrollRoar feeds the Troll_Roar variant list; the rest become cue SC_Ashen_Fab_<Target>.
+EL_TARGETS = ("TrollSlam_Impact", "TrollMaul_Whoosh", "Fireball_Cast", "Fireball_Impact",
+              "Foley_Transient_Light", "Foley_Transient_Heavy", "TrollRoar")
+EL_REQUIRED = ("id", "prompt", "duration_seconds", "model", "chosen_take", "sha256", "date", "target")
 CC0_RAW_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "cc0_goblin_sfx" / "80-CC0-creature-SFX_0"
+
+
+def el_asset_name(target: str, index: int) -> str:
+    """Output SoundWave name for the index-th (1-based) manifest take of a target. Mirrored by ue5_build_combat_foundations_assets.py."""
+    return f"SFX_VT2_TrollRoar_{index + 3:02d}" if target == "TrollRoar" else f"SFX_VT2_EL_{target}_{index:02d}"
+
+
+def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
+    """Validate Config/Audio/ElevenLabsCues.json. Never touches the network or any API key: takes are already-generated LFS WAVs.
+    Raises RuntimeError listing every problem (missing take, sha256 mismatch, unknown target, missing field, duplicate id)."""
+    if not manifest.is_file():
+        return []
+    cues = json.loads(manifest.read_text(encoding="utf-8")).get("cues", [])
+    problems: List[str] = []
+    seen: set = set()
+    for i, c in enumerate(cues):
+        cid = c.get("id", f"#{i}")
+        for f in EL_REQUIRED:
+            if c.get(f) in (None, ""):
+                problems.append(f"{cid}: missing field '{f}'")
+        if cid in seen:
+            problems.append(f"{cid}: duplicate id")
+        seen.add(cid)
+        if c.get("target") not in EL_TARGETS:
+            problems.append(f"{cid}: unknown target '{c.get('target')}' (valid: {', '.join(EL_TARGETS)})")
+        take = c.get("chosen_take")
+        if take:
+            tp = repo_root / take
+            if not tp.is_file():
+                problems.append(f"{cid}: take not found: {take}")
+            elif tp.read_bytes().startswith(b"version https://git-lfs"):
+                problems.append(f"{cid}: take is an unsmudged LFS pointer (run git lfs pull): {take}")
+            elif c.get("sha256") and hashlib.sha256(tp.read_bytes()).hexdigest() != str(c["sha256"]).lower():
+                problems.append(f"{cid}: sha256 mismatch for {take}")
+    if problems:
+        raise RuntimeError("ElevenLabs manifest invalid: " + "; ".join(problems))
+    return cues
 
 
 def load_wav_mono(path: Path) -> np.ndarray:
@@ -347,6 +390,14 @@ def main() -> int:
                              check=True, capture_output=True).stdout
         roar = trim_onset(np.frombuffer(raw, dtype=np.float32).astype(np.float64), thresh=0.04, pre_ms=3.0)
         emit(Path(v["asset"]).name, fade_out(roar, 45.0))
+
+    # 10c. ElevenLabs takes (Tychus's chosen, sha256-pinned WAVs). Same trim/fade/normalize path as every other source.
+    el_count: Dict[str, int] = {}
+    for c in load_elevenlabs_manifest(EL_MANIFEST_PATH, REPO_ROOT):
+        n = el_count.get(c["target"], 0) + 1
+        el_count[c["target"]] = n
+        take = trim_onset(load_wav_mono(REPO_ROOT / c["chosen_take"]), thresh=0.04, pre_ms=3.0)
+        emit(el_asset_name(c["target"], n), fade_out(take, 45.0))
 
     # 11. GoblinShamanRally (2 variants: high ritual goblin shriek + occult low resonance + short echo tail!)
     sh_base1 = pitch_shift_resample(cc0_vocal("scream_02"), 1.42)[: int(SR * 0.68)]

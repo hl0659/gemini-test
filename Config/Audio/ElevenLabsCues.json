@@ -1,0 +1,4 @@
+{
+  "_comment": "Tychus's chosen ElevenLabs takes. Fields per cue: id, prompt, duration_seconds, prompt_influence, model, chosen_take (repo path to LFS WAV under ArtSource/ElevenLabs/), sha256, date, target (TrollSlam_Impact | TrollMaul_Whoosh | Fireball_Cast | Fireball_Impact | Foley_Transient_Light | Foley_Transient_Heavy | TrollRoar). tools/build_vt2_sfx_pack.py verifies sha256 and never calls the API or reads a key.",
+  "cues": []
+}
