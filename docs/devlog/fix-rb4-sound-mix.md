@@ -19,12 +19,15 @@ Counts per 10 s (one run each; before = RB3 build, after = this one), from Revie
 - st1 pack: vocals 6->3 (excl. hurt: 5->2), roars 3->3, steps 42->57
 - st5 mini dungeon: vocals 14->10 (excl. hurt/death: 7->4), roars 9->8, steps 58->80
 - st4 move demo (12 s): MoveStart 1->1, MoveStop 1->1, Heavy 2->2 (demo has one start/stop, two dodges 1.2 s apart; too short to show the new rates)
+Taps demo (-ReviewDemo=taps: 6 taps of 0.4 s, one 3.5 s sprint move, stop, 1 dodge; 13 s; before = RB3 + the demo only, after = this branch):
+- MoveStart 7->1, MoveStop 7->1, Heavy 1->1 (counts from ReviewProbe json)
+- mp4 (30 fps frames + audio.wav) next to the frames: captures\{before,after}\{s1_s5,s4,s4_taps}\<station>\<id>.mp4
+CI: repo-checks success on 40bec73 https://github.com/hl0659/gemini-test/actions/runs/49611832351
 Captures: E:\AshenReview\rb4-sound-mix\captures\{before,after}\{s1_s5,s4}\<station>\{audio.wav,frames\,game.log}
 
 Not checked:
 - By ear: Tychus/Hayden. Steps rose by design (stride 120, vol 0.60); the pack step gap still caps density.
 - Station 4 has no probe, so no audio is recorded; a temp manifest (outside the repo) added one, so that run reports FAIL (0 creatures) while json/wav/frames are valid. Fix would be a manifest/code change.
 - GearRattle "flank" trigger (no flank signal in code); slot empty until Part 2.
-- Foley rate over a long walk (no long-walk demo).
 
 Needs from Hayden: nothing. Next step: Part 2 (28 cues, sha256 manifest) when Kael sends paths.
