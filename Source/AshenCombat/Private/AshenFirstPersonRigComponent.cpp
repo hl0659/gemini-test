@@ -297,9 +297,10 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 	const float MoveNorm = FMath::Clamp(Speed2D / FMath::Max(100.f, C.WalkSpeed), 0.f, 1.55f);
 	const bool bActuallySprinting = bGrounded && C.bIsSprinting && C.LastMoveInput.Y > 0.2f && !bInCombatAction && Speed2D > C.WalkSpeed * 0.85f;
 
-	// Armor foley layered on movement start and stop (debounced so stutter-stepping doesn't rattle every frame).
+	// Armor foley layered on movement start and stop, from the move input (hit knockback and stagger slides are not the player
+	// starting to walk), debounced so stutter-stepping doesn't rattle every frame.
 	C.FoleyMoveCooldown = FMath::Max(0.f, C.FoleyMoveCooldown - ClampedDt);
-	const bool bFoleyMoving = bGrounded && MoveNorm > 0.12f;
+	const bool bFoleyMoving = bGrounded && !C.LastMoveInput.IsNearlyZero(0.2f);
 	if (bFoleyMoving != C.bFoleyWasMoving && C.FoleyMoveCooldown <= 0.f)
 	{
 		C.bFoleyWasMoving = bFoleyMoving;
