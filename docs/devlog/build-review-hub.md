@@ -1,6 +1,6 @@
 ## 2026-12-14 — Builder (Claude) — Review Build phase 1: review hub (option A)   (branch: build/review-hub, commits: 8aaebf1..HEAD)
 
-Status: Checked. The code and the packaged station loads are checked; visuals await Tychus's gate, then Hayden.
+Status: Checked. Tychus (Art lane) gate: PASS on 94f7dc2/36d1a9a. Kael (Code lane) gate pending; Hayden judges in a Review Build.
 
 Changed:
 - `Source/AshenWorld/{Public,Private}/AshenReviewManifest.*`: manifest structs, a strict JSON parser, and an allow-listed spawner call by UFUNCTION name (int32/bool args only).
@@ -51,4 +51,4 @@ Needs from Hayden:
 - nothing yet; visuals go to him in a Review Build after Tychus.
 
 Next step:
-- Tychus round 2 on `evidence2` shots; round 1 blockers fixed in 94f7dc2/36d1a9a. Then Kael reviews the subsystem's input/travel code and the [RULE-5 REVIEW] commit.
+- After polite-unreal-jobs reaches main: merge main and run `run_checks.ps1 -Render` offscreen. Kael reviews the subsystem's input/travel code and the [RULE-5 REVIEW] commit.
