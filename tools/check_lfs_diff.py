@@ -30,6 +30,10 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 MAX_LISTED = 40  # problems printed before "... and N more"
@@ -46,14 +50,14 @@ class CannotRun(Exception):
 
 # --------------------------------------------------------------------------- git plumbing
 def git(args: list[str], *, input_bytes: bytes | None = None) -> bytes:
-    p = subprocess.run(["git", *args], input=input_bytes, capture_output=True)
+    p = subprocess.run(["git", *args], input=input_bytes, capture_output=True, **hidden_popen_kwargs())
     if p.returncode != 0:
         raise CannotRun(f"git {' '.join(args)} failed ({p.returncode}): {p.stderr.decode('utf-8', 'replace').strip()}")
     return p.stdout
 
 
 def resolve_commit(ref: str, what: str) -> str:
-    p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True, text=True)
+    p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True, text=True, **hidden_popen_kwargs())
     if p.returncode != 0 or not p.stdout.strip():
         raise CannotRun(f"{what} ref '{ref}' does not resolve to a commit "
                         "(shallow clone? use fetch-depth: 0, or pass a ref that exists)")
@@ -66,19 +70,19 @@ def resolve_base(base: str | None, head_sha: str) -> tuple[str, str]:
         if base.lower() == "empty":
             return EMPTY_TREE, "empty tree (every file in head is inspected)"
         b = resolve_commit(base, "--base")
-        mb = subprocess.run(["git", "merge-base", b, head_sha], capture_output=True, text=True)
+        mb = subprocess.run(["git", "merge-base", b, head_sha], capture_output=True, text=True, **hidden_popen_kwargs())
         if mb.returncode != 0 or not mb.stdout.strip():
             raise CannotRun(f"no merge-base between --base '{base}' and head {head_sha[:10]} "
                             "(unrelated histories or shallow clone)")
         return mb.stdout.strip(), f"merge-base({base}, head)"
     for cand in ("origin/main", "main"):
-        p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}"], capture_output=True, text=True)
+        p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}"], capture_output=True, text=True, **hidden_popen_kwargs())
         if p.returncode == 0 and p.stdout.strip():
-            mb = subprocess.run(["git", "merge-base", p.stdout.strip(), head_sha], capture_output=True, text=True)
+            mb = subprocess.run(["git", "merge-base", p.stdout.strip(), head_sha], capture_output=True, text=True, **hidden_popen_kwargs())
             if mb.returncode == 0 and mb.stdout.strip() and mb.stdout.strip() != head_sha:
                 return mb.stdout.strip(), f"merge-base({cand}, head) [default]"
             break  # head is on/behind that branch: inspect just the head commit below
-    parent = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{head_sha}^"], capture_output=True, text=True)
+    parent = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{head_sha}^"], capture_output=True, text=True, **hidden_popen_kwargs())
     if parent.returncode == 0 and parent.stdout.strip():
         return parent.stdout.strip(), "head's first parent [default: head is not ahead of main]"
     return EMPTY_TREE, "empty tree [default: head is a root commit]"
@@ -293,7 +297,7 @@ def run(args: argparse.Namespace) -> int:
     if args.staged:
         head_sha = None
         base_desc = "index vs HEAD"
-        has_head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], capture_output=True).returncode == 0
+        has_head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], capture_output=True, **hidden_popen_kwargs()).returncode == 0
         diff_from = "HEAD" if has_head else EMPTY_TREE
         attr_text = read_attributes(None)
         reject_nested_attributes(None)
