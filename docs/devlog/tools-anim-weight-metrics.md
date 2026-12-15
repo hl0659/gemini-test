@@ -1,4 +1,4 @@
-## 2026-12-14 — Claude — Full slop audit + weight metrics ("floaty" detection)   (branch: tools/anim-weight-metrics, commits: a7f174b..75288e5)
+## 2026-12-14 — Claude — Full slop audit + weight metrics ("floaty" detection)   (branch: tools/anim-weight-metrics, commits: a7f174b..HEAD)
 
 Status: Checked (measurement only; no animation asset changed; no slop threshold changed; weight thresholds all null)
 
