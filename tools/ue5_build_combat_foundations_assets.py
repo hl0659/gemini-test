@@ -1,6 +1,6 @@
 """Build A16 real UE 5.9 Audio, VFX, BloodDecal, and BladeTrail foundation assets.
 
-Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI):
+Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI -Unattended -NoSplash):
   1. Creates /Game/Audio/Mix/ (SoundClasses, SM_AshenDefault, SA_Combat_3D, SConc_CombatSwing, SConc_CombatImpact).
   2. Builds 14 curated Fab cplomedia SoundCues under /Game/Audio/Combat/Fab/ routed to SC_SFX_Combat.
   3. Creates/saves /Game/Data/Audio/DA_CombatAudioConfig (UAshenCombatAudioConfig) mapping every EAshenCombatSoundEvent.
@@ -166,6 +166,23 @@ def _import_vt2_sfx_wavs() -> int:
 
     eal.make_directory(VT2_WAV_PKG)
     tasks = []
+    el_dir = src_dir / "ElevenLabs"
+    for c in _el_cues():
+        t = c["target"]
+        if not t.startswith("/Game/Audio/Combat/"):
+            continue
+        name = t.rsplit("/", 1)[1]
+        wf = el_dir / f"{name}.wav"
+        if not wf.is_file():
+            raise RuntimeError(f"ElevenLabs build output missing (run tools/build_vt2_sfx_pack.py): {wf}")
+        task = unreal.AssetImportTask()
+        task.filename = str(wf)
+        task.destination_path = t.rsplit("/", 1)[0]
+        task.destination_name = name
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        tasks.append(task)
     for wf in wav_files:
         task = unreal.AssetImportTask()
         task.filename = str(wf)
@@ -298,6 +315,49 @@ CUE_SPECS = {
         [f"{VT2_WAV_PKG}/SFX_VT2_GoblinShamanRally_0{i}" for i in range(1, 3)],
     ),
 }
+
+
+def _el_cues() -> list:
+    el_path = repo_path("Config", "Audio", "ElevenLabsCues.json")
+    return json.loads(el_path.read_text(encoding="utf-8")).get("cues", []) if el_path.is_file() else []
+
+
+def _extend_cue_specs_from_data():
+    """Troll_Roar cue from Config/Audio/TrollRoarVariants.json plus ElevenLabs 'troll_roar_variant' takes
+    (SFX_VT2_TrollRoar_04.. in the order tools/build_vt2_sfx_pack.py emits them)."""
+    troll = json.loads(repo_path("Config", "Audio", "TrollRoarVariants.json").read_text(encoding="utf-8"))
+    variants = [v["asset"] for v in troll["variants"]]
+    n = 0
+    for c in _el_cues():
+        if c["target"] == "troll_roar_variant":
+            n += 1
+            extra = f"{VT2_WAV_PKG}/SFX_VT2_TrollRoar_{n + sum(1 for v in troll['variants'] if v.get('cc0_source')):02d}"
+            if extra not in variants:
+                variants.append(extra)
+    CUE_SPECS[troll["cue"]] = (0.94, 1.04, 0.95, 1.05, variants)
+
+
+_extend_cue_specs_from_data()
+
+
+def _build_temp_projectile_niagara():
+    """Clearly temporary placeholder systems for UAshenProjectileVfxSettings (Config/DefaultGame.ini). Art points the slots at final systems."""
+    pairs = (("/Game/Art/VFX/NS_Ashen_Torch_Embers", "NS_TEMP_Projectile_Trail"),
+             ("/Game/Art/VFX/NS_Ashen_Sparks_Parry", "NS_TEMP_Projectile_Impact"))
+    made = []
+    eal.make_directory("/Game/Art/VFX/Niagara")
+    for src, name in pairs:
+        dst = f"/Game/Art/VFX/Niagara/{name}"
+        if not eal.does_asset_exist(src):
+            raise RuntimeError(f"Placeholder Niagara source missing: {src}")
+        if not eal.does_asset_exist(dst) and not eal.duplicate_asset(src, dst):
+            raise RuntimeError(f"Failed duplicating {src} -> {dst}")
+        a = unreal.load_asset(dst)
+        if not isinstance(a, unreal.NiagaraSystem):
+            raise RuntimeError(f"{dst} is not a NiagaraSystem")
+        eal.save_loaded_asset(a, only_if_is_dirty=False)
+        made.append(dst)
+    return made
 
 
 def _build_combat_audio_config(mix_assets: dict, cues: dict):
@@ -511,6 +571,7 @@ def main():
     for name, (pmin, pmax, vmin, vmax, wavs) in CUE_SPECS.items():
         cues[name] = _build_sound_cue(name, pmin, pmax, vmin, vmax, wavs, mix["combat"], mix["atten"])
     da = _build_combat_audio_config(mix, cues)
+    temp_niagara = _build_temp_projectile_niagara()
     mat = _build_blade_trail_material()
     decals = _verify_blood_decals()
     ref_poses = _export_ref_poses_for_blender()

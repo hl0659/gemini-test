@@ -21,6 +21,7 @@ public class AshenEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"UnrealEd",
+			"SlateCore",
 			"AssetTools",
 			"EditorScriptingUtilities",
 			"AnimGraph",

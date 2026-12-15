@@ -4522,7 +4522,8 @@ namespace AshenPIETestInternal
 				const FString FullPath = FPaths::Combine(ShotDir, FileName);
 				ExpectedShots.Add(FullPath);
 				PendingShotPath = FullPath;
-				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false);
+				// bInRestrictToGameViewport: a UI shot is the game viewport plus HUD (1280x722), not the whole PIE window.
+				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false, false, FIntRect(), /*bInRestrictToGameViewport=*/true);
 				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
 				{
 					if (GVC->Viewport)
@@ -5213,6 +5214,7 @@ namespace AshenPIETestInternal
 					int32 ColorWallCount = 0;
 					if (UWorld* LiveWorld = Char->GetWorld())
 					{
+#if WITH_EDITOR
 						for (TActorIterator<ASkeletalMeshActor> It(LiveWorld); It; ++It)
 						{
 							if (*It && It->GetActorLabel().StartsWith(TEXT("ColorWall_")))
@@ -5224,6 +5226,7 @@ namespace AshenPIETestInternal
 									ECollisionEnabled::NoCollision);
 							}
 						}
+#endif // WITH_EDITOR
 					}
 					Test->TestEqual(TEXT("TestRoom Monster Color Wall has all 4 Floor 1 display meshes"), ColorWallCount, 4);
 					SnapShot(TEXT("14_TestRoom_MonsterColorWall.png"));

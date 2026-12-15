@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "build": "Review Build 3 - only what changed since Review Build 2, one subject per station",
+  "stations": [
+    {
+      "id": "goblin_pack",
+      "title": "Goblin pack: movement and sound",
+      "map": "/Game/Maps/L_CreatureArena",
+      "spawner": { "function": "StartLiveGoblinSwarm", "args": [7, 1337] },
+      "probe": { "duration_s": 10, "min_creatures": 7, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+      "judge_only": [
+        "Stand still. The pack should charge, fan out and surround you, then attack.",
+        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
+      ],
+      "known_broken": [
+        "Goblins still run upright. The art lane is reworking how they move."
+      ],
+      "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
+    },
+    {
+      "id": "duel_heavy_hit",
+      "title": "Duelist: heavy hit sound",
+      "map": "/Game/Maps/L_CreatureArena",
+      "spawner": { "function": "StartLive1v1Duel", "args": [] },
+      "probe": { "duration_s": 10, "min_creatures": 1, "min_moved_cm": 300, "engage_cm": 250, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 80, "min_sound_events": 0,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 0, "crowd_radius_cm": 80,
+                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 },
+      "judge_only": [
+        "Land a heavy hit on the rival (hold the left mouse button).",
+        "His padded cloth coat should sound like a hit on a body, not a metal clank."
+      ],
+      "known_broken": [],
+      "notes": "Answers your Review Build 2 note: a metal clank on a hit that should sound like flesh."
+    },
+    {
+      "id": "player_fireball",
+      "title": "Your fireball on goblins",
+      "map": "/Game/Maps/L_CreatureArena",
+      "spawner": { "function": "StartLiveGoblinSwarm", "args": [3, 1339] },
+      "probe": { "duration_s": 10, "min_creatures": 3, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 5,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+      "judge_only": [
+        "Press R to throw a fireball at the goblins.",
+        "You should hear the new whoosh when you cast and a heavy thump when it lands."
+      ],
+      "known_broken": [
+        "The impact is loud: it touches full scale without distorting. A trim comes later."
+      ],
+      "notes": "Answers your Review Build 2 note: your fireball sound never changed."
+    },
+    {
+      "id": "player_movement",
+      "title": "Your footsteps and armor",
+      "map": "/Game/Maps/L_CreatureArena",
+      "judge_only": [
+        "Walk, run (Shift), dodge (Alt) and land from a jump (Space).",
+        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land."
+      ],
+      "known_broken": [],
+      "notes": "Answers your Review Build 2 note: movement and armor sounds were muffled. Nothing else is in this room."
+    },
+    {
+      "id": "mini_dungeon",
+      "title": "Mini dungeon: goblin pack in a real room",
+      "map": "/Game/Maps/L_MiniDungeon",
+      "spawner": { "function": "ReviewStartAtGoblinRoom", "args": [8] },
+      "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 0, "engage_cm": 800, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0,
+                 "creature_radius_cm": 1500, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+      "judge_only": [
+        "You start at the doorway of a goblin room. Goblins should never pitch face-down.",
+        "Goblins that cannot reach you spread out and circle or flank you instead of standing in a row.",
+        "At most 3 fight you at once (2 at a doorway)."
+      ],
+      "known_broken": [
+        "Rooms are still grey-box cubes."
+      ],
+      "notes": "Answers your Review Build 2 notes: goblins pitched face-down, and they lined up in a row."
+    }
+  ]
+}

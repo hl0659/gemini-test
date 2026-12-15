@@ -15,7 +15,7 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ashen_paths import repo_path
+from ashen_paths import hidden_popen_kwargs, repo_path
 
 OUT_DIR = str(repo_path("Saved", "QA", "Goblin"))
 FRAMES_DIR = os.path.join(OUT_DIR, "_reel_frames")
@@ -212,7 +212,7 @@ def main():
         "[3:v][4:v][5:v]hstack=inputs=3[bot];"
         "[top][bot]vstack=inputs=2[v]"
     )
-    subprocess.run([ffmpeg_exe, "-y", *sheet_inputs, "-filter_complex", fc, "-map", "[v]", sheet_out], check=True)
+    subprocess.run([ffmpeg_exe, "-y", *sheet_inputs, "-filter_complex", fc, "-map", "[v]", sheet_out], check=True, **hidden_popen_kwargs())
 
     mp4_out = os.path.join(OUT_DIR, "Goblin_Floor1_MotionReel.mp4")
     subprocess.run(
@@ -222,7 +222,7 @@ def main():
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart",
             mp4_out,
         ],
-        check=True,
+        check=True, **hidden_popen_kwargs()
     )
     shutil.rmtree(FRAMES_DIR, ignore_errors=True)
     shutil.rmtree(SHEET_DIR, ignore_errors=True)

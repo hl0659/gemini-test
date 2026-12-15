@@ -34,7 +34,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Tests/AutomationCommon.h"
+#if WITH_EDITOR
 #include "Tests/AutomationEditorCommon.h"
+#endif
 #include "UnrealClient.h"
 #include "WeaponDataAsset.h"
 

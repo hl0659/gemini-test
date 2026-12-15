@@ -26,6 +26,95 @@ struct ASHENCOMBAT_API FAshenAttackMontageVariantList
 };
 
 /**
+ * Creature vocals and footsteps as data (UAshenEnemyAudioComponent plays them). Every list is a random pick with no immediate
+ * repeat. Empty list = that sound is off for this creature. Missing assets log an error (Rule 6), never a silent fallback.
+ */
+USTRUCT(BlueprintType)
+struct ASHENCOMBAT_API FAshenCreatureSoundSet
+{
+	GENERATED_BODY()
+
+	/** Bark at swing start (combat phase Active). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
+	TArray<TSoftObjectPtr<USoundBase>> AttackVocals;
+
+	/** Hiss at the attack telegraph (combat phase Windup, incl. pre-lunge gap-closers). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
+	TArray<TSoftObjectPtr<USoundBase>> WindupVocals;
+
+	/** On taking damage (server decides, per-creature HurtCooldownSec plus a pack-wide HurtPackGapSec). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
+	TArray<TSoftObjectPtr<USoundBase>> HurtVocals;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
+	TArray<TSoftObjectPtr<USoundBase>> DeathVocals;
+
+	/** Low chatter on a slow random timer while moving out of an attack (chasing, circling), limited pack-wide by ChatterPackGapSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals")
+	TArray<TSoftObjectPtr<USoundBase>> ChatterVocals;
+
+	/** One step per StrideCm travelled on the ground (speed-based stride fallback: the locomotion clips carry no footstep notifies yet). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps")
+	TArray<TSoftObjectPtr<USoundBase>> Footsteps;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "20.0"))
+	float StrideCm = 70.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float FootstepVolume = 0.8f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float VocalVolume = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.5", ClampMax = "2.0"))
+	float VocalPitchMin = 0.95f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.5", ClampMax = "2.0"))
+	float VocalPitchMax = 1.07f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float HurtCooldownSec = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float HurtPackGapSec = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.5"))
+	float ChatterIntervalMinSec = 3.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.5"))
+	float ChatterIntervalMaxSec = 7.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float ChatterPackGapSec = 1.6f;
+
+	/** Pack-wide gap shared by Windup, Attack and Chatter vocals (0 = off): one creature voice at a time across the pack. Hurt/Death are exempt. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float PackVocalGapSec = 0.f;
+
+	/** Chance (0..1) a swing's Attack bark plays, decided from the replicated swing index so every machine agrees. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AttackVocalChance = 1.f;
+
+	/** Chance (0..1) a swing's Windup hiss plays. When it plays, the same swing's Attack bark is skipped (one vocal per swing). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WindupVocalChance = 1.f;
+
+	/** Vocal attenuation falloff distance (cm); > 0 replaces CombatAttenuation3D's falloff for this creature's vocals (tighter roll-off). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Vocals", meta = (ClampMin = "0.0"))
+	float VocalFalloffCm = 0.f;
+
+	/** Pack-wide minimum gap between any two creature footsteps (0 = off), so a pack's steps don't clatter. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Footsteps", meta = (ClampMin = "0.0"))
+	float StepPackGapSec = 0.f;
+
+	bool IsEmpty() const
+	{
+		return AttackVocals.IsEmpty() && WindupVocals.IsEmpty() && HurtVocals.IsEmpty() && DeathVocals.IsEmpty()
+			&& ChatterVocals.IsEmpty() && Footsteps.IsEmpty();
+	}
+};
+
+/**
  * Data-driven visual, rig, weapon-attachment, and montage contract for non-MetaHuman modern-AnimBP
  * enemy families (e.g. Floor 1 Nocturnal Goblin; reusable for Troll/Hound/Boss upgrades in A4).
  * Owned by UAshenEnemyArchetype::VisualProfile so AAshenEnemyCharacter never hardcodes per-creature paths
@@ -176,6 +265,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio", meta = (ClampMin = "0.5", ClampMax = "2.0"))
 	float FeralRoarPitchMax = 1.48f;
+
+	/** Vocals (attack, windup, hurt, death, chatter) and footsteps for this creature family. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+	FAshenCreatureSoundSet CreatureSounds;
 
 	bool Validate(FString& OutError) const;
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;

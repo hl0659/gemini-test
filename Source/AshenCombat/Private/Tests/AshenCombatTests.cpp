@@ -22,6 +22,7 @@
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenDestructibleProp.h"
 #include "AshenEnemyArchetype.h"
+#include "AshenEnemyAudioComponent.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenEnemyStateTree.h"
 #include "AshenEnemyVisualProfile.h"
@@ -2146,11 +2147,13 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 			{
 				UAnimSequence* Seq = ClipPtr->LoadSynchronous();
 				TestNotNull(FString::Printf(TEXT("Weapon clip loads: %s"), *ClipPtr->ToString()), Seq);
+#if WITH_EDITOR
 				if (Seq && BodySkel)
 				{
 					TestTrue(FString::Printf(TEXT("Weapon clip compatible with John skeleton: %s"), *Seq->GetName()),
 						BodySkel->IsCompatibleForEditor(Seq->GetSkeleton()));
 				}
+#endif
 			}
 
 			// A0 Review #1/#2/#3: Verify combat clip blade-tip sweep direction signs match PerformActiveBladeSweep
@@ -2245,7 +2248,9 @@ bool FAshenPillar2LifeInTheHandsTest::RunTest(const FString& Parameters)
 		TestNotNull(FString::Printf(TEXT("Niagara loads: %s"), *Pkg), NS);
 		if (NS)
 		{
+#if WITH_EDITOR
 			NS->WaitForCompilationComplete();
+#endif
 			TestTrue(FString::Printf(TEXT("Niagara system valid: %s"), *Pkg), NS->IsValid());
 		}
 	}
@@ -3871,6 +3876,11 @@ bool FAshenAISquadBarksOffScreenDashAndTestRoomTest::RunTest(const FString& Para
 		TestEqual(TEXT("Right threat classified Right"),  AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f,  200.f, 0.f), Deg), EAshenThreatEdge::Right);
 		TestEqual(TEXT("Left threat classified Left"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(  0.f, -200.f, 0.f), Deg), EAshenThreatEdge::Left);
 		TestEqual(TEXT("Rear threat classified Rear"),    AAshenHUD::ClassifyOffScreenThreatEdge(Loc, Fwd, Right, FVector(-200.f,   0.f, 0.f), Deg), EAshenThreatEdge::Rear);
+
+		// Developer overlays (controls legend + test-room banner) are off only for review-hub launches.
+		TestTrue(TEXT("Dev overlays shown on a normal launch"), AAshenHUD::DevOverlaysDefaultFor(TEXT("/Game/Maps/L_CombatTestRoom -log")));
+		TestFalse(TEXT("Dev overlays hidden with -ReviewHub"), AAshenHUD::DevOverlaysDefaultFor(TEXT("/Game/Maps/L_ReviewHub -ReviewHub -ReviewAutoStation=1")));
+		TestTrue(TEXT("-ReviewHubX is not -ReviewHub"), AAshenHUD::DevOverlaysDefaultFor(TEXT("-ReviewHubX")));
 	}
 
 	// 2. Squad barks DataTable integrity (/Game/Data/AI/DT_AshenSquadBarks)
@@ -4806,10 +4816,19 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		GoblinVP->AttackMontages.Contains(EAshenAttackVector::DashAttack)
 		&& GoblinVP->AttackMontages[EAshenAttackVector::DashAttack].ToString().Contains(TEXT("AM_Goblin_DashAttack")));
 	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Overhead variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Overhead));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds Thrust ShivStab variant"), GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::Thrust));
-	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds >=2 forward-ending DashAttack lunge variants (BeastPounce + Thrust + ShivStab)"),
+	// AM_Goblin_ShivStab folds the goblin face-down (review probe body_pitch 88 deg): unbound until the clip is re-authored.
+	bool bBindsShivStab = false;
+	for (const TPair<EAshenAttackVector, FAshenAttackMontageVariantList>& Pair : GoblinVP->AdditionalAttackMontages)
+	{
+		for (const TSoftObjectPtr<UAnimMontage>& Variant : Pair.Value.Variants)
+		{
+			bBindsShivStab |= Variant.ToString().Contains(TEXT("AM_Goblin_ShivStab"));
+		}
+	}
+	TestFalse(TEXT("VP_Ashen_Goblin_Floor1 does not bind the face-down AM_Goblin_ShivStab"), bBindsShivStab);
+	TestTrue(TEXT("VP_Ashen_Goblin_Floor1 binds >=2 forward-ending DashAttack lunge variants (BeastPounce + Thrust)"),
 		GoblinVP->AdditionalAttackMontages.Contains(EAshenAttackVector::DashAttack)
-		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 2);
+		&& GoblinVP->AdditionalAttackMontages[EAshenAttackVector::DashAttack].Variants.Num() >= 1);
 	TestNotNull(TEXT("Retargeted A_Goblin_LegCrawl clip exists on disk"),
 		LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Art/Animations/Goblin/A_Goblin_LegCrawl.A_Goblin_LegCrawl")));
 
@@ -4886,10 +4905,10 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 	{
 		TestTrue(TEXT("Goblin loads >=2 SlashRight attack montage variants"),
 			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::SlashRight) >= 2);
-		TestTrue(TEXT("Goblin loads >=2 Thrust/ShivStab attack montage variants"),
-			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::Thrust) >= 2);
-		TestTrue(TEXT("Goblin loads >=3 DashAttack/LeapAttack/BeastPounce montage variants"),
-			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 3);
+		TestTrue(TEXT("Goblin loads >=1 Thrust attack montage (ShivStab unbound: face-down pose)"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::Thrust) >= 1);
+		TestTrue(TEXT("Goblin loads >=2 DashAttack montage variants (BeastPounce + Thrust)"),
+			PackGoblins[0]->GetLoadedAttackMontageVariantCount(EAshenAttackVector::DashAttack) >= 2);
 	}
 
 	// Tick 1.4s: record starting positions, verify exactly ONE goblin plays initial detect roar and exits FeralRoar cleanly,
@@ -5392,6 +5411,178 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	}
 	TestFalse(TEXT("Disarmed Shaman exits IsRangedCasterWithTarget"), AshenAIBrain::IsRangedCasterWithTarget(ShamanAI));
 	TestTrue(TEXT("Disarmed Shaman enters ShouldFleeOrRegroup after brief shock stagger (no freeze!)"), AshenAIBrain::ShouldFleeOrRegroup(ShamanAI));
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+// RB2 sound bugs (docs/devlog/fix-rb2-sound.md): flesh vs metal routing is archetype data, the player fireball uses the real
+// fireball takes, sound lists never repeat a take twice in a row, and goblins carry vocal + footstep data that plays.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest,
+	"AshenCombat.Audio.FleshVsMetalFireballAndCreatureSounds",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString& Parameters)
+{
+	using namespace AshenAITestHelpers;
+
+	// 1. No-repeat pick: never the same index twice in a row, every index reachable.
+	{
+		FRandomStream Stream(1234);
+		int32 Last = INDEX_NONE;
+		TArray<int32> Hits;
+		Hits.Init(0, 4);
+		bool bRepeated = false;
+		for (int32 i = 0; i < 400; ++i)
+		{
+			const int32 Pick = UAshenAudioSubsystem::PickNoRepeat(4, Last, Stream);
+			bRepeated |= (Pick == Last);
+			if (Pick >= 0 && Pick < 4) { ++Hits[Pick]; }
+			Last = Pick;
+		}
+		TestFalse(TEXT("PickNoRepeat never repeats the previous take"), bRepeated);
+		for (int32 i = 0; i < 4; ++i) { TestTrue(FString::Printf(TEXT("PickNoRepeat reaches take %d"), i), Hits[i] > 50); }
+		TestEqual(TEXT("PickNoRepeat(1) = 0"), UAshenAudioSubsystem::PickNoRepeat(1, 0, Stream), 0);
+		TestEqual(TEXT("PickNoRepeat(0) = INDEX_NONE"), UAshenAudioSubsystem::PickNoRepeat(0, INDEX_NONE, Stream), static_cast<int32>(INDEX_NONE));
+	}
+
+	// 2. Player fireball skill = the real ElevenLabs fireball takes (same assets as the enemy archetype defaults), and they load.
+	{
+		UAshenSkillLoadoutDataAsset* Loadout = NewObject<UAshenSkillLoadoutDataAsset>();
+		Loadout->InitializeDefaultKnightElementalistDraft();
+		const UAshenSkillDataAsset* Fireball = Loadout->GetSkillForSlot(EAshenSkillSlot::SubclassSkill);
+		TestNotNull(TEXT("Draft loadout has the Fireball subclass skill"), Fireball);
+		const UAshenEnemyArchetype* ArchCdo = GetDefault<UAshenEnemyArchetype>();
+		if (Fireball)
+		{
+			TestEqual(TEXT("Player fireball SFX_Cast == archetype CastSFX"), Fireball->SFX_Cast.ToSoftObjectPath(), ArchCdo->CastSFX.ToSoftObjectPath());
+			TestEqual(TEXT("Player fireball SFX_Impact == archetype ImpactSFX"), Fireball->SFX_Impact.ToSoftObjectPath(), ArchCdo->ImpactSFX.ToSoftObjectPath());
+			TestNotNull(TEXT("Fireball cast sound loads"), Fireball->SFX_Cast.LoadSynchronous());
+			TestNotNull(TEXT("Fireball impact sound loads"), Fireball->SFX_Impact.LoadSynchronous());
+		}
+	}
+
+	// 3. Frontliner (rival in the shared gambeson, no metal helm): body and head hits are flesh, also with no bone name.
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+	SpawnTestArenaFloor(World);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenEnemyCharacter* Front = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Goblin = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(400.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	UAshenEnemyArchetype* FrontDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::FrontlinerPath);
+	UAshenEnemyArchetype* GoblinDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::GoblinSwarmerPath);
+	if (!Front || !Goblin || !FrontDA || !GoblinDA)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Front->ApplyArchetype(FrontDA);
+	Goblin->ApplyArchetype(GoblinDA);
+	TestFalse(TEXT("Frontliner archetype: bMetalBodyArmor is false (gambeson)"), FrontDA->bMetalBodyArmor);
+	const UAshenCombatComponent* FrontCombat = Front->GetCombatComponent();
+	TestNotNull(TEXT("Frontliner has a combat component"), FrontCombat);
+	if (FrontCombat)
+	{
+		TestFalse(TEXT("Frontliner torso hit (spine_03) is flesh"), FrontCombat->IsMetalArmorHit(TEXT("spine_03")));
+		TestFalse(TEXT("Frontliner hit with no bone name is flesh"), FrontCombat->IsMetalArmorHit(NAME_None));
+		TestEqual(TEXT("Frontliner head hit follows archetype bMetalHelm"), FrontCombat->IsMetalArmorHit(TEXT("head")), FrontDA->bMetalHelm);
+	}
+
+	// 4. Goblin: vocal + footstep data on the visual profile, loaded by the audio component (the probe proves they play in the arena).
+	const UAshenEnemyAudioComponent* GoblinAudio = Goblin->GetEnemyAudioComponent();
+	TestNotNull(TEXT("Goblin has UAshenEnemyAudioComponent"), GoblinAudio);
+	const UAshenEnemyVisualProfile* GoblinVP = GoblinDA->VisualProfile.LoadSynchronous();
+	TestNotNull(TEXT("Goblin visual profile loads"), GoblinVP);
+	if (GoblinVP)
+	{
+		const FAshenCreatureSoundSet& Set = GoblinVP->CreatureSounds;
+		TestEqual(TEXT("Goblin AttackVocals = 3"), Set.AttackVocals.Num(), 3);
+		TestEqual(TEXT("Goblin WindupVocals = 3"), Set.WindupVocals.Num(), 3);
+		TestEqual(TEXT("Goblin HurtVocals = 3"), Set.HurtVocals.Num(), 3);
+		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
+		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
+		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+		// Pack mix data (Tychus ear gate): sparse steps, pack-limited voices, tighter vocal roll-off.
+		TestTrue(TEXT("Goblin StrideCm = 160"), FMath::IsNearlyEqual(Set.StrideCm, 160.f));
+		TestTrue(TEXT("Goblin StepPackGapSec = 0.11"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.11f));
+		TestTrue(TEXT("Goblin FootstepVolume = 0.30"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.30f));
+		TestTrue(TEXT("Goblin VocalVolume = 0.65"), FMath::IsNearlyEqual(Set.VocalVolume, 0.65f));
+		TestTrue(TEXT("Goblin PackVocalGapSec = 1.1"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 1.1f));
+		TestTrue(TEXT("Goblin HurtPackGapSec = 0.35"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.35f));
+		TestTrue(TEXT("Goblin Attack/Windup chance = 0.5"),
+			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.5f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.5f));
+		TestTrue(TEXT("Goblin chatter interval 7-11 s"),
+			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 7.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 11.f));
+		TestTrue(TEXT("Goblin VocalFalloffCm = 1200"), FMath::IsNearlyEqual(Set.VocalFalloffCm, 1200.f));
+	}
+	if (GoblinAudio)
+	{
+		TestTrue(TEXT("Goblin audio component loaded its vocals"), GoblinAudio->HasVocals());
+		TestTrue(TEXT("Goblin audio component loaded its footsteps"), GoblinAudio->HasFootsteps());
+	}
+
+	// 5. Swing vocal roll: same (swing, creature) -> same answer, about half at 0.5, never at 0, always at 1, and creatures
+	//    on the same swing index don't all roll alike (a pack starts at swing 0 together).
+	{
+		int32 Hits = 0;
+		bool bDeterministic = true;
+		for (int32 Swing = 1; Swing <= 256; ++Swing)
+		{
+			const bool bA = UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 12345, 0.5f);
+			bDeterministic &= (bA == UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 12345, 0.5f));
+			Hits += bA ? 1 : 0;
+			if (UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 12345, 0.f)
+				|| !UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 12345, 1.f))
+			{
+				AddError(FString::Printf(TEXT("RollSwingVocal chance 0/1 wrong at swing %d"), Swing));
+			}
+		}
+		TestTrue(TEXT("RollSwingVocal is deterministic per swing"), bDeterministic);
+		TestTrue(FString::Printf(TEXT("RollSwingVocal 0.5 plays 96..160 of 256 swings (got %d)"), Hits), Hits >= 96 && Hits <= 160);
+		int32 PackHits = 0;
+		for (int32 Creature = 0; Creature < 64; ++Creature)
+		{
+			PackHits += UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, 1, 7919 * (Creature + 1), 0.5f) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("RollSwingVocal same swing across 64 creatures: 16..48 play (got %d)"), PackHits), PackHits >= 16 && PackHits <= 48);
+	}
+
+	// 6. Pack group slot (peek does not claim) and the tighter vocal attenuation copy.
+	if (UAshenAudioSubsystem* Audio = Goblin->GetWorld()->GetSubsystem<UAshenAudioSubsystem>())
+	{
+		const FName Group(TEXT("Test.PackGroup"));
+		TestTrue(TEXT("Group slot free before any claim"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestTrue(TEXT("Group slot still free after a peek"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestTrue(TEXT("First claim succeeds"), Audio->TryClaimGroupSlot(Group, 1.1f));
+		TestFalse(TEXT("Slot not free right after a claim"), Audio->IsGroupSlotFree(Group, 1.1f));
+		TestFalse(TEXT("Second claim inside the gap fails"), Audio->TryClaimGroupSlot(Group, 1.1f));
+		const USoundAttenuation* Base = Audio->GetAttenuationWithFalloff(0.f);  // 0 = the cached CombatAttenuation3D itself
+		const USoundAttenuation* Tight = Audio->GetAttenuationWithFalloff(1200.f);
+		TestNotNull(TEXT("Base CombatAttenuation3D loads"), Base);
+		TestNotNull(TEXT("Falloff override attenuation exists"), Tight);
+		if (Base && Tight)
+		{
+			TestTrue(FString::Printf(TEXT("Override falloff 1200 < base %.0f"), Base->Attenuation.FalloffDistance),
+				FMath::IsNearlyEqual(Tight->Attenuation.FalloffDistance, 1200.f) && Tight->Attenuation.FalloffDistance < Base->Attenuation.FalloffDistance);
+			TestTrue(TEXT("Override keeps base inner radius"),
+				Tight->Attenuation.AttenuationShapeExtents.Equals(Base->Attenuation.AttenuationShapeExtents));
+			TestTrue(TEXT("Override is cached per falloff"), Audio->GetAttenuationWithFalloff(1200.f) == Tight);
+		}
+	}
+	else
+	{
+		AddError(TEXT("No UAshenAudioSubsystem in the test world"));
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

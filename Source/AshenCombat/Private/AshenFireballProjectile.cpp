@@ -5,6 +5,9 @@
 #include "AshenCombatComponent.h"
 #include "AshenDestructibleProp.h"
 #include "Components/PointLightComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -51,7 +54,7 @@ AAshenFireballProjectile::AAshenFireballProjectile()
 	FireLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FireLight"));
 	FireLight->SetupAttachment(CollisionSphere);
 	FireLight->SetLightColor(FLinearColor(1.0f, 0.36f, 0.06f));
-	FireLight->SetIntensity(14000.f);
+	FireLight->SetIntensity(1800.f);
 	FireLight->SetAttenuationRadius(420.f);
 	FireLight->SetCastShadows(false);
 
@@ -76,7 +79,8 @@ void AAshenFireballProjectile::InitializeFireball(
 	float InPostureDamage,
 	float InExplosionRadius,
 	float InImpulseStrength,
-	const TSoftObjectPtr<USoundBase>& InImpactSFX)
+	const TSoftObjectPtr<USoundBase>& InImpactSFX,
+	EAshenProjectileType InType)
 {
 	FireInstigator = InInstigator;
 	BaseDamage = InBaseDamage;
@@ -84,6 +88,8 @@ void AAshenFireballProjectile::InitializeFireball(
 	ExplosionRadius = FMath::Max(60.f, InExplosionRadius);
 	ImpulseStrength = InImpulseStrength;
 	ImpactSFX = InImpactSFX;
+	ProjectileType = InType;
+	ApplyVfxEntry();
 
 	if (InInstigator && CollisionSphere)
 	{
@@ -98,6 +104,37 @@ void AAshenFireballProjectile::InitializeFireball(
 	}
 }
 
+void AAshenFireballProjectile::ApplyVfxEntry()
+{
+	const UAshenProjectileVfxSettings* Settings = UAshenProjectileVfxSettings::Get();
+	const FAshenProjectileVfxEntry& E = Settings->GetEntry(ProjectileType);
+	CoreBaseScale = E.CoreScale;
+	FlightLightCd = Settings->ClampProjectileLightCd(E.LightIntensityCd);
+	ImpactLightCd = Settings->ClampProjectileLightCd(E.ImpactLightIntensityCd);
+	if (CoreMesh)
+	{
+		CoreMesh->SetVisibility(E.bUseCoreSphere);
+		CoreMesh->SetRelativeScale3D(FVector(CoreBaseScale));
+	}
+	if (FireLight)
+	{
+		FireLight->SetLightColor(E.LightColor);
+		FireLight->SetAttenuationRadius(E.LightRadius);
+		FireLight->SetIntensity(FlightLightCd);
+	}
+	if (!E.TrailNiagara.IsNull() && !IsRunningCommandlet())
+	{
+		if (UNiagaraSystem* Trail = E.TrailNiagara.LoadSynchronous())
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAttached(Trail, CollisionSphere, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, /*bAutoDestroy=*/true);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("AAshenFireballProjectile: TrailNiagara '%s' failed to load (no silent fallback)."), *E.TrailNiagara.ToString());
+		}
+	}
+}
+
 void AAshenFireballProjectile::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -109,11 +146,11 @@ void AAshenFireballProjectile::Tick(float DeltaTime)
 		const float Pulse = 1.0f + FMath::Sin(FlightAge * 32.f) * 0.12f;
 		if (CoreMesh)
 		{
-			CoreMesh->SetRelativeScale3D(FVector(0.34f * Pulse));
+			CoreMesh->SetRelativeScale3D(FVector(CoreBaseScale * Pulse));
 		}
 		if (FireLight)
 		{
-			FireLight->SetIntensity(14000.f * Pulse);
+			FireLight->SetIntensity(FlightLightCd * Pulse);
 		}
 		return;
 	}
@@ -132,7 +169,7 @@ void AAshenFireballProjectile::Tick(float DeltaTime)
 	}
 	if (FireLight)
 	{
-		FireLight->SetIntensity(FMath::Lerp(ExplosionRadius > 0.f ? 48000.f : 18000.f, 0.f, Alpha));
+		FireLight->SetIntensity(FMath::Lerp(ExplosionRadius > 0.f ? ImpactLightCd : ImpactLightCd * 0.6f, 0.f, Alpha));
 		FireLight->SetAttenuationRadius(FMath::Lerp(VisualRadius * 2.2f, VisualRadius * 0.8f, Alpha));
 	}
 
@@ -203,6 +240,34 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 						AudioSub->PlaySpatialSoundDirect(Sound, ImpactLocation, 1.0f, 0.64f, 0.74f);
 					}
 				}
+			}
+		}
+	}
+
+	// Data-driven impact art (Config/DefaultGame.ini): Niagara burst + optional scorch decal.
+	if (UWorld* VfxWorld = GetWorld(); VfxWorld && !IsRunningCommandlet())
+	{
+		const FAshenProjectileVfxEntry& E = UAshenProjectileVfxSettings::Get()->GetEntry(ProjectileType);
+		if (!E.ImpactNiagara.IsNull())
+		{
+			if (UNiagaraSystem* Impact = E.ImpactNiagara.LoadSynchronous())
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(VfxWorld, Impact, ImpactLocation);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("AAshenFireballProjectile: ImpactNiagara '%s' failed to load (no silent fallback)."), *E.ImpactNiagara.ToString());
+			}
+		}
+		if (!E.ImpactDecal.IsNull())
+		{
+			if (UMaterialInterface* DecalMat = E.ImpactDecal.LoadSynchronous())
+			{
+				UGameplayStatics::SpawnDecalAtLocation(VfxWorld, DecalMat, FVector(90.f), ImpactLocation, FRotator(-90.f, 0.f, 0.f), 20.f);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("AAshenFireballProjectile: ImpactDecal '%s' failed to load (no silent fallback)."), *E.ImpactDecal.ToString());
 			}
 		}
 	}

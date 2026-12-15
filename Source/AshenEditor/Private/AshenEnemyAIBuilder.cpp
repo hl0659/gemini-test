@@ -11,13 +11,11 @@
 #include "AshenLootTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
-#include "Components/BrushComponent.h"
 #include "Components/StateTreeAIComponentSchema.h"
 #include "Engine/DataTable.h"
-#include "Engine/Polys.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
-#include "Model.h"
+#include "ActorFactories/ActorFactory.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavigationSystem.h"
@@ -338,6 +336,43 @@ namespace AshenEnemyAIBuilderInternal
 		};
 	}
 
+	/** Goblin vocals + clawed footsteps (Tychus's ElevenLabs takes, Config/Audio/ElevenLabsCues.json; imported by tools/ue5_build_combat_foundations_assets.py). */
+	void SetGoblinCreatureSounds(UAshenEnemyVisualProfile* VP)
+	{
+		auto List = [](const TCHAR* Stem, int32 Count)
+		{
+			TArray<TSoftObjectPtr<USoundBase>> Out;
+			for (int32 i = 1; i <= Count; ++i)
+			{
+				const FString Name = FString::Printf(TEXT("SFX_Goblin_%s_%02d"), Stem, i);
+				Out.Add(TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Audio/Combat/%s.%s"), *Name, *Name))));
+			}
+			return Out;
+		};
+		FAshenCreatureSoundSet& S = VP->CreatureSounds;
+		S = FAshenCreatureSoundSet();
+		S.AttackVocals = List(TEXT("Attack"), 3);
+		S.WindupVocals = List(TEXT("Windup"), 3);
+		S.HurtVocals = List(TEXT("Hurt"), 3);
+		S.DeathVocals = List(TEXT("Death"), 2);
+		S.ChatterVocals = List(TEXT("Chatter"), 3);
+		S.Footsteps = List(TEXT("StepStone"), 4);
+		// Pack mix (Tychus ear gate, RB2): sparse steps under fewer, quieter, closer voices.
+		S.StrideCm = 160.f;         // one step per 160 cm (speed-based stride fallback; clips carry no notifies yet)
+		S.StepPackGapSec = 0.11f;   // pack-wide: at most one goblin step per 0.11 s
+		S.FootstepVolume = 0.30f;   // 0.40 x the player walk step volume (0.75, AshenFirstPersonRigComponent)
+		S.VocalVolume = 0.65f;
+		S.VocalPitchMin = 0.95f;
+		S.VocalPitchMax = 1.08f;
+		S.VocalFalloffCm = 1200.f;  // half of SA_Combat_3D's 2400 cm falloff: distant goblins fade out
+		S.PackVocalGapSec = 1.1f;   // Windup/Attack/Chatter share one pack voice slot
+		S.HurtPackGapSec = 0.35f;   // Hurt keeps its own gap; Death is never limited
+		S.AttackVocalChance = 0.5f;
+		S.WindupVocalChance = 0.5f;
+		S.ChatterIntervalMinSec = 7.0f;
+		S.ChatterIntervalMaxSec = 11.0f;
+	}
+
 	bool BuildGoblinVisualProfile()
 	{
 		UAshenEnemyVisualProfile* VP = LoadOrCreateAsset<UAshenEnemyVisualProfile>(TEXT("VP_Ashen_Goblin_Floor1"));
@@ -391,9 +426,9 @@ namespace AshenEnemyAIBuilderInternal
 		};
 		TryBindVariant(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt"), TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt.AM_Goblin_SlashRight_Alt"));
 		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
-		TryBindVariant(EAshenAttackVector::Thrust,     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
+		// AM_Goblin_ShivStab is not bound: its pose folds the goblin face-down (pelvis->head lean 88 deg, head 35 cm off the
+		// floor at montage 0.76 s; review probe body_pitch). Rebind once the clip is re-authored (Art lane).
 		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust"),         TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"));
-		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
 
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
@@ -406,6 +441,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->FeralRoarPitchMin  = 0.94f;
 		VP->FeralRoarPitchMax  = 1.08f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
+		SetGoblinCreatureSounds(VP);
 
 		FString Err;
 		if (!VP->Validate(Err))
@@ -477,6 +513,7 @@ namespace AshenEnemyAIBuilderInternal
 		VP->FeralRoarPitchMin  = 0.95f;
 		VP->FeralRoarPitchMax  = 1.06f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
+		SetGoblinCreatureSounds(VP);  // the shaman is a goblin too: same vocal family and clawed feet
 
 		FString Err;
 		if (!VP->Validate(Err))
@@ -565,6 +602,9 @@ namespace AshenEnemyAIBuilderInternal
 		A->bCanUseFrontSlotsAsFallback = true;
 		A->bUsesFeralPackRoar = true;
 		A->bChecksPackMorale = true;
+		// Feral pack skirmish (Hayden RB2: no queue, no square-on row): circle 3.0-6.8 m out, feint in and out, loose facing.
+		// Struct defaults are the goblin values (FAshenPackSkirmishTuning); speeds stay the archetype's own (orbit = 0.6 x walk).
+		A->PackSkirmish.bEnabled = true;
 		A->TellLeadSec = 0.38f;
 		SetPoise(A, true, 3, 2.0f, 0.9f); // fodder flinches on light hits
 		SetVitals(A, 62.f, 45.f, 7.f, 100.f, 8.f, 15.f, 455.f, 690.f, 1.15f, 0.95f, 0.90f, 1.9f);
@@ -877,23 +917,15 @@ bool UAshenEnemyAIBuilder::BuildAndVerifyNavMesh(UWorld* World, FVector CenterCm
 	}
 	NavVol->SetActorLabel(TEXT("TestRoom_NavMeshBounds"));
 
-	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(NavVol);
+	// Build the brush the way the editor's volume factory does. CreateBrushForVolumeActor also runs
+	// FBSPOps::csgPrepMovingBrush, which builds the brush model's bounds. The hand-built brush this replaced skipped it:
+	// the editor still computed bounds from the verts, but the cooked game read a zero-size volume, so the navmesh was
+	// recreated with 3 tiles and the 27 baked tiles were dropped (Review Build #2: goblins never moved in L_CombatTestRoom).
+	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(GetTransientPackage());
 	CubeBuilder->X = FMath::Max(100.f, BoxSizeCm.X);
 	CubeBuilder->Y = FMath::Max(100.f, BoxSizeCm.Y);
 	CubeBuilder->Z = FMath::Max(100.f, BoxSizeCm.Z);
-	NavVol->BrushType = Brush_Add;
-	NavVol->BrushBuilder = CubeBuilder;
-	NavVol->Brush = NewObject<UModel>(NavVol, NAME_None, RF_Transactional);
-	NavVol->Brush->Initialize(NavVol, true);
-	NavVol->Brush->Polys = NewObject<UPolys>(NavVol->Brush, NAME_None, RF_Transactional);
-	CubeBuilder->Build(World, NavVol);
-	if (UBrushComponent* BrushComp = NavVol->GetBrushComponent())
-	{
-		BrushComp->Brush = NavVol->Brush;
-		BrushComp->BuildSimpleBrushCollision();
-		BrushComp->UpdateBounds();
-	}
-	NavVol->PostEditChange();
+	UActorFactory::CreateBrushForVolumeActor(NavVol, CubeBuilder);
 
 	const FBox NavBounds = NavVol->GetComponentsBoundingBox(true);
 	if (!NavBounds.IsValid || NavBounds.GetSize().X < BoxSizeCm.X * 0.5f || NavBounds.GetSize().Y < BoxSizeCm.Y * 0.5f)

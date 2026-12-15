@@ -11,6 +11,24 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
+#include "AshenCombatModule.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+bool AAshenHUD::DevOverlaysDefaultFor(const TCHAR* CommandLine)
+{
+	return !(CommandLine && FParse::Param(CommandLine, TEXT("ReviewHub")));
+}
+
+void AAshenHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	bShowDevOverlays = DevOverlaysDefaultFor(FCommandLine::Get());
+	if (!bShowDevOverlays)
+	{
+		UE_LOG(LogAshenCombat, Log, TEXT("[AshenHUD] dev overlays hidden (-ReviewHub): controls legend + test-room banner off"));
+	}
+}
 
 void AAshenHUD::DrawHUD()
 {
@@ -165,19 +183,22 @@ void AAshenHUD::DrawHUD()
 		}
 	}
 
-	// 4. Compact Top-Left one-handed sword + 4-Slot Skill Legend
-	const FLinearColor LegendBg(0.03f, 0.03f, 0.035f, 0.55f);
-	const FLinearColor LegendTxt(0.84f, 0.82f, 0.76f, 0.90f);
-	DrawRect(LegendBg, 24.f, 22.f, 455.f, 196.f);
-	DrawText(TEXT("ASHEN SPIRE — VERTICAL SLICE (STAGE 2)"), FLinearColor(0.95f, 0.78f, 0.45f, 0.96f), 36.f, 30.f, GEngine->GetSmallFont(), 1.05f);
-	DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [Z]: Quick-Loot | [C]: Push | [H]: Inspect"),
-		LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.90f);
-	DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
-	DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, 170.f, GEngine->GetSmallFont(), 0.90f);
+	// 4. Compact Top-Left one-handed sword + 4-Slot Skill Legend (developer overlay)
+	if (bShowDevOverlays)
+	{
+		const FLinearColor LegendBg(0.03f, 0.03f, 0.035f, 0.55f);
+		const FLinearColor LegendTxt(0.84f, 0.82f, 0.76f, 0.90f);
+		DrawRect(LegendBg, 24.f, 22.f, 455.f, 196.f);
+		DrawText(TEXT("ASHEN SPIRE — VERTICAL SLICE (STAGE 2)"), FLinearColor(0.95f, 0.78f, 0.45f, 0.96f), 36.f, 30.f, GEngine->GetSmallFont(), 1.05f);
+		DrawText(TEXT("LMB Tap: Light (L1 -> L2 -> L3 Overhead AP)  |  LMB Hold: Heavy (H1 <-> H2 Sweeps)"), LegendTxt, 36.f, 52.f, GEngine->GetSmallFont(), 0.92f);
+		DrawText(TEXT("Mixups: L1->H2 | L2->H1 | H1->L2 | H2->L3  |  RMB: Block / Timed Parry"), FLinearColor(0.95f, 0.75f, 0.48f, 0.92f), 36.f, 70.f, GEngine->GetSmallFont(), 0.92f);
+		DrawText(TEXT("RMB + LMB Tap: Open-Palm Push  |  Hold: Push-Attack -> L3 / H1"), LegendTxt, 36.f, 88.f, GEngine->GetSmallFont(), 0.92f);
+		DrawText(TEXT("Shift: Sprint | Alt: Dodge | [X]: Loot/Take | [Z]: Quick-Loot | [C]: Push | [H]: Inspect"),
+			LegendTxt, 36.f, 106.f, GEngine->GetSmallFont(), 0.90f);
+		DrawText(TEXT("[Q]: Kick (guard-break)   |   [E]: Battle Surge (meter -> speed + poise)"), FLinearColor(0.98f, 0.76f, 0.34f, 0.95f), 36.f, 128.f, GEngine->GetSmallFont(), 0.92f);
+		DrawText(TEXT("[R] Subclass: Blade Fireball  |   [F] Combo: Frost Aura (Chill + Ward)"), FLinearColor(0.55f, 0.88f, 1.0f, 0.95f), 36.f, 146.f, GEngine->GetSmallFont(), 0.92f);
+		DrawText(TEXT("[Tab/MMB] 3P Orbit  |  [J] Chest A/B  |  [K] Armor  |  [U] Scabbard  |  [F6] LookDev"), FLinearColor(0.60f, 0.94f, 0.82f, 0.98f), 36.f, 170.f, GEngine->GetSmallFont(), 0.90f);
+	}
 
 	// 5. Projected Enemy Health / Posture / Parry-Tell / Posture-Break Bars
 	for (TActorIterator<AAshenEnemyCharacter> It(GetWorld()); It; ++It)
@@ -263,7 +284,10 @@ void AAshenHUD::DrawHUD()
 
 	// 6. Squad bark subtitles, Test Room arena prompt, and Corpse Loot / Weapon Pickup HUD
 	DrawSquadBarkSubtitles();
-	DrawTestRoomArenaPrompt(Knight);
+	if (bShowDevOverlays)
+	{
+		DrawTestRoomArenaPrompt(Knight);
+	}
 	DrawLootPromptsAndPouch(Knight);
 }
 

@@ -111,6 +111,38 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	float ApproachArcSign = 1.f;
 
 	EAshenAIBrainTask ActiveTask = EAshenAIBrainTask::None;
+
+	// Pack skirmish (archetype PackSkirmish; goblins). Lives here, not in task instance data: MoveToSlot re-enters every 0.15 s.
+	bool bSkirmishInitialized = false;
+	float SkirmishRingCm = 380.f;
+	float SkirmishRingTimer = 0.f;
+	float OrbitSign = 1.f;
+	float OrbitFlipTimer = 0.f;
+	float FeintTimer = 0.f;            // until the next feint
+	float FeintRemainingSec = 0.f;     // > 0 while darting in
+	float FacingOffsetDeg = 0.f;       // this creature's own yaw offset from dead-on
+	float FacingOffsetTimer = 0.f;
+	/** Last nav path query to the target was partial or failed (AAshenAIController::UpdateTargetReachability). */
+	bool bTargetUnreachable = false;
+	float ReachCheckTimer = 0.f;
+	float OrbitFlipCooldown = 0.f;     // min gap between wall/partial-path flips
+	float OrbitStillSec = 0.f;         // time spent nearly still while orbiting (stuck breaker)
+	/** True while MoveToSlot circles on the skirmish ring (telemetry/debug). */
+	bool bOrbiting = false;
+	// Engage claim (Director RequestEngage): fighting from StrikeLocation until EngageStrikeBudget strikes or EngageMaxSec.
+	bool bEngaged = false;
+	FVector StrikeLocation = FVector::ZeroVector;
+	float EngageHeldSec = 0.f;
+	int32 EngageStrikes = 0;
+	int32 EngageStrikeBudget = 1;
+	float EngageCooldown = 0.f;        // after pulling back, circle at least this long before asking again
+	// Orbit sector (Director RequestOrbitSector) and the sway round it.
+	float OrbitSectorYawDeg = 0.f;
+	float OrbitSectorHalfDeg = 30.f;
+	float OrbitRadiusAlpha = 0.5f;
+	float OrbitSwayDeg = 0.f;
+	float OrbitEscapeSec = 0.f;        // > 0 while walking to a nearby reachable point after the stuck breaker fired
+	FVector OrbitEscapeGoal = FVector::ZeroVector;
 };
 
 /** Counters that let headless tests prove behaviour instead of trusting summaries. */
@@ -139,10 +171,20 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 DirectMoveFallbackTicks = 0;
 	int32 CrowdMoveRequests = 0;
 	int32 MoveRecoveryFallbacks = 0;
+	/** Continuous moves toward a far goal that made < 20 cm in 1.5 s, accepted or not (e.g. agent off the navmesh). */
+	int32 MoveStalls = 0;
 	int32 FeralRoarsPlayed = 0;
 	int32 FleeTicks = 0;
 	int32 RegroupTicks = 0;
 	int32 TargetSwitches = 0;
+	/** Crowd move requests whose path ended short of the goal (bAllowPartialPath). */
+	int32 PartialPathMoves = 0;
+	/** Reachability checks that found no full path to the target. */
+	int32 UnreachableTargetChecks = 0;
+	int32 SkirmishFeints = 0;
+	int32 SkirmishOrbitFlips = 0;
+	int32 SkirmishEngages = 0;
+	int32 SkirmishEngageReleases = 0;
 };
 
 /**
@@ -222,6 +264,15 @@ public:
 	void HaltMovement();
 	void FaceActorSmoothly(const AActor* Target, float DeltaTime, float InterpSpeed = 14.f);
 	void FaceDirectionSmoothly(const FVector& WorldDir2D, float DeltaTime, float InterpSpeed = 14.f);
+	/**
+	 * Loose facing (archetype PackSkirmish): body yaw = direction to Target + this creature's own offset + part of the
+	 * movement direction, turned with lag. Never locks dead-on; attack windups use FaceActorSmoothly instead.
+	 */
+	void FaceTargetLoosely(const AActor* Target, float DeltaTime, const FAshenPackSkirmishTuning& Tuning);
+	/** Every Tuning.ReachCheckSec: nav path query to the target; partial/failed sets CombatContext.bTargetUnreachable. */
+	void UpdateTargetReachability(float DeltaTime, const FAshenPackSkirmishTuning& Tuning);
+	/** True when a crowd move request in the last WithinSec seconds got a partial path. */
+	bool HadRecentPartialPath(double WithinSec = 1.0) const;
 	void SetDesiredMoveSpeed(float SpeedCmPerSec) const;
 	bool HasLineOfSightTo(const AActor* Other) const;
 
@@ -261,6 +312,13 @@ protected:
 	bool bDirectMoveActive = false;
 	FVector LastCrowdGoal = FVector(TNumericLimits<float>::Max());
 	double LastCrowdRequestTime = -1000.0;
+	// Stall watchdog (MoveTowardLocation): progress anchor, last call time, and the direct-steer recovery window.
+	FVector StallAnchorLoc = FVector::ZeroVector;
+	double StallAnchorTime = -1000.0;
+	double LastMoveCallTime = -1000.0;
+	double StallRecoveryUntil = -1000.0;
+	bool bLoggedMoveStall = false;
+	double LastPartialPathTime = -1000.0;
 	FVector HomeAreaCenter = FVector::ZeroVector;
 	float HomeAreaRadiusCm = 0.f;
 	TWeakObjectPtr<AActor> LastInstigator;

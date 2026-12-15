@@ -45,6 +45,9 @@ void UAshenAudioSubsystem::Deinitialize()
 	CachedDefaultEventSounds.Empty();
 	CachedSoftSounds.Empty();
 	LastEventPlayTimeSec.Empty();
+	LastGroupPlayTimeSec.Empty();
+	FalloffAttenuations.Empty();
+	VoiceConcurrency = nullptr;
 	TelemetryEvents.Empty();
 	bRecordTelemetry = false;
 	AudioConfig = nullptr;
@@ -412,6 +415,101 @@ bool UAshenAudioSubsystem::PlaySpatialSoundDirect(
 		bUseImpactConcurrency ? CachedImpactConcurrency.Get() : nullptr);
 	RecordTelemetryEvent(EAshenCombatSoundEvent::IdleFidget, Sound, WorldLocation, Volume, Pitch, false, true, TEXT("DirectSpatial"));
 	return true;
+}
+
+bool UAshenAudioSubsystem::PlayLabeledSound(
+	USoundBase* Sound,
+	const FVector& WorldLocation,
+	const TCHAR* Label,
+	float Volume,
+	float PitchMin,
+	float PitchMax,
+	int32 RandomSeed,
+	AActor* VoiceOwner,
+	float FalloffCmOverride)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Sound || IsRunningCommandlet())
+	{
+		return false;
+	}
+	USoundConcurrency* Concurrency = nullptr;
+	if (VoiceOwner)
+	{
+		if (!VoiceConcurrency)
+		{
+			// Outer = transient package, not this subsystem: active sounds keep their concurrency alive on the audio device, and a
+			// world-outered object would then keep the whole world alive after it ends (leaked test worlds).
+			VoiceConcurrency = NewObject<USoundConcurrency>(GetTransientPackage(), NAME_None, RF_Transient);
+			VoiceConcurrency->Concurrency.MaxCount = 1;
+			VoiceConcurrency->Concurrency.bLimitToOwner = true;
+			VoiceConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
+		}
+		Concurrency = VoiceConcurrency.Get();
+	}
+	const float Pitch = ComputeSeededPitch(PitchMin, PitchMax, RandomSeed);
+	USoundAttenuation* Attenuation = FalloffCmOverride > 0.f ? GetAttenuationWithFalloff(FalloffCmOverride) : CachedAttenuation3D.Get();
+	UGameplayStatics::PlaySoundAtLocation(World, Sound, WorldLocation, FRotator::ZeroRotator, Volume, Pitch, 0.f,
+		Attenuation, Concurrency, VoiceOwner);
+	RecordTelemetryEvent(EAshenCombatSoundEvent::IdleFidget, Sound, WorldLocation, Volume, Pitch, false, true, Label ? Label : TEXT("DirectSpatial"));
+	return true;
+}
+
+USoundAttenuation* UAshenAudioSubsystem::GetAttenuationWithFalloff(float FalloffCm)
+{
+	if (!CachedAttenuation3D || FalloffCm <= 0.f)
+	{
+		return CachedAttenuation3D.Get();
+	}
+	const int32 Key = FMath::RoundToInt(FalloffCm);
+	if (TObjectPtr<USoundAttenuation>* Found = FalloffAttenuations.Find(Key))
+	{
+		return Found->Get();
+	}
+	// Outer = transient package (same reason as VoiceConcurrency: active sounds must not keep the world alive).
+	USoundAttenuation* Atten = NewObject<USoundAttenuation>(GetTransientPackage(), NAME_None, RF_Transient);
+	Atten->Attenuation = CachedAttenuation3D->Attenuation;
+	Atten->Attenuation.FalloffDistance = static_cast<float>(Key);
+	FalloffAttenuations.Add(Key, Atten);
+	return Atten;
+}
+
+bool UAshenAudioSubsystem::IsGroupSlotFree(FName Group, float MinGapSec) const
+{
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	const double* Last = LastGroupPlayTimeSec.Find(Group);
+	return !Last || Now - *Last >= static_cast<double>(MinGapSec);
+}
+
+bool UAshenAudioSubsystem::TryClaimGroupSlot(FName Group, float MinGapSec)
+{
+	if (!IsGroupSlotFree(Group, MinGapSec))
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	LastGroupPlayTimeSec.Add(Group, World ? World->GetTimeSeconds() : 0.0);
+	return true;
+}
+
+int32 UAshenAudioSubsystem::PickNoRepeat(int32 Num, int32 LastIndex, FRandomStream& Stream)
+{
+	if (Num <= 0)
+	{
+		return INDEX_NONE;
+	}
+	if (Num == 1)
+	{
+		return 0;
+	}
+	if (LastIndex < 0 || LastIndex >= Num)
+	{
+		return Stream.RandRange(0, Num - 1);
+	}
+	// Pick among the Num-1 others, then skip over LastIndex: uniform and never the same twice in a row.
+	const int32 R = Stream.RandRange(0, Num - 2);
+	return R >= LastIndex ? R + 1 : R;
 }
 
 bool UAshenAudioSubsystem::PlayImpactCue(const UWeaponDataAsset* Weapon, const FAshenImpactCue& Cue)

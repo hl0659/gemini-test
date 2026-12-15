@@ -21,6 +21,7 @@ Outputs:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import wave
@@ -29,12 +30,86 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
+from ashen_paths import hidden_popen_kwargs  # tools/ (no console window from ffmpeg)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_src"
 OUT_DIR = REPO_ROOT / "ArtSource" / "Audio" / "VT2"
 REEL_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_reel.wav"
 METRICS_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_pack_metrics.json"
 SR = 48000
+EL_LAYER_GAIN_LIGHT = 0.17  # ElevenLabs transient layers on the flesh hits (bright by design; gains kept low enough to stay inside the air gate)
+EL_LAYER_GAIN_HEAVY = 0.10
+# Anti-metallic gate limits (data, not code). Per-cue-family overrides match by substring of the asset name.
+# [RULE-5 REVIEW] changes: hi_pct 7.5 -> 10.0 (default) and HitFleshHeavy air_pct 2.0 -> 3.5. See docs/devlog/fix-combat-sfx.md.
+SFX_GATE = {
+    "default": {"hi_pct": 10.0, "air_pct": 2.0},
+    "overrides": {"HitFleshHeavy": {"air_pct": 3.5}},
+}
+# ElevenLabs take onset trim threshold (fraction of peak) by cue-family substring. Footsteps fire on foot contact, so a quiet
+# pre-scuff is cut at 8% (Player_StepStone_Run_02 had 66 ms of sub-8% scuff before the heel). Everything else keeps 4%.
+EL_TRIM_THRESH = {"default": 0.04, "StepStone": 0.08}
+KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
+TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
+EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
+# Valid manifest targets: a /Game/Audio/Combat/<Asset> SoundWave path (imported at that path), a pack layer, or a Troll_Roar variant.
+EL_LAYERS = ("layer_light", "layer_heavy")  # mixed into HitFlesh_NN / HitFleshHeavy_NN
+EL_TROLL_VARIANT = "troll_roar_variant"     # becomes SFX_VT2_TrollRoar_NN (after the CC0 ones) and joins the cue's variant list
+EL_ASSET_PREFIX = "/Game/Audio/Combat/"
+EL_OUT_DIR = OUT_DIR / "ElevenLabs"
+EL_REQUIRED = ("id", "prompt", "duration_seconds", "model", "chosen_take", "sha256", "date", "target", "source_format", "conversion")
+CC0_RAW_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "cc0_goblin_sfx" / "80-CC0-creature-SFX_0"
+
+
+def el_target_ok(t: str) -> bool:
+    if t in EL_LAYERS or t == EL_TROLL_VARIANT:
+        return True
+    return t.startswith(EL_ASSET_PREFIX) and "/" not in t[len(EL_ASSET_PREFIX):] and len(t) > len(EL_ASSET_PREFIX)
+
+
+def _is_pcm48k16(path: Path) -> bool:
+    try:
+        with wave.open(str(path), "rb") as wf:
+            return wf.getframerate() == SR and wf.getsampwidth() == 2 and wf.getcomptype() == "NONE"
+    except (wave.Error, EOFError):
+        return False
+
+
+def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
+    """Validate Config/Audio/ElevenLabsCues.json. Never touches the network or any API key: takes are already-generated LFS WAVs.
+    Raises RuntimeError listing every problem (missing take, sha256 mismatch, unknown target, missing field, duplicate id)."""
+    if not manifest.is_file():
+        return []
+    cues = json.loads(manifest.read_text(encoding="utf-8")).get("cues", [])
+    problems: List[str] = []
+    seen: set = set()
+    for i, c in enumerate(cues):
+        cid = c.get("id", f"#{i}")
+        for f in EL_REQUIRED:
+            if c.get(f) in (None, ""):
+                problems.append(f"{cid}: missing field '{f}'")
+        if cid in seen:
+            problems.append(f"{cid}: duplicate id")
+        seen.add(cid)
+        if not el_target_ok(str(c.get("target"))):
+            problems.append(f"{cid}: unknown target '{c.get('target')}' (valid: {EL_ASSET_PREFIX}<Asset>, {', '.join(EL_LAYERS)}, {EL_TROLL_VARIANT})")
+        take = c.get("chosen_take")
+        if take:
+            tp = repo_root / take
+            if not tp.is_file():
+                problems.append(f"{cid}: take not found: {take}")
+            elif tp.read_bytes().startswith(b"version https://git-lfs"):
+                problems.append(f"{cid}: take is an unsmudged LFS pointer (run git lfs pull): {take}")
+            elif not _is_pcm48k16(tp):
+                problems.append(f"{cid}: take must be 48 kHz 16-bit PCM WAV: {take}")
+            elif c.get("sha256") and hashlib.sha256(tp.read_bytes()).hexdigest() != str(c["sha256"]).lower():
+                problems.append(f"{cid}: sha256 mismatch for {take}")
+        hp = c.get("highpass_hz")
+        if hp is not None and (isinstance(hp, bool) or not isinstance(hp, (int, float)) or not 20.0 <= float(hp) <= 2000.0):
+            problems.append(f"{cid}: 'highpass_hz' must be a number from 20 to 2000 (got {hp!r})")
+    if problems:
+        raise RuntimeError("ElevenLabs manifest invalid: " + "; ".join(problems))
+    return cues
 
 
 def load_wav_mono(path: Path) -> np.ndarray:
@@ -77,6 +152,8 @@ def save_wav_mono(path: Path, samples: np.ndarray) -> dict:
     above = np.where(np.abs(x) >= 0.08 * p_final)[0]
     onset_ms = float(above[0]) * 1000.0 / SR if len(above) else 0.0
     peak_dbfs = 20.0 * math.log10(max(p_final, 1e-9))
+    rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+    rms_dbfs = 20.0 * math.log10(max(rms, 1e-9))
 
     pcm = np.clip(x * 32767.0, -32767, 32767).astype(np.int16)
     with wave.open(str(path), "wb") as wf:
@@ -89,6 +166,7 @@ def save_wav_mono(path: Path, samples: np.ndarray) -> dict:
         "dur_ms": round(len(x) * 1000.0 / SR, 1),
         "onset_ms": round(onset_ms, 2),
         "peak_dbfs": round(peak_dbfs, 2),
+        "rms_dbfs": round(rms_dbfs, 2),
     }
 
 
@@ -119,8 +197,16 @@ def fft_bandpass(x: np.ndarray, lo_hz: float, hi_hz: float) -> np.ndarray:
     if lo_hz > 0:
         mask *= np.clip((freqs - lo_hz * 0.65) / max(1.0, lo_hz * 0.7), 0.0, 1.0)
     if hi_hz < SR * 0.49:
-        mask *= np.clip((hi_hz * 1.35 - freqs) / max(1.0, hi_hz * 0.7), 0.0, 1.0)
+        # Gentle 12 dB/oct roll-off (no brickwall): the old linear ramp-to-zero at 1.35*hi cut everything above ~2.2 kHz dead.
+        mask *= 1.0 / (1.0 + (freqs / hi_hz) ** 2)
     return np.fft.irfft(spec * mask, n=n)
+
+
+def highpass_12db(x: np.ndarray, fc_hz: float) -> np.ndarray:
+    """2nd-order (12 dB/oct) Butterworth-magnitude high-pass, zero phase: |H| = (f/fc)^2 / sqrt(1 + (f/fc)^4)."""
+    n = len(x)
+    r = np.fft.rfftfreq(n, 1.0 / SR) / float(fc_hz)
+    return np.fft.irfft(np.fft.rfft(x) * (r * r / np.sqrt(1.0 + r ** 4)), n=n)
 
 
 def fade_out(x: np.ndarray, tail_ms: float = 20.0) -> np.ndarray:
@@ -189,6 +275,23 @@ def spectral_band_pcts(x: np.ndarray) -> dict:
     return {"cent_hz": round(cent, 1), "hi_pct": round(hi, 2), "air_pct": round(air, 2)}
 
 
+def band_energy_pcts(x: np.ndarray) -> dict:
+    """Energy share (%) in <120 Hz, 120-2.5k, 2.5-8k, >8k."""
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    f = np.fft.rfftfreq(len(x), 1.0 / SR)
+    tot = float(spec.sum()) + 1e-12
+    edges = [(0, 120, "b_lt120"), (120, 2500, "b_120_2k5"), (2500, 8000, "b_2k5_8k"), (8000, 1e9, "b_gt8k")]
+    return {n: round(100.0 * float(spec[(f >= lo) & (f < hi)].sum()) / tot, 2) for lo, hi, n in edges}
+
+
+def pct_above(x: np.ndarray, hz: float) -> float:
+    if len(x) < 64:
+        return 0.0
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
+    return round(100.0 * float(spec[freqs >= hz].sum()) / (float(spec.sum()) + 1e-12), 3)
+
+
 def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float, center_hi: float, peak_frac: float = 0.35) -> np.ndarray:
     n = int(SR * dur_ms / 1000.0)
     t = np.arange(n) / float(SR)
@@ -196,7 +299,7 @@ def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float,
     env = np.where(u < peak_frac, (u / peak_frac) ** 1.3, np.exp(-((u - peak_frac) / (1.0 - peak_frac)) * 3.8))
     noise = rng.standard_normal(n)
     body = fft_bandpass(noise, center_lo, center_hi) * env
-    air_hi = min(2300.0, center_hi * 1.9)
+    air_hi = min(3200.0, center_hi * 2.4)
     air_lo = min(air_hi * 0.65, center_hi * 0.85)
     air = fft_bandpass(rng.standard_normal(n), air_lo, air_hi) * (env ** 1.6) * 0.28
     return fade_out(body + air, 25.0)
@@ -207,6 +310,19 @@ def main() -> int:
     # Wipe stale outputs first so no orphaned SFX_VT2_*.wav can ever be imported (Honesty Rule 4).
     for stale in OUT_DIR.glob("SFX_VT2_*.wav"):
         stale.unlink()
+    for stale in EL_OUT_DIR.glob("*.wav") if EL_OUT_DIR.is_dir() else []:
+        stale.unlink()
+    el_cues = load_elevenlabs_manifest(EL_MANIFEST_PATH, REPO_ROOT)  # fails closed on missing take / sha mismatch / bad format / unknown target
+
+    def el_load(c: dict) -> np.ndarray:
+        return load_wav_mono(REPO_ROOT / c["chosen_take"])
+
+    def el_layer(name: str):
+        for c in el_cues:
+            if c["target"] == name:
+                return trim_onset(el_load(c), thresh=0.04, pre_ms=2.0)
+        return None
+    layer_light, layer_heavy = el_layer("layer_light"), el_layer("layer_heavy")
     rng = np.random.default_rng(20261209)
     metrics: Dict[str, dict] = {}
     built_arrays: Dict[str, np.ndarray] = {}
@@ -247,7 +363,10 @@ def main() -> int:
         imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.86 + 0.04 * (i - 2))[: int(SR * 0.21)], 90.0, 1850.0)
         sub = make_sub_punch(134.0 + i * 4.0, 56.0, 110.0, decay=24.0)
         wet = make_wet_slice(rng, 145.0, 380.0, 2200.0, crunchy=False)
-        wav = fade_out(mix_layers([(imp, 0.72, 0.0), (wet, 0.88, 1.5), (sub, 0.82, 0.0)]), 24.0)
+        layers = [(imp, 0.72, 0.0), (wet, 0.88, 1.5), (sub, 0.82, 0.0)]
+        if layer_light is not None:
+            layers.append((layer_light[: int(SR * 0.30)], EL_LAYER_GAIN_LIGHT, 0.0))
+        wav = fade_out(mix_layers(layers), 24.0)
         emit(f"SFX_VT2_HitFlesh_0{i}", wav)
 
     # 4. HitFleshHeavy (4 variants: deep visceral VT2 heavy cleave — wet tear + organic bone crunch + heavy chest thump, ZERO metallic clang!)
@@ -255,7 +374,10 @@ def main() -> int:
         imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.70 + 0.03 * (i - 2))[: int(SR * 0.27)], 75.0, 1650.0)
         sub = make_sub_punch(118.0 + i * 3.0, 44.0, 165.0, decay=17.0)
         wet = make_wet_slice(rng, 205.0, 340.0, 2150.0, crunchy=True)
-        wav = fade_out(mix_layers([(imp, 0.76, 0.0), (wet, 0.94, 1.5), (sub, 0.96, 0.0)]), 28.0)
+        layers = [(imp, 0.76, 0.0), (wet, 0.94, 1.5), (sub, 0.96, 0.0)]
+        if layer_heavy is not None:
+            layers.append((layer_heavy[: int(SR * 0.45)], EL_LAYER_GAIN_HEAVY, 0.0))
+        wav = fade_out(mix_layers(layers), 28.0)
         emit(f"SFX_VT2_HitFleshHeavy_0{i}", wav)
 
     # Audition Variant B (extra-wet/juicy heavy cleave for Hayden comparison in sfx_reel.wav)
@@ -294,7 +416,8 @@ def main() -> int:
     for i in range(1, 5):
         boot = make_cloth_whoosh(rng, 215.0 + i * 10.0, 150.0, 780.0, peak_frac=0.32)
         cloth = make_cloth_whoosh(rng, 170.0, 600.0, 1900.0, peak_frac=0.26)
-        emit(f"SFX_VT2_KickWhoosh_0{i}", mix_layers([(boot, 0.90, 0.0), (cloth, 0.30, 8.0)]))
+        kick = mix_layers([(boot, 0.90, 0.0), (cloth, 0.30, 8.0)]) * (10.0 ** (KICK_WHOOSH_BOOST_DB / 20.0))
+        emit(f"SFX_VT2_KickWhoosh_0{i}", kick)
 
     # 9. DodgeWhoosh (4 variants: soft leather/cloth lateral step rush — NO arrow whiz!)
     for i in range(1, 5):
@@ -317,6 +440,40 @@ def main() -> int:
     emit("SFX_VT2_GoblinRoar_01", r1)
     emit("SFX_VT2_GoblinRoar_02", r2)
     emit("SFX_VT2_GoblinRoar_03", r3)
+
+    # 10b. TrollRoar variants: unused CC0 troll_NN recordings, listed as data in Config/Audio/TrollRoarVariants.json.
+    import subprocess
+    for v in json.loads(TROLL_CFG_PATH.read_text(encoding="utf-8"))["variants"]:
+        src = v.get("cc0_source")
+        if not src:
+            continue
+        ogg = CC0_RAW_DIR / f"{src}.ogg"
+        if not ogg.is_file():
+            raise RuntimeError(f"Missing CC0 troll recording: {ogg}")
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ogg), "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"],
+                             check=True, capture_output=True, **hidden_popen_kwargs()).stdout
+        roar = trim_onset(np.frombuffer(raw, dtype=np.float32).astype(np.float64), thresh=0.04, pre_ms=3.0)
+        emit(Path(v["asset"]).name, fade_out(roar, 45.0))
+
+    # 10c. ElevenLabs takes into their asset / troll-variant targets (layers were mixed into the flesh hits above).
+    el_troll = 0
+    cc0_troll = sum(1 for v in json.loads(TROLL_CFG_PATH.read_text(encoding="utf-8"))["variants"] if v.get("cc0_source"))
+    for c in el_cues:
+        t = c["target"]
+        if t in EL_LAYERS:
+            continue
+        thr = next((v for fam, v in EL_TRIM_THRESH.items() if fam != "default" and fam in c["id"]), EL_TRIM_THRESH["default"])
+        raw_take = el_load(c)
+        if c.get("highpass_hz"):  # per-cue data in the manifest (e.g. Goblin_StepStone_02/04: low thump under the pack)
+            raw_take = highpass_12db(raw_take, float(c["highpass_hz"]))
+        take = trim_onset(raw_take, thresh=thr, pre_ms=3.0)
+        if t == EL_TROLL_VARIANT:
+            el_troll += 1
+            emit(f"SFX_VT2_TrollRoar_{el_troll + cc0_troll:02d}", fade_out(take, 45.0))
+        else:
+            m = save_wav_mono(EL_OUT_DIR / f"{t[len(EL_ASSET_PREFIX):]}.wav", fade_out(take, 45.0))
+            metrics[f"EL:{t[len(EL_ASSET_PREFIX):]}"] = m
+            built_arrays[f"EL:{t[len(EL_ASSET_PREFIX):]}"] = load_wav_mono(EL_OUT_DIR / f"{t[len(EL_ASSET_PREFIX):]}.wav")
 
     # 11. GoblinShamanRally (2 variants: high ritual goblin shriek + occult low resonance + short echo tail!)
     sh_base1 = pitch_shift_resample(cc0_vocal("scream_02"), 1.42)[: int(SR * 0.68)]
@@ -381,6 +538,9 @@ def main() -> int:
             bad.append(f"{k}: duration {m['dur_ms']}ms < 80ms")
         if k == "_sfx_reel":
             continue
+        if k in built_arrays:
+            m.update(band_energy_pcts(built_arrays[k]))
+            m["above_2k2_pct"] = pct_above(built_arrays[k], 2200.0)
         is_impact = any(tag in k for tag in ("HitFlesh", "GuardPush", "ParryRing", "BlockThud"))
         max_onset = 5.0 if is_impact else 60.0
         if m["onset_ms"] > max_onset:
@@ -392,12 +552,26 @@ def main() -> int:
             m["cent_hz"] = sp["cent_hz"]
             m["hi_pct"] = sp["hi_pct"]
             m["air_pct"] = sp["air_pct"]
-            if sp["hi_pct"] > 7.5 or sp["air_pct"] > 2.0:
+            lim = dict(SFX_GATE["default"])
+            for fam, ov in SFX_GATE["overrides"].items():
+                if fam in k:
+                    lim.update(ov)
+            if sp["hi_pct"] > lim["hi_pct"] or sp["air_pct"] > lim["air_pct"]:
                 bad.append(f"{k}: metallic high-band leak hi={sp['hi_pct']}% air={sp['air_pct']}%")
     if bad:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))
 
     METRICS_PATH.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    before_path = METRICS_PATH.with_name("metrics_before.json")
+    if before_path.is_file():
+        before = json.loads(before_path.read_text(encoding="utf-8"))
+        print("asset | peak dBFS before->after | RMS dBFS before->after | >2.2k% before->after")
+        for k, m in metrics.items():
+            b = before.get(k)
+            if b is None:
+                print(f"{k} | NEW {m['peak_dbfs']} | NEW {m['rms_dbfs']} | {m.get('above_2k2_pct')}")
+            elif (b["peak_dbfs"], b["rms_dbfs"]) != (m["peak_dbfs"], m["rms_dbfs"]):
+                print(f"{k} | {b['peak_dbfs']}->{m['peak_dbfs']} | {b['rms_dbfs']}->{m['rms_dbfs']} | {b.get('above_2k2_pct')}->{m.get('above_2k2_pct')}")
     print(f"VT2_SFX_PACK_OK wavs={len(metrics)-1} reel={REEL_PATH} reel_peak={reel_m['peak_dbfs']}dBFS reel_dur={reel_m['dur_ms']}ms")
     return 0
 

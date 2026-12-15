@@ -24,6 +24,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from ashen_paths import hidden_popen_kwargs, ue_polite_kwargs  # noqa: E402  (hidden + BelowNormal UE launches)
 VT2_REF_PATH = REPO_ROOT / "Saved" / "Reference" / "VT2" / "measurements.json"
 
 SCENARIO_TO_TEST = {
@@ -54,7 +56,7 @@ def resolve_editor_cmd() -> str:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        check=False,
+        check=False, **hidden_popen_kwargs()
     )
     if probe.returncode == 0 and probe.stdout.strip():
         cand = probe.stdout.strip().splitlines()[-1].strip()
@@ -82,16 +84,17 @@ def run_ue_capture(scenarios: Sequence[str], out_dir: Path, vfx_off: bool = Fals
         "-unattended",
         "-nop4",
         "-nosplash",
+        "-RenderOffscreen",
         "-NoSound",
         "-NoVerifyGC",
         "-UseFixedTimeStep",
         "-FPS=60",
         "-ResX=1280",
-        "-ResY=720",
+        "-ResY=722",
         f"-ExecCmds=Automation RunTests {test_expr};Quit",
         f"-AbsLog={log_path}",
     ]
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False, **ue_polite_kwargs())
     if not log_path.is_file():
         return False, f"Missing UE log: {log_path}"
     text = log_path.read_text(encoding="utf-8", errors="replace")
@@ -118,7 +121,7 @@ def encode_mp4_and_strips(seq_dir: Path, step: int = 2) -> Tuple[Path, List[Path
             "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
             str(mp4_path),
         ],
-        check=True,
+        check=True, **hidden_popen_kwargs()
     )
 
     sampled = pngs[::step]
