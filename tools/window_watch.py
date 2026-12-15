@@ -370,19 +370,28 @@ u.DestroyWindow(h)
 """ % (PROBE_CLASS, PROBE_CLASS)
 
 
-CREATE_NEW_CONSOLE = 0x10
-CONSOLE_PROBES = {  # what an unhidden launch does: each must open a console window the watcher counts
-    "cmd": ["cmd", "/c", "ping", "-n", "3", "127.0.0.1"],
-    "powershell": ["powershell", "-NoProfile", "-c", "Start-Sleep 2"],
-    "python": [sys.executable, "-c", "import time; time.sleep(2)"],
-}
+# --self-test --console: a hidden child opens one REAL console window per launch below with CREATE_NEW_CONSOLE (what
+# an unhidden launch from a console-less parent does) and prints when each ran; every one must be counted.
+CONSOLE_PROBE_SRC = r"""
+import json, subprocess, sys, time
+probes = {"cmd": ["cmd", "/c", "ping", "-n", "3", "127.0.0.1"],
+          "powershell": ["powershell", "-NoProfile", "-c", "Start-Sleep 2"],
+          "python": [sys.executable, "-c", "import time; time.sleep(2)"]}
+out = []
+for name, cmd in probes.items():
+    t0 = time.time()
+    subprocess.run(cmd, timeout=60, creationflags=0x10)  # CREATE_NEW_CONSOLE: visible on purpose
+    out.append([name, t0, time.time() + 1.0])
+    time.sleep(1.5)
+print(json.dumps(out))
+"""
 
 
 def self_test(out: Path, console: bool) -> int:
     """Watch this process's descendants while a child shows one probe window; exactly 1 must be counted.
-    --console instead opens one REAL console window per CONSOLE_PROBES entry (CREATE_NEW_CONSOLE, as a launch from
-    a console-less parent does; on Windows 11 usually hosted by Windows Terminal, outside our process tree): each
-    must be counted as ours. It flashes real windows, so it is opt-in."""
+    --console instead opens one REAL console window per probe (on Windows 11 usually hosted by Windows Terminal,
+    outside our process tree, so this proves the delegated-window attribution): each
+    must be counted as ours (CONSOLE_PROBE_SRC). It flashes real windows, so it is opt-in."""
     me = str(Path(__file__).resolve())
     base = [sys.executable, me, "--out", str(out)]
     if subprocess.run(base + ["--start", "--scope-pid", str(os.getpid())], **hidden_popen_kwargs()).returncode != 0:
@@ -391,11 +400,9 @@ def self_test(out: Path, console: bool) -> int:
     starts: list[tuple[str, float, float]] = []
     try:
         if console:
-            for name, cmd in CONSOLE_PROBES.items():
-                t0 = time.time()
-                subprocess.run(cmd, timeout=60, creationflags=CREATE_NEW_CONSOLE)  # unhidden on purpose
-                starts.append((name, t0, time.time() + 1.0))
-                time.sleep(1.5)
+            p = subprocess.run([sys.executable, "-c", CONSOLE_PROBE_SRC], check=True, timeout=120,
+                               capture_output=True, text=True, **hidden_popen_kwargs())
+            starts = [tuple(x) for x in json.loads(p.stdout)]
         else:
             subprocess.run([sys.executable, "-c", PROBE_SRC], check=True, timeout=30, **hidden_popen_kwargs())
         time.sleep(0.5)
