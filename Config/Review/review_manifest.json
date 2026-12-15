@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "build": "Review Build 3 - only what changed since Review Build 2, one subject per station",
+  "build": "Review Build 4 - stations 1, 4 and 5 changed since Review Build 3; 2 and 3 are unchanged",
   "stations": [
     {
       "id": "goblin_pack",
@@ -14,12 +14,13 @@
                  "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Stand still. The pack should charge, fan out and surround you, then attack.",
-        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
+        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them.",
+        "Goblin swings only hurt you, never another goblin. Their voices vary, and no hiss repeats every 2 s."
       ],
       "known_broken": [
         "Goblins still run upright. The art lane is reworking how they move."
       ],
-      "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
+      "notes": "Answers your Review Build 3 notes: goblins hit packmates, a hiss every 2 s, buried steps, and too few voices."
     },
     {
       "id": "duel_heavy_hit",
@@ -61,12 +62,18 @@
       "id": "player_movement",
       "title": "Your footsteps and armor",
       "map": "/Game/Maps/L_CreatureArena",
+      "probe": { "duration_s": 13, "min_creatures": 0, "min_moved_cm": 0, "engage_cm": 50, "min_attacks": 0,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 0, "min_sound_events": 0,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 0, "crowd_radius_cm": 80,
+                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 ,
+                 "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Walk, run (Shift), dodge (Alt) and land from a jump (Space).",
-        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land."
+        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land.",
+        "Tap W a few times: short taps should not jingle like a coin purse."
       ],
       "known_broken": [],
-      "notes": "Answers your Review Build 2 note: movement and armor sounds were muffled. Nothing else is in this room."
+      "notes": "Answers your Review Build 3 note: short steps jingled like a coin purse. Nothing else is in this room."
     },
     {
       "id": "mini_dungeon",
