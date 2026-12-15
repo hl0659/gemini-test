@@ -56,6 +56,12 @@
         "label_overrides": {"L1": "SlashLeftDown", "L2": "SlashRightDown", "PushAttack": "SlashRightDown"},
         "_label_overrides_note": "Set by Tychus 2026-12-14: L1, L2 and PushAttack are diagonal-down slashes; H1/H2 stay horizontal (enum label). Used only by the direction metric."
       },
+      "goblin_locomotion": {
+        "source": "clips",
+        "_note": "Sampled by tools/measure_locomotion.py --creature Goblin; clip list comes from Config/Animation/Goblin_Locomotion.json. Not a slop-gate set (not in default_sets).",
+        "mesh": "/Game/Art/Characters/Monsters/Goblin_Floor1/SKM_Monster_Goblin_Floor1",
+        "clips_from_locomotion": "Goblin"
+      },
       "ash_hound": {
         "source": "clips",
         "_note": "Clips live on branch a4/ash-hound (not main yet); on main this set fails closed with missing clips.",
