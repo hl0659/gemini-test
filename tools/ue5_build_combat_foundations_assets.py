@@ -336,26 +336,6 @@ def _extend_cue_specs_from_data():
 _extend_cue_specs_from_data()
 
 
-def _build_temp_projectile_niagara():
-    """Clearly temporary placeholder systems for UAshenProjectileVfxSettings (Config/DefaultGame.ini). Art points the slots at final systems."""
-    pairs = (("/Game/Art/VFX/NS_Ashen_Torch_Embers", "NS_TEMP_Projectile_Trail"),
-             ("/Game/Art/VFX/NS_Ashen_Sparks_Parry", "NS_TEMP_Projectile_Impact"))
-    made = []
-    eal.make_directory("/Game/Art/VFX/Niagara")
-    for src, name in pairs:
-        dst = f"/Game/Art/VFX/Niagara/{name}"
-        if not eal.does_asset_exist(src):
-            raise RuntimeError(f"Placeholder Niagara source missing: {src}")
-        if not eal.does_asset_exist(dst) and not eal.duplicate_asset(src, dst):
-            raise RuntimeError(f"Failed duplicating {src} -> {dst}")
-        a = unreal.load_asset(dst)
-        if not isinstance(a, unreal.NiagaraSystem):
-            raise RuntimeError(f"{dst} is not a NiagaraSystem")
-        eal.save_loaded_asset(a, only_if_is_dirty=False)
-        made.append(dst)
-    return made
-
-
 def _build_combat_audio_config(mix_assets: dict, cues: dict):
     eal.make_directory(AUDIO_DATA_PKG)
     pkg = f"{AUDIO_DATA_PKG}/DA_CombatAudioConfig"
@@ -567,7 +547,6 @@ def main():
     for name, (pmin, pmax, vmin, vmax, wavs) in CUE_SPECS.items():
         cues[name] = _build_sound_cue(name, pmin, pmax, vmin, vmax, wavs, mix["combat"], mix["atten"])
     da = _build_combat_audio_config(mix, cues)
-    temp_niagara = _build_temp_projectile_niagara()
     mat = _build_blade_trail_material()
     decals = _verify_blood_decals()
     ref_poses = _export_ref_poses_for_blender()
