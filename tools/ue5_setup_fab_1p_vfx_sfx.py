@@ -1,6 +1,6 @@
 """Finalize Fab 1P animations (Motifect Kick, Exouch GuardIdle alignment, Exouch Push) and build Fab SFX/VFX assets.
 
-Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI):
+Runs inside UnrealEditor-Cmd.exe (-Run=PythonScript -NullRHI -Unattended -NoSplash):
   1. Imports ArtSource/Exports/Anims/Fab1P/A_John_1P_Kick.fbx -> /Game/Art/Animations/JohnAshenSpire/FirstPerson/A_John_1P_Kick
   2. Aligns A_John_1P_Exouch_GuardIdle pelvis offset so hand_r at t=0 matches Exouch UE5 swings (zero blend pop)
   3. Synthesizes A_John_1P_Exouch_Push from A_John_1P_Exouch_BlockLoop (forward block-guard shove, 0.60s)

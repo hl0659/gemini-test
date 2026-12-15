@@ -19,10 +19,12 @@ $LogFile = "$Repo\Saved\Logs\lookdev_studio_$Name.log"
 New-Item -ItemType Directory -Force -Path "$Repo\Saved\Logs" | Out-Null
 
 Write-Host "[STUDIO] Launching UE 5.9 DX12 Controlled Look-Dev Studio for $Name..."
-& $UeCmd "$Repo\AshenSpire.uproject" `
-    -ExecutePythonScript="$Repo\tools\ue5_lookdev_studio.py" `
-    -RenderOffScreen -NoTextureStreaming -Unattended -NoSplash -NoSound `
-    -AbsLog="$LogFile" | Out-Null
+Invoke-AshenPolite {
+    & $UeCmd "$Repo\AshenSpire.uproject" `
+        -ExecutePythonScript="$Repo\tools\ue5_lookdev_studio.py" `
+        -RenderOffScreen -NoTextureStreaming -Unattended -NoSplash -NoSound `
+        -AbsLog="$LogFile" | Out-Null
+}
 
 $LogLines = Get-Content $LogFile
 $Matches = $LogLines | Select-String -Pattern "STUDIO|LOOKDEV_STUDIO_CAPTURE_PASS|LogShaderCompilers: Error|Error:"
