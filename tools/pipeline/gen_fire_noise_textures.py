@@ -6,47 +6,17 @@ Generates 3 seamless 512x512 procedural VFX textures for realistic dark-fantasy 
 """
 
 import os
+import sys
+
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from proc_noise import fbm_weighted as fbm_periodic  # noqa: E402  (shared noise, tools/lib/proc_noise.py)
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # repo root, resolved from this file
 
 OUT_DIR = os.path.join(_REPO, "ArtSource", "Textures", "VFX")
 os.makedirs(OUT_DIR, exist_ok=True)
-
-
-def tileable_value_noise(size: int, period_x: int, period_y: int, rng: np.random.Generator) -> np.ndarray:
-    """Smooth quintic-interpolated 2D periodic value noise on [0, 1]."""
-    grid = rng.random((period_y, period_x), dtype=np.float32)
-    ys = np.linspace(0.0, period_y, size, endpoint=False, dtype=np.float32)
-    xs = np.linspace(0.0, period_x, size, endpoint=False, dtype=np.float32)
-    x0 = np.floor(xs).astype(np.int32) % period_x
-    y0 = np.floor(ys).astype(np.int32) % period_y
-    x1 = (x0 + 1) % period_x
-    y1 = (y0 + 1) % period_y
-    fx = xs - np.floor(xs)
-    fy = ys - np.floor(ys)
-    # Quintic smoothstep
-    ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
-    uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0)
-
-    v00 = grid[np.ix_(y0, x0)]
-    v10 = grid[np.ix_(y0, x1)]
-    v01 = grid[np.ix_(y1, x0)]
-    v11 = grid[np.ix_(y1, x1)]
-    nx0 = v00 * (1.0 - ux[None, :]) + v10 * ux[None, :]
-    nx1 = v01 * (1.0 - ux[None, :]) + v11 * ux[None, :]
-    return nx0 * (1.0 - uy[:, None]) + nx1 * uy[:, None]
-
-
-def fbm_periodic(size: int, octaves: list, seed: int) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    acc = np.zeros((size, size), dtype=np.float32)
-    w_sum = 0.0
-    for px, py, weight in octaves:
-        acc += tileable_value_noise(size, px, py, rng) * weight
-        w_sum += weight
-    acc /= max(1e-6, w_sum)
-    return acc
 
 
 def domain_warp(img: np.ndarray, dx: np.ndarray, dy: np.ndarray, amp_px: float) -> np.ndarray:

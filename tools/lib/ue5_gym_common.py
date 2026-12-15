@@ -34,7 +34,8 @@ def run_qa_health_gate(out_json: str, stills_dir: str = None, frames_dir: str = 
         raise RuntimeError(f"No PNG captures found matching {glob_pat}")
 
 
-def import_texture_2d(src_path: str, dest_dir: str, asset_name: str, srgb: bool = True, compression=None):
+def import_texture_2d(src_path: str, dest_dir: str, asset_name: str, srgb: bool = True, compression=None, address=None):
+    """Imports (replacing) a PNG as a Texture2D; optional compression settings and X/Y address mode (e.g. TA_CLAMP)."""
     if not os.path.exists(src_path):
         raise RuntimeError(f"Missing texture file: {src_path}")
     task = unreal.AssetImportTask()
@@ -53,6 +54,9 @@ def import_texture_2d(src_path: str, dest_dir: str, asset_name: str, srgb: bool 
     tex.set_editor_property("srgb", bool(srgb))
     if compression is not None:
         tex.set_editor_property("compression_settings", compression)
+    if address is not None:
+        tex.set_editor_property("address_x", address)
+        tex.set_editor_property("address_y", address)
     EAL.save_loaded_asset(tex, only_if_is_dirty=False)
     print(f"[GYM_TEX] Imported {tex_path} (srgb={srgb})")
     return tex
