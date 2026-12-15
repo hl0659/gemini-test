@@ -7,7 +7,8 @@
     1. python tools/check_repo.py
     2. python tools/test_check_lfs_diff.py
     3. tools/run_checks.ps1 -All   (-Logic when -SkipRender)         [builds the editor target once]
-    4. -Cook only: RunUAT.bat BuildCookRun ... -cook -skipbuild -map=<Maps>
+    4. -Cook only: tools/package_review_build.ps1 -CookOnly -Maps <Maps>  (the one BuildCookRun wrapper;
+       it runs RunUAT BuildCookRun ... -cook -skipbuild -map=<Maps>)
   A step passes only when its exit code is 0 AND its log holds the success marker (cook: no error lines and every
   requested map was re-cooked during this run). Output: Saved/QA/Nightly/<yyyyMMdd-HHmmss>/{summary.md,summary.json,
   *.log, logs/}; only the newest -Keep (7) timestamped folders are kept.
@@ -41,44 +42,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "AshenEnv.ps1")
+. (Join-Path $PSScriptRoot "AshenPackaging.ps1")   # map helpers, BuildCookRun args, cook verdict
 
 $TaskName = "AshenSpire-NightlyCheck"
-# Lines that mean a cook/UAT run went wrong even if the process still exited 0.
-$CookErrorPattern = '(?i)(\bError:|\bERROR:|Fatal error|Unhandled exception|BUILD FAILED|Cook failed|Failed to cook|ExitCode=[1-9]|Assertion failed|Failure - [0-9]+ error|(?<![0-9])[1-9][0-9]* error\(s\))'
-
-function ConvertTo-AshenMapList {
-    param([string[]]$Raw)
-    $names = @()
-    foreach ($item in $Raw) {
-        foreach ($n in ($item -split '[,+;\s]+')) {
-            if ($n -ne "") { $names += $n }
-        }
-    }
-    $names = @($names | Select-Object -Unique)
-    if ($names.Count -eq 0) { throw "-Maps is empty." }
-    foreach ($n in $names) {
-        if ($n -notmatch '^[A-Za-z0-9_]+$') { throw "Invalid map name '$n' (letters, digits, underscore only)." }
-    }
-    return $names
-}
-
-# Map name -> @{ Name; Package (the /Game package path); Rel (path under Content\) }. Exactly one .umap with that name must exist.
-function Resolve-AshenMap {
-    param([string]$Name)
-    $content = Join-Path $AshenRepoRoot "Content"
-    $hits = @(Get-ChildItem -LiteralPath $content -Recurse -File -Filter "$Name.umap" -ErrorAction SilentlyContinue)
-    if ($hits.Count -eq 0) { throw "Map '$Name' not found under Content\ ($Name.umap)." }
-    if ($hits.Count -gt 1) { throw "Map name '$Name' is ambiguous: $($hits.FullName -join '; ')" }
-    $rel = $hits[0].FullName.Substring($content.Length).TrimStart('\', '/')
-    $pkg = "/Game/" + ($rel -replace '\.umap$', '' -replace '\\', '/')
-    return @{ Name = $Name; Package = $pkg; Rel = $rel }
-}
-
-function Join-AshenArgs {
-    param([string[]]$ArgList)
-    ($ArgList | ForEach-Object { if ($_ -eq "" -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
-}
-
 function Get-AshenPython {
     $py = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($py) { return @{ Exe = $py.Source; Pre = @() } }
@@ -108,41 +74,14 @@ function New-AshenNightlyPlan {
     if ($CookFlag) {
         $pkgs = @()
         foreach ($m in $MapNames) { $pkgs += (Resolve-AshenMap -Name $m).Package }
-        $uatArgs = @("BuildCookRun", "-project=$AshenProject", "-noP4", "-platform=Win64", "-clientconfig=Development",
-                     "-cook", "-skipbuild", "-unattended", "-utf8output", ("-map=" + ($pkgs -join "+")))
-        # An unset UE5_ROOT is reported by preflight; keep the plan printable for -DryRun anyway.
-        $uatBat = try { Get-AshenRunUATBat } catch { "<UE5_ROOT>\Engine\Build\BatchFiles\RunUAT.bat" }
-        $steps += @{ Name = "cook smoke"; Exe = $uatBat; Args = $uatArgs; Log = "04_cook.log"
-                     Markers = @(); TimeoutMin = $CookTimeoutMinutes; Kind = "cook" }
+        # The cook goes through the one BuildCookRun wrapper; Uat is only shown by -DryRun (same builder it uses).
+        $uatArgs = New-AshenBuildCookRunArgs -MapPackages $pkgs -CookOnly $true
+        $steps += @{ Name = "cook smoke"; Exe = $hostExe
+                     Args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $AshenRepoRoot "tools\package_review_build.ps1"),
+                              "-CookOnly", "-Maps", ($MapNames -join ","))
+                     Uat = $uatArgs; Log = "04_cook.log"; Markers = @('\[PACKAGE\] PASS'); TimeoutMin = $CookTimeoutMinutes; Kind = "cook" }
     }
     return $steps
-}
-
-# Fail-closed verdict for a cook run. Pure function (log lines + facts in, verdict out) so it can be self-tested.
-function Test-AshenCookResult {
-    param([string[]]$LogLines, [int]$ExitCode, [string[]]$MissingOrStaleMaps)
-    $problems = @()
-    if ($ExitCode -ne 0) { $problems += "RunUAT exit code $ExitCode (expected 0)" }
-    $errs = @($LogLines | Where-Object { $_ -match $CookErrorPattern })
-    if ($errs.Count -gt 0) { $problems += "$($errs.Count) error line(s) in cook log, first: $($errs[0].Trim())" }
-    if (@($LogLines).Count -eq 0) { $problems += "cook log is empty (UAT produced no output)" }
-    foreach ($m in $MissingOrStaleMaps) { $problems += "cooked map not (re)produced during this run: $m" }
-    return @{ Passed = ($problems.Count -eq 0); Problems = $problems; ErrorLines = $errs }
-}
-
-function Get-AshenCookedMapFiles {
-    param([object[]]$ResolvedMaps)
-    $root = Join-Path $AshenRepoRoot "Saved\Cooked"
-    $found = @{}
-    foreach ($m in $ResolvedMaps) {
-        $found[$m.Name] = @()
-        if (Test-Path -LiteralPath $root) {
-            $suffix = "\Content\" + $m.Rel
-            $found[$m.Name] = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter "$($m.Name).umap" -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName.EndsWith($suffix, [System.StringComparison]::OrdinalIgnoreCase) })
-        }
-    }
-    return $found
 }
 
 function Invoke-AshenNightlyStep {
@@ -191,11 +130,9 @@ function Get-AshenStepVerdict {
         }
         $v = Test-AshenCookResult -LogLines $Result.Lines -ExitCode $Result.ExitCode -MissingOrStaleMaps $stale
         $problems += $v.Problems
-    } else {
-        if ($Result.ExitCode -ne 0 -and -not $Result.TimedOut) { $problems += "exit code $($Result.ExitCode) (expected 0)" }
-        foreach ($mk in $Result.Step.Markers) {
-            if (-not ($Result.Lines | Where-Object { $_ -match $mk })) { $problems += "success marker missing from log: $mk" }
-        }
+    } elseif ($Result.ExitCode -ne 0 -and -not $Result.TimedOut) { $problems += "exit code $($Result.ExitCode) (expected 0)" }
+    foreach ($mk in $Result.Step.Markers) {
+        if (-not ($Result.Lines | Where-Object { $_ -match $mk })) { $problems += "success marker missing from log: $mk" }
     }
     return $problems
 }
@@ -307,7 +244,10 @@ function Invoke-AshenNightlyMain {
         Write-Host "[NIGHTLY][DRY-RUN] repo: $AshenRepoRoot"
         Write-Host "[NIGHTLY][DRY-RUN] output would go to: $outDir"
         $i = 0
-        foreach ($s in $plan) { $i++; Write-Host "[NIGHTLY][DRY-RUN] step ${i}: $($s.Exe) $(Join-AshenArgs $s.Args)   (timeout $($s.TimeoutMin) min, log $($s.Log))" }
+        foreach ($s in $plan) {
+            $i++; Write-Host "[NIGHTLY][DRY-RUN] step ${i}: $($s.Exe) $(Join-AshenArgs $s.Args)   (timeout $($s.TimeoutMin) min, log $($s.Log))"
+            if ($s.Uat) { Write-Host "[NIGHTLY][DRY-RUN]   which runs: RunUAT.bat $(Join-AshenArgs $s.Uat)" }
+        }
         $would = Remove-AshenOldNightlyRuns -Root $root -KeepCount ($Keep - 1) -WhatIfOnly
         Write-Host "[NIGHTLY][DRY-RUN] would prune $($would.Count) old run folder(s), keeping the newest $Keep."
         if ($problems.Count -gt 0) { Write-Host "[NIGHTLY][DRY-RUN] FAIL - $($problems.Count) environment problem(s) above." -ForegroundColor Red; return 2 }
