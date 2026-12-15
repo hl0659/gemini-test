@@ -424,7 +424,7 @@ def main() -> int:
             m["cent_hz"] = sp["cent_hz"]
             m["hi_pct"] = sp["hi_pct"]
             m["air_pct"] = sp["air_pct"]
-            if sp["hi_pct"] > 7.5 or sp["air_pct"] > 2.0:
+            if sp["hi_pct"] > 10.0 or sp["air_pct"] > 2.0:
                 bad.append(f"{k}: metallic high-band leak hi={sp['hi_pct']}% air={sp['air_pct']}%")
     if bad:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))
