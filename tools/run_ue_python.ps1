@@ -4,6 +4,8 @@
   Arguments reach the script as the env var ASHEN_SCRIPT_ARGS (a JSON list); the script parses it.
   Passes only if the editor exits 0, the log has no Python error/traceback, and the script printed -Marker.
   Refuses to start while an editor has this checkout's .uproject open.
+  -WithRHI drops -NullRHI (still unattended, no window) for scripts that compile materials: MaterialEditingLibrary
+  recompile_material raises "this editor has no renderer" under -NullRHI (e.g. tools/ue5_onboard_creature.py).
 
 .EXAMPLE
   .\tools\run_ue_python.ps1 -Script tools/ue5_dump_assets.py -Marker ASSET_DUMP_OK `
@@ -13,7 +15,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Script,
     [Parameter(Mandatory = $true)][string]$Marker,
     [string[]]$ScriptArgs = @(),
-    [string]$LogName = ""
+    [string]$LogName = "",
+    [switch]$WithRHI
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,7 +42,9 @@ if (Test-Path $logPath) { Remove-Item -Force $logPath }
 $env:ASHEN_REPO_ROOT = $AshenRepoRoot
 $env:ASHEN_SCRIPT_ARGS = ConvertTo-Json -Compress -InputObject @($ScriptArgs)
 try {
-    & $editorCmd $AshenProject "-ExecutePythonScript=$scriptFull" -Unattended -NoSplash -NoSound -NullRHI -stdout -FullStdOutLogOutput 2>&1 |
+    $ueArgs = @($AshenProject, "-ExecutePythonScript=$scriptFull", "-Unattended", "-NoSplash", "-NoSound", "-stdout", "-FullStdOutLogOutput")
+    if (-not $WithRHI) { $ueArgs += "-NullRHI" }
+    & $editorCmd @ueArgs 2>&1 |
         Out-File -FilePath $logPath -Encoding utf8
     $ec = $LASTEXITCODE
 } finally {
