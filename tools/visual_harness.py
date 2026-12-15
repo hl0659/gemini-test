@@ -12,6 +12,10 @@ Responsibilities:
   5. (--anim-slop) Animation slop gate, phase A: sample clips headless (tools/ue5_sample_anim_clips.py), grade them
      with tools/anim_slop_metrics.py against Config/QA/anim_slop_thresholds.json, and merge the per-clip table into
      the same morning report. Any FAIL, missing clip or NaN exits non-zero.
+  6. (--anim-audit) Report-only audit of every clip in presets anim_slop.audit_sets: the slop gate table (value next
+     to threshold, PASS/WARN/FAIL) plus the WARN-only weight metrics and their per-label summary, written to
+     Saved/QA/anim_audit_table.md and Saved/QA/anim_weight_table.md. A FAIL verdict does not fail the run; a missing
+     clip, sampler error, NaN or zero clips still does (exit 1).
 
 Dependencies: Python stdlib + numpy + Pillow (no scipy or external packages). Zero machine-specific paths.
 """
@@ -509,6 +513,9 @@ def write_anim_slop_report(report_path: Path, data: Dict[str, object], threshold
     for e in data["errors"]:
         if not any(e in r["errors"] for r in data["sets"]):
             lines.append(f"- ERROR: {e}")
+    weight_sets = [r for r in data["sets"] if any(c.get("weight") for c in r["clips"])]
+    if weight_sets:
+        lines += ["", "### Weight metrics (WARN-only, thresholds null = INFO)", ""] + asm.format_weight_table(weight_sets)
     lines += ["", "### Anim gate not checked",
               "- Phase B runtime checks (crab-slide, crosshair occlusion, camera near-plane): not built yet.",
               "- Foot slide against the real in-game capsule speed (offline clips carry no travel speed).",
@@ -560,6 +567,61 @@ def write_edge_lead_strips(data: Dict[str, object], output_dir: Path) -> List[Pa
     return paths
 
 
+AUDIT_TABLE = "anim_audit_table.md"
+WEIGHT_TABLE = "anim_weight_table.md"
+WEIGHT_JSON = "anim_weight_results.json"
+
+
+def run_anim_audit(args) -> int:
+    """Part 1 + Part 2 of the weight-metrics task: report-only. Exit 1 only on errors / missing clips / zero clips."""
+    import anim_slop_metrics as asm
+
+    out = args.audit_dir
+    for stale in (AUDIT_TABLE, WEIGHT_TABLE, WEIGHT_JSON):
+        if (out / stale).exists():
+            (out / stale).unlink()
+    presets_cfg = json.loads(args.presets.read_text(encoding="utf-8")).get("anim_slop", {})
+    sets = [s.strip() for s in args.anim_sets.split(",") if s.strip()] or list(presets_cfg.get("audit_sets", []))
+    if not sets:
+        print("[ANIM_AUDIT] FAIL: no audit sets", file=sys.stderr)
+        return 1
+    if args.run_ue:
+        for name in sets:
+            ok, msg = run_ue_anim_sampler(name, args.anim_sample_dir / name)
+            print(f"[ANIM_AUDIT] {msg}", file=sys.stderr if not ok else sys.stdout)
+            if not ok:
+                return 1
+    result = grade_anim_slop(args.presets, args.anim_thresholds, args.anim_sample_dir, sets)
+    labels = {}
+    for r in result["sets"]:
+        for c in r["clips"]:
+            labels.setdefault(c.get("calibration", "-"), set()).add(r["set"])
+    head = [f"- Sets: {', '.join(sets)} | clips {result['clip_count']} | FAIL {result['fail_count']} | WARN {result['warn_count']}"
+            f" | errors {len(result['errors'])}", f"- Thresholds: `{args.anim_thresholds.name}` (unchanged by the audit)"]
+    errs = [f"- ERROR: {e}" for e in result["errors"]]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / AUDIT_TABLE).write_text("\n".join(
+        ["# Animation slop gate: full audit (report-only)", ""] + head + errs + [""] + asm.format_audit_table(result["sets"])) + "\n",
+        encoding="utf-8")
+    (out / WEIGHT_TABLE).write_text("\n".join(
+        ["# Weight metrics (WARN-only; every threshold null = INFO)", ""] + head + errs
+        + ["- Calibration labels: " + "; ".join(f"{k} = {', '.join(sorted(v))}" for k, v in sorted(labels.items())),
+           "- Units: lengths / L (reference-pose pelvis height), times ms. Primary value per metric below; all values in "
+           f"`{WEIGHT_JSON}`.", "", "## Per clip", ""] + asm.format_weight_table(result["sets"])
+        + ["", "## Summary by calibration label", ""] + asm.weight_summary(result["sets"], "calibration")
+        + ["", "## Summary by weight class", ""] + asm.weight_summary(result["sets"], "weight_class")) + "\n", encoding="utf-8")
+    (out / WEIGHT_JSON).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    for e in result["errors"]:
+        print(f"[ANIM_AUDIT] ERROR {e}", file=sys.stderr)
+    summary = (f"sets={len(sets)} clips={result['clip_count']} slop_fail={result['fail_count']} slop_warn={result['warn_count']} "
+               f"errors={len(result['errors'])} audit={out / AUDIT_TABLE} weight={out / WEIGHT_TABLE}")
+    if result["errors"] or result["clip_count"] == 0:
+        print(f"[ANIM_AUDIT] FAIL - {summary}", file=sys.stderr)
+        return 1
+    print(f"[ANIM_AUDIT] Checked (report-only) - {summary}")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Ashen Spire Tier 1 Unattended Visual Harness")
     parser.add_argument("--presets", type=Path, default=DEFAULT_PRESETS)
@@ -572,7 +634,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--anim-sets", default="", help="Comma list of anim_slop sets (default: presets default_sets)")
     parser.add_argument("--anim-thresholds", type=Path, default=DEFAULT_ANIM_THRESHOLDS)
     parser.add_argument("--anim-sample-dir", type=Path, default=REPO_ROOT / "Saved" / "QA" / "AnimSlop")
+    parser.add_argument("--anim-audit", action="store_true",
+                        help="Report-only audit of anim_slop.audit_sets (+ weight metrics); FAIL verdicts do not fail the run")
+    parser.add_argument("--audit-dir", type=Path, default=REPO_ROOT / "Saved" / "QA")
     args = parser.parse_args(argv)
+    if args.anim_audit:
+        return run_anim_audit(args)
     anim = args.anim_slop or args.anim_slop_only
     report_path = args.output_dir / "visual_harness_report.md"
 
