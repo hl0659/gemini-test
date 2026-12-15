@@ -19,7 +19,8 @@ Niagara systems via UE 5.9's NiagaraToolset_System API:
 
   Sprite Materials (/Game/Art/VFX/Materials/):
     - M_AshenVFX_NotchB_Flame       (4K 8x8 Mantaflow flipbook w/ warm blackbody ramp + DepthFade)
-    - M_AshenVFX_NotchB_SootSmoke   (4x4 self-shadowed billowing soot/dust puffs + DepthFade)
+    - M_AshenVFX_NotchB_SootSmoke   (4x4 self-shadowed billowing charcoal soot puffs + DepthFade)
+    - M_AshenVFX_StoneDust          (4x4 lit volumetric weathered limestone-slate stone dust + DepthFade)
     - M_AshenVFX_RockChunk          (4x4 Masked DefaultLit jagged dark-slate stone fragments)
     - M_AshenVFX_CinderFleck        (4x4 jagged glowing ember shards)
 
@@ -261,9 +262,9 @@ def _generate_crack_textures(out_dir: Path) -> tuple[Path, Path, Path]:
             cx, cy = nx, ny
 
     for ang in base_angles:
-        length = float(rng.uniform(0.28, 0.40))
-        width = float(rng.uniform(0.012, 0.018))
-        trace_crack(0.5 + math.cos(ang) * 0.025, 0.5 + math.sin(ang) * 0.025, float(ang), length, width, 0)
+        length = float(rng.uniform(0.30, 0.41))
+        width = float(rng.uniform(0.014, 0.021))
+        trace_crack(0.5 + math.cos(ang) * 0.020, 0.5 + math.sin(ang) * 0.020, float(ang), length, width, 0)
 
     ring_pts = 18
     ring_angles = np.linspace(0.0, 2.0 * math.pi, ring_pts, endpoint=False) + rng.uniform(-0.08, 0.08, size=ring_pts)
@@ -281,40 +282,49 @@ def _generate_crack_textures(out_dir: Path) -> tuple[Path, Path, Path]:
         _rasterize_segment_dist(gx, gy, x0, y0, xm, ym, 0.0055, 0.0060, depth_buf, lip_buf)
         _rasterize_segment_dist(gx, gy, xm, ym, x1, y1, 0.0060, 0.0045, depth_buf, lip_buf)
 
-    r_warp = r + (n_coarse - 0.5) * 0.045
-    crater = (1.0 - _smoothstep(0.03, 0.135, r_warp)) * (0.65 + 0.35 * n_fine)
-    rubble_ring = _smoothstep(0.04, 0.10, r_warp) * (1.0 - _smoothstep(0.16, 0.36, r_warp))
-    rubble_chips = rubble_ring * _smoothstep(0.58, 0.80, n_fine * 0.72 + n_coarse * 0.28)
+    # Shattered central impact fissures (jagged fracture veins only — zero hazy grey disc!)
+    for i in range(6):
+        ang = (i / 6.0) * 2.0 * math.pi + float(rng.uniform(-0.28, 0.28))
+        x0 = 0.5 + math.cos(ang) * float(rng.uniform(0.005, 0.025))
+        y0 = 0.5 + math.sin(ang) * float(rng.uniform(0.005, 0.025))
+        x1 = 0.5 + math.cos(ang + float(rng.uniform(-0.4, 0.4))) * float(rng.uniform(0.065, 0.115))
+        y1 = 0.5 + math.sin(ang + float(rng.uniform(-0.4, 0.4))) * float(rng.uniform(0.065, 0.115))
+        _rasterize_segment_dist(gx, gy, x0, y0, x1, y1, 0.015, 0.009, depth_buf, lip_buf)
 
-    env = 1.0 - _smoothstep(0.36, 0.455, r)
-    crack_mask = np.clip(depth_buf * (0.78 + 0.42 * n_fine) + crater * 0.55, 0.0, 1.0) * env
-    lip_mask = np.clip(lip_buf * (0.65 + 0.55 * n_fine) + rubble_chips * 0.85, 0.0, 1.0) * env
+    r_warp = r + (n_coarse - 0.5) * 0.032
+    core_shatter = (1.0 - _smoothstep(0.020, 0.088, r_warp)) * _smoothstep(0.32, 0.72, n_fine * 0.65 + depth_buf * 0.75)
 
-    height = np.clip(0.5 - crack_mask * 0.46 + lip_mask * 0.32 + (n_fine - 0.5) * 0.08 * (crack_mask + lip_mask), 0.0, 1.0)
+    env = 1.0 - _smoothstep(0.37, 0.455, r)
+    crack_mask = np.clip(depth_buf * (0.92 + 0.28 * n_fine) + core_shatter * 0.90, 0.0, 1.0) * env
+
+    # Razor-clean feathered alpha strictly on fracture veins (zero matte halo bleaching surrounding wet stone!)
+    alpha = _smoothstep(0.14, 0.42, crack_mask) * env
+    alpha = np.where(r >= 0.46, 0.0, alpha)
+
+    # Recessed groove-only normal map (subtle crevice depth, strictly zero outside veins so wet stone stays untouched)
+    height = np.clip(0.5 - crack_mask * 0.40 + (n_fine - 0.5) * 0.03 * crack_mask, 0.0, 1.0)
     gx_h = np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)
     gy_h = np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)
-    strength = 10.0
-    nx = -gx_h * strength
-    ny = gy_h * strength
+    strength = 4.0
+    nx = -gx_h * strength * alpha
+    ny = gy_h * strength * alpha
     nz = np.ones_like(height)
     inv_len = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
     norm_rgb = np.stack([nx * inv_len * 0.5 + 0.5, ny * inv_len * 0.5 + 0.5, nz * inv_len * 0.5 + 0.5], axis=2)
 
-    col_crevice = np.array([0.025, 0.027, 0.030], dtype=np.float32)
-    col_slate = np.array([0.15, 0.155, 0.16], dtype=np.float32)
-    col_chip = np.array([0.46, 0.45, 0.43], dtype=np.float32)
+    # Ultra-deep light-trapping fissure charcoal (0.0015-0.008 linear) so veins stay DARKER than wet crypt stone under torchlight!
+    lin_crevice = np.array([0.0015, 0.0015, 0.0018], dtype=np.float32)
+    lin_edge = np.array([0.0075, 0.0078, 0.0085], dtype=np.float32)
+    crev_w = np.clip(crack_mask * 1.55, 0.0, 1.0)[:, :, None]
+    lin_bc = (lin_edge[None, None, :] * (1.0 - crev_w) + lin_crevice[None, None, :] * crev_w) * (
+        0.85 + 0.30 * n_fine[:, :, None]
+    )
+    bc_srgb = np.power(np.clip(lin_bc, 0.001, 0.012), 1.0 / 2.2)
 
-    bc = col_slate[None, None, :] * (0.78 + 0.40 * n_fine[:, :, None])
-    bc = bc * (1.0 - lip_mask[:, :, None] * 0.72) + col_chip[None, None, :] * (lip_mask[:, :, None] * 0.72)
-    crev_w = np.clip(crack_mask * 1.45, 0.0, 1.0)[:, :, None]
-    bc = bc * (1.0 - crev_w) + col_crevice[None, None, :] * crev_w
-
-    alpha = np.clip(crack_mask * 1.65 + lip_mask * 0.92 + crater * 0.65, 0.0, 1.0) * env
-    alpha = np.where(r >= 0.46, 0.0, alpha)
-
-    ao = np.clip(1.0 - crack_mask * 0.92, 0.06, 1.0)
-    roughness = np.clip(0.76 + 0.20 * (crack_mask * 0.7 + lip_mask * 0.5), 0.72, 0.97)
-    bc_a = np.concatenate([np.clip(bc, 0.0, 1.0), alpha[:, :, None]], axis=2)
+    # Crevice AO + high matte roughness (0.94-0.98) so cracks never catch pale specular glare under torchlight
+    ao = np.clip(0.85 - crack_mask * 0.45, 0.35, 0.90)
+    roughness = np.clip(0.94 + 0.04 * crack_mask, 0.94, 0.98)
+    bc_a = np.concatenate([np.clip(bc_srgb, 0.0, 1.0), alpha[:, :, None]], axis=2)
     orm = np.stack([ao, roughness, height], axis=2)
 
     p_bc = out_dir / "T_AshenVFX_Crack_BC_A.png"
@@ -396,14 +406,23 @@ def _generate_rock_chunk_sheet(out_dir: Path) -> Path:
             alpha = 1.0 - _smoothstep(-0.012, 0.010, sdf)
             dome = np.clip(-sdf / 0.30, 0.0, 1.0)
             shade_map = facet_shades[facet_id]
-            top_light = np.clip(0.52 - tv * 1.15 - tu * 0.45, 0.08, 1.0)
+            top_light = np.clip(0.50 - tv * 1.15 - tu * 0.45, 0.08, 1.0)
             bevel = _smoothstep(0.02, 0.24, dome)
-            lum = (0.14 + 0.36 * top_light * shade_map) * (0.72 + 0.42 * bevel) + (micro - 0.5) * 0.09
-            edge_rim = (1.0 - _smoothstep(0.0, 0.055, -sdf)) * _smoothstep(0.45, 0.85, top_light) * 0.22
-            lum = np.clip(lum + edge_rim, 0.04, 0.68)
+            # Calibrate in linear space to grounded weathered dark-slate (~0.08-0.17 linear) -> encode sRGB
+            tile_base = float(rng.uniform(0.075, 0.155))
+            facet_mod = (0.48 + 0.78 * top_light * shade_map) * (0.74 + 0.36 * bevel)
+            lin_lum = tile_base * facet_mod + (micro - 0.5) * 0.028
+            edge_rim = (1.0 - _smoothstep(0.0, 0.040, -sdf)) * _smoothstep(0.55, 0.92, top_light) * 0.028
+            lin_lum = np.clip(lin_lum + edge_rim, 0.030, 0.195)
 
-            tint = np.array([0.94, 0.95, 1.00], dtype=np.float32) * float(rng.uniform(0.84, 1.12))
-            rgb = np.clip(lum[:, :, None] * tint[None, None, :], 0.02, 0.74)
+            warmth = float(rng.uniform(0.0, 1.0))
+            tint = np.array([
+                0.93 + 0.12 * warmth,
+                0.95 + 0.04 * warmth,
+                1.03 - 0.11 * warmth,
+            ], dtype=np.float32)
+            lin_rgb = np.clip(lin_lum[:, :, None] * tint[None, None, :], 0.028, 0.20)
+            rgb = np.power(lin_rgb, 1.0 / 2.2)
 
             y0, y1 = row * tile, (row + 1) * tile
             x0, x1 = col * tile, (col + 1) * tile
@@ -676,9 +695,13 @@ def _build_decal_groundslam_crack(unreal, tex_bc, tex_n, tex_r):
 
     p_op = add(unreal.MaterialExpressionScalarParameter, -380, 420)
     p_op.set_editor_property("parameter_name", "OpacityScale")
-    p_op.set_editor_property("default_value", 0.96)
+    p_op.set_editor_property("default_value", 0.98)
 
-    # Darken recessed fracture crevices with AO channel so cracks read crisp on bright & dark stone
+    p_spec = add(unreal.MaterialExpressionScalarParameter, -380, 140)
+    p_spec.set_editor_property("parameter_name", "Specular")
+    p_spec.set_editor_property("default_value", 0.05)
+
+    # Darken recessed fracture crevices with AO channel so cracks read deep shadow-charcoal (0.02-0.04) under torchlight
     m_bc_ao = add(unreal.MaterialExpressionMultiply, -240, -200)
     mat_lib.connect_material_expressions(n_bc, "RGB", m_bc_ao, "A")
     mat_lib.connect_material_expressions(n_orm, "R", m_bc_ao, "B")
@@ -693,6 +716,7 @@ def _build_decal_groundslam_crack(unreal, tex_bc, tex_n, tex_r):
     mat_lib.connect_material_property(m_bc_ao, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mat_lib.connect_material_property(n_norm, "RGB", unreal.MaterialProperty.MP_NORMAL)
     mat_lib.connect_material_property(n_orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    mat_lib.connect_material_property(p_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mat_lib.connect_material_property(m_op2, "", unreal.MaterialProperty.MP_OPACITY)
 
     mat_lib.recompile_material(mat)
@@ -801,7 +825,7 @@ return float4(em, saturate(f * PAlpha));
 
 
 def _build_4x4_sprite_material(unreal, name: str, tex, mode: str):
-    """Build 4x4 random-tile Niagara sprite material: mode in {'SOOT_SMOKE', 'ROCK_CHUNK', 'CINDER_FLECK'}."""
+    """Build 4x4 random-tile Niagara sprite material: mode in {'SOOT_SMOKE', 'STONE_DUST', 'ROCK_CHUNK', 'CINDER_FLECK'}."""
     mat_lib = unreal.MaterialEditingLibrary
     eal = unreal.EditorAssetLibrary
     mat, pkg = _recreate_material(unreal, name)
@@ -816,6 +840,14 @@ def _build_4x4_sprite_material(unreal, name: str, tex, mode: str):
     elif mode == "CINDER_FLECK":
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
         mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    elif mode == "STONE_DUST":
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+        tlm = getattr(unreal.TranslucencyLightingMode, "TLM_VOLUMETRIC_NONDIRECTIONAL", None) or getattr(
+            unreal.TranslucencyLightingMode, "TLM_VOLUMETRIC_DIRECTIONAL", None
+        )
+        if tlm is not None:
+            mat.set_editor_property("translucency_lighting_mode", tlm)
     else:
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
@@ -837,7 +869,8 @@ float idx = floor(frac(Rnd) * 16.0);
 float2 cell = float2(fmod(idx, 4.0), floor(idx / 4.0));
 float2 tileUV = clamp(UV, 0.015, 0.985);
 float4 s = Texture2DSample(SheetTex, SheetTexSampler, (cell + tileUV) / 4.0);
-return float4(s.rgb * PCol, s.a);
+float vary = 0.80 + 0.36 * frac(Rnd * 17.31);
+return float4(s.rgb * PCol * vary, s.a);
 """.strip()
     elif mode == "CINDER_FLECK":
         hlsl = """
@@ -847,6 +880,20 @@ float2 tileUV = clamp(UV, 0.02, 0.98);
 float4 s = Texture2DSample(SheetTex, SheetTexSampler, (cell + tileUV) / 4.0);
 float3 em = s.rgb * PCol * (s.a * PAlpha * 11.5);
 return float4(em, saturate(s.a * PAlpha));
+""".strip()
+    elif mode == "STONE_DUST":
+        hlsl = """
+float idx = floor(frac(Rnd) * 16.0);
+float2 cell = float2(fmod(idx, 4.0), floor(idx / 4.0));
+float2 tileUV = UV;
+if (frac(Rnd * 7.31) > 0.5) { tileUV.x = 1.0 - tileUV.x; }
+tileUV = clamp(tileUV, 0.015, 0.985);
+float4 s = Texture2DSample(SheetTex, SheetTexSampler, (cell + tileUV) / 4.0);
+// Lift linear billow shading floor so lit limestone-slate dust never collapses to pitch-black ink
+float3 billow = lerp(float3(0.55, 0.54, 0.52), float3(1.0, 1.0, 1.0), s.rgb);
+float3 col = billow * PCol;
+float alpha = saturate(s.a * PAlpha);
+return float4(col, alpha);
 """.strip()
     else:  # SOOT_SMOKE
         hlsl = """
@@ -883,13 +930,25 @@ return float4(col, alpha);
 
     if mode == "ROCK_CHUNK":
         c_rough = add(unreal.MaterialExpressionConstant, 20, 220)
-        c_rough.set_editor_property("r", 0.86)
+        c_rough.set_editor_property("r", 0.88)
         c_spec = add(unreal.MaterialExpressionConstant, 20, 300)
-        c_spec.set_editor_property("r", 0.32)
+        c_spec.set_editor_property("r", 0.16)
         mat_lib.connect_material_property(rgb_m, "", unreal.MaterialProperty.MP_BASE_COLOR)
         mat_lib.connect_material_property(c_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
         mat_lib.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
         mat_lib.connect_material_property(a_m, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    elif mode == "STONE_DUST":
+        c_rough = add(unreal.MaterialExpressionConstant, 20, 220)
+        c_rough.set_editor_property("r", 0.94)
+        c_spec = add(unreal.MaterialExpressionConstant, 20, 300)
+        c_spec.set_editor_property("r", 0.06)
+        df = add(unreal.MaterialExpressionDepthFade, 220, 100)
+        df.set_editor_property("fade_distance_default", 18.0)
+        mat_lib.connect_material_expressions(a_m, "", df, "Opacity")
+        mat_lib.connect_material_property(rgb_m, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mat_lib.connect_material_property(c_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        mat_lib.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+        mat_lib.connect_material_property(df, "", unreal.MaterialProperty.MP_OPACITY)
     elif mode == "SOOT_SMOKE":
         df = add(unreal.MaterialExpressionDepthFade, 220, 100)
         df.set_editor_property("fade_distance_default", 14.0)
@@ -1259,29 +1318,38 @@ def build_all_niagara_systems(unreal, mats: dict[str, object]) -> list[str]:
 
     mat_flame = mats["M_AshenVFX_NotchB_Flame"]
     mat_smoke = mats["M_AshenVFX_NotchB_SootSmoke"]
+    mat_stone_dust = mats["M_AshenVFX_StoneDust"]
     mat_rock = mats["M_AshenVFX_RockChunk"]
     mat_cinder = mats["M_AshenVFX_CinderFleck"]
 
-    # 1. NS_Ashen_Fireball_Trail — warm 2400K ember-amber core (~20-25 cm) + dark soot plume + orange-gold embers
+    # 1. NS_Ashen_Fireball_Trail — cohesive local-space leading flame head (~18-24 cm 2400-2800K) + continuous
+    #    overlapping flame & charcoal-soot ribbon (zero beaded gaps!) + trailing orange-gold embers
     sys_fb_trail, pkg = nb.create_empty_system("NS_Ashen_Fireball_Trail")
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "SootPlume", mat_smoke,
-        looping=True, spawn_rate_or_count=22.0, lifetime=(0.38, 0.68), size=(24.0, 40.0),
-        color=(0.11, 0.095, 0.088, 0.38), speed=(12.0, 42.0), sphere_radius=8.0,
-        cone_angle=180.0, gravity_z=52.0, drag=1.8, curl_strength=105.0, curl_freq=2.8,
+        looping=True, spawn_rate_or_count=96.0, lifetime=(0.36, 0.62), size=(26.0, 44.0),
+        color=(0.14, 0.12, 0.11, 0.18), speed=(8.0, 26.0), sphere_radius=6.0,
+        cone_angle=180.0, gravity_z=46.0, drag=1.9, curl_strength=88.0, curl_freq=2.8,
         rotation_rate_deg=55.0, sort_order_hint=0,
     )
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "FlameBody", mat_flame,
-        looping=True, spawn_rate_or_count=68.0, lifetime=(0.16, 0.28), size=(22.0, 36.0),
-        color=(3.20, 1.38, 0.32, 0.96), speed=(8.0, 32.0), sphere_radius=6.0,
-        cone_angle=180.0, gravity_z=45.0, drag=2.2, curl_strength=75.0, curl_freq=4.0,
+        looping=True, spawn_rate_or_count=165.0, lifetime=(0.15, 0.26), size=(22.0, 36.0),
+        color=(6.40, 2.75, 0.36, 0.98), speed=(6.0, 24.0), sphere_radius=4.5,
+        cone_angle=180.0, gravity_z=40.0, drag=2.5, curl_strength=68.0, curl_freq=4.0,
         sort_order_hint=10,
     )
     nb.configure_common_emitter(
+        sys_fb_trail, TPL_FOUNTAIN, "LeadingFlameCore", mat_flame,
+        looping=True, spawn_rate_or_count=86.0, lifetime=(0.13, 0.21), size=(22.0, 30.0),
+        color=(7.80, 3.45, 0.44, 1.0), speed=(4.0, 14.0), sphere_radius=2.8,
+        cone_angle=180.0, gravity_z=12.0, drag=4.5, curl_strength=28.0, curl_freq=4.5,
+        local_space=True, sort_order_hint=15,
+    )
+    nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "EmberSparks", mat_cinder,
-        looping=True, spawn_rate_or_count=46.0, lifetime=(0.28, 0.62), size=(3.2, 6.2),
-        color=(3.40, 1.42, 0.28, 0.98), speed=(38.0, 125.0), sphere_radius=10.0,
+        looping=True, spawn_rate_or_count=72.0, lifetime=(0.28, 0.60), size=(3.6, 6.8),
+        color=(5.60, 2.35, 0.36, 0.98), speed=(38.0, 125.0), sphere_radius=9.0,
         cone_angle=180.0, gravity_z=-240.0, drag=1.5, curl_strength=95.0, curl_freq=5.0,
         rotation_rate_deg=180.0, sort_order_hint=20,
     )
@@ -1314,27 +1382,35 @@ def build_all_niagara_systems(unreal, mats: dict[str, object]) -> list[str]:
     nb.compile_and_save(sys_fb_imp, pkg)
     built.append(pkg)
 
-    # 3. NS_Ashen_Cinderball_Trail — tighter, dirtier smoked-cinder / deep ember-crimson + ash-soot + jagged flecks (zero magenta!)
+    # 3. NS_Ashen_Cinderball_Trail — fierce local-space smoked ember-crimson head + continuous ash-soot & crimson
+    #    flame wake (zero beaded gaps, zero magenta!) + jagged cinder flecks
     sys_cb_trail, pkg = nb.create_empty_system("NS_Ashen_Cinderball_Trail")
     nb.configure_common_emitter(
         sys_cb_trail, TPL_FOUNTAIN, "AshSootTrail", mat_smoke,
-        looping=True, spawn_rate_or_count=26.0, lifetime=(0.42, 0.74), size=(20.0, 36.0),
-        color=(0.095, 0.084, 0.082, 0.44), speed=(12.0, 44.0), sphere_radius=7.0,
-        cone_angle=180.0, gravity_z=38.0, drag=1.6, curl_strength=115.0, curl_freq=3.0,
-        rotation_rate_deg=70.0, sort_order_hint=0,
+        looping=True, spawn_rate_or_count=102.0, lifetime=(0.38, 0.66), size=(24.0, 40.0),
+        color=(0.12, 0.105, 0.10, 0.20), speed=(8.0, 28.0), sphere_radius=5.5,
+        cone_angle=180.0, gravity_z=34.0, drag=1.7, curl_strength=96.0, curl_freq=3.0,
+        rotation_rate_deg=68.0, sort_order_hint=0,
     )
     nb.configure_common_emitter(
         sys_cb_trail, TPL_FOUNTAIN, "CinderCore", mat_flame,
-        looping=True, spawn_rate_or_count=58.0, lifetime=(0.15, 0.26), size=(18.0, 29.0),
-        color=(3.60, 0.62, 0.10, 0.96), speed=(10.0, 32.0), sphere_radius=5.0,
-        cone_angle=180.0, gravity_z=32.0, drag=2.4, curl_strength=105.0, curl_freq=4.8,
+        looping=True, spawn_rate_or_count=155.0, lifetime=(0.14, 0.24), size=(19.0, 32.0),
+        color=(7.40, 1.18, 0.10, 0.98), speed=(8.0, 24.0), sphere_radius=4.2,
+        cone_angle=180.0, gravity_z=28.0, drag=2.6, curl_strength=88.0, curl_freq=4.6,
         sort_order_hint=10,
     )
     nb.configure_common_emitter(
+        sys_cb_trail, TPL_FOUNTAIN, "LeadingCinderCore", mat_flame,
+        looping=True, spawn_rate_or_count=84.0, lifetime=(0.12, 0.19), size=(20.0, 28.0),
+        color=(9.60, 1.55, 0.12, 1.0), speed=(4.0, 14.0), sphere_radius=2.5,
+        cone_angle=180.0, gravity_z=10.0, drag=4.5, curl_strength=34.0, curl_freq=4.8,
+        local_space=True, sort_order_hint=15,
+    )
+    nb.configure_common_emitter(
         sys_cb_trail, TPL_FOUNTAIN, "JaggedCinders", mat_cinder,
-        looping=True, spawn_rate_or_count=52.0, lifetime=(0.28, 0.58), size=(3.6, 7.0),
-        color=(3.80, 0.72, 0.14, 0.98), speed=(42.0, 140.0), sphere_radius=9.0,
-        cone_angle=180.0, gravity_z=-210.0, drag=1.4, curl_strength=120.0, curl_freq=5.2,
+        looping=True, spawn_rate_or_count=76.0, lifetime=(0.28, 0.56), size=(4.0, 7.4),
+        color=(6.20, 1.15, 0.14, 0.98), speed=(42.0, 138.0), sphere_radius=8.5,
+        cone_angle=180.0, gravity_z=-210.0, drag=1.4, curl_strength=115.0, curl_freq=5.2,
         rotation_rate_deg=260.0, sort_order_hint=20,
     )
     nb.compile_and_save(sys_cb_trail, pkg)
@@ -1392,28 +1468,29 @@ def build_all_niagara_systems(unreal, mats: dict[str, object]) -> list[str]:
     nb.compile_and_save(sys_shaman, pkg)
     built.append(pkg)
 
-    # 6. NS_Ashen_GroundSlam_Impact — violent frame-0 dark-slate flying rock chunks (gravity + bounce),
-    #    dense low-hugging damp-stone dust burst with dark shadowed underside, and outward shockwave debris ring!
+    # 6. NS_Ashen_GroundSlam_Impact — violent frame-0 weathered dark-slate flying rock chunks (gravity + bounce),
+    #    lit warm weathered limestone-slate dust cloud (catches torchlight in crypts, natural stone dust in studio),
+    #    and outward shockwave splinter ring!
     sys_slam, pkg = nb.create_empty_system("NS_Ashen_GroundSlam_Impact")
     nb.configure_common_emitter(
-        sys_slam, TPL_DIR_BURST, "LowDustBurst", mat_smoke,
-        looping=False, spawn_rate_or_count=34, lifetime=(0.68, 1.25), size=(52.0, 92.0),
-        color=(0.38, 0.36, 0.33, 0.78), speed=(220.0, 480.0), sphere_radius=40.0,
-        cone_angle=84.0, inner_cone_angle=58.0, cone_axis=(0.0, 0.0, 1.0),
-        gravity_z=-110.0, drag=3.4, curl_strength=115.0, curl_freq=2.4,
-        rotation_rate_deg=72.0,
+        sys_slam, TPL_DIR_BURST, "LowDustBurst", mat_stone_dust,
+        looping=False, spawn_rate_or_count=26, lifetime=(0.72, 1.28), size=(56.0, 96.0),
+        color=(0.30, 0.28, 0.25, 0.48), speed=(245.0, 520.0), sphere_radius=44.0,
+        cone_angle=86.0, inner_cone_angle=58.0, cone_axis=(0.0, 0.0, 1.0),
+        gravity_z=-95.0, drag=3.2, curl_strength=115.0, curl_freq=2.4,
+        rotation_rate_deg=72.0, sort_order_hint=0,
     )
     nb.configure_common_emitter(
         sys_slam, TPL_DIR_BURST, "RockChunks", mat_rock,
         looping=False, spawn_rate_or_count=44, lifetime=(0.85, 1.45), size=(9.5, 19.0),
-        color=(0.90, 0.92, 0.96, 1.0), speed=(320.0, 680.0), sphere_radius=34.0,
+        color=(0.96, 0.95, 0.94, 1.0), speed=(320.0, 680.0), sphere_radius=34.0,
         cone_angle=64.0, inner_cone_angle=16.0, cone_axis=(0.0, 0.0, 1.0),
         gravity_z=-1480.0, drag=0.32, rotation_rate_deg=260.0, enable_collision=True,
     )
     nb.configure_common_emitter(
         sys_slam, TPL_DIR_BURST, "ShockwaveDebrisRing", mat_rock,
         looping=False, spawn_rate_or_count=48, lifetime=(0.40, 0.78), size=(4.5, 10.0),
-        color=(1.0, 0.98, 0.94, 1.0), speed=(460.0, 820.0), sphere_radius=28.0,
+        color=(0.88, 0.86, 0.84, 1.0), speed=(460.0, 820.0), sphere_radius=28.0,
         cone_angle=86.0, inner_cone_angle=70.0, cone_axis=(0.0, 0.0, 1.0),
         gravity_z=-1280.0, drag=0.75, rotation_rate_deg=320.0, enable_collision=True,
     )
@@ -1492,6 +1569,9 @@ def main() -> int:
             "M_AshenVFX_NotchB_SootSmoke": _build_4x4_sprite_material(
                 unreal, "M_AshenVFX_NotchB_SootSmoke", textures["T_AshenVFX_DustBillow_4x4"], "SOOT_SMOKE"
             ),
+            "M_AshenVFX_StoneDust": _build_4x4_sprite_material(
+                unreal, "M_AshenVFX_StoneDust", textures["T_AshenVFX_DustBillow_4x4"], "STONE_DUST"
+            ),
             "M_AshenVFX_RockChunk": _build_4x4_sprite_material(
                 unreal, "M_AshenVFX_RockChunk", textures["T_AshenVFX_RockChunk_4x4"], "ROCK_CHUNK"
             ),
@@ -1510,6 +1590,7 @@ def main() -> int:
             f"{MAT_PKG}/M_Decal_GroundSlam_Crack",
             f"{MAT_PKG}/M_AshenVFX_NotchB_Flame",
             f"{MAT_PKG}/M_AshenVFX_NotchB_SootSmoke",
+            f"{MAT_PKG}/M_AshenVFX_StoneDust",
             f"{MAT_PKG}/M_AshenVFX_RockChunk",
             f"{MAT_PKG}/M_AshenVFX_CinderFleck",
         ] + systems
