@@ -6,7 +6,7 @@
   For each station N: <exe> <HubMap> -ReviewHub -ReviewAutoStation=N -ReviewAutoHide [-ReviewProbe] (tools/AshenEnv.ps1
   Start-AshenPackagedGame: -RenderOffscreen, no window). The station passes only if the log has
     - "[ReviewHub] READY station N ... (0 problem(s))",
-    - no "Error:" line,
+    - no "Error:" line and no "Recreating dtNavMesh" warning (the baked tiles were dropped on load),
     - for a station with a "probe" block in the manifest: "REVIEW_PROBE station=<id> pass=1" and ReviewProbe_<id>.json.
   READY alone is not a pass (Review Build #2: READY + 0 errors while every goblin stood still).
   Outputs (wiped first): <OutDir>\<nn>_<id>\game.log, ReviewProbe_<id>.json, frames\ (with -FramesStations).
@@ -60,8 +60,8 @@ foreach ($n in $Stations) {
     $dir = Join-Path $OutDir ("{0:D2}_{1}" -f [int]$n, $st.id)
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $log = Join-Path $dir "game.log"
-    $gameArgs = @("-ReviewHub", "-ReviewAutoStation=$n", "-ReviewAutoHide")
-    if ($hasProbe) { $gameArgs += "-ReviewProbe" }
+    # -ReviewProbe on every station: probe stations sample their enemies; the others still log REVIEW_PROBE_NAV.
+    $gameArgs = @("-ReviewHub", "-ReviewAutoStation=$n", "-ReviewAutoHide", "-ReviewProbe")
     if ($Manifest) { $gameArgs += "-ReviewManifest=$manifestPath" }
     if ($FramesStations -contains $n) { $gameArgs += "-ReviewFrames=$(Join-Path $dir 'frames')"; $gameArgs += "-ReviewFramesView=$FramesView" }
     Write-Host "[REVIEW_PROBE_CHECK] station $n '$($st.id)' ($($st.map)) probe=$hasProbe"
@@ -88,6 +88,8 @@ foreach ($n in $Stations) {
     $ready = @($lines | Where-Object { $_ -match "\[ReviewHub\] READY station $n " })
     if ($ready.Count -eq 0) { $why += "no READY for station $n" }
     elseif ($ready[-1] -notmatch '\(0 problem\(s\)\)') { $why += "READY with problems: $($ready[-1])" }
+    $navRecreate = @($lines | Where-Object { $_ -match 'Recreating dtNavMesh' })
+    if ($navRecreate.Count -gt 0) { $why += "navmesh dropped on load: $($navRecreate[0] -replace '^.*?LogNavigation: ', '')" }
     $errors = @($lines | Where-Object { $_ -match 'Error:' })
     if ($errors.Count -gt 0) { $why += "$($errors.Count) Error: line(s), first: $($errors[0])" }
     $probeLine = ""

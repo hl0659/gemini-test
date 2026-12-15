@@ -91,6 +91,8 @@ namespace AshenReviewUI
 	}
 }
 
+namespace AshenReviewProbe { int32 LogNavEvidence(UWorld* World, const FString& StationId); }  // behaviour probe section below
+
 bool UAshenReviewSubsystem::IsReviewHubLaunch()
 {
 	return FParse::Param(FCommandLine::Get(), TEXT("ReviewHub"));
@@ -251,6 +253,14 @@ bool UAshenReviewSubsystem::TickReview(float DeltaTime)
 		if (!bPawn && Now - WorldStartSeconds < AshenReviewUI::PawnWaitSeconds) { return true; }
 		if (Now - WorldStartSeconds < AshenReviewUI::SettleSeconds) { return true; }
 		if (ActiveStation != INDEX_NONE) { ApplyStation(World); }
+		if (bProbeArmed && ActiveStation != INDEX_NONE && !Manifest.Stations[ActiveStation].bHasProbe)
+		{
+			// Stations without a probe still get the nav evidence; a zero-size nav volume is a setup problem.
+			if (const int32 Zero = AshenReviewProbe::LogNavEvidence(World, Manifest.Stations[ActiveStation].Id))
+			{
+				ReportProblem(FString::Printf(TEXT("%d NavMeshBoundsVolume(s) with zero-size bounds (no navmesh can be built)"), Zero));
+			}
+		}
 		bStationReady = true;
 		ReadySeconds = Now;
 		const double LoadSeconds = TravelStartSeconds > 0.0 ? Now - TravelStartSeconds : Now - WorldStartSeconds;
@@ -474,6 +484,29 @@ namespace AshenReviewProbe
 		return NAME_None;
 	}
 
+	/**
+	 * Logs REVIEW_PROBE_NAV (nav data, tile capacity, every NavMeshBoundsVolume's runtime bounds) and returns how many
+	 * volumes have zero-size bounds. Review Build #2: the cooked L_CombatTestRoom volume had size 0, so the baked tiles
+	 * were dropped ("Recreating dtNavMesh ... calculated required (3, 2 bits)") and no enemy could path.
+	 */
+	int32 LogNavEvidence(UWorld* World, const FString& StationId)
+	{
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		FString Volumes;
+		int32 Zero = 0;
+		for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+		{
+			const FBox B = It->GetComponentsBoundingBox(true);
+			Zero += (!B.IsValid || B.GetSize().GetMin() < 1.0) ? 1 : 0;
+			Volumes += FString::Printf(TEXT("%s[%s size=%s] "), *It->GetName(), *B.GetCenter().ToCompactString(), *B.GetSize().ToCompactString());
+		}
+		const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+		const ARecastNavMesh* Recast = Cast<ARecastNavMesh>(NavData);
+		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_NAV station=%s navdata=%d tile_capacity=%d zero_volumes=%d volumes=%s"),
+			*StationId, NavData ? 1 : 0, Recast ? Recast->GetNavMeshTilesCount() : -1, Zero, Volumes.IsEmpty() ? TEXT("none") : *Volumes);
+		return Zero;
+	}
+
 	int32 AttacksStarted(const FAshenAIBrainTelemetry& T)
 	{
 		return T.MeleeAttacksStarted + T.GapCloserAttacksStarted + T.RangedCastsStarted;
@@ -579,20 +612,10 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 			}
 			else { ProbeProblems.Add(FString::Printf(TEXT("%s: not driven by an AAshenAIController"), *C.Name)); }
 		}
-		// Nav evidence (Review Build #2: the cooked test room logged "Recreating dtNavMesh" and had no usable tiles).
-		FString Volumes;
-		for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+		if (const int32 Zero = AshenReviewProbe::LogNavEvidence(World, Manifest.Stations[ActiveStation].Id))
 		{
-			const FBox B = It->GetComponentsBoundingBox(true);
-			Volumes += FString::Printf(TEXT("%s[%s size=%s] "), *It->GetName(), *B.GetCenter().ToCompactString(), *B.GetSize().ToCompactString());
+			ProbeProblems.Add(FString::Printf(TEXT("%d NavMeshBoundsVolume(s) with zero-size bounds (no navmesh can be built)"), Zero));
 		}
-		int32 Tiles = -1;
-		if (const ARecastNavMesh* Recast = NavSys ? Cast<ARecastNavMesh>(NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)) : nullptr)
-		{
-			Tiles = Recast->GetNavMeshTilesCount();
-		}
-		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_NAV station=%s navdata=%d tiles=%d volumes=%s"),
-			*Manifest.Stations[ActiveStation].Id, NavSys && NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) ? 1 : 0, Tiles, *Volumes);
 		if (Player)
 		{
 			FNavLocation Projected;
