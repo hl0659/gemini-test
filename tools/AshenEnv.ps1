@@ -27,12 +27,81 @@ function Get-AshenUEPriority {
     if ($p -notin @("Normal", "BelowNormal", "Idle")) { throw "ASHEN_UE_PRIORITY='$p' is not Normal, BelowNormal or Idle." }
     return [System.Diagnostics.ProcessPriorityClass]$p
 }
+#
+# --- Hidden launches: nothing we start may open a window (docs/devlog/fix-hidden-windows.md) ---
+# Programs called with & inherit this PowerShell's console. Agents run us with a hidden console, so those stay
+# hidden. Start-Process must pass -NoNewWindow or -WindowStyle Hidden (tools/check_repo.py rule hidden-launch).
+# Invoke-AshenPolite -FilePath goes further: it starts the program with CreateNoWindow, so no console window
+# appears even when this PowerShell has no console of its own (started detached or from a GUI app). Its output is
+# written to the pipeline line by line (stderr after stdout) and $LASTEXITCODE is set, like & would.
+#   Invoke-AshenPolite { & $exe @args *> $log }                        # scriptblock: priority only, & inherits
+#   Invoke-AshenPolite -FilePath $exe -ArgumentList $args | Out-File $log; $LASTEXITCODE  # always hidden
+function ConvertTo-AshenCommandLine {
+    param([string[]]$ArgList)
+    # Windows argv quoting (CommandLineToArgvW rules): quote args with spaces/tabs/quotes or empty ones, double the
+    # backslashes that precede a quote, escape embedded quotes.
+    (@($ArgList) | ForEach-Object {
+        if ($_ -ne "" -and $_ -notmatch '[\s"]') { $_ }
+        else { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+    }) -join ' '
+}
 function Invoke-AshenPolite {
-    param([Parameter(Mandatory = $true)][scriptblock]$Command)
+    [CmdletBinding(DefaultParameterSetName = "Block")]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ParameterSetName = "Block")][scriptblock]$Command,
+        [Parameter(Mandatory = $true, ParameterSetName = "Exe")][string]$FilePath,
+        [Parameter(ParameterSetName = "Exe")][string[]]$ArgumentList = @(),
+        [Parameter(ParameterSetName = "Exe")][string]$WorkingDirectory = $AshenRepoRoot
+    )
     $__ashenSelf = [System.Diagnostics.Process]::GetCurrentProcess()
     $__ashenOldPrio = $__ashenSelf.PriorityClass
     $__ashenSelf.PriorityClass = Get-AshenUEPriority
-    try { & $Command } finally { $__ashenSelf.PriorityClass = $__ashenOldPrio }
+    try {
+        if ($PSCmdlet.ParameterSetName -eq "Block") { & $Command; return }
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $FilePath
+        $psi.Arguments = ConvertTo-AshenCommandLine $ArgumentList
+        $psi.WorkingDirectory = $WorkingDirectory
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $errTask = $proc.StandardError.ReadToEndAsync()   # drained in the background so neither pipe can fill up
+        while ($null -ne ($line = $proc.StandardOutput.ReadLine())) { $line }
+        $proc.WaitForExit()
+        $errText = $errTask.Result
+        if ($errText) { $errText -split "`r?`n" | Where-Object { $_ -ne "" } }
+        $global:LASTEXITCODE = $proc.ExitCode
+    } finally { $__ashenSelf.PriorityClass = $__ashenOldPrio }
+}
+
+# Packaged game (Review Build) with no window anywhere: -RenderOffscreen renders without creating the game window,
+# -Unattended suppresses dialogs, -NoSound keeps it quiet, -abslog writes the log without the -log console window.
+# Returns the process (BelowNormal); the caller waits on it or stops it. Example (30 s run, then stop):
+#   $p = Start-AshenPackagedGame -ExePath "$env:ASHEN_REVIEW_DIR\AshenSpire.exe" -LogPath "$AshenRepoRoot\Saved\Logs\game.log"
+#   if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force }
+function Start-AshenPackagedGame {
+    param(
+        [Parameter(Mandatory = $true)][string]$ExePath,
+        [Parameter(Mandatory = $true)][string]$LogPath,
+        [string[]]$ExtraArgs = @(),
+        [int]$ResX = 1280, [int]$ResY = 722
+    )
+    if (-not (Test-Path -LiteralPath $ExePath)) { throw "Packaged game not found: $ExePath" }
+    $gameArgs = @("-RenderOffscreen", "-Unattended", "-NoSound", "-NoSplash", "-ResX=$ResX", "-ResY=$ResY",
+                  "-abslog=$LogPath") + $ExtraArgs
+    $p = Invoke-AshenPolite { Start-Process -FilePath $ExePath -ArgumentList (ConvertTo-AshenCommandLine $gameArgs) `
+            -WorkingDirectory (Split-Path -Parent $ExePath) -PassThru -WindowStyle Hidden }
+    return $p
+}
+
+# Headless Blender with no window: -b (background, no UI) via the always-hidden launch. Output lines go to the
+# pipeline; check $LASTEXITCODE. Example:
+#   Invoke-AshenBlender -ArgumentList "--factory-startup", "--python", $script, "--", "--out", $out | Out-File $log
+function Invoke-AshenBlender {
+    param([string[]]$ArgumentList = @())
+    Invoke-AshenPolite -FilePath (Get-AshenBlenderExe) -ArgumentList (@("-b") + $ArgumentList)
 }
 
 # UBT reads a project-scope <project>\Saved\UnrealBuildTool\BuildConfiguration.xml (UBT 5.9 XmlConfig.cs). Saved\ is
