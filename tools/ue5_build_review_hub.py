@@ -54,7 +54,7 @@ def main() -> None:
     gym.spawn_sm(actor_sub, cube, unreal.Vector(300, 0, 30), rot0, unreal.Vector(1.2, 3.0, 0.6), "Hub_Plinth", trim)
 
     # Title on the north wall (the overlay on the right lists the stations).
-    title = actor_sub.spawn_actor_from_class(unreal.TextRenderActor, unreal.Vector(HALF - 2, 0, 330), unreal.Rotator(0, 0, 0))  # yaw 0: readable side faces the player (-X)
+    title = actor_sub.spawn_actor_from_class(unreal.TextRenderActor, unreal.Vector(HALF - 2, 0, 330), unreal.Rotator(0, 0, 180))  # Rotator(roll, pitch, yaw): yaw 180 faces the player (-X)
     title.set_actor_label("Hub_Title")
     tc = title.text_render
     tc.set_editor_property("text", "ASHEN SPIRE  -  REVIEW HUB")
