@@ -163,22 +163,119 @@ def pose_foot_and_ball(
     bpy.context.view_layer.update()
 
 
-def load_socket_rot_blender(contract_path: str | Path, rig_key: str, socket_name: str) -> Matrix:
-    """Load a socket's 3x3 rotation in Blender parent-bone space from canonical socket_contract.json."""
+def load_socket_matrix_blender(contract_path: str | Path, rig_key: str, socket_name: str) -> Matrix:
+    """Load a socket's full 4x4 transform in Blender parent-bone space from canonical socket_contract.json."""
     data = json.loads(Path(contract_path).read_text(encoding="utf-8"))
     rig_block = data[rig_key]
     spec = rig_block["sockets"][socket_name] if "sockets" in rig_block else rig_block[socket_name]
     ux = Vector(spec["axis_x"]).normalized()
     uy = Vector(spec["axis_y"]).normalized()
     uz = Vector(spec["axis_z"]).normalized()
-    r_ue = Matrix((
-        (ux.x, uy.x, uz.x),
-        (ux.y, uy.y, uz.y),
-        (ux.z, uy.z, uz.z),
+    loc = Vector(spec["location_cm"])
+    m_ue = Matrix((
+        (ux.x, uy.x, uz.x, loc.x),
+        (ux.y, uy.y, uz.y, loc.y),
+        (ux.z, uy.z, uz.z, loc.z),
+        (0.0,  0.0,  0.0,  1.0),
     ))
-    # UE5 FBX import mirrors Y: R_bl = S @ R_ue @ S where S = diag(1, -1, 1)
-    s = Matrix.Diagonal((1.0, -1.0, 1.0))
-    return s @ r_ue @ s
+    # UE5 FBX import mirrors Y: M_bl = S @ M_ue @ S where S = diag(1, -1, 1, 1)
+    s = Matrix.Diagonal((1.0, -1.0, 1.0, 1.0))
+    return s @ m_ue @ s
+
+
+def load_socket_rot_blender(contract_path: str | Path, rig_key: str, socket_name: str) -> Matrix:
+    """Load a socket's 3x3 rotation in Blender parent-bone space from canonical socket_contract.json."""
+    return load_socket_matrix_blender(contract_path, rig_key, socket_name).to_3x3()
+
+
+def set_root_world_yaw(
+    arm_obj: bpy.types.Object,
+    yaw_rad: float,
+    root_loc: Vector | None = None,
+) -> None:
+    """Rotate `root` bone around world +Z by `yaw_rad` (+Z = Left in Blender -Y front -> Left in UE5 +Y front)."""
+    r_rest = arm_obj.data.bones["root"].matrix_local.to_3x3()
+    r_world = Matrix.Rotation(yaw_rad, 3, "Z") @ r_rest
+    pos = root_loc if root_loc is not None else Vector((0.0, 0.0, 0.0))
+    set_bone_world_loc_rot(arm_obj, "root", pos, r_world)
+
+
+def ankle_from_ball(
+    ball_pos: Vector,
+    side: str,
+    foot_yaw_rad: float,
+    heel_lift_cm: float = 0.0,
+    *,
+    foot_len_xy: float = 14.2,
+    ankle_drop_dz: float = 7.0,
+    ball_lat_offset: float = 2.5,
+) -> Vector:
+    """Compute ankle world position from ball position, foot yaw, and heel lift preserving rigid foot length."""
+    sx = 1.0 if side == "l" else -1.0
+    ball_to_ankle_xy = Vector((
+        -sx * ball_lat_offset * math.cos(foot_yaw_rad) - foot_len_xy * math.sin(foot_yaw_rad),
+        -sx * ball_lat_offset * math.sin(foot_yaw_rad) + foot_len_xy * math.cos(foot_yaw_rad),
+        0.0,
+    ))
+    ball_to_ankle_len = math.hypot(foot_len_xy, ankle_drop_dz)
+    dz = clamp(ankle_drop_dz + heel_lift_cm, 3.0, ball_to_ankle_len * 0.96)
+    horiz = math.sqrt(max(1.0, ball_to_ankle_len * ball_to_ankle_len - dz * dz))
+    dir_xy = ball_to_ankle_xy.normalized()
+    return Vector((ball_pos.x + dir_xy.x * horiz, ball_pos.y + dir_xy.y * horiz, ball_pos.z + dz))
+
+
+def build_turn_foot_step(
+    frame: float,
+    side: str,
+    waypoints: list[tuple[Vector, float, float, float]],
+    lift_cm: float = 11.5,
+    *,
+    rest_ball_z: float = 2.5,
+    foot_len_xy: float = 14.2,
+    ankle_drop_dz: float = 7.0,
+    ball_lat_offset: float = 2.5,
+) -> tuple[Vector, Vector, float, float]:
+    """Compute world-space (ankle_pos, ball_pos, foot_yaw_rad, toe_pitch_deg) for a multi-step grounded pivot turn.
+
+    `waypoints` is a list of `(ball_xy_pos, foot_yaw_rad, step_start_f, step_end_f)` entries:
+      - Entry 0 is the initial planted pose (step_start_f/step_end_f ignored).
+      - Entry k (k >= 1) lifts the foot on `(step_start_f, step_end_f)` from waypoint k-1 to waypoint k and stays
+        100% locked in world XY/Z outside the lift window (0.00 cm planted world slide).
+    """
+    ball_pos = waypoints[0][0].copy()
+    ball_pos.z = rest_ball_z
+    foot_yaw = waypoints[0][1]
+    heel_lift = 0.0
+    toe_pitch = 0.0
+
+    for k in range(1, len(waypoints)):
+        prev_p, prev_y, _, _ = waypoints[k - 1]
+        next_p, next_y, f0, f1 = waypoints[k]
+        if frame <= f0:
+            break
+        if frame >= f1:
+            ball_pos = next_p.copy()
+            ball_pos.z = rest_ball_z
+            foot_yaw = next_y
+            heel_lift = 0.0
+            toe_pitch = 0.0
+            continue
+        u = clamp((frame - f0) / max(1e-6, f1 - f0), 0.0, 1.0)
+        s = smootherstep(u)
+        ball_xy = prev_p.lerp(next_p, s)
+        su = math.sin(math.pi * u)
+        z_shape = su ** 1.35
+        ball_pos = Vector((ball_xy.x, ball_xy.y, rest_ball_z + lift_cm * z_shape))
+        foot_yaw = prev_y + (next_y - prev_y) * s
+        heel_lift = 3.0 * (su ** 1.5)
+        toe_pitch = 8.0 * (su ** 1.5)
+        break
+
+    ank = ankle_from_ball(
+        ball_pos, side, foot_yaw, heel_lift,
+        foot_len_xy=foot_len_xy, ankle_drop_dz=ankle_drop_dz, ball_lat_offset=ball_lat_offset,
+    )
+    return ank, ball_pos, foot_yaw, toe_pitch
 
 
 def orient_weapon_hand(
@@ -227,6 +324,9 @@ def build_biped_foot_trajectory(
     ball_center_y_offset: float = -7.5,
     lat_stagger_y: float = 4.5,
     peel_start: float | None = None,
+    vel_match: float = 0.96,
+    swing_z_exp: float = 1.85,
+    swing_heel_kick: float | None = None,
 ) -> tuple[Vector, Vector, float, float]:
     """Compute C1-smooth, ground-speed-matched (ankle_pos, ball_pos, foot_yaw_rad, toe_pitch_deg) at phase in [0, 1).
 
@@ -281,8 +381,8 @@ def build_biped_foot_trajectory(
         return _ankle_from_ball(ball_pos, heel_lift), ball_pos, foot_yaw_rad, 0.0
 
     u = (p - duty) / max(1e-6, 1.0 - duty)
-    m0 = v_ground * t_swing * 0.96
-    m1 = v_ground * t_swing * 0.96
+    m0 = v_ground * t_swing * vel_match
+    m1 = v_ground * t_swing * vel_match
     h00 = 2 * u * u * u - 3 * u * u + 1
     h10 = u * u * u - 2 * u * u + u
     h01 = -2 * u * u * u + 3 * u * u
@@ -291,13 +391,14 @@ def build_biped_foot_trajectory(
     ball_xy = ball_xy + Vector((sx * (2.0 + 3.5 * lat_mag) * math.sin(math.pi * u), 0.0, 0.0))
 
     su = math.sin(math.pi * u)
-    z_shape = 1.0 - (1.0 - su) ** 1.85
+    z_shape = 1.0 - (1.0 - su) ** swing_z_exp
     ball_pos = Vector((ball_xy.x, ball_xy.y, rest_ball_z + swing_lift_cm * z_shape))
 
-    kick_peak = (3.5 if is_run else 2.2) * (su ** 1.6)
+    kick_amp = swing_heel_kick if swing_heel_kick is not None else (3.5 if is_run else 2.2)
+    kick_peak = kick_amp * (su ** 1.45)
     base_lift = heel_peel_cm * (1.0 - smootherstep(u)) + strike_heel_lift_cm * smootherstep(u)
-    heel_lift = clamp(base_lift + kick_peak, 0.0, max(7.0, heel_peel_cm + 2.5))
-    toe_pitch = 10.0 * (su ** 1.4)
+    heel_lift = clamp(base_lift + kick_peak, 0.0, max(9.5, heel_peel_cm + kick_amp + 1.0))
+    toe_pitch = (14.0 if is_run else 10.0) * (su ** 1.35)
     return _ankle_from_ball(ball_pos, heel_lift), ball_pos, foot_yaw_rad, toe_pitch
 
 
