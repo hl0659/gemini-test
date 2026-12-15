@@ -139,6 +139,8 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 DirectMoveFallbackTicks = 0;
 	int32 CrowdMoveRequests = 0;
 	int32 MoveRecoveryFallbacks = 0;
+	/** Crowd moves the engine accepted that made < MoveStallMinProgressCm in MoveStallWindowSec (e.g. agent off the navmesh). */
+	int32 MoveStalls = 0;
 	int32 FeralRoarsPlayed = 0;
 	int32 FleeTicks = 0;
 	int32 RegroupTicks = 0;
@@ -261,6 +263,12 @@ protected:
 	bool bDirectMoveActive = false;
 	FVector LastCrowdGoal = FVector(TNumericLimits<float>::Max());
 	double LastCrowdRequestTime = -1000.0;
+	// Stall watchdog (MoveTowardLocation): progress anchor, last call time, and the direct-steer recovery window.
+	FVector StallAnchorLoc = FVector::ZeroVector;
+	double StallAnchorTime = -1000.0;
+	double LastMoveCallTime = -1000.0;
+	double StallRecoveryUntil = -1000.0;
+	bool bLoggedMoveStall = false;
 	FVector HomeAreaCenter = FVector::ZeroVector;
 	float HomeAreaRadiusCm = 0.f;
 	TWeakObjectPtr<AActor> LastInstigator;

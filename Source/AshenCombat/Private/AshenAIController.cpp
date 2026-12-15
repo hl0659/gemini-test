@@ -303,6 +303,7 @@ void AAshenAIController::ResetBrain()
 		}
 	}
 	CombatContext = FAshenAICombatContext();
+	StallRecoveryUntil = -1000.0;
 	bHasAggroed = false;
 	LastInstigator.Reset();
 	RespawnCount++;
@@ -683,6 +684,53 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 				EffectiveGoal = Projected.Location;
 				bGoalOnNav = true;
 				Telemetry.MoveRecoveryFallbacks++;
+			}
+		}
+
+		// Stall watchdog: a crowd move the engine accepts can still go nowhere (agent off the navmesh, empty tiles),
+		// which used to leave enemies "Moving" at 0 cm/s with no error. Under MoveStallMinProgressCm of travel in
+		// MoveStallWindowSec while far from the goal counts as a failed move: logged once, counted, and the agent
+		// steers directly for one window before it tries the crowd path again.
+		constexpr double MoveStallWindowSec = 1.5;
+		constexpr float MoveStallMinProgressCm = 20.f;
+		constexpr float MoveStallGoalSlackCm = 40.f;
+		const FVector PawnLoc = MyPawn->GetActorLocation();
+		const bool bFarFromGoal = FVector::Dist2D(PawnLoc, EffectiveGoal) > AcceptanceRadiusCm + MoveStallGoalSlackCm;
+		if (Now - LastMoveCallTime > 0.3 || !bFarFromGoal)
+		{
+			StallAnchorLoc = PawnLoc;  // not a continuous move toward a far goal: restart the window
+			StallAnchorTime = Now;
+		}
+		LastMoveCallTime = Now;
+		if (Now < StallRecoveryUntil)
+		{
+			Telemetry.DirectMoveFallbackTicks++;
+			if (bFarFromGoal)
+			{
+				MyPawn->AddMovementInput((EffectiveGoal - PawnLoc).GetSafeNormal2D(), 1.0f);
+			}
+			return;
+		}
+		if (Now - StallAnchorTime >= MoveStallWindowSec)
+		{
+			const float Progress = FVector::Dist2D(PawnLoc, StallAnchorLoc);
+			StallAnchorLoc = PawnLoc;
+			StallAnchorTime = Now;
+			if (Progress < MoveStallMinProgressCm && GetMoveStatus() != EPathFollowingStatus::Idle)
+			{
+				Telemetry.MoveStalls++;
+				if (!bLoggedMoveStall)
+				{
+					bLoggedMoveStall = true;
+					FNavLocation SelfProj;
+					const bool bSelfOnNav = NavSys->ProjectPointToNavigation(PawnLoc, SelfProj, FVector(50.f, 50.f, 250.f));
+					UE_LOG(LogAshenCombat, Warning, TEXT("AAshenAIController '%s': move stalled (%.0f cm in %.1f s toward %s, pawn on navmesh: %s); treating it as failed and steering directly. Further stalls are counted in BrainTelemetry.MoveStalls."),
+						*GetNameSafe(this), Progress, MoveStallWindowSec, *EffectiveGoal.ToCompactString(), bSelfOnNav ? TEXT("yes") : TEXT("NO"));
+				}
+				StopMovement();
+				LastCrowdGoal = FVector(TNumericLimits<float>::Max());
+				StallRecoveryUntil = Now + MoveStallWindowSec;
+				return;
 			}
 		}
 
