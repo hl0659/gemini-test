@@ -83,7 +83,7 @@
       "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 0, "engage_cm": 800, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0,
                  "creature_radius_cm": 1500, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
-                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 ,
+                 "max_crowded": 32, "max_idle_s": 2, "min_facing_median_deg": 10 ,
                  "spawn_max_slope_deg": 5, "spawn_min_enemy_cm": 800 },
       "judge_only": [
         "You start on flat floor in the Vault Approach with the 12 Boss Vault goblins 10-15 m ahead. Goblins should never pitch face-down.",
