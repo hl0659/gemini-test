@@ -44,6 +44,9 @@ SFX_GATE = {
     "default": {"hi_pct": 10.0, "air_pct": 2.0},
     "overrides": {"HitFleshHeavy": {"air_pct": 3.5}},
 }
+# ElevenLabs take onset trim threshold (fraction of peak) by cue-family substring. Footsteps fire on foot contact, so a quiet
+# pre-scuff is cut at 8% (Player_StepStone_Run_02 had 66 ms of sub-8% scuff before the heel). Everything else keeps 4%.
+EL_TRIM_THRESH = {"default": 0.04, "StepStone": 0.08}
 KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
 TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
 EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
@@ -447,7 +450,8 @@ def main() -> int:
         t = c["target"]
         if t in EL_LAYERS:
             continue
-        take = trim_onset(el_load(c), thresh=0.04, pre_ms=3.0)
+        thr = next((v for fam, v in EL_TRIM_THRESH.items() if fam != "default" and fam in c["id"]), EL_TRIM_THRESH["default"])
+        take = trim_onset(el_load(c), thresh=thr, pre_ms=3.0)
         if t == EL_TROLL_VARIANT:
             el_troll += 1
             emit(f"SFX_VT2_TrollRoar_{el_troll + cc0_troll:02d}", fade_out(take, 45.0))
