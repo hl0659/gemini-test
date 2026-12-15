@@ -436,7 +436,9 @@ bool UAshenAudioSubsystem::PlayLabeledSound(
 	{
 		if (!VoiceConcurrency)
 		{
-			VoiceConcurrency = NewObject<USoundConcurrency>(this, TEXT("SConc_CreatureVoice_Transient"), RF_Transient);
+			// Outer = transient package, not this subsystem: active sounds keep their concurrency alive on the audio device, and a
+			// world-outered object would then keep the whole world alive after it ends (leaked test worlds).
+			VoiceConcurrency = NewObject<USoundConcurrency>(GetTransientPackage(), NAME_None, RF_Transient);
 			VoiceConcurrency->Concurrency.MaxCount = 1;
 			VoiceConcurrency->Concurrency.bLimitToOwner = true;
 			VoiceConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
