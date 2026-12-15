@@ -91,11 +91,52 @@ foreach ($mf in @("expected_tests.txt", "expected_render_tests.txt")) {
     }
 }
 
+# 9. Polite Unreal jobs (tools/AshenEnv.ps1): the UBT config writer and the priority wrapper can fail
+. (Join-Path $PSScriptRoot "AshenEnv.ps1")
+$politeChecks = 0
+$realRoot = $AshenRepoRoot
+$AshenRepoRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("ashen_polite_" + [guid]::NewGuid().ToString("N"))
+$cfg = Join-Path $AshenRepoRoot "Saved\UnrealBuildTool\BuildConfiguration.xml"
+try {
+    $env:ASHEN_UE_PRIORITY = ""
+    $null = Install-AshenUbtConfig; $politeChecks++
+    $txt = if (Test-Path -LiteralPath $cfg) { Get-Content -LiteralPath $cfg -Raw } else { "" }
+    if ($txt -notmatch "<MaxParallelActions>24</MaxParallelActions>" -or $txt -notmatch "<ProcessPriority>BelowNormal</ProcessPriority>") {
+        $problems += "Install-AshenUbtConfig did not write MaxParallelActions=24 + ProcessPriority=BelowNormal"
+    }
+    $stamp = (Get-Item -LiteralPath $cfg).LastWriteTimeUtc
+    Start-Sleep -Milliseconds 50
+    $null = Install-AshenUbtConfig; $politeChecks++
+    if ((Get-Item -LiteralPath $cfg).LastWriteTimeUtc -ne $stamp) { $problems += "Install-AshenUbtConfig rewrote an up-to-date file (not idempotent)" }
+    Set-Content -LiteralPath $cfg -Value "<?xml version=`"1.0`" encoding=`"utf-8`" ?>`n<Configuration xmlns=`"https://www.unrealengine.com/BuildConfiguration`">`n</Configuration>"
+    $null = Install-AshenUbtConfig; $politeChecks++
+    if ((Get-Content -LiteralPath $cfg -Raw) -notmatch "<ProcessPriority>") { $problems += "Install-AshenUbtConfig did not replace UBT's empty default file" }
+    $hand = "<Configuration><BuildConfiguration><MaxParallelActions>8</MaxParallelActions></BuildConfiguration></Configuration>"
+    Set-Content -LiteralPath $cfg -Value $hand
+    $null = Install-AshenUbtConfig 3>$null; $politeChecks++
+    if ((Get-Content -LiteralPath $cfg -Raw).Trim() -ne $hand) { $problems += "Install-AshenUbtConfig overwrote a hand-edited file" }
+    $env:ASHEN_UE_PRIORITY = "Bogus"
+    $threw = $false; try { $null = Get-AshenUEPriority } catch { $threw = $true }; $politeChecks++
+    if (-not $threw) { $problems += "Get-AshenUEPriority accepted ASHEN_UE_PRIORITY=Bogus" }
+    $env:ASHEN_UE_PRIORITY = ""
+    if ($env:OS -eq "Windows_NT") {  # Linux CI cannot raise a lowered nice value back, so this case is Windows-only
+        $before = [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass
+        $child = Invoke-AshenPolite { & powershell.exe -NoProfile -Command "[System.Diagnostics.Process]::GetCurrentProcess().PriorityClass.ToString()" }
+        $politeChecks++
+        if ("$child".Trim() -ne "BelowNormal") { $problems += "child of Invoke-AshenPolite ran at '$child', expected BelowNormal" }
+        if ([System.Diagnostics.Process]::GetCurrentProcess().PriorityClass -ne $before) { $problems += "Invoke-AshenPolite did not restore the caller's priority" }
+    }
+} finally {
+    $env:ASHEN_UE_PRIORITY = ""
+    if (Test-Path -LiteralPath $AshenRepoRoot) { Remove-Item -LiteralPath $AshenRepoRoot -Recurse -Force }
+    $AshenRepoRoot = $realRoot
+}
+
 if ($problems.Count -gt 0) {
     Write-Host "[RUN_CHECKS_SELFTEST] FAIL ($($problems.Count) problem(s)):" -ForegroundColor Red
     $problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
     exit 1
 }
 
-Write-Host "[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid" -ForegroundColor Green
+Write-Host "[RUN_CHECKS_SELFTEST] OK - clean log passes, 6/6 planted failures caught (missing, extra, fail, zero, unparseable, warning), 2/2 manifests valid, $politeChecks polite-job helper checks" -ForegroundColor Green
 exit 0

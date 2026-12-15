@@ -10,7 +10,8 @@
 .NOTES
   In -Logic / -Render / -All modes, exact passing test NAMES must match tools/expected_tests.txt and/or
   tools/expected_render_tests.txt (missing, renamed, skipped, or extra tests fail closed).
-  Machine paths come from tools/AshenEnv.ps1 (needs $env:UE5_ROOT).
+  Machine paths come from tools/AshenEnv.ps1 (needs $env:UE5_ROOT). Every UE/UBT launch runs BelowNormal via
+  Invoke-AshenPolite; render tests run -RenderOffscreen (no window steals focus).
 #>
 param(
     [switch]$Logic,
@@ -64,8 +65,9 @@ if (-not $SkipBuild) {
         exit 2
     }
     $buildLog = Join-Path $LogDir "ubt_build.log"
-    Write-Host "[BUILD] Running UBT AshenSpireEditor Win64 Development..."
-    & $BuildBat AshenSpireEditor Win64 Development "-Project=$Project" -WaitMutex -FromMsBuild *> $buildLog
+    $ubtConfig = Install-AshenUbtConfig
+    Write-Host "[BUILD] Running UBT AshenSpireEditor Win64 Development (priority $(Get-AshenUEPriority), config $ubtConfig)..."
+    Invoke-AshenPolite { & $BuildBat AshenSpireEditor Win64 Development "-Project=$Project" -WaitMutex -FromMsBuild *> $buildLog }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[BUILD] FAIL (exit $LASTEXITCODE) — error lines:" -ForegroundColor Red
         Select-String -Path $buildLog -Pattern "error C|error LNK|Error:|FAILED" | Select-Object -First 30 | ForEach-Object { Write-Host $_.Line }
@@ -93,7 +95,7 @@ function Invoke-AshenLogicSuite {
         Write-Host "[TESTS] WARNING: custom -TestFilter '$Filter' — names NOT enforced (not citable as Checked)." -ForegroundColor Yellow
     }
     Write-Host "[TESTS][LOGIC] Running UE 5.9 Automation (-NullRHI): $Filter..."
-    & $EditorCmd $Project "-ExecCmds=Automation RunTests $Filter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog
+    Invoke-AshenPolite { & $EditorCmd $Project "-ExecCmds=Automation RunTests $Filter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog }
     $ueExit = $LASTEXITCODE
     $lines = if (Test-Path $testLog) { Get-Content -LiteralPath $testLog } else { @() }
     $verdict = Test-AshenAutomationLog -LogLines $lines -ExpectedNames $ExpectedNames -ExpectedCount $Count
@@ -130,10 +132,12 @@ function Invoke-AshenRenderSuite {
         "`"$Project`"",
         "`"-ExecCmds=Automation RunTests $Filter; Quit`"",
         "`"-abslog=$renderLog`"",
-        "-Windowed", "-ResX=960", "-ResY=540",
+        "-RenderOffscreen", "-ResX=1280", "-ResY=722", (Reset-AshenPieWindowSize),
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
-    $proc = Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow
+    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. Reset-AshenPieWindowSize pins
+    # the PIE window to the windowed 1280x722 client size (offscreen otherwise shrinks it every run; see devlog).
+    $proc = Invoke-AshenPolite { Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow }
     $null = $proc.Handle  # Required in Windows PowerShell 5.1 so $proc.ExitCode populates after WaitForExit
     $finished = $proc.WaitForExit($RenderTimeoutSeconds * 1000)
     if (-not $finished) {
