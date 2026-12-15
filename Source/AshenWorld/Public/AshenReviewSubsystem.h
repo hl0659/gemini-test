@@ -37,6 +37,7 @@ struct FInputActionInstance;
  * them from a fixed high external camera over the player (in-room under a ceiling) instead of the 1P camera;
  * -ReviewFramesSec=<s> sets the capture run's probe length.
  * -ReviewManifest=<file> reads that manifest instead of Config/Review/review_manifest.json (unattended checks only).
+ * -ReviewDemo=advance walks the player at the nearest enemy for the whole probe (a player who walks into the pack).
  */
 UCLASS(Config = Game)
 class ASHENWORLD_API UAshenReviewSubsystem : public UGameInstanceSubsystem
@@ -142,6 +143,11 @@ private:
 	TArray<int32> ProbeEngagerCounts;  // pack skirmish engage claims held at each 0.1 s pack sample
 	TMap<FString, int32> ProbeCrowdedByState;  // crowded samples by the crowded creature's brain state (reporting only)
 	int32 ProbeExcludedCreatures = 0; // enemies outside creature_radius_cm / sight at the first sample
+	// Player start at the first sample (spawn_max_slope_deg / spawn_min_enemy_cm): floor slope under the player and the
+	// nearest living enemy in any room (RB3: the mini-dungeon start was inside the pack, with a stair landing behind).
+	double ProbeSpawnSlopeDeg = -1.0;          // -1 = no floor under the player
+	double ProbeSpawnEnemyMinCm = -1.0;        // -1 = no living enemy
+	FString ProbeSpawnNearest;
 	double ProbeLastPackSampleSeconds = 0.0;
 
 	UPROPERTY(Transient)
@@ -195,7 +201,7 @@ private:
 	double NextFrameSeconds = 0.0;
 	FString AudioWavPath;            // -ReviewAudio=<file.wav>: record the game's master submix during the probe (needs sound on)
 	bool bAudioRecording = false;
-	FString DemoName;                // -ReviewDemo=move|fireball|heavy: scripted player input during the probe (capture runs only)
+	FString DemoName;                // -ReviewDemo=move|taps|fireball|heavy|advance: scripted player input during the probe
 	bool bDemoFireballDone = false;
 	double DemoNextHeavySeconds = 0.0;
 	int32 DemoDodges = 0;

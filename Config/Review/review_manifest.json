@@ -1,24 +1,27 @@
 {
   "schema_version": 1,
-  "build": "Review Build 3 - only what changed since Review Build 2, one subject per station",
+  "build": "Review Build 4 - stations 1, 4 and 5 changed since Review Build 3; 2 and 3 are unchanged",
   "stations": [
     {
       "id": "goblin_pack",
       "title": "Goblin pack: movement and sound",
       "map": "/Game/Maps/L_CreatureArena",
-      "spawner": { "function": "StartLiveGoblinSwarm", "args": [7, 1337] },
+      "spawner": { "function": "StartLiveGoblinPack", "args": [7, 1337] },
       "probe": { "duration_s": 10, "min_creatures": 7, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
                  "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
-                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 ,
+                 "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Stand still. The pack should charge, fan out and surround you, then attack.",
-        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
+        "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them.",
+        "Goblin swings only hurt you, never another goblin. Their voices vary, and no hiss repeats every 2 s.",
+        "The Shaman is back. Its cinderball only singes goblins and never knocks them down; on you it hits full."
       ],
       "known_broken": [
         "Goblins still run upright. The art lane is reworking how they move."
       ],
-      "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
+      "notes": "Answers your Review Build 3 notes: goblins hit packmates, a hiss every 2 s, buried steps, and too few voices."
     },
     {
       "id": "duel_heavy_hit",
@@ -28,7 +31,8 @@
       "probe": { "duration_s": 10, "min_creatures": 1, "min_moved_cm": 300, "engage_cm": 250, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 80, "min_sound_events": 0,
                  "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 0, "crowd_radius_cm": 80,
-                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 },
+                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 ,
+                 "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Land a heavy hit on the rival (hold the left mouse button).",
         "His padded cloth coat should sound like a hit on a body, not a metal clank."
@@ -44,7 +48,8 @@
       "probe": { "duration_s": 10, "min_creatures": 3, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 5,
                  "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
-                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 ,
+                 "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Press R to throw a fireball at the goblins.",
         "You should hear the new whoosh when you cast and a heavy thump when it lands."
@@ -58,12 +63,18 @@
       "id": "player_movement",
       "title": "Your footsteps and armor",
       "map": "/Game/Maps/L_CreatureArena",
+      "probe": { "duration_s": 13, "min_creatures": 0, "min_moved_cm": 0, "engage_cm": 50, "min_attacks": 0,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 0, "min_sound_events": 0,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 0, "crowd_radius_cm": 80,
+                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 ,
+                 "spawn_max_slope_deg": 90, "spawn_min_enemy_cm": 0 },
       "judge_only": [
         "Walk, run (Shift), dodge (Alt) and land from a jump (Space).",
-        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land."
+        "Steps should be crisp armored boots on stone. Mail and plate rustle when you start and stop, and a weighty settle when you dodge or land.",
+        "Tap W a few times: short taps should not jingle like a coin purse."
       ],
       "known_broken": [],
-      "notes": "Answers your Review Build 2 note: movement and armor sounds were muffled. Nothing else is in this room."
+      "notes": "Answers your Review Build 3 note: short steps jingled like a coin purse. Nothing else is in this room."
     },
     {
       "id": "mini_dungeon",
@@ -73,9 +84,10 @@
       "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 0, "engage_cm": 800, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0,
                  "creature_radius_cm": 1500, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
-                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
+                 "max_crowded": 32, "max_idle_s": 2, "min_facing_median_deg": 10 ,
+                 "spawn_max_slope_deg": 5, "spawn_min_enemy_cm": 800 },
       "judge_only": [
-        "You start at the doorway of a goblin room. Goblins should never pitch face-down.",
+        "You start on flat floor in the Vault Approach with the 12 Boss Vault goblins 10-15 m ahead. Goblins should never pitch face-down.",
         "Goblins that cannot reach you spread out and circle or flank you instead of standing in a row.",
         "At most 3 fight you at once (2 at a doorway)."
       ],

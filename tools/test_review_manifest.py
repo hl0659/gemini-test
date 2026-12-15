@@ -39,7 +39,8 @@ expect(rm.main(["x"]) == 0, "CLI must exit 0 on the shipped manifest")
 _PROBE = {"duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
           "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
           "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
-          "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10}
+          "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10,
+          "spawn_max_slope_deg": 5, "spawn_min_enemy_cm": 800}
 FIXTURE = {"schema_version": 1, "build": "test fixture", "stations": [
     {"id": "goblin_pack", "title": "Goblin pack", "map": "/Game/Maps/L_CreatureArena",
      "spawner": {"function": "StartLiveGoblinPack", "args": [8, 1337]}, "probe": dict(_PROBE),
@@ -98,10 +99,12 @@ planted("probe not an object", lambda d: s0(d).update(probe=5), "'probe' must be
 planted("unknown probe key", lambda d: s0(d)["probe"].update(min_fps=30), "unknown key 'min_fps'")
 planted("probe key missing", lambda d: s0(d)["probe"].pop("min_moved_cm"), "'min_moved_cm' must be a number from 0 to 5000")
 planted("probe duration too short", lambda d: s0(d)["probe"].update(duration_s=1), "'duration_s' must be a number from 3 to 60")
-planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 1 to 32")
+planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 0 to 32")
 planted("probe pitch out of range", lambda d: s0(d)["probe"].update(max_pitch_deg=120), "'max_pitch_deg' must be a number from 1 to 90")
 planted("probe crowded not int", lambda d: s0(d)["probe"].update(max_crowded=1.5), "'max_crowded' must be an integer from 0 to 32")
 planted("probe facing key missing", lambda d: s0(d)["probe"].pop("min_facing_median_deg"), "'min_facing_median_deg' must be a number from 0 to 90")
+planted("probe spawn slope out of range", lambda d: s0(d)["probe"].update(spawn_max_slope_deg=95), "'spawn_max_slope_deg' must be a number from 0 to 90")
+planted("probe spawn distance key missing", lambda d: s0(d)["probe"].pop("spawn_min_enemy_cm"), "'spawn_min_enemy_cm' must be a number from 0 to 10000")
 planted("probe sound bool", lambda d: s0(d)["probe"].update(min_sound_events=True), "'min_sound_events' must be an integer")
 
 if failures:

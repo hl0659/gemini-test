@@ -196,6 +196,8 @@ protected:
 	/** Plays one take from Set (random, no immediate repeat) at the capsule (inside the non-spatialized radius, so it stays centred on the
 	 *  1P listener) through UAshenAudioSubsystem with telemetry Label. A missing asset logs an error (Rule 6). */
 	void PlayMovementSFX(const TArray<TSoftObjectPtr<USoundBase>>& Set, int32& LastIndex, float Volume, float PitchMin, float PitchMax, const TCHAR* Label);
+	/** Player.Foley.Heavy (dodge, hard landing): gain 0.55, at most one per 1.0 s. */
+	void PlayHeavyFoley();
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
@@ -477,6 +479,9 @@ protected:
 	int32 LastArmorHeavySfxIndex = INDEX_NONE;
 	bool bFoleyWasMoving = false;
 	float FoleyMoveCooldown = 0.f;
+	float FoleyMovingTimeSec = 0.f;     // how long the current move input has been held (MoveStop needs >= 1.5 s)
+	bool bFoleyStartPending = false;    // a move started; MoveStart fires once it is brisk (sprint or above walk speed)
+	float FoleyHeavyCooldown = 0.f;     // Player.Foley.Heavy limiter (dodge + hard landing)
 	FRandomStream MovementSfxStream;
 
 	// Strafe banking, sprint tuck, landing dip, push punch & dodge feel

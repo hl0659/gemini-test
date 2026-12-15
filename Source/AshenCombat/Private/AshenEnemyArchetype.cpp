@@ -232,7 +232,8 @@ bool UAshenEnemyArchetype::Validate(FString& OutError) const
 		if (RangedCastMinCm <= RushDistanceCm * 0.5f || RangedCastMaxCm <= RangedCastMinCm
 			|| RangedCastCooldownMinSec <= 0.f || RangedCastCooldownMaxSec < RangedCastCooldownMinSec
 			|| RangedSpreadDeg < 0.f || RangedSplashDamage < 0.f || RangedSplashPostureDamage < 0.f
-			|| RangedSplashRadiusCm < 0.f || RangedSplashKnockdownForce < 0.f)
+			|| RangedSplashRadiusCm < 0.f || RangedSplashKnockdownForce < 0.f
+			|| RangedSplashAllyDamageMultiplier < 0.f || RangedSplashAllyDamageMultiplier > 1.f)
 		{
 			OutError = FString::Printf(TEXT("Invalid ranged band (Min %.1f, Max %.1f, Rush %.1f, Cooldown [%.2f, %.2f], Spread %.1f)"),
 				RangedCastMinCm, RangedCastMaxCm, RushDistanceCm, RangedCastCooldownMinSec, RangedCastCooldownMaxSec, RangedSpreadDeg);

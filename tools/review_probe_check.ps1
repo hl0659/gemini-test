@@ -20,7 +20,7 @@
 .PARAMETER FramesSec      Capture runs only: probe length in seconds when frames are saved (-ReviewFramesSec=; 0 = the station's own).
 .PARAMETER RecordAudio    Capture runs only: sound on (offline -DeterministicAudio device, silent on the speakers) and the
   master submix recorded to <station dir>\audio.wav during the probe (-ReviewAudio=). A missing or silent WAV fails the station.
-.PARAMETER Demo           Capture runs only: scripted player input during the probe (-ReviewDemo=move|fireball|heavy).
+.PARAMETER Demo           Scripted player input during the probe (-ReviewDemo=move|taps|fireball|heavy|advance; advance walks at the pack).
 .EXAMPLE
   .\tools\review_probe_check.ps1 -ExePath Saved\PackageTest\Current\AshenSpire.exe -OutDir Saved\QA\ReviewProbe
 #>
@@ -34,7 +34,7 @@ param(
     [ValidateSet("1p", "inspect")][string]$FramesView = "1p",
     [ValidateRange(0, 60)][int]$FramesSec = 0,
     [switch]$RecordAudio,
-    [ValidateSet("", "move", "fireball", "heavy")][string]$Demo = "",
+    [ValidateSet("", "move", "taps", "fireball", "heavy", "advance")][string]$Demo = "",
     [ValidateRange(20, 600)][int]$TimeoutSec = 90
 )
 $ErrorActionPreference = "Stop"

@@ -33,7 +33,7 @@ SPAWNER_KEYS = {"function", "args"}
 # Behaviour probe expectations (all required): key -> (min, max, integer). Same ranges as AshenReviewManifest.cpp.
 PROBE_KEYS = {
     "duration_s": (3, 60, False),
-    "min_creatures": (1, 32, True),
+    "min_creatures": (0, 32, True),  # 0: a no-enemy station (player movement) still records its probe
     "min_moved_cm": (0, 5000, False),
     "engage_cm": (50, 3000, False),
     "min_attacks": (0, 1000, True),
@@ -48,6 +48,8 @@ PROBE_KEYS = {
     "max_crowded": (0, 32, True),
     "max_idle_s": (0.5, 60, False),
     "min_facing_median_deg": (0, 90, False),
+    "spawn_max_slope_deg": (0, 90, False),
+    "spawn_min_enemy_cm": (0, 10000, False),
 }
 ID_RE = re.compile(r"^[a-z0-9_\-]+$")
 MAX_STATIONS = 9

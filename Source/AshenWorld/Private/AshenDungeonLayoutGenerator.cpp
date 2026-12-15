@@ -364,6 +364,7 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 
 	case EAshenRoomArchetype::BossVault:
 		// Boss Vault Goblin Nest horde (pure Goblin A3.5 vertical slice; legacy Vault Guardian held until A4)
+		// Back row stays at x <= 250 (capsule radius 40): the BossDaisStep starts at x 300 and a goblin on its edge perches 26 cm up.
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( -40.f, -360.f, 0.f), 150.f, 0 });
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f, -130.f, 0.f), 170.f, 0 });
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector(   0.f,  130.f, 0.f), 190.f, 0 });
@@ -372,10 +373,10 @@ void FAshenDungeonLayoutGenerator::PopulateEncounterForRoom(FAshenPlacedRoomNode
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f, -110.f, 0.f), 175.f, 0 });
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 190.f,  110.f, 0.f), 185.f, 0 });
 		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 160.f,  340.f, 0.f), 200.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f, -300.f, 0.f), 165.f, 0 });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f, -100.f, 0.f), 178.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 350.f,  100.f, 0.f), 182.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
-		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 330.f,  300.f, 0.f), 195.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 230.f, -300.f, 0.f), 165.f, 0 });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 250.f, -100.f, 0.f), 178.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 250.f,  100.f, 0.f), 182.f, 0, UAshenEnemyArchetype::GoblinShamanPath });
+		Room.EncounterSpawns.Add({ EAshenEnemyRole::Goblin, FVector( 230.f,  300.f, 0.f), 195.f, 0 });
 		Room.RoomClearShardBonus = 150;
 		break;
 	}

@@ -481,6 +481,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0"))
 	float RangedSplashKnockdownForce = 210.f;
 
+	/** AoE splash damage/posture multiplier on pack allies (UAshenCombatComponent::IsPackAlly). 1 = full; the Goblin Shaman
+	 *  uses 0.25 (Hayden 2026-12-15). The player, Rival Climbers and everything else always take the full blast. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster", ClampMin = "0.0", ClampMax = "1.0"))
+	float RangedSplashAllyDamageMultiplier = 1.f;
+
+	/** False: AoE splash never knocks pack allies down (the Goblin Shaman). Non-allies keep the knockdown. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (EditCondition = "bIsRangedCaster"))
+	bool bRangedSplashKnocksDownAllies = true;
+
 	/** Fireball/Cinderball cast sound (played at the muzzle on release). Default = Tychus's ElevenLabs Fireball_Cast; art replaces the asset or points this at a new cue. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged|Audio", meta = (EditCondition = "bIsRangedCaster"))
 	TSoftObjectPtr<USoundBase> CastSFX = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Ashen_Fireball_Cast.SFX_Ashen_Fireball_Cast")));

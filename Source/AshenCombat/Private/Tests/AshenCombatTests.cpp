@@ -467,6 +467,76 @@ bool FAshenCombatParryClashBlockRiposteTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenEnemyMeleeSkipsAlliesTest,
+	"AshenCombat.Combat.EnemyMeleeSkipsAllies",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenEnemyMeleeSkipsAlliesTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// Attacker faces +X; a packmate and the player both sit inside its swing arc.
+	AAshenEnemyCharacter* Attacker = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Packmate = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(110.f, -40.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	AAshenCharacter* Player = World->SpawnActor<AAshenCharacter>(AAshenCharacter::StaticClass(), FVector(110.f, 40.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	if (!Attacker || !Packmate || !Player)
+	{
+		AddError(TEXT("Attacker/Packmate/Player failed to spawn"));
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	Attacker->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	Packmate->ApplyEnemyRole(EAshenEnemyRole::PackSwarmer, 0, true);
+	for (AAshenEnemyCharacter* Goblin : { Attacker, Packmate })
+	{
+		// Hold the AI still so only the manual swing runs.
+		if (AAshenAIController* AI = Cast<AAshenAIController>(Goblin->GetController()))
+		{
+			if (UBrainComponent* Brain = AI->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("AllyMeleeTest"));
+			}
+			AI->HaltMovement();
+		}
+	}
+
+	const float PackmateHpBefore = Packmate->GetAttributeSet()->GetHealth();
+	const float PlayerHpBefore = Player->GetAttributeSet()->GetHealth();
+
+	UAshenCombatComponent* AttackerCombat = Attacker->GetCombatComponent();
+	AttackerCombat->RequestAttackVector(EAshenAttackVector::SlashRight);
+	bool bReachedActive = false;
+	for (int32 Step = 0; Step < 100; ++Step)
+	{
+		WorldWrapper.TickTestWorld(0.02f);
+		bReachedActive |= (AttackerCombat->GetPhase() == EAshenCombatPhase::Active);
+		if (bReachedActive && AttackerCombat->GetPhase() != EAshenCombatPhase::Active)
+		{
+			break;
+		}
+	}
+
+	TestTrue(TEXT("Attacker swing reached Active"), bReachedActive);
+	TestTrue(TEXT("Swing still damages the player"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
+	TestEqual(TEXT("Swing deals no damage to the overlapped packmate"), Packmate->GetAttributeSet()->GetHealth(), PackmateHpBefore);
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAshenAnimInstanceBlendAndHitstopTest,
 	"AshenCombat.AnimInstance.BlendAndHitstop",
 	AshenCombatTestHelpers::TestFlags)
@@ -5360,9 +5430,40 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	const float Ally1HpBefore = Ally1->GetAttributeSet()->GetHealth();
 	const FVector BlastCenter = 0.5f * (Player->GetActorLocation() + Ally1->GetActorLocation());
 	SpawnedBolt->Detonate(BlastCenter, nullptr);
-	TestTrue(TEXT("Reckless Cinderball damaged Player"), Player->GetAttributeSet()->GetHealth() < PlayerHpBefore);
-	TestTrue(TEXT("Reckless Cinderball scorched allied Goblin Swarmer (friendly fire!)"), Ally1->GetAttributeSet()->GetHealth() < Ally1HpBefore);
+	const float PlayerDmg = PlayerHpBefore - Player->GetAttributeSet()->GetHealth();
+	const float AllyDmg = Ally1HpBefore - Ally1->GetAttributeSet()->GetHealth();
+	TestTrue(TEXT("Reckless Cinderball damaged Player"), PlayerDmg > 0.f);
+	TestTrue(TEXT("Reckless Cinderball scorched allied Goblin Swarmer (friendly fire!)"), AllyDmg > 0.f);
 	TestTrue(TEXT("Reckless Cinderball detonation hit >= 2 combatants (Player + allied Swarmer)"), SpawnedBolt->GetLastDetonationHitCount() >= 2);
+	// Hayden 2026-12-15: goblin allies take ~25% of the splash and are never knocked down; the player keeps the full blast.
+	TestTrue(TEXT("Shaman archetype: ally splash multiplier 0.25, no ally knockdown"),
+		FMath::IsNearlyEqual(ShamanArch->RangedSplashAllyDamageMultiplier, 0.25f) && !ShamanArch->bRangedSplashKnocksDownAllies);
+	TestTrue(TEXT("Shaman and its Swarmer are pack allies; the player is not"),
+		UAshenCombatComponent::IsPackAlly(Shaman, Ally1) && !UAshenCombatComponent::IsPackAlly(Shaman, Player));
+	TestFalse(TEXT("Allied Swarmer is not knocked down by the Shaman's splash"), Ally1->IsKnockedDown());
+	TestEqual(TEXT("Only the player's hit carried knockdown (ally hit had none)"), SpawnedBolt->GetLastDetonationKnockdownCount(), 1);
+	// Same spot, same distance (BlastCenter is the midpoint), so the ally's share of the player's damage is ~the multiplier.
+	AddInfo(FString::Printf(TEXT("Cinderball splash: player %.2f HP, allied Swarmer %.2f HP (ratio %.3f)"), PlayerDmg, AllyDmg, PlayerDmg > 0.f ? AllyDmg / PlayerDmg : -1.f));
+	TestTrue(FString::Printf(TEXT("Allied Swarmer takes ~25%% of the player's splash damage (ratio %.3f in 0.20-0.30)"), PlayerDmg > 0.f ? AllyDmg / PlayerDmg : -1.f),
+		PlayerDmg > 0.f && AllyDmg / PlayerDmg >= 0.20f && AllyDmg / PlayerDmg <= 0.30f);
+	// Control: a full-effect cinderball (default ally splash 1.0 + knockdown) at the same spot. The player takes the same
+	// damage as from the Shaman's (it is never scaled) and both hits carry knockdown.
+	{
+		AAshenFireballProjectile* Control = World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), BlastCenter + FVector(0.f, 0.f, 300.f), FRotator::ZeroRotator, Params);
+		TestNotNull(TEXT("Control cinderball spawned"), Control);
+		if (Control)
+		{
+			Control->InitializeFireball(Shaman, FVector(0.f, 0.f, -1.f), ShamanArch->RangedSplashDamage, ShamanArch->RangedSplashPostureDamage,
+				ShamanArch->RangedSplashRadiusCm, ShamanArch->RangedSplashKnockdownForce, TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Cinderball);
+			Player->GetAttributeSet()->SetHealth(Player->GetAttributeSet()->GetMaxHealth());
+			const float PlayerHpControl = Player->GetAttributeSet()->GetHealth();
+			Control->Detonate(BlastCenter, nullptr);
+			const float PlayerDmgControl = PlayerHpControl - Player->GetAttributeSet()->GetHealth();
+			TestTrue(FString::Printf(TEXT("Player takes full splash damage from the Shaman (%.2f vs full-effect %.2f)"), PlayerDmg, PlayerDmgControl),
+				FMath::IsNearlyEqual(PlayerDmg, PlayerDmgControl, 0.01f));
+			TestEqual(TEXT("Full-effect control: both hits carry knockdown"), Control->GetLastDetonationKnockdownCount(), Control->GetLastDetonationHitCount());
+		}
+	}
 
 	// Verify Pack Frenzy expires cleanly once Shaman rally cooldown prevents re-rallying
 	ShamanAI->GetCombatContext().RallyCooldownRemaining = 60.f;
@@ -5507,23 +5608,38 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 	{
 		const FAshenCreatureSoundSet& Set = GoblinVP->CreatureSounds;
 		TestEqual(TEXT("Goblin AttackVocals = 3"), Set.AttackVocals.Num(), 3);
-		TestEqual(TEXT("Goblin WindupVocals = 3"), Set.WindupVocals.Num(), 3);
+		TestEqual(TEXT("Goblin WindupVocals = 4"), Set.WindupVocals.Num(), 4);
 		TestEqual(TEXT("Goblin HurtVocals = 3"), Set.HurtVocals.Num(), 3);
 		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
-		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
-		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+		TestEqual(TEXT("Goblin ChatterVocals = 6"), Set.ChatterVocals.Num(), 6);
+		TestEqual(TEXT("Goblin Footsteps = 6"), Set.Footsteps.Num(), 6);
+		TestEqual(TEXT("Goblin GearRattle = 4"), Set.GearRattle.Num(), 4);
 		// Pack mix data (Tychus ear gate): sparse steps, pack-limited voices, tighter vocal roll-off.
-		TestTrue(TEXT("Goblin StrideCm = 160"), FMath::IsNearlyEqual(Set.StrideCm, 160.f));
-		TestTrue(TEXT("Goblin StepPackGapSec = 0.11"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.11f));
-		TestTrue(TEXT("Goblin FootstepVolume = 0.30"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.30f));
-		TestTrue(TEXT("Goblin VocalVolume = 0.65"), FMath::IsNearlyEqual(Set.VocalVolume, 0.65f));
-		TestTrue(TEXT("Goblin PackVocalGapSec = 1.1"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 1.1f));
-		TestTrue(TEXT("Goblin HurtPackGapSec = 0.35"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.35f));
-		TestTrue(TEXT("Goblin Attack/Windup chance = 0.5"),
-			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.5f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.5f));
-		TestTrue(TEXT("Goblin chatter interval 7-11 s"),
-			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 7.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 11.f));
+		TestTrue(TEXT("Goblin StrideCm = 120"), FMath::IsNearlyEqual(Set.StrideCm, 120.f));
+		TestTrue(TEXT("Goblin StepPackGapSec = 0.085"), FMath::IsNearlyEqual(Set.StepPackGapSec, 0.085f));
+		TestTrue(TEXT("Goblin FootstepVolume = 0.60"), FMath::IsNearlyEqual(Set.FootstepVolume, 0.60f));
+		TestTrue(TEXT("Goblin VocalVolume = 0.55"), FMath::IsNearlyEqual(Set.VocalVolume, 0.55f));
+		TestTrue(TEXT("Goblin PackVocalGapSec = 3.0"), FMath::IsNearlyEqual(Set.PackVocalGapSec, 3.0f));
+		TestTrue(TEXT("Goblin HurtPackGapSec = 0.5"), FMath::IsNearlyEqual(Set.HurtPackGapSec, 0.5f));
+		TestTrue(TEXT("Goblin Attack/Windup chance = 0.38"),
+			FMath::IsNearlyEqual(Set.AttackVocalChance, 0.38f) && FMath::IsNearlyEqual(Set.WindupVocalChance, 0.38f));
+		TestTrue(TEXT("Goblin chatter interval 8-14 s"),
+			FMath::IsNearlyEqual(Set.ChatterIntervalMinSec, 8.f) && FMath::IsNearlyEqual(Set.ChatterIntervalMaxSec, 14.f));
 		TestTrue(TEXT("Goblin VocalFalloffCm = 1200"), FMath::IsNearlyEqual(Set.VocalFalloffCm, 1200.f));
+		TestTrue(TEXT("Goblin GearRattle gain 0.32 / pack gap 1.0 s / falloff 1000 cm"),
+			FMath::IsNearlyEqual(Set.GearRattleVolume, 0.32f) && FMath::IsNearlyEqual(Set.GearRattlePackGapSec, 1.f) && FMath::IsNearlyEqual(Set.GearRattleFalloffCm, 1000.f));
+		TestTrue(TEXT("Goblin FeralRoarSFX points at the new aggro cue (not the old GoblinRoar hiss)"), GoblinVP->FeralRoarSFX.ToString().Contains(TEXT("SC_Ashen_Fab_GoblinAggro")));
+		TestTrue(TEXT("Goblin FeralRoar gain 0.55, pitch 0.95-1.05"),
+			FMath::IsNearlyEqual(GoblinVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMin, 0.95f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMax, 1.05f));
+	}
+	// RB4 (Tychus ear gate): the Shaman's aggro roar uses the pack's aggro cue, pitched lower, not the legacy ShamanRally hiss.
+	const UAshenEnemyVisualProfile* ShamanVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, TEXT("/Game/Data/AI/VP_Ashen_Goblin_Shaman.VP_Ashen_Goblin_Shaman"));
+	TestNotNull(TEXT("Shaman visual profile loads"), ShamanVP);
+	if (ShamanVP)
+	{
+		TestTrue(TEXT("Shaman FeralRoarSFX points at the aggro cue (not the legacy ShamanRally hiss)"), ShamanVP->FeralRoarSFX.ToString().Contains(TEXT("SC_Ashen_Fab_GoblinAggro")));
+		TestTrue(TEXT("Shaman FeralRoar gain 0.55, pitch 0.85-0.95"),
+			FMath::IsNearlyEqual(ShamanVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(ShamanVP->FeralRoarPitchMin, 0.85f) && FMath::IsNearlyEqual(ShamanVP->FeralRoarPitchMax, 0.95f));
 	}
 	if (GoblinAudio)
 	{

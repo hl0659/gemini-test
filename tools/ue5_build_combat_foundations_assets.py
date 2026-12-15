@@ -304,15 +304,11 @@ CUE_SPECS = {
         0.94, 1.06, 0.86, 0.98,
         [f"{VT2_WAV_PKG}/SFX_VT2_DodgeWhoosh_0{i}" for i in range(1, 5)],
     ),
-    # Distinct feral Goblin Swarmer battle shrieks (real CC0 creature vocals — replaces Ash Hound snarl!)
-    "SC_Ashen_Fab_GoblinRoar": (
-        0.94, 1.08, 0.92, 1.05,
-        [f"{VT2_WAV_PKG}/SFX_VT2_GoblinRoar_0{i}" for i in range(1, 4)],
-    ),
-    # Distinct Goblin Shaman occult rally cry (real CC0 creature vocals + dark resonance)
-    "SC_Ashen_Fab_GoblinShamanRally": (
-        0.95, 1.06, 0.94, 1.06,
-        [f"{VT2_WAV_PKG}/SFX_VT2_GoblinShamanRally_0{i}" for i in range(1, 3)],
+    # Goblin aggro cry (FeralRoarSFX, Swarmer and Shaman): Tychus's RB3 Windup_04 + Attack_01/02 takes. Replaces the old CC0
+    # GoblinRoar and GoblinShamanRally hisses (the Shaman plays it lower via its profile pitch).
+    "SC_Ashen_Fab_GoblinAggro": (
+        0.95, 1.05, 0.92, 1.05,
+        ["/Game/Audio/Combat/SFX_Goblin_Windup_04", "/Game/Audio/Combat/SFX_Goblin_Attack_01", "/Game/Audio/Combat/SFX_Goblin_Attack_02"],
     ),
 }
 
