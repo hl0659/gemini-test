@@ -83,7 +83,8 @@ function Invoke-AshenUat {
     $old = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"   # native stderr must not become a terminating error in PS 5.1
-        & $uat @UatArgs 2>&1 | ForEach-Object {
+        # Always hidden (CreateNoWindow) and BelowNormal: docs/devlog/fix-hidden-windows.md.
+        Invoke-AshenPolite -FilePath $uat -ArgumentList $UatArgs | ForEach-Object {
             $line = "[{0:yyyy-MM-dd HH:mm:ss}] {1}" -f (Get-Date), "$_"
             $writer.WriteLine($line)
             if ("$_" -match $PhasePattern -or "$_" -match 'ExitCode=|BUILD SUCCESSFUL|BUILD FAILED') { Write-Host "[UAT] $_" }
