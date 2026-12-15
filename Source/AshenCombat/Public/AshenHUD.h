@@ -61,6 +61,14 @@ public:
 		const FVector& ViewerLoc, const FVector& ViewerFwd, const FVector& ViewerRight,
 		const FVector& ThreatLoc, float& OutSignedAngleDeg);
 
+	/** Top-right stack: the currency strip sits on top; anything else on that edge draws from TopRightStackBottom.
+	 *  Valid after Super::DrawHUD(); derived HUDs (AAshenDungeonHUD) read these instead of hard-coding offsets. */
+	float GetTopRightStackX() const { return TopRightStackX; }
+	float GetTopRightStackWidth() const { return TopRightStackWidth; }
+	float GetTopRightStackBottom() const { return TopRightStackBottom; }
+	/** Engine DPI scale for the canvas size (same curve the project's UI settings use); 1.0 at 1080p. */
+	float GetHudDpiScale() const { return HudDpiScale; }
+
 private:
 	void DrawBar(float X, float Y, float W, float H, float Pct, const FLinearColor& FillColor, const FString& Label);
 	void DrawSkillSlotCard(float X, float Y, float W, float H, const FAshenSkillSlotHUDState& SlotState);
@@ -72,4 +80,8 @@ private:
 
 	TArray<FAshenHUDSubtitleEntry> ActiveSubtitles;
 	bool bShowDevOverlays = true;
+	float HudDpiScale = 1.f;
+	float TopRightStackX = 0.f;
+	float TopRightStackWidth = 0.f;
+	float TopRightStackBottom = 0.f;
 };

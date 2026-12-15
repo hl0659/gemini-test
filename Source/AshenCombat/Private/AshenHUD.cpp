@@ -1,6 +1,7 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenHUD.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "AshenAttributeSet.h"
 #include "AshenCharacter.h"
 #include "AshenCombatComponent.h"
@@ -38,6 +39,13 @@ void AAshenHUD::DrawHUD()
 	{
 		return;
 	}
+
+	// Top-right stack defaults (no pouch drawn): full-DPI-scaled column starting at the safe margin.
+	HudDpiScale = FMath::Clamp(GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
+		FIntPoint(FMath::RoundToInt(Canvas->ClipX), FMath::RoundToInt(Canvas->ClipY))), 0.5f, 2.0f);
+	TopRightStackWidth = 332.f * HudDpiScale;
+	TopRightStackX = Canvas->ClipX - TopRightStackWidth - 24.f * HudDpiScale;
+	TopRightStackBottom = 18.f * HudDpiScale;
 
 	AAshenCharacter* Knight = Cast<AAshenCharacter>(GetOwningPawn());
 	if (!Knight)
@@ -676,15 +684,23 @@ void AAshenHUD::DrawLootPromptsAndPouch(AAshenCharacter* Knight)
 	// Compact top-right loot pouch readout (Coin / Cores / Crystals / Scavenged items)
 	if (const UAshenInventoryComponent* Inv = Knight->GetInventoryComponent())
 	{
-		const float PW = 300.f;
-		const float PX = Canvas->ClipX - PW - 24.f;
-		const float PY = 22.f;
-		DrawRect(FLinearColor(0.03f, 0.03f, 0.038f, 0.62f), PX, PY, PW, 32.f);
-		DrawRect(FLinearColor(0.74f, 0.58f, 0.28f, 0.50f), PX, PY, PW, 2.f);
+		const float Sc = HudDpiScale;
 		const FString PouchLine = FString::Printf(
 			TEXT("COIN %d   |   CORES %d   |   CRYSTALS %d   |   PACK %d"),
 			Inv->GetCoins(), Inv->GetMonsterCores(), Inv->GetCrystals(), Inv->GetTotalItemCount());
-		DrawText(PouchLine, FLinearColor(0.95f, 0.86f, 0.56f, 0.96f), PX + 10.f, PY + 8.f, GEngine->GetSmallFont(), 0.86f);
+		float TextW = 0.f, TextH = 0.f;
+		GetTextSize(PouchLine, TextW, TextH, GEngine->GetSmallFont(), 0.86f * Sc);
+		// Column is as wide as the longest line (never clips the counts) and is shared with the expedition card below.
+		TopRightStackWidth = FMath::Max(TopRightStackWidth, TextW + 20.f * Sc);
+		const float PW = TopRightStackWidth;
+		const float PX = Canvas->ClipX - PW - 24.f * Sc;
+		const float PY = 18.f * Sc;
+		const float PH = FMath::Max(32.f * Sc, TextH + 16.f * Sc);
+		TopRightStackX = PX;
+		DrawRect(FLinearColor(0.03f, 0.03f, 0.038f, 0.62f), PX, PY, PW, PH);
+		DrawRect(FLinearColor(0.74f, 0.58f, 0.28f, 0.50f), PX, PY, PW, 2.f * Sc);
+		DrawText(PouchLine, FLinearColor(0.95f, 0.86f, 0.56f, 0.96f), PX + 10.f * Sc, PY + 8.f * Sc, GEngine->GetSmallFont(), 0.86f * Sc);
+		TopRightStackBottom = PY + PH + 6.f * Sc;
 	}
 
 	// Context-sensitive reticle interact prompt when not already inside the Skyrim loot menu

@@ -107,14 +107,20 @@ void AAshenDungeonHUD::DrawHUD()
 	}
 	DrawText(StatusLine, StatusCol, TopX + 18.f, 64.f, GEngine->GetSmallFont(), 0.90f);
 
-	// 2. Top-Right Camp & Dungeon Controls Card
-	const float RightW = 332.f;
-	const float RightX = Canvas->ClipX - RightW - 24.f;
-	DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.64f), RightX, 18.f, RightW, 96.f);
-	DrawText(TEXT("DUNGEON EXPEDITION"), FLinearColor(0.98f, 0.78f, 0.42f, 0.98f), RightX + 14.f, 25.f, GEngine->GetSmallFont(), 0.98f);
-	DrawText(TEXT("[X] Rest at Camp / Use Crystal Threshold"), FLinearColor(0.90f, 0.88f, 0.82f, 0.94f), RightX + 14.f, 47.f, GEngine->GetSmallFont(), 0.90f);
-	DrawText(TEXT("[V] Swap Skill Loadout (at Camp Bedroll)"), FLinearColor(0.90f, 0.88f, 0.82f, 0.94f), RightX + 14.f, 65.f, GEngine->GetSmallFont(), 0.90f);
-	DrawText(TEXT("[N] New Dungeon Seed (Camp / Threshold)"), FLinearColor(0.68f, 0.90f, 1.0f, 0.95f), RightX + 14.f, 83.f, GEngine->GetSmallFont(), 0.90f);
+	// 2. Top-Right Camp & Dungeon Controls Card: stacked directly under the currency strip, same column and DPI scale
+	const float Sc = GetHudDpiScale();
+	const float RightX = GetTopRightStackX();
+	const float RightW = GetTopRightStackWidth();
+	const float RightY = GetTopRightStackBottom();
+	const float RightH = 96.f * Sc;
+	const float Pad = 14.f * Sc;
+	UFont* SmallFont = GEngine->GetSmallFont();
+	DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.64f), RightX, RightY, RightW, RightH);
+	DrawText(TEXT("DUNGEON EXPEDITION"), FLinearColor(0.98f, 0.78f, 0.42f, 0.98f), RightX + Pad, RightY + 7.f * Sc, SmallFont, 0.98f * Sc);
+	DrawText(TEXT("[X] Rest at Camp / Use Crystal Threshold"), FLinearColor(0.90f, 0.88f, 0.82f, 0.94f), RightX + Pad, RightY + 29.f * Sc, SmallFont, 0.90f * Sc);
+	DrawText(TEXT("[V] Swap Skill Loadout (at Camp Bedroll)"), FLinearColor(0.90f, 0.88f, 0.82f, 0.94f), RightX + Pad, RightY + 47.f * Sc, SmallFont, 0.90f * Sc);
+	DrawText(TEXT("[N] New Dungeon Seed (Camp / Threshold)"), FLinearColor(0.68f, 0.90f, 1.0f, 0.95f), RightX + Pad, RightY + 65.f * Sc, SmallFont, 0.90f * Sc);
+	const float RightBottom = RightY + RightH + 6.f * Sc;
 
 	// 3. Contextual World-Point Prompt (Shortcut Gate, Crystal Threshold, or Camp Bedroll)
 	if (DGM->GetExpeditionState() != EAshenExpeditionState::PlayerSlainRespawning)
@@ -203,7 +209,9 @@ void AAshenDungeonHUD::DrawHUD()
 		const float Alpha = FMath::Clamp(DGM->GetStatusBannerRemaining() / 0.65f, 0.f, 1.f);
 		const float BanW = 600.f;
 		const float BanX = CX - BanW * 0.5f;
-		const float BanY = 98.f;
+		// Normally just under the top-center header; if the card column reaches this far left (narrow
+		// windows), drop below the column instead of drawing over it.
+		const float BanY = (BanX + BanW > RightX - 8.f) ? FMath::Max(98.f, RightBottom) : 98.f;
 		DrawRect(FLinearColor(0.03f, 0.03f, 0.04f, 0.78f * Alpha), BanX, BanY, BanW, 56.f);
 
 		const FLinearColor TitleCol = (DGM->GetExpeditionState() == EAshenExpeditionState::PlayerSlainRespawning)
