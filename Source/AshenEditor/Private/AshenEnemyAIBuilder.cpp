@@ -170,9 +170,22 @@ namespace AshenEnemyAIBuilderInternal
 		SetPoise(A, true, 2, 2.0f, 1.2f);
 		SetVitals(A, 108.f, 85.f, 9.f, 100.f, 12.f, 13.f, 185.f, 285.f, 1.00f, 1.25f, 1.18f, 2.0f);
 		A->bShowHelm = true;
-		A->bUseArmorTint = true;
+		A->bUseArmorTint = false;
 		A->ArmorTint = FLinearColor(0.56f, 0.58f, 0.62f, 1.f);
 		A->TrimTint = FLinearColor(0.76f, 0.60f, 0.30f, 1.f);
+		A->bUseCustomEquipmentLoadout = true;
+		A->EquipmentLoadout = FAshenEquipmentLoadout();
+		A->EquipmentLoadout.Chest = EAshenChestGear::GothicPlate;
+		A->EquipmentLoadout.ChestOption = FName(TEXT("Gothic_Plate_Chest"));
+		A->EquipmentLoadout.LegsOption = FName(TEXT("Gothic_Plate_Legs"));
+		A->EquipmentLoadout.FeetOption = FName(TEXT("Gothic_Plate_Boots"));
+		A->EquipmentLoadout.HandsOption = FName(TEXT("Gothic_Plate_Gauntlets"));
+		A->EquipmentLoadout.HelmOption = FName(TEXT("Gothic_Plate_Helm"));
+		A->EquipmentLoadout.bPants = true;
+		A->EquipmentLoadout.bBoots = true;
+		A->EquipmentLoadout.bGloves = true;
+		A->EquipmentLoadout.bBelt = false; // Gothic Plate Cuirass has its own sculpted faulds & leather waist belt
+		A->EquipmentLoadout.bHipScabbard = true;
 		A->Attacks = {
 			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 195.f, 1.0f),
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 195.f, 0.8f),
@@ -204,9 +217,19 @@ namespace AshenEnemyAIBuilderInternal
 		SetVitals(A, 92.f, 70.f, 8.f, 110.f, 11.f, 16.f, 250.f, 395.f, 1.10f, 1.10f, 1.00f, 1.9f);
 		A->MeshScale = 0.97f;
 		A->bShowHelm = true;
-		A->bUseArmorTint = true;
+		A->bUseArmorTint = false;
 		A->ArmorTint = FLinearColor(0.38f, 0.33f, 0.28f, 1.f);
 		A->TrimTint = FLinearColor(0.72f, 0.52f, 0.26f, 1.f);
+		A->bUseCustomEquipmentLoadout = true;
+		A->EquipmentLoadout = FAshenEquipmentLoadout();
+		A->EquipmentLoadout.Chest = EAshenChestGear::MeshyGambeson;
+		A->EquipmentLoadout.ChestOption = FName(TEXT("Meshy_Gambeson"));
+		A->EquipmentLoadout.HelmOption = FName(TEXT("Kettle_Helm"));
+		A->EquipmentLoadout.bPants = true;
+		A->EquipmentLoadout.bBoots = true;
+		A->EquipmentLoadout.bGloves = true;
+		A->EquipmentLoadout.bBelt = true;
+		A->EquipmentLoadout.bHipScabbard = true;
 		A->Attacks = {
 			MakeAttack(Combat_Attack_SlashRight, EAshenTokenKind::Light, 0.f, 190.f, 1.0f),
 			MakeAttack(Combat_Attack_SlashLeft,  EAshenTokenKind::Light, 0.f, 190.f, 1.0f),
@@ -244,9 +267,19 @@ namespace AshenEnemyAIBuilderInternal
 		A->RangedCastCooldownMaxSec = 4.6f;
 		A->bRespectsFriendlyFire = true;
 		A->bShowHelm = true;
-		A->bUseArmorTint = false; // dedicated MI_Ashen_RivalPyroArmor on all slots
+		A->bUseArmorTint = false;
 		A->ArmorTint = FLinearColor(0.28f, 0.11f, 0.10f, 1.f);
 		A->TrimTint = FLinearColor(0.86f, 0.42f, 0.14f, 1.f);
+		A->bUseCustomEquipmentLoadout = true;
+		A->EquipmentLoadout = FAshenEquipmentLoadout();
+		A->EquipmentLoadout.Chest = EAshenChestGear::MeshyGambeson;
+		A->EquipmentLoadout.ChestOption = FName(TEXT("Pyro_Gambeson"));
+		A->EquipmentLoadout.HelmOption = FName(TEXT("Pyro_Mask_Hood"));
+		A->EquipmentLoadout.bPants = true;
+		A->EquipmentLoadout.bBoots = true;
+		A->EquipmentLoadout.bGloves = true;
+		A->EquipmentLoadout.bBelt = true;
+		A->EquipmentLoadout.bHipScabbard = false;
 		A->Attacks = {
 			// AoE Fireball (preferred when target is isolated): 165 cm blast + 50 cm capsule margin = 215 cm splash, 90 cm corridor.
 			MakeAttack(Skill_Elementalist_Fireball, EAshenTokenKind::Special, 400.f, 1200.f, 1.0f,  false, false, 30.f, 3.2f, 215.f, 90.f, true),

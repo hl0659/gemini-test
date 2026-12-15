@@ -18,7 +18,8 @@ UENUM(BlueprintType)
 enum class EAshenChestGear : uint8
 {
 	None           UMETA(DisplayName = "Bare Torso"),
-	MeshyGambeson  UMETA(DisplayName = "Meshy Quilted Gambeson")
+	MeshyGambeson  UMETA(DisplayName = "Meshy Quilted Gambeson"),
+	GothicPlate    UMETA(DisplayName = "Fluted Gothic Plate")
 };
 
 USTRUCT(BlueprintType)
@@ -49,6 +50,25 @@ struct ASHENCOMBAT_API FAshenEquipmentLoadout
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment")
 	bool bHipScabbard = true;
+
+	/** Optional data-driven DT_AshenGear / Mutable option overrides (NAME_None falls back to the slot's default row). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName ChestOption = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName LegsOption = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName FeetOption = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName HandsOption = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName WaistOption = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Rows")
+	FName HelmOption = NAME_None;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FAshenEquipmentChangedEvent, const FAshenEquipmentLoadout& /*NewLoadout*/);
@@ -112,6 +132,15 @@ public:
 	bool DidMutableDropPostProcessAnimBP() const { return bMutableDroppedPostProcessAnimBP; }
 	FString GetChestDisplayName() const;
 
+	/** True if the active HelmOption row in DT_AshenGear marks bHideBaseHead (full-enclosed visor helm / ritual mask). */
+	bool ShouldHideBaseHead() const;
+
+	/** True if the active chest row is metal plate (drives metallic hit SFX/sparks accurately). */
+	bool HasMetalArmorEquipped() const;
+
+	/** True if the active helm row is metal (plate visor, kettle helm, iron mask). */
+	bool HasMetalHelmEquipped() const;
+
 	/** Returns normalized shoulder/chest bulk [0..1] for UAshenAnimInstance Weapon Clearance Control. */
 	float GetShoulderClearanceBulk() const;
 
@@ -144,6 +173,8 @@ protected:
 	void RefreshBody1PFallbackSlots();
 	USkeletalMesh* ResolveGearRowMesh(const FName RowName);
 	FName ResolveDefaultGearRowForGroup(const FString& GroupName, const FName FallbackRow);
+	FName ResolveActiveChestRow() const;
+	FName ResolveSlotRow(const FString& GroupName, const FName ExplicitOption, bool bEnabled, const FName FallbackRow);
 	void ApplyFallbackModularSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* LeaderMesh, const FName RowName, bool bEnable);
 	void UpdateScabbardPendulum(float DeltaTime);
 	USkeletalMeshComponent* EnsureFallbackSlot(TObjectPtr<USkeletalMeshComponent>& SlotComp, const FName CompName, USkeletalMeshComponent* TargetLeaderMesh = nullptr);
@@ -174,8 +205,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ashen|Equipment")
 	FAshenEquipmentLoadout ActiveLoadout;
 
-	/** Preserved chest choice when toggling full set off/on via [K]. */
+	/** Preserved loadout when toggling full set off/on via [K]. */
 	EAshenChestGear SavedChestBeforeStrip = EAshenChestGear::MeshyGambeson;
+	FAshenEquipmentLoadout SavedLoadoutBeforeStrip;
+	bool bHasSavedLoadoutBeforeStrip = false;
 
 	bool bInitialized = false;
 	bool bMutableActive = false;
@@ -219,6 +252,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> FallbackShouldersComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> FallbackHelmComp;
 
 	// --- Fallback Modular LeaderPose Slots for Split-Rig Arms1P (active under -NullRHI / uncompiled CO) ---
 	UPROPERTY(Transient)

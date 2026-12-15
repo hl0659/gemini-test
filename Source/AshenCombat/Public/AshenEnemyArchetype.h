@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AshenEquipmentComponent.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "AshenEnemyArchetype.generated.h"
@@ -407,6 +408,13 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	bool bShowHelm = true;
+
+	/** Optional data-driven shared player gear loadout applied via UAshenEquipmentComponent on Rival Climbers. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
+	bool bUseCustomEquipmentLoadout = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals", meta = (EditCondition = "bUseCustomEquipmentLoadout"))
+	FAshenEquipmentLoadout EquipmentLoadout;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	bool bUseArmorTint = false;

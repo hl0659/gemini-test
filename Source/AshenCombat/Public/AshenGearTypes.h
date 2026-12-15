@@ -70,4 +70,8 @@ struct ASHENCOMBAT_API FAshenGearTableRow : public FTableRowBase
 	/** Whether this piece is the Mutable group default option. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutable")
 	bool bDefaultOption = false;
+
+	/** True on full-enclosed helms/masks that should hide the separate MetaHuman head mesh to guarantee zero face clipping. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mutable")
+	bool bHideBaseHead = false;
 };

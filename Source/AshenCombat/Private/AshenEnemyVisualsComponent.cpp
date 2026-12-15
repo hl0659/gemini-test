@@ -312,28 +312,41 @@ void UAshenEnemyVisualsComponent::LoadEnemyAssets()
 			E.RivalHeadMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 			E.RivalHeadMeshComp->SetVisibility(true);
 
-			// Shared UE 5.9 Mutable + Hip Scabbard starter gear on Rival Climbers (Shared Gear Rule)
+			// Shared UE 5.9 Mutable + Hip Scabbard gear on Rival Climbers (Shared Gear Rule — driven by DA_Archetype_*)
 			if (E.EquipmentComponent && E.bIsRivalClimber)
 			{
 				FAshenEquipmentLoadout RivalLoadout;
-				RivalLoadout.Chest = EAshenChestGear::MeshyGambeson;
-				RivalLoadout.bPants = true;
-				RivalLoadout.bBoots = true;
-				RivalLoadout.bGloves = true;
-				RivalLoadout.bBelt = true;
-				RivalLoadout.bShoulders = false;
-				RivalLoadout.bCloak = false;
-				RivalLoadout.bHipScabbard = true;
+				if (E.ActiveArchetype && E.ActiveArchetype->bUseCustomEquipmentLoadout)
+				{
+					RivalLoadout = E.ActiveArchetype->EquipmentLoadout;
+				}
+				else
+				{
+					RivalLoadout.Chest = EAshenChestGear::MeshyGambeson;
+					RivalLoadout.bPants = true;
+					RivalLoadout.bBoots = true;
+					RivalLoadout.bGloves = true;
+					RivalLoadout.bBelt = true;
+					RivalLoadout.bShoulders = false;
+					RivalLoadout.bCloak = false;
+					RivalLoadout.bHipScabbard = true;
+				}
 				E.EquipmentComponent->InitializeForBodyMesh(E.GetMesh(), RivalLoadout);
+
+				// Hide the separate MetaHuman head mesh when wearing a full-enclosed visor helm or ritual mask
+				// (open-faced Kettle Helm & Frontier Hood keep John's MetaHuman face visible inside the opening!).
+				const bool bHideHead = E.EquipmentComponent->ShouldHideBaseHead();
+				E.RivalHeadMeshComp->SetVisibility(!bHideHead);
 			}
 		}
 	}
 
 	if (E.CombatComponent)
 	{
+		const bool bHasEquip = (E.EquipmentComponent != nullptr) && E.bIsRivalClimber;
 		const bool bArchetypeHelm = E.ActiveArchetype && E.ActiveArchetype->bShowHelm;
-		E.CombatComponent->bHasMetalHelm = !E.IsTrainingDummy() && bArchetypeHelm;
-		E.CombatComponent->bHasMetalArmor = !E.IsTrainingDummy() && bArchetypeHelm;
+		E.CombatComponent->bHasMetalHelm = !E.IsTrainingDummy() && (bHasEquip ? E.EquipmentComponent->HasMetalHelmEquipped() : bArchetypeHelm);
+		E.CombatComponent->bHasMetalArmor = !E.IsTrainingDummy() && (bHasEquip ? E.EquipmentComponent->HasMetalArmorEquipped() : bArchetypeHelm);
 	}
 
 	if (E.WeaponMeshComp)
@@ -919,23 +932,9 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 	{
 		if (E.EnemyRole == EAshenEnemyRole::RivalPyromancer)
 		{
-			// Rival Pyromancer shares canonical Knight armor/helm (no unapproved enemy-only conehead buckets!)
-			// differentiated via charred-iron crimson finish, PyroFocusBlade, and left-hand ember cast glow.
+			// Rival Pyromancer wears real shared Mutable gear (Pyro_Gambeson + Pyro_Mask_Hood via DA_Archetype_FireballMage)
+			// paired with PyroFocusBlade and left-hand ember cast glow (no legacy material-slot overwrites on Mutable!).
 			E.HeadAccessoryMeshComp->SetVisibility(false);
-
-			if (FPackageName::DoesPackageExist(TEXT("/Game/Art/Materials/MI_Ashen_RivalPyroArmor")))
-			{
-				if (UMaterialInterface* PyroArmorMI = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Art/Materials/MI_Ashen_RivalPyroArmor.MI_Ashen_RivalPyroArmor")))
-				{
-					if (E.GetMesh())
-					{
-						for (int32 MatIdx = 0; MatIdx < E.GetMesh()->GetNumMaterials(); ++MatIdx)
-						{
-							E.GetMesh()->SetMaterial(MatIdx, PyroArmorMI);
-						}
-					}
-				}
-			}
 
 			if (E.WeaponMeshComp && FPackageName::DoesPackageExist(TEXT("/Game/Art/Meshes/Weapons/SM_Weapon_PyroFocusBlade_01")))
 			{

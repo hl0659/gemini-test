@@ -67,6 +67,159 @@ def ensure_wool_trousers_material():
         unreal.log("SYNC_MAT_OK: MI_Ashen_WornLeather")
 
 
+def _import_pbr_texture(png_path, dest_dir, asset_name, kind):
+    """Import a 2K PBR PNG (kind in 'D', 'N', 'ARM') with strict UE 5.9 sRGB/Compression settings."""
+    if not os.path.exists(png_path):
+        raise FileNotFoundError(f"Missing PBR texture: {png_path}")
+    task = unreal.AssetImportTask()
+    task.filename = png_path
+    task.destination_path = dest_dir
+    task.destination_name = asset_name
+    task.automated = True
+    task.replace_existing = True
+    task.save = False
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    tex = unreal.EditorAssetLibrary.load_asset(f"{dest_dir}/{asset_name}")
+    if not tex:
+        raise RuntimeError(f"Failed to import texture {dest_dir}/{asset_name}")
+    if kind == "D":
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+    elif kind == "N":
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        try:
+            tex.set_editor_property("flip_green_channel", False)  # Already DirectX -Y baked!
+        except Exception:
+            pass
+    elif kind == "ARM":
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    unreal.EditorAssetLibrary.save_loaded_asset(tex, only_if_is_dirty=False)
+    return tex
+
+
+def _ensure_mi(dest_dir, mi_name, parent_path):
+    full = f"{dest_dir}/{mi_name}"
+    parent = unreal.EditorAssetLibrary.load_asset(parent_path)
+    if not parent:
+        raise RuntimeError(f"Missing parent material for {full}: {parent_path}")
+    mi = unreal.EditorAssetLibrary.load_asset(full)
+    if not mi:
+        mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            mi_name, dest_dir, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew()
+        )
+    unreal.MaterialEditingLibrary.set_material_instance_parent(mi, parent)
+    unreal.MaterialEditingLibrary.clear_all_material_instance_parameters(mi)
+    return mi
+
+
+def ensure_climber_variety_materials():
+    """Imports 2K Notch B PBR maps for GothicPlate & GothicGauntlets and builds Climber variety MIs (never edits master materials)."""
+    # 1. Gothic Plate & Gothic Gauntlets (untainted M_AshenCharacter instances — Notch B baked into 2K textures!)
+    for folder, name in (("GothicPlate", "GothicPlate"), ("GothicGauntlets", "GothicGauntlets")):
+        src_dir = os.path.join(REPO_ROOT, "ArtSource", "Textures", "Golden", folder)
+        tex_ue_dir = "/Game/Art/Gear/GothicPlate/Textures"
+        td = _import_pbr_texture(os.path.join(src_dir, f"T_Ashen_{name}_D.png"), tex_ue_dir, f"T_Ashen_{name}_D", "D")
+        tn = _import_pbr_texture(os.path.join(src_dir, f"T_Ashen_{name}_N.png"), tex_ue_dir, f"T_Ashen_{name}_N", "N")
+        ta = _import_pbr_texture(os.path.join(src_dir, f"T_Ashen_{name}_ARM.png"), tex_ue_dir, f"T_Ashen_{name}_ARM", "ARM")
+
+        mi = _ensure_mi("/Game/Art/Gear/GothicPlate", f"MI_Ashen_{name}", "/Game/Art/Materials/M_AshenCharacter")
+        unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi, "AlbedoMap", td)
+        unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi, "NormalMap", tn)
+        unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi, "ARMMap", ta)
+        unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi, "AlbedoTint", unreal.LinearColor(0.92, 0.94, 0.98, 1.0))
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "UV_Tiling", 1.0)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "AlbedoGain", 0.56)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "Desaturation", 0.04)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "CreviceDarken", 0.28)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "RoughnessScale", 1.0)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "RoughnessBias", 0.14)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "MetallicMin", 0.0)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "MetallicMax", 0.78)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "AOStrength", 0.90)
+        unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi, "NormalIntensity", 0.92)
+        unreal.MaterialEditingLibrary.update_material_instance(mi)
+        unreal.EditorAssetLibrary.save_loaded_asset(mi, only_if_is_dirty=False)
+        unreal.log(f"SYNC_MAT_OK: /Game/Art/Gear/GothicPlate/MI_Ashen_{name}")
+
+    # 2. Kettle Helm forged steel (Notch B #4E555E satin forged iron/steel on M_AshenCharacter -> Mutable-safe!)
+    mi_kh = _ensure_mi("/Game/Art/Gear/Headwear", "MI_Ashen_KettleHelm_Steel", "/Game/Art/Materials/M_AshenCharacter")
+    t_plate_d = unreal.EditorAssetLibrary.load_asset("/Game/Art/Gear/GothicPlate/Textures/T_Ashen_GothicPlate_D")
+    t_plate_n = unreal.EditorAssetLibrary.load_asset("/Game/Art/Gear/GothicPlate/Textures/T_Ashen_GothicPlate_N")
+    t_plate_a = unreal.EditorAssetLibrary.load_asset("/Game/Art/Gear/GothicPlate/Textures/T_Ashen_GothicPlate_ARM")
+    if t_plate_d: unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi_kh, "AlbedoMap", t_plate_d)
+    if t_plate_n: unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi_kh, "NormalMap", t_plate_n)
+    if t_plate_a: unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi_kh, "ARMMap", t_plate_a)
+    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi_kh, "AlbedoTint", unreal.LinearColor(0.76, 0.78, 0.82, 1.0))
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "UV_Tiling", 1.5)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "AlbedoGain", 0.50)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "Desaturation", 0.30)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "CreviceDarken", 0.24)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "RoughnessScale", 1.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "RoughnessBias", 0.18)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "MetallicMin", 0.45)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "MetallicMax", 0.76)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_kh, "NormalIntensity", 0.42)
+    unreal.MaterialEditingLibrary.update_material_instance(mi_kh)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi_kh, only_if_is_dirty=False)
+    unreal.log("SYNC_MAT_OK: /Game/Art/Gear/Headwear/MI_Ashen_KettleHelm_Steel")
+
+    # 3. Frontier Hood weathered matte woven linen (Notch B dark peat-slate cloth 0.84-0.94 roughness, linear sRGB calibrated!)
+    mi_fh = _ensure_mi("/Game/Art/Gear/Headwear", "MI_Ashen_FrontierHood_Cloth", "/Game/Art/Materials/M_AshenCharacter")
+    for p, tpath in (("AlbedoMap", "/Game/Art/Textures/T_Ashen_Linen_D"), ("NormalMap", "/Game/Art/Textures/T_Ashen_Linen_N"), ("ARMMap", "/Game/Art/Textures/T_Ashen_Linen_ARM")):
+        tx = unreal.EditorAssetLibrary.load_asset(tpath)
+        if tx:
+            unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi_fh, p, tx)
+    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi_fh, "AlbedoTint", unreal.LinearColor(0.24, 0.21, 0.17, 1.0))
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "UV_Tiling", 2.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "AlbedoGain", 0.24)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "Desaturation", 0.18)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "CreviceDarken", 0.34)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "RoughnessScale", 0.35)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "RoughnessBias", 0.66)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "MetallicMin", 0.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "MetallicMax", 0.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_fh, "NormalIntensity", 0.70)
+    unreal.MaterialEditingLibrary.update_material_instance(mi_fh)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi_fh, only_if_is_dirty=False)
+    unreal.log("SYNC_MAT_OK: /Game/Art/Gear/Headwear/MI_Ashen_FrontierHood_Cloth")
+
+    # 4. Pyro Hood Cloth (weathered deep soot-crimson / burnt-madder wool, matte 0.85-0.94 roughness — linear sRGB calibrated!)
+    mi_ph = _ensure_mi("/Game/Art/Gear/Headwear", "MI_Ashen_PyroHood_Cloth", "/Game/Art/Materials/M_AshenCharacter")
+    for p, tpath in (("AlbedoMap", "/Game/Art/Textures/T_Ashen_MageCloth_D"), ("NormalMap", "/Game/Art/Textures/T_Ashen_MageCloth_N"), ("ARMMap", "/Game/Art/Textures/T_Ashen_MageCloth_ARM")):
+        tx = unreal.EditorAssetLibrary.load_asset(tpath)
+        if tx:
+            unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi_ph, p, tx)
+    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi_ph, "AlbedoTint", unreal.LinearColor(0.46, 0.042, 0.036, 1.0))
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "UV_Tiling", 2.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "AlbedoGain", 0.24)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "Desaturation", 0.12)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "CreviceDarken", 0.38)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "RoughnessScale", 0.35)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "RoughnessBias", 0.68)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "MetallicMin", 0.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "MetallicMax", 0.0)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_ph, "NormalIntensity", 0.70)
+    unreal.MaterialEditingLibrary.update_material_instance(mi_ph)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi_ph, only_if_is_dirty=False)
+    unreal.log("SYNC_MAT_OK: /Game/Art/Gear/Headwear/MI_Ashen_PyroHood_Cloth")
+
+    # 5. Pyro Gambeson (shared Meshy Gambeson in deep charred-madder ash dye — zero skin clobber!)
+    mi_pg = _ensure_mi("/Game/Art/Gear/Headwear", "MI_Ashen_PyroGambeson", "/Game/Art/Gear/StarterMeshy/MI_Ashen_StarterGambeson_Meshy")
+    pyro_tint = unreal.LinearColor(0.32, 0.10, 0.09, 1.0)
+    for vname in unreal.MaterialEditingLibrary.get_vector_parameter_names(mi_pg):
+        if any(k in str(vname).lower() for k in ("color", "tint", "albedo", "base")):
+            unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi_pg, vname, pyro_tint)
+    for sname in unreal.MaterialEditingLibrary.get_scalar_parameter_names(mi_pg):
+        if "albedogain" in str(sname).lower():
+            unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mi_pg, sname, 0.28)
+    unreal.MaterialEditingLibrary.update_material_instance(mi_pg)
+    unreal.EditorAssetLibrary.save_loaded_asset(mi_pg, only_if_is_dirty=False)
+    unreal.log("SYNC_MAT_OK: /Game/Art/Gear/Headwear/MI_Ashen_PyroGambeson")
+
+
 def reimport_skm(fbx_path, dest_dir, asset_name, john_skel, mi_paths):
     if not os.path.exists(fbx_path):
         raise FileNotFoundError(f"Missing FBX: {fbx_path}")
@@ -208,6 +361,7 @@ def main():
             raise RuntimeError(f"Missing skeleton: {JOHN_SKEL_PATH}")
 
         ensure_wool_trousers_material()
+        ensure_climber_variety_materials()
     reimport_clip_hulls()
 
     if not mutable_only:

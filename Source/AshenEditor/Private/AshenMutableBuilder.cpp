@@ -254,6 +254,7 @@ bool UAshenPillar2AssetBuilder::SyncGearDataTableFromJson()
 			}
 			Row.ShoulderBulk = static_cast<float>(Item->GetNumberField(TEXT("shoulder_bulk")));
 			Row.bDefaultOption = Item->GetBoolField(TEXT("default_option"));
+			Item->TryGetBoolField(TEXT("hide_base_head"), Row.bHideBaseHead);
 
 			DT->AddRow(RowName, Row);
 			++RowCount;

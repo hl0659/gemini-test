@@ -121,7 +121,7 @@ void UAshenEquipmentComponent::SetBodyFallbackOwnerNoSee(bool bInOwnerNoSee)
 	USkeletalMeshComponent* BodyFallbackSlots[] = {
 		FallbackChestComp.Get(), FallbackPantsComp.Get(), FallbackBootsComp.Get(),
 		FallbackGlovesComp.Get(), FallbackBeltComp.Get(), FallbackShouldersComp.Get(),
-		CloakMeshComp.Get()
+		FallbackHelmComp.Get(), CloakMeshComp.Get()
 	};
 	for (USkeletalMeshComponent* SlotComp : BodyFallbackSlots)
 	{
@@ -157,7 +157,7 @@ void UAshenEquipmentComponent::TeardownEquipment()
 	USkeletalMeshComponent* FallbackSlots[] = {
 		FallbackChestComp.Get(), FallbackPantsComp.Get(), FallbackBootsComp.Get(),
 		FallbackGlovesComp.Get(), FallbackBeltComp.Get(), FallbackShouldersComp.Get(),
-		CloakMeshComp.Get()
+		FallbackHelmComp.Get(), CloakMeshComp.Get()
 	};
 	for (USkeletalMeshComponent* SlotComp : FallbackSlots)
 	{
@@ -380,17 +380,38 @@ void UAshenEquipmentComponent::ApplyLoadout(const FAshenEquipmentLoadout& NewLoa
 	OnEquipmentChanged.Broadcast(ActiveLoadout);
 }
 
+FName UAshenEquipmentComponent::ResolveActiveChestRow() const
+{
+	if (!ActiveLoadout.ChestOption.IsNone())
+	{
+		return ActiveLoadout.ChestOption;
+	}
+	switch (ActiveLoadout.Chest)
+	{
+	case EAshenChestGear::MeshyGambeson: return FName(TEXT("Meshy_Gambeson"));
+	case EAshenChestGear::GothicPlate:   return FName(TEXT("Gothic_Plate_Chest"));
+	default:                             return NAME_None;
+	}
+}
+
+FName UAshenEquipmentComponent::ResolveSlotRow(const FString& GroupName, const FName ExplicitOption, bool bEnabled, const FName FallbackRow)
+{
+	if (!bEnabled)
+	{
+		return NAME_None;
+	}
+	if (!ExplicitOption.IsNone())
+	{
+		return ExplicitOption;
+	}
+	return ResolveDefaultGearRowForGroup(GroupName, FallbackRow);
+}
+
 void UAshenEquipmentComponent::RefreshMutableInstance()
 {
 	if (!MutableInstance || !MutableSkeletalComp)
 	{
 		return;
-	}
-
-	FString ChestOpt = TEXT("None");
-	if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
-	{
-		ChestOpt = TEXT("Meshy_Gambeson");
 	}
 
 	if (!GearDataTable)
@@ -401,7 +422,7 @@ void UAshenEquipmentComponent::RefreshMutableInstance()
 	{
 		if (!GearDataTable)
 		{
-			return GroupName != TEXT("Shoulders");
+			return GroupName != TEXT("Shoulders") && GroupName != TEXT("Helm");
 		}
 		for (const TPair<FName, uint8*>& Pair : GearDataTable->GetRowMap())
 		{
@@ -421,28 +442,40 @@ void UAshenEquipmentComponent::RefreshMutableInstance()
 		}
 	};
 
-	auto DefaultOptForGroup = [this](const FString& GroupName, const TCHAR* FallbackName) -> FString
+	auto RowToMutableOption = [this](const FName RowName) -> FString
 	{
+		if (RowName.IsNone())
+		{
+			return TEXT("None");
+		}
 		if (GearDataTable)
 		{
-			for (const TPair<FName, uint8*>& Pair : GearDataTable->GetRowMap())
+			if (const FAshenGearTableRow* Row = GearDataTable->FindRow<FAshenGearTableRow>(RowName, TEXT("AshenEquipmentMutableOpt"), false))
 			{
-				const FAshenGearTableRow* Row = reinterpret_cast<const FAshenGearTableRow*>(Pair.Value);
-				if (Row && Row->MutableGroupName == GroupName && Row->bDefaultOption)
+				if (!Row->MutableOptionName.IsEmpty())
 				{
 					return Row->MutableOptionName;
 				}
 			}
 		}
-		return FallbackName;
+		return RowName.ToString();
 	};
 
-	SafeSetOpt(TEXT("Chest"),     ChestOpt);
-	SafeSetOpt(TEXT("Legs"),      ActiveLoadout.bPants     ? DefaultOptForGroup(TEXT("Legs"),  TEXT("Starter_Trousers")) : TEXT("None"));
-	SafeSetOpt(TEXT("Feet"),      ActiveLoadout.bBoots     ? DefaultOptForGroup(TEXT("Feet"),  TEXT("Starter_Boots"))    : TEXT("None"));
-	SafeSetOpt(TEXT("Hands"),     ActiveLoadout.bGloves    ? DefaultOptForGroup(TEXT("Hands"), TEXT("Starter_Gloves"))   : TEXT("None"));
-	SafeSetOpt(TEXT("Waist"),     ActiveLoadout.bBelt      ? DefaultOptForGroup(TEXT("Waist"), TEXT("Starter_Belt"))     : TEXT("None"));
-	SafeSetOpt(TEXT("Shoulders"), ActiveLoadout.bShoulders ? DefaultOptForGroup(TEXT("Shoulders"), TEXT("None"))         : TEXT("None"));
+	const FName ChestRow = ResolveActiveChestRow();
+	const FName LegsRow  = ResolveSlotRow(TEXT("Legs"),  ActiveLoadout.LegsOption,  ActiveLoadout.bPants,  TEXT("Starter_Trousers"));
+	const FName FeetRow  = ResolveSlotRow(TEXT("Feet"),  ActiveLoadout.FeetOption,  ActiveLoadout.bBoots,  TEXT("Starter_Boots"));
+	const FName HandsRow = ResolveSlotRow(TEXT("Hands"), ActiveLoadout.HandsOption, ActiveLoadout.bGloves, TEXT("Starter_Gloves"));
+	const FName WaistRow = ResolveSlotRow(TEXT("Waist"), ActiveLoadout.WaistOption, ActiveLoadout.bBelt,   TEXT("Starter_Belt"));
+	const FName ShldRow  = ResolveSlotRow(TEXT("Shoulders"), NAME_None,             ActiveLoadout.bShoulders, NAME_None);
+	const FName HelmRow  = ActiveLoadout.HelmOption;
+
+	SafeSetOpt(TEXT("Chest"),     RowToMutableOption(ChestRow));
+	SafeSetOpt(TEXT("Legs"),      RowToMutableOption(LegsRow));
+	SafeSetOpt(TEXT("Feet"),      RowToMutableOption(FeetRow));
+	SafeSetOpt(TEXT("Hands"),     RowToMutableOption(HandsRow));
+	SafeSetOpt(TEXT("Waist"),     RowToMutableOption(WaistRow));
+	SafeSetOpt(TEXT("Shoulders"), RowToMutableOption(ShldRow));
+	SafeSetOpt(TEXT("Helm"),      RowToMutableOption(HelmRow));
 
 	MutableSkeletalComp->UpdateSkeletalMeshAsync(true);
 }
@@ -541,14 +574,21 @@ void UAshenEquipmentComponent::ApplyFallbackModularSlot(TObjectPtr<USkeletalMesh
 void UAshenEquipmentComponent::RefreshFallbackModularSlots()
 {
 	USkeletalMeshComponent* BodyMesh = BodyMeshRef.Get();
-	const FName ChestRow = (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson) ? FName(TEXT("Meshy_Gambeson")) : NAME_None;
+	const FName ChestRow = ResolveActiveChestRow();
+	const FName LegsRow  = ResolveSlotRow(TEXT("Legs"),  ActiveLoadout.LegsOption,  ActiveLoadout.bPants,  TEXT("Starter_Trousers"));
+	const FName FeetRow  = ResolveSlotRow(TEXT("Feet"),  ActiveLoadout.FeetOption,  ActiveLoadout.bBoots,  TEXT("Starter_Boots"));
+	const FName HandsRow = ResolveSlotRow(TEXT("Hands"), ActiveLoadout.HandsOption, ActiveLoadout.bGloves, TEXT("Starter_Gloves"));
+	const FName WaistRow = ResolveSlotRow(TEXT("Waist"), ActiveLoadout.WaistOption, ActiveLoadout.bBelt,   TEXT("Starter_Belt"));
+	const FName ShldRow  = ResolveSlotRow(TEXT("Shoulders"), NAME_None,             ActiveLoadout.bShoulders, NAME_None);
+	const FName HelmRow  = ActiveLoadout.HelmOption;
 
-	ApplyFallbackModularSlot(FallbackChestComp,     TEXT("GearSlot_Chest"),     BodyMesh, ChestRow,                                              ActiveLoadout.Chest != EAshenChestGear::None);
-	ApplyFallbackModularSlot(FallbackPantsComp,     TEXT("GearSlot_Pants"),     BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Legs"),  TEXT("Starter_Trousers")), ActiveLoadout.bPants);
-	ApplyFallbackModularSlot(FallbackBootsComp,     TEXT("GearSlot_Boots"),     BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Feet"),  TEXT("Starter_Boots")),    ActiveLoadout.bBoots);
-	ApplyFallbackModularSlot(FallbackGlovesComp,    TEXT("GearSlot_Gloves"),    BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Hands"), TEXT("Starter_Gloves")),   ActiveLoadout.bGloves);
-	ApplyFallbackModularSlot(FallbackBeltComp,      TEXT("GearSlot_Belt"),      BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Waist"), TEXT("Starter_Belt")),     ActiveLoadout.bBelt);
-	ApplyFallbackModularSlot(FallbackShouldersComp, TEXT("GearSlot_Shoulders"), BodyMesh, ResolveDefaultGearRowForGroup(TEXT("Shoulders"), NAME_None),            ActiveLoadout.bShoulders);
+	ApplyFallbackModularSlot(FallbackChestComp,     TEXT("GearSlot_Chest"),     BodyMesh, ChestRow, !ChestRow.IsNone());
+	ApplyFallbackModularSlot(FallbackPantsComp,     TEXT("GearSlot_Pants"),     BodyMesh, LegsRow,  !LegsRow.IsNone());
+	ApplyFallbackModularSlot(FallbackBootsComp,     TEXT("GearSlot_Boots"),     BodyMesh, FeetRow,  !FeetRow.IsNone());
+	ApplyFallbackModularSlot(FallbackGlovesComp,    TEXT("GearSlot_Gloves"),    BodyMesh, HandsRow, !HandsRow.IsNone());
+	ApplyFallbackModularSlot(FallbackBeltComp,      TEXT("GearSlot_Belt"),      BodyMesh, WaistRow, !WaistRow.IsNone());
+	ApplyFallbackModularSlot(FallbackShouldersComp, TEXT("GearSlot_Shoulders"), BodyMesh, ShldRow,  !ShldRow.IsNone());
+	ApplyFallbackModularSlot(FallbackHelmComp,      TEXT("GearSlot_Helm"),      BodyMesh, HelmRow,  !HelmRow.IsNone());
 }
 
 void UAshenEquipmentComponent::RefreshArms1PFallbackSlots()
@@ -558,10 +598,12 @@ void UAshenEquipmentComponent::RefreshArms1PFallbackSlots()
 	{
 		return;
 	}
-	const FName ChestRow = (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson) ? FName(TEXT("Meshy_Gambeson")) : NAME_None;
-	ApplyFallbackModularSlot(FallbackArms1PChestComp,     TEXT("GearSlot_Arms1P_Chest"),     ArmsMesh, ChestRow,                                               ActiveLoadout.Chest != EAshenChestGear::None);
-	ApplyFallbackModularSlot(FallbackArms1PGlovesComp,    TEXT("GearSlot_Arms1P_Gloves"),    ArmsMesh, ResolveDefaultGearRowForGroup(TEXT("Hands"), TEXT("Starter_Gloves")), ActiveLoadout.bGloves);
-	ApplyFallbackModularSlot(FallbackArms1PShouldersComp, TEXT("GearSlot_Arms1P_Shoulders"), ArmsMesh, ResolveDefaultGearRowForGroup(TEXT("Shoulders"), NAME_None), ActiveLoadout.bShoulders);
+	const FName ChestRow = ResolveActiveChestRow();
+	const FName HandsRow = ResolveSlotRow(TEXT("Hands"), ActiveLoadout.HandsOption, ActiveLoadout.bGloves, TEXT("Starter_Gloves"));
+	const FName ShldRow  = ResolveSlotRow(TEXT("Shoulders"), NAME_None,             ActiveLoadout.bShoulders, NAME_None);
+	ApplyFallbackModularSlot(FallbackArms1PChestComp,     TEXT("GearSlot_Arms1P_Chest"),     ArmsMesh, ChestRow, !ChestRow.IsNone());
+	ApplyFallbackModularSlot(FallbackArms1PGlovesComp,    TEXT("GearSlot_Arms1P_Gloves"),    ArmsMesh, HandsRow, !HandsRow.IsNone());
+	ApplyFallbackModularSlot(FallbackArms1PShouldersComp, TEXT("GearSlot_Arms1P_Shoulders"), ArmsMesh, ShldRow,  !ShldRow.IsNone());
 }
 
 void UAshenEquipmentComponent::RefreshBody1PFallbackSlots()
@@ -572,11 +614,14 @@ void UAshenEquipmentComponent::RefreshBody1PFallbackSlots()
 	{
 		return;
 	}
-	const FName ChestRow = (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson) ? FName(TEXT("Meshy_Gambeson")) : NAME_None;
-	ApplyFallbackModularSlot(FallbackBody1PChestComp, TEXT("GearSlot_Body1P_Chest"), Body1PMesh, ChestRow,                                                     ActiveLoadout.Chest != EAshenChestGear::None);
-	ApplyFallbackModularSlot(FallbackBody1PPantsComp, TEXT("GearSlot_Body1P_Pants"), Body1PMesh, ResolveDefaultGearRowForGroup(TEXT("Legs"),  TEXT("Starter_Trousers")), ActiveLoadout.bPants);
-	ApplyFallbackModularSlot(FallbackBody1PBootsComp, TEXT("GearSlot_Body1P_Boots"), Body1PMesh, ResolveDefaultGearRowForGroup(TEXT("Feet"),  TEXT("Starter_Boots")),    ActiveLoadout.bBoots);
-	ApplyFallbackModularSlot(FallbackBody1PBeltComp,  TEXT("GearSlot_Body1P_Belt"),  Body1PMesh, ResolveDefaultGearRowForGroup(TEXT("Waist"), TEXT("Starter_Belt")),     ActiveLoadout.bBelt);
+	const FName ChestRow = ResolveActiveChestRow();
+	const FName LegsRow  = ResolveSlotRow(TEXT("Legs"),  ActiveLoadout.LegsOption,  ActiveLoadout.bPants,  TEXT("Starter_Trousers"));
+	const FName FeetRow  = ResolveSlotRow(TEXT("Feet"),  ActiveLoadout.FeetOption,  ActiveLoadout.bBoots,  TEXT("Starter_Boots"));
+	const FName WaistRow = ResolveSlotRow(TEXT("Waist"), ActiveLoadout.WaistOption, ActiveLoadout.bBelt,   TEXT("Starter_Belt"));
+	ApplyFallbackModularSlot(FallbackBody1PChestComp, TEXT("GearSlot_Body1P_Chest"), Body1PMesh, ChestRow, !ChestRow.IsNone());
+	ApplyFallbackModularSlot(FallbackBody1PPantsComp, TEXT("GearSlot_Body1P_Pants"), Body1PMesh, LegsRow,  !LegsRow.IsNone());
+	ApplyFallbackModularSlot(FallbackBody1PBootsComp, TEXT("GearSlot_Body1P_Boots"), Body1PMesh, FeetRow,  !FeetRow.IsNone());
+	ApplyFallbackModularSlot(FallbackBody1PBeltComp,  TEXT("GearSlot_Body1P_Belt"),  Body1PMesh, WaistRow, !WaistRow.IsNone());
 	// Fallback Body1P slots follow canonical BodyMesh's animation pose directly (since Body1PMesh itself has no AnimInstance).
 	for (USkeletalMeshComponent* SlotComp : { FallbackBody1PChestComp.Get(), FallbackBody1PPantsComp.Get(), FallbackBody1PBootsComp.Get(), FallbackBody1PBeltComp.Get() })
 	{
@@ -661,7 +706,8 @@ void UAshenEquipmentComponent::RefreshCloakAndScabbard()
 EAshenChestGear UAshenEquipmentComponent::CycleChestAB()
 {
 	FAshenEquipmentLoadout Next = ActiveLoadout;
-	if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
+	Next.ChestOption = NAME_None;
+	if (ActiveLoadout.Chest != EAshenChestGear::None)
 	{
 		Next.Chest = EAshenChestGear::None;
 		Next.bShoulders = false;
@@ -677,11 +723,20 @@ EAshenChestGear UAshenEquipmentComponent::CycleChestAB()
 
 bool UAshenEquipmentComponent::ToggleFullStarterSet()
 {
-	const bool bAnyEquipped = (ActiveLoadout.Chest != EAshenChestGear::None) || ActiveLoadout.bPants || ActiveLoadout.bBoots || ActiveLoadout.bCloak;
+	const bool bAnyEquipped = (ActiveLoadout.Chest != EAshenChestGear::None) || !ActiveLoadout.ChestOption.IsNone()
+		|| ActiveLoadout.bPants || ActiveLoadout.bBoots || ActiveLoadout.bCloak || !ActiveLoadout.HelmOption.IsNone();
 	FAshenEquipmentLoadout Next = ActiveLoadout;
 	if (bAnyEquipped)
 	{
+		SavedLoadoutBeforeStrip = ActiveLoadout;
+		bHasSavedLoadoutBeforeStrip = true;
 		Next.Chest = EAshenChestGear::None;
+		Next.ChestOption = NAME_None;
+		Next.LegsOption = NAME_None;
+		Next.FeetOption = NAME_None;
+		Next.HandsOption = NAME_None;
+		Next.WaistOption = NAME_None;
+		Next.HelmOption = NAME_None;
 		Next.bPants = false;
 		Next.bBoots = false;
 		Next.bGloves = false;
@@ -689,6 +744,10 @@ bool UAshenEquipmentComponent::ToggleFullStarterSet()
 		Next.bShoulders = false;
 		Next.bCloak = false;
 		Next.bHipScabbard = false;
+	}
+	else if (bHasSavedLoadoutBeforeStrip)
+	{
+		Next = SavedLoadoutBeforeStrip;
 	}
 	else
 	{
@@ -729,17 +788,73 @@ bool UAshenEquipmentComponent::ToggleWeaponSheathed()
 
 FString UAshenEquipmentComponent::GetChestDisplayName() const
 {
+	if (!ActiveLoadout.ChestOption.IsNone())
+	{
+		if (ActiveLoadout.ChestOption == TEXT("Gothic_Plate_Chest")) { return TEXT("Fluted Gothic Plate"); }
+		if (ActiveLoadout.ChestOption == TEXT("Pyro_Gambeson"))      { return TEXT("Charred Pyromancer Gambeson"); }
+	}
 	switch (ActiveLoadout.Chest)
 	{
 	case EAshenChestGear::MeshyGambeson: return TEXT("Meshy Quilted Gambeson");
+	case EAshenChestGear::GothicPlate:   return TEXT("Fluted Gothic Plate");
 	default:                             return TEXT("Bare Torso");
 	}
+}
+
+bool UAshenEquipmentComponent::ShouldHideBaseHead() const
+{
+	if (ActiveLoadout.HelmOption.IsNone())
+	{
+		return false;
+	}
+	const UDataTable* Table = GearDataTable ? GearDataTable.Get() : LoadObject<UDataTable>(nullptr, AshenEquipmentPaths::GearDataTable);
+	if (Table)
+	{
+		if (const FAshenGearTableRow* Row = Table->FindRow<FAshenGearTableRow>(ActiveLoadout.HelmOption, TEXT("ShouldHideBaseHead"), false))
+		{
+			return Row->bHideBaseHead;
+		}
+	}
+	return ActiveLoadout.HelmOption == TEXT("Gothic_Plate_Helm") || ActiveLoadout.HelmOption == TEXT("Pyro_Mask_Hood");
+}
+
+bool UAshenEquipmentComponent::HasMetalArmorEquipped() const
+{
+	const FName ChestRow = ResolveActiveChestRow();
+	return ActiveLoadout.Chest == EAshenChestGear::GothicPlate
+		|| ChestRow.ToString().Contains(TEXT("Plate"));
+}
+
+bool UAshenEquipmentComponent::HasMetalHelmEquipped() const
+{
+	if (ActiveLoadout.HelmOption.IsNone())
+	{
+		return false;
+	}
+	const FString H = ActiveLoadout.HelmOption.ToString();
+	return H.Contains(TEXT("Helm")) || H.Contains(TEXT("Mask")) || H.Contains(TEXT("Plate"));
 }
 
 float UAshenEquipmentComponent::GetShoulderClearanceBulk() const
 {
 	float Bulk = 0.f;
-	if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
+	const FName ChestRow = ResolveActiveChestRow();
+	if (!ChestRow.IsNone())
+	{
+		const UDataTable* Table = GearDataTable ? GearDataTable.Get() : LoadObject<UDataTable>(nullptr, AshenEquipmentPaths::GearDataTable);
+		if (Table)
+		{
+			if (const FAshenGearTableRow* Row = Table->FindRow<FAshenGearTableRow>(ChestRow, TEXT("GetShoulderClearanceBulk"), false))
+			{
+				Bulk = FMath::Max(Bulk, Row->ShoulderBulk);
+			}
+		}
+	}
+	if (ActiveLoadout.Chest == EAshenChestGear::GothicPlate || ChestRow == TEXT("Gothic_Plate_Chest"))
+	{
+		Bulk = FMath::Max(Bulk, 0.78f);
+	}
+	else if (ActiveLoadout.Chest == EAshenChestGear::MeshyGambeson)
 	{
 		Bulk = FMath::Max(Bulk, 0.55f);
 	}
