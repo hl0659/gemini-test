@@ -1,40 +1,75 @@
 {
   "schema_version": 1,
-  "build": "Sample manifest - the Review Build worker replaces this file for each build",
+  "build": "2026-12-15 Review Build #2 (dev)",
   "stations": [
     {
-      "id": "goblin_pack",
-      "title": "Goblin pack of 8",
+      "id": "goblin_loco",
+      "title": "Goblin locomotion: one goblin, live",
       "map": "/Game/Maps/L_CombatTestRoom",
-      "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
+      "spawner": {
+        "function": "StartLiveGoblinPreview",
+        "args": [
+          0
+        ]
+      },
       "judge_only": [
-        "How the pack spreads out and closes in on you",
-        "Whether hits on goblins read clearly"
+        "Feet stay planted while it prowls, chases and strafes (no ice-skating)",
+        "Walk and run speed match the steps; hunched forward idle"
       ],
       "known_broken": [
-        "Goblin animation set is still placeholder"
+        "Attack animations are not part of this change and may still slide",
+        "Shaman rally speed-up is new and tuned by numbers only"
       ],
-      "notes": "Fight with the left mouse button; right mouse button blocks."
+      "notes": "Back away and circle it so it chases and strafes. Left mouse attacks, right mouse blocks."
     },
     {
-      "id": "duel_frontliner",
-      "title": "1v1 duel: Frontliner",
+      "id": "goblin_pack",
+      "title": "Goblin pack of 8 with Shaman",
       "map": "/Game/Maps/L_CombatTestRoom",
-      "spawner": { "function": "StartLive1v1Duel", "args": [] },
+      "spawner": {
+        "function": "StartLiveGoblinPack",
+        "args": [
+          8,
+          1337
+        ]
+      },
       "judge_only": [
-        "Parry and block timing against a single enemy"
+        "Pack running and spreading out: feet planted, no skating",
+        "Shaman cast glow: dimmer muted ember-crimson, no neon violet",
+        "Shaman fire bolts: smaller light, trail and impact burst"
       ],
-      "known_broken": []
+      "known_broken": [
+        "Bolt trail and impact are placeholder copies of torch embers and parry sparks",
+        "Shaman skull headdress was approved in Review Build #1; only a test was added"
+      ]
     },
     {
-      "id": "gym_torchlight",
-      "title": "Dungeon gym: torchlit chamber",
+      "id": "crypt_corridor",
+      "title": "Crypt lighting: backlit corridor",
       "map": "/Game/Maps/L_DungeonGym",
       "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon",
-      "viewpoint": { "lookdev": "Chamber Torchlight" },
+      "viewpoint": {
+        "lookdev": "16m Backlit Corridor"
+      },
       "judge_only": [
-        "Torch fire and the light it throws on stone",
-        "Overall darkness of the chamber"
+        "Damp slate-grey seepage light instead of the old cyan",
+        "Walls read as stone, not blue"
+      ],
+      "known_broken": [
+        "F6 lookdev panel is a dev tool; ignore its look"
+      ]
+    },
+    {
+      "id": "crypt_chamber",
+      "title": "Crypt lighting: torchlit chamber",
+      "map": "/Game/Maps/L_DungeonGym",
+      "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon",
+      "viewpoint": {
+        "lookdev": "Chamber Torchlight"
+      },
+      "judge_only": [
+        "Warmer, dimmer torches against cool slate shadows",
+        "Puddles, crevice tint and wet stone on the floor and walls"
       ],
       "known_broken": [
         "F6 lookdev panel is a dev tool; ignore its look"
@@ -42,24 +77,80 @@
     },
     {
       "id": "gym_studio",
-      "title": "Dungeon gym: neutral 6500K studio",
+      "title": "Materials under neutral 6500K studio light",
       "map": "/Game/Maps/L_DungeonGym",
       "lookdev_preset": "Floor1_Neutral_6500K",
-      "viewpoint": { "lookdev": "Neutral 6500K Studio" },
+      "viewpoint": {
+        "lookdev": "Neutral 6500K Studio"
+      },
       "judge_only": [
-        "Material colour and roughness under neutral light"
+        "Stone, oak and leather colour and roughness after the master material change",
+        "Normals calmer on stone; no odd glow"
       ],
       "known_broken": []
+    },
+    {
+      "id": "swings_1p",
+      "title": "First-person sword swings vs one duelist",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": {
+        "function": "StartLive1v1Duel",
+        "args": []
+      },
+      "judge_only": [
+        "Light chain L1-L2-L3: L3 overhead has no wrist flip in recovery",
+        "Heavies H1 and H2: H1 leads with the edge, no flat-blade sweep",
+        "Push shove: no forearm twist pop in windup or recovery"
+      ],
+      "known_broken": [
+        "L2 and the push attack still have a mild edge-lead warning (not new)"
+      ],
+      "notes": "Left mouse = light chain, hold left mouse = heavy, push = C (or right+left mouse)."
+    },
+    {
+      "id": "combat_sound",
+      "title": "Combat sound: hits, whooshes, fire",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": {
+        "function": "StartLive1v3Party",
+        "args": []
+      },
+      "judge_only": [
+        "Sword whooshes and flesh hits: brighter, less muffled than before",
+        "Fire mage cast and impact sounds (new voiced takes)"
+      ],
+      "known_broken": [
+        "Troll roar and maul whoosh changed too, but no troll spawns in this build",
+        "Mix levels were set by measurement, not by ear"
+      ],
+      "notes": "Fight the three; the mage at the back throws fireballs."
+    },
+    {
+      "id": "fireball_lights",
+      "title": "Fireball light and trail",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": {
+        "function": "StartLive1v3Party",
+        "args": []
+      },
+      "judge_only": [
+        "Fireball glow no longer floods the room (much lower light)",
+        "Your own R fireball: trail in flight, burst on impact"
+      ],
+      "known_broken": [
+        "Trail and impact effects are placeholders (torch embers / sparks)"
+      ],
+      "notes": "Press R for your sword fireball; the enemy mage casts too."
     },
     {
       "id": "mini_dungeon",
       "title": "Mini dungeon (seeded run)",
       "map": "/Game/Maps/L_MiniDungeon",
       "judge_only": [
-        "Room-to-room flow of the generated layout"
+        "Crypt stone, oak and leather materials in a real level after the master material change"
       ],
       "known_broken": [
-        "Rooms are still grey-box cubes"
+        "Rooms are still grey-box cubes; judge only the materials"
       ]
     }
   ]
