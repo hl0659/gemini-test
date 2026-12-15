@@ -59,8 +59,14 @@ function Invoke-AshenPolite {
     try {
         if ($PSCmdlet.ParameterSetName -eq "Block") { & $Command; return }
         $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $FilePath
-        $psi.Arguments = ConvertTo-AshenCommandLine $ArgumentList
+        if ($FilePath -match '\.(bat|cmd)$') {
+            # Batch files (RunUAT.bat, Build.bat) run in an explicit hidden cmd.exe; /s keeps the quoting literal.
+            $psi.FileName = $env:ComSpec
+            $psi.Arguments = '/d /s /c "' + (ConvertTo-AshenCommandLine (@($FilePath) + $ArgumentList)) + '"'
+        } else {
+            $psi.FileName = $FilePath
+            $psi.Arguments = ConvertTo-AshenCommandLine $ArgumentList
+        }
         $psi.WorkingDirectory = $WorkingDirectory
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
