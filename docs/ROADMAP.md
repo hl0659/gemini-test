@@ -141,6 +141,20 @@ slice (A3.5).
             its shared multi-skeleton retargeter merged (`tools/shared-retargeter`, `main @ eec9950`).
       - Remaining A4 work is split into the two lanes below (Hayden 2026-12-14).
 
+### Audit fix waves — animation/VFX/SFX audit (Hayden-approved 2026-12-15)
+Ahead of C6 and A5: the rest of Milestone A (Rival Climber squad code and pacing) waits behind Waves 1–2. Every fix
+is its own branch through the normal gates (weight metrics included) before it can enter a Review Build.
+- [ ] **Wave 1 (now, parallel):**
+      - [ ] Goblin locomotion floatiness (Code + Art).
+      - [ ] Player 1P single-frame pops (Art).
+      - [ ] Combat SFX presence, plus troll and fireball audio (Code + Art).
+      - [ ] Notch B VFX blockers: Niagara fireball, Shaman cast light, troll slam at impact (Code + Art).
+- [ ] **Wave 2:**
+      - [ ] Goblin attacks facing the player (Art).
+      - [ ] Highland Troll attack and locomotion rebuild through the shared creature path C3 (Code + Art).
+      - [ ] Climber 3P attacks and locomotion (Code + Art).
+- [ ] **Then:** enemy footsteps, remaining VFX/SFX and audio routing, ragdoll and 1P polish.
+
 ### Rest of Milestone A — two lanes, in order (Hayden-approved 2026-12-14)
 Not strictly serial: C5 (animation slop gate) can start now; C3, C4 and C6 wait for the Highland Troll merge (C2).
 **Code lane (owner/gate: Kael)**
@@ -151,7 +165,7 @@ Not strictly serial: C5 (animation slop gate) can start now; C3, C4 and C6 wait 
 - [ ] C4 — Per-creature C++ to data: stop/warp distances on the archetype; anim builder and Test Room spawns by profile.
 - [ ] C5 — Animation slop gate in the harness (with Tychus).
 - [ ] C6 — A4 Rival Climber squad code, then **A5 — Pacing** (encounter mixing/director so 10 minutes has rhythm)
-      with pacing telemetry.
+      with pacing telemetry. Waits behind audit fix Waves 1–2 (above).
 
 **Art/Animation lane (owner/gate: Tychus)**
 - [ ] V1 — Notch B phase 0 into the first Review Build.
@@ -163,7 +177,7 @@ Not strictly serial: C5 (animation slop gate) can start now; C3, C4 and C6 wait 
 highland exterior patch, fauna concepts.
 **Parked:** Ash Hound (Milestone C).
 
-- [ ] **A5 — Pacing:** delivered by Code lane C6 (above).
+- [ ] **A5 — Pacing:** delivered by Code lane C6 (above), after audit fix Waves 1–2.
 - [ ] **A6 — Hayden's Milestone A playtest → fun? yes/no + notes.**
 
 ## Milestone B — Dungeon Diving & Progression
