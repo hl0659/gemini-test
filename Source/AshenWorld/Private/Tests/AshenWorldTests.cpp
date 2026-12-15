@@ -4522,7 +4522,8 @@ namespace AshenPIETestInternal
 				const FString FullPath = FPaths::Combine(ShotDir, FileName);
 				ExpectedShots.Add(FullPath);
 				PendingShotPath = FullPath;
-				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false);
+				// bInRestrictToGameViewport: a UI shot is the game viewport plus HUD (1280x722), not the whole PIE window.
+				FScreenshotRequest::RequestScreenshot(FullPath, bShowUI, false, false, FIntRect(), /*bInRestrictToGameViewport=*/true);
 				if (UGameViewportClient* GVC = PIEWorld->GetGameViewport())
 				{
 					if (GVC->Viewport)
