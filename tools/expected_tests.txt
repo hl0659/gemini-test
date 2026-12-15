@@ -14,6 +14,7 @@ AshenCombat.AnimInstance.BlendAndHitstop
 AshenCombat.Audio.FleshVsMetalFireballAndCreatureSounds
 AshenCombat.Combat.BranchingComboGraphAndPushAttack
 AshenCombat.Combat.EnemyLiveBladeSweepAnd3DElevationGuard
+AshenCombat.Combat.EnemyMeleeSkipsAllies
 AshenCombat.Combat.Fab1PAnimsSwayCutAndDummy
 AshenCombat.Combat.ParryClashBlockRiposte
 AshenCombat.Combat.SwingPathAndUnifiedSweep
