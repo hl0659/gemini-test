@@ -3001,15 +3001,40 @@ bool FAshenStep3MutableEquipmentScabbardClearanceTest::RunTest(const FString& Pa
 		TestTrue(TEXT("John WeaponClearanceArmed == true when drawn"), JohnAnim->IsWeaponClearanceArmed());
 	}
 
-	// 6. Shared Gear Rule: Rival Knight mounts the exact same UAshenEquipmentComponent with shared Starter Gear + Scabbard!
+	// 6. Shared Gear Rule: Rival Climber archetypes mount the exact same UAshenEquipmentComponent with distinct shared player gear!
 	Rival->ApplyEnemyRole(EAshenEnemyRole::RivalSwordsman);
 	UAshenEquipmentComponent* RivalEquip = Rival->GetEquipmentComponent();
 	TestNotNull(TEXT("Rival Knight has shared UAshenEquipmentComponent"), RivalEquip);
 	if (RivalEquip)
 	{
-		TestEqual(TEXT("Rival wears shared MeshyGambeson"), RivalEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
-		TestTrue(TEXT("Rival wears shared Forma Hip Scabbard"), RivalEquip->GetHipScabbardComp() && RivalEquip->GetHipScabbardComp()->IsVisible());
-		TestTrue(TEXT("Rival wears shared Starter Belt"), RivalEquip->GetLoadout().bBelt);
+		TestEqual(TEXT("Frontliner wears shared GothicPlate chest"), RivalEquip->GetLoadout().Chest, EAshenChestGear::GothicPlate);
+		TestEqual(TEXT("Frontliner wears shared Gothic_Plate_Helm"), RivalEquip->GetLoadout().HelmOption, FName(TEXT("Gothic_Plate_Helm")));
+		TestEqual(TEXT("Frontliner wears shared Gothic_Plate_Gauntlets"), RivalEquip->GetLoadout().HandsOption, FName(TEXT("Gothic_Plate_Gauntlets")));
+		TestTrue(TEXT("Frontliner wears shared Forma Hip Scabbard"), RivalEquip->GetHipScabbardComp() && RivalEquip->GetHipScabbardComp()->IsVisible());
+		TestTrue(TEXT("Frontliner reports metal armor equipped"), RivalEquip->HasMetalArmorEquipped());
+		TestTrue(TEXT("Frontliner reports metal helm equipped"), RivalEquip->HasMetalHelmEquipped());
+	}
+	if (UAshenEnemyArchetype* SkirmArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::SkirmisherPath))
+	{
+		Rival->ApplyArchetype(SkirmArch, 0);
+		if (RivalEquip)
+		{
+			TestEqual(TEXT("Skirmisher wears shared MeshyGambeson"), RivalEquip->GetLoadout().Chest, EAshenChestGear::MeshyGambeson);
+			TestEqual(TEXT("Skirmisher wears shared Kettle_Helm"), RivalEquip->GetLoadout().HelmOption, FName(TEXT("Kettle_Helm")));
+			TestTrue(TEXT("Skirmisher wears shared Starter Belt"), RivalEquip->GetLoadout().bBelt);
+			TestFalse(TEXT("Skirmisher open-faced Kettle_Helm keeps base MetaHuman head visible"), RivalEquip->ShouldHideBaseHead());
+		}
+	}
+	if (UAshenEnemyArchetype* MageArch = LoadObject<UAshenEnemyArchetype>(nullptr, UAshenEnemyArchetype::FireballMagePath))
+	{
+		Rival->ApplyArchetype(MageArch, 0);
+		if (RivalEquip)
+		{
+			TestEqual(TEXT("Pyromancer wears shared Pyro_Gambeson"), RivalEquip->GetLoadout().ChestOption, FName(TEXT("Pyro_Gambeson")));
+			TestEqual(TEXT("Pyromancer wears shared Pyro_Mask_Hood"), RivalEquip->GetLoadout().HelmOption, FName(TEXT("Pyro_Mask_Hood")));
+			TestTrue(TEXT("Pyromancer wears shared Starter Belt"), RivalEquip->GetLoadout().bBelt);
+			TestTrue(TEXT("Pyromancer enclosed Pyro_Mask_Hood hides base MetaHuman head"), RivalEquip->ShouldHideBaseHead());
+		}
 	}
 
 	WorldWrapper.EndPlayInTestWorld();
