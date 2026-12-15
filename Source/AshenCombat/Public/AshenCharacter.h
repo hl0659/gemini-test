@@ -188,7 +188,9 @@ protected:
 	{
 		return FirstPersonRig->PlayCompatibleFirstPersonArmsAnim(AnimSeq, BlendIn, BlendOut, bLoop, PlayRate);
 	}
-	void PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume = 0.7f, float PitchMin = 0.92f, float PitchMax = 1.08f) const;
+	/** Plays one take from Set (random, no immediate repeat) at the capsule (inside the non-spatialized radius, so it stays centred on the
+	 *  1P listener) through UAshenAudioSubsystem with telemetry Label. A missing asset logs an error (Rule 6). */
+	void PlayMovementSFX(const TArray<TSoftObjectPtr<USoundBase>>& Set, int32& LastIndex, float Volume, float PitchMin, float PitchMax, const TCHAR* Label);
 	void HandleHitImpact(AActor* HitActor, const FHitResult& HitResult, bool bHeavy);
 	void HandleReceivedHit(const FAshenMeleeHitInfo& HitInfo, EAshenHitOutcome Outcome);
 	void HandleCombatPhaseChanged(EAshenCombatPhase NewPhase, EAshenAttackVector AttackVector);
@@ -346,8 +348,19 @@ protected:
 	float LookDownMinPitchDeg = -80.f;
 
 	// --- Movement Foley SFX ---
+	// Armored boots on stone (walk / run by speed) and armor foley layered on move start/stop (Move) and landing/dodge (Heavy).
+	// Tychus's ElevenLabs takes, Config/Audio/ElevenLabsCues.json. Steps fire at the 1P stride-bob foot-strike trough (UAshenFirstPersonRigComponent).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
-	TSoftObjectPtr<USoundBase> SFX_FootstepStone;
+	TArray<TSoftObjectPtr<USoundBase>> SFX_FootstepWalk;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TArray<TSoftObjectPtr<USoundBase>> SFX_FootstepRun;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TArray<TSoftObjectPtr<USoundBase>> SFX_ArmorFoleyMove;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio")
+	TArray<TSoftObjectPtr<USoundBase>> SFX_ArmorFoleyHeavy;
 
 	// --- Programmatic EnhancedInput Assets ---
 	UPROPERTY()
@@ -454,6 +467,12 @@ protected:
 	float BreathPhase = 0.f;
 	float WalkBobPhase = 0.f;
 	int32 LastFootstepHalfCycle = 0;
+	int32 LastFootstepSfxIndex = INDEX_NONE;
+	int32 LastArmorMoveSfxIndex = INDEX_NONE;
+	int32 LastArmorHeavySfxIndex = INDEX_NONE;
+	bool bFoleyWasMoving = false;
+	float FoleyMoveCooldown = 0.f;
+	FRandomStream MovementSfxStream;
 
 	// Strafe banking, sprint tuck, landing dip, push punch & dodge feel
 	float SmoothedStrafeBank = 0.f;

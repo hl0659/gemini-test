@@ -269,7 +269,9 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 			const float ImpactNorm = FMath::Clamp((-C.LastAirborneVelZ - 180.f) / 520.f, 0.25f, 1.35f);
 			C.LandingDipVelZ -= 46.f * ImpactNorm;
 			C.CameraPunchPitch -= 2.6f * ImpactNorm;
-			C.PlayMovementSFX(C.SFX_FootstepStone, 0.45f + 0.20f * ImpactNorm, 0.80f, 0.88f);
+			// Landing: a hard run-step plus the heavy armor settle (no pitch-down: it made the old landing sound muffled).
+			C.PlayMovementSFX(C.SFX_FootstepRun, C.LastFootstepSfxIndex, 0.70f + 0.20f * FMath::Min(ImpactNorm, 1.f), 0.95f, 1.0f, TEXT("Player.Step.Land"));
+			C.PlayMovementSFX(C.SFX_ArmorFoleyHeavy, C.LastArmorHeavySfxIndex, 0.55f + 0.20f * FMath::Min(ImpactNorm, 1.f), 0.97f, 1.03f, TEXT("Player.Foley.Heavy"));
 			// Prevent stride bob from firing a duplicate step on the landing frame
 			C.LastFootstepHalfCycle = FMath::FloorToInt(C.WalkBobPhase / PI);
 		}
@@ -295,6 +297,17 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 	const float MoveNorm = FMath::Clamp(Speed2D / FMath::Max(100.f, C.WalkSpeed), 0.f, 1.55f);
 	const bool bActuallySprinting = bGrounded && C.bIsSprinting && C.LastMoveInput.Y > 0.2f && !bInCombatAction && Speed2D > C.WalkSpeed * 0.85f;
 
+	// Armor foley layered on movement start and stop (debounced so stutter-stepping doesn't rattle every frame).
+	C.FoleyMoveCooldown = FMath::Max(0.f, C.FoleyMoveCooldown - ClampedDt);
+	const bool bFoleyMoving = bGrounded && MoveNorm > 0.12f;
+	if (bFoleyMoving != C.bFoleyWasMoving && C.FoleyMoveCooldown <= 0.f)
+	{
+		C.bFoleyWasMoving = bFoleyMoving;
+		C.FoleyMoveCooldown = 0.35f;
+		C.PlayMovementSFX(C.SFX_ArmorFoleyMove, C.LastArmorMoveSfxIndex, bFoleyMoving ? 0.60f : 0.48f, 0.97f, 1.03f,
+			bFoleyMoving ? TEXT("Player.Foley.MoveStart") : TEXT("Player.Foley.MoveStop"));
+	}
+
 	if (MoveNorm > 0.12f)
 	{
 		const float BobRate = bActuallySprinting ? 11.2f : (6.8f + MoveNorm * 2.4f);
@@ -305,8 +318,10 @@ void UAshenFirstPersonRigComponent::UpdateCameraAndFootsteps(float DeltaTime)
 		if (HalfCycle != C.LastFootstepHalfCycle)
 		{
 			C.LastFootstepHalfCycle = HalfCycle;
-			const float StepVol = bActuallySprinting ? 0.56f : 0.36f;
-			C.PlayMovementSFX(C.SFX_FootstepStone, StepVol, bActuallySprinting ? 1.02f : 0.90f, bActuallySprinting ? 1.14f : 1.04f);
+			// Armored boots: run set when sprinting or clearly above walk speed, else walk set. Pitch stays near 1.0 (crisp, not dulled).
+			const bool bRunStep = bActuallySprinting || Speed2D > C.WalkSpeed * 1.15f;
+			C.PlayMovementSFX(bRunStep ? C.SFX_FootstepRun : C.SFX_FootstepWalk, C.LastFootstepSfxIndex, bRunStep ? 0.90f : 0.75f, 0.97f, 1.04f,
+				bRunStep ? TEXT("Player.Step.Run") : TEXT("Player.Step.Walk"));
 		}
 	}
 	else
