@@ -476,6 +476,30 @@ namespace AshenReviewProbe
 	constexpr double SampleSeconds = 0.1;
 	constexpr double FrameSeconds = 0.1;
 	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
+	constexpr double StillSpeedCmS = 25.0;  // slower than this counts as standing still (max_idle_s)
+
+	/** First bone whose name contains Fragment (case-insensitive), skipping twist/IK/virtual helpers. */
+	FName FindBoneLike(USkeletalMeshComponent* Mesh, const TCHAR* Fragment)
+	{
+		if (!Mesh) { return NAME_None; }
+		TArray<FName> Bones;
+		Mesh->GetBoneNames(Bones);
+		for (const FName& B : Bones) { if (B.ToString().Equals(Fragment, ESearchCase::IgnoreCase)) { return B; } }
+		for (const FName& B : Bones)
+		{
+			const FString S = B.ToString();
+			if (S.Contains(Fragment, ESearchCase::IgnoreCase) && !S.Contains(TEXT("twist")) && !S.StartsWith(TEXT("ik_")) && !S.StartsWith(TEXT("VB "))) { return B; }
+		}
+		return NAME_None;
+	}
+
+	/** Q-quantile (0..1) of Values, nearest-rank on a sorted copy; 0 for an empty list. */
+	double Quantile(TArray<double> Values, double Q)
+	{
+		if (Values.Num() == 0) { return 0.0; }
+		Values.Sort();
+		return Values[FMath::Clamp(FMath::FloorToInt32(Q * (Values.Num() - 1) + 0.5), 0, Values.Num() - 1)];
+	}
 
 	FString JsonPathFor(const FString& StationId)
 	{
@@ -535,6 +559,11 @@ void UAshenReviewSubsystem::StartProbe(UWorld* World)
 	ProbeProblems.Reset();
 	ProbeStartGameSeconds = World->GetTimeSeconds();
 	ProbeNextSampleGameSeconds = ProbeStartGameSeconds;
+	ProbeLastPackSampleSeconds = ProbeStartGameSeconds;
+	ProbeSpacingCm.Reset();
+	ProbeCrowded.Reset();
+	ProbeFacingDeg.Reset();
+	ProbeExcludedCreatures = 0;
 	FrameIndex = 0;
 	NextFrameSeconds = 0.0;
 	IFileManager::Get().Delete(*AshenReviewProbe::JsonPathFor(S.Id), false, true, true);  // never grade a stale file
@@ -651,6 +680,10 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FramesDir, FString::Printf(TEXT("frame_%04d.png"), FrameIndex++)),
 			/*bShowUI*/ false, /*bAddFilenameSuffix*/ false);
 	}
+	if (ProbeNextSampleGameSeconds > ProbeStartGameSeconds)  // creatures are picked at the first sample
+	{
+		for (FProbeCreature& C : ProbeCreatures) { SampleProbePosture(World, C, Now); }
+	}
 	if (Now < ProbeNextSampleGameSeconds) { return; }
 	const bool bFirstSample = ProbeNextSampleGameSeconds == ProbeStartGameSeconds;
 	ProbeNextSampleGameSeconds = Now + AshenReviewProbe::SampleSeconds;
@@ -666,19 +699,45 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 
 	if (bFirstSample)
 	{
-		// The creatures the station spawned: every live, non-dummy enemy at the first sample.
+		// The creatures the station spawned: every live, non-dummy enemy at the first sample (with creature_radius_cm: only those
+		// near the player, on its floor and in its sight, so a dungeon's other rooms don't count).
 		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
 		{
 			AAshenEnemyCharacter* E = *It;
 			if (!E || E->IsTrainingDummy() || E->IsDefeated()) { continue; }
+			if (P.CreatureRadiusCm > 0.0 && Player)
+			{
+				const FVector PL = Player->GetActorLocation();
+				const FVector EL = E->GetActorLocation();
+				FHitResult Block;
+				FCollisionQueryParams LosParams(SCENE_QUERY_STAT(AshenReviewProbeLos), false, Player);
+				LosParams.AddIgnoredActor(E);
+				const bool bSight = !World->LineTraceSingleByObjectType(Block, PL + FVector(0.f, 0.f, 60.f), EL + FVector(0.f, 0.f, 40.f),
+					FCollisionObjectQueryParams(ECC_WorldStatic), LosParams);
+				if (FVector::Dist2D(PL, EL) > P.CreatureRadiusCm || FMath::Abs(PL.Z - EL.Z) > 150.0 || !bSight)
+				{
+					++ProbeExcludedCreatures;
+					continue;
+				}
+			}
 			FProbeCreature& C = ProbeCreatures.AddDefaulted_GetRef();
 			C.Pawn = E;
 			C.Name = E->GetName();
 			C.StartLoc = E->GetActorLocation();
 			FNavLocation Projected;
 			C.bStartOnNav = NavSys && NavSys->ProjectPointToNavigation(C.StartLoc, Projected, FVector(50.f, 50.f, 250.f));
-			C.HeadBone = AshenReviewProbe::FindHeadBone(E->GetMesh());
-			if (C.HeadBone.IsNone()) { ProbeProblems.Add(FString::Printf(TEXT("%s: no head bone on %s"), *C.Name, *GetNameSafe(E->GetMesh() ? E->GetMesh()->GetSkeletalMeshAsset() : nullptr))); }
+			USkeletalMeshComponent* Mesh = E->GetMesh();
+			C.HeadBone = AshenReviewProbe::FindHeadBone(Mesh);
+			if (C.HeadBone.IsNone()) { ProbeProblems.Add(FString::Printf(TEXT("%s: no head bone on %s"), *C.Name, *GetNameSafe(Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr))); }
+			C.PelvisBone = AshenReviewProbe::FindBoneLike(Mesh, TEXT("pelvis"));
+			if (C.PelvisBone.IsNone()) { C.PelvisBone = AshenReviewProbe::FindBoneLike(Mesh, TEXT("hips")); }
+			if (C.PelvisBone.IsNone()) { ProbeProblems.Add(FString::Printf(TEXT("%s: no pelvis/hips bone on %s"), *C.Name, *GetNameSafe(Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr))); }
+			if (const USkinnedAsset* Skinned = Mesh ? Mesh->GetSkinnedAsset() : nullptr; Skinned && Skinned->GetRefSkeleton().GetNum() > 0)
+			{
+				C.RootBoneIndex = 0;  // the root has no parent: its local ref pose is its component-space ref pose
+				C.RootRefQuat = Skinned->GetRefSkeleton().GetRefBonePose()[0].GetRotation();
+			}
+			else { ProbeProblems.Add(FString::Printf(TEXT("%s: no skeleton to read the root bone from"), *C.Name)); }
 			if (const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController()))
 			{
 				C.StartAttacks = AshenReviewProbe::AttacksStarted(AI->GetBrainTelemetry());
@@ -725,12 +784,6 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 		}
 		if (E->IsKnockedDown() || E->IsRagdolling()) { continue; }
 
-		const USkeletalMeshComponent* Mesh = E->GetMesh();
-		if (Mesh)
-		{
-			const FRotator R = Mesh->GetComponentRotation();
-			C.MaxPitchDeg = FMath::Max(C.MaxPitchDeg, static_cast<double>(FMath::Max(FMath::Abs(R.Pitch), FMath::Abs(R.Roll))));
-		}
 		const float Half = E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		FHitResult Hit;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenReviewProbe), false, E);
@@ -742,23 +795,143 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 				++C.GroundSamples;
 				C.MaxFloorGapCm = FMath::Max(C.MaxFloorGapCm, FMath::Abs((Loc.Z - Half) - Hit.ImpactPoint.Z));
 			}
-			if (Mesh && !C.HeadBone.IsNone())
+		}
+	}
+	if (bFirstSample)
+	{
+		for (FProbeCreature& C : ProbeCreatures) { SampleProbePosture(World, C, Now); }
+	}
+	SampleProbePack(World, Player, Now - ProbeLastPackSampleSeconds);
+	ProbeLastPackSampleSeconds = Now;
+
+	if (Now - ProbeStartGameSeconds >= P.DurationSec) { FinishProbe(World); }
+}
+
+void UAshenReviewSubsystem::SampleProbePosture(UWorld* World, FProbeCreature& C, double Now)
+{
+	AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
+	USkeletalMeshComponent* Mesh = E ? E->GetMesh() : nullptr;
+	// Declared knockdown, ragdoll and death poses are allowed to lie on the floor.
+	if (!E || !Mesh || E->IsDefeated() || E->IsKnockedDown() || E->IsRagdolling()) { return; }
+	const UAnimInstance* Anim = Mesh->GetAnimInstance();
+	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	const double T = Now - ProbeStartGameSeconds;
+
+	// Mesh pitch: the component (actor + root-motion rotation) and the root bone's tilt against its reference pose.
+	const FRotator R = Mesh->GetComponentRotation();
+	double Pitch = FMath::Max(FMath::Abs(R.Pitch), FMath::Abs(R.Roll));
+	const TArray<FTransform>& CS = Mesh->GetComponentSpaceTransforms();
+	if (CS.IsValidIndex(C.RootBoneIndex))
+	{
+		const FQuat Delta = CS[C.RootBoneIndex].GetRotation() * C.RootRefQuat.Inverse();
+		const double Tilt = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Delta.RotateVector(FVector::UpVector).Z, -1.0, 1.0)));
+		C.MaxRootTiltDeg = FMath::Max(C.MaxRootTiltDeg, Tilt);
+		Pitch = FMath::Max(Pitch, Tilt);
+	}
+	if (Pitch > C.MaxPitchDeg)
+	{
+		C.MaxPitchDeg = Pitch;
+		C.PitchMontage = GetNameSafe(Montage);
+	}
+	if (C.HeadBone.IsNone()) { return; }
+	const FVector Head = Mesh->GetSocketLocation(C.HeadBone);
+	if (!C.PelvisBone.IsNone())
+	{
+		const FVector Spine = Head - Mesh->GetSocketLocation(C.PelvisBone);
+		if (!Spine.IsNearlyZero())
+		{
+			const double Lean = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Spine.Z / Spine.Size(), -1.0, 1.0)));
+			if (Lean > C.MaxBodyPitchDeg)
 			{
-				const double HeadCm = Mesh->GetSocketLocation(C.HeadBone).Z - Hit.ImpactPoint.Z;
-				if (HeadCm < C.MinHeadHeightCm)
-				{
-					C.MinHeadHeightCm = HeadCm;
-					const UAnimInstance* Anim = Mesh->GetAnimInstance();
-					C.HeadMinMontage = GetNameSafe(Anim ? Anim->GetCurrentActiveMontage() : nullptr);
-					C.HeadMinTimeS = Now - ProbeStartGameSeconds;
-					const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController());
-					C.bHeadMinStaggered = AI && AI->GetEnemyCombat() && AI->GetEnemyCombat()->IsStaggered();
-				}
+				C.MaxBodyPitchDeg = Lean;
+				C.BodyPitchMontage = Montage ? FString::Printf(TEXT("%s@%.2fs"), *Montage->GetName(), Anim->Montage_GetPosition(Montage)) : TEXT("None");
+				C.BodyPitchTimeS = T;
 			}
 		}
 	}
+	const FVector Loc = E->GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenReviewProbeHead), false, E);
+	const float Half = E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (World->LineTraceSingleByObjectType(Hit, Loc, Loc - FVector(0.f, 0.f, Half + 200.f), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	{
+		const double HeadCm = Head.Z - Hit.ImpactPoint.Z;
+		if (HeadCm < C.MinHeadHeightCm)
+		{
+			C.MinHeadHeightCm = HeadCm;
+			C.HeadMinMontage = Montage ? FString::Printf(TEXT("%s@%.2fs"), *Montage->GetName(), Anim->Montage_GetPosition(Montage)) : TEXT("None");
+			C.HeadMinTimeS = T;
+			C.bHeadMinStaggered = E->GetCombatComponent() && E->GetCombatComponent()->IsStaggered();
+		}
+	}
+}
 
-	if (Now - ProbeStartGameSeconds >= P.DurationSec) { FinishProbe(World); }
+void UAshenReviewSubsystem::SampleProbePack(UWorld* World, const APawn* Player, double DeltaSec)
+{
+	const FAshenReviewProbe& P = Manifest.Stations[ActiveStation].Probe;
+	struct FLive { FProbeCreature* C; const AAshenEnemyCharacter* E; bool bEligible; };
+	TArray<FLive, TInlineAllocator<16>> Live;
+	for (FProbeCreature& C : ProbeCreatures)
+	{
+		const AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
+		if (!E || E->IsDefeated()) { continue; }
+		const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController());
+		const UAshenCombatComponent* Combat = E->GetCombatComponent();
+		bool bEligible = Player && AI && Combat && AI->HasAggroed() && AI->GetCombatContext().Target.IsValid()
+			&& Combat->GetPhase() == EAshenCombatPhase::Idle && !E->IsKnockedDown() && !E->IsRagdolling() && !E->IsCastingEmber();
+		if (bEligible)
+		{
+			// Attacks, casts, the stagger wait and the 0.8 s feral roar are deliberate stops, not a line-up.
+			const EAshenAIBrainTask Task = AI->GetCombatContext().ActiveTask;
+			bEligible = Task != EAshenAIBrainTask::MeleeAttack && Task != EAshenAIBrainTask::RangedCast
+				&& Task != EAshenAIBrainTask::StaggeredWait && Task != EAshenAIBrainTask::FeralRoar;
+		}
+		Live.Add({ &C, E, bEligible });
+	}
+	int32 Eligible = 0, Crowded = 0;
+	for (const FLive& L : Live)
+	{
+		FProbeCreature& C = *L.C;
+		if (!L.bEligible)
+		{
+			C.IdleRunSec = 0.0;
+			continue;
+		}
+		++Eligible;
+		++C.PackSamples;
+		const FVector Loc = L.E->GetActorLocation();
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FLive& O : Live)
+		{
+			if (O.E != L.E) { Nearest = FMath::Min(Nearest, FVector::Dist2D(Loc, O.E->GetActorLocation())); }
+		}
+		if (Nearest < TNumericLimits<double>::Max())
+		{
+			ProbeSpacingCm.Add(Nearest);
+			C.NearestCm.Add(Nearest);
+			Crowded += Nearest < P.CrowdRadiusCm ? 1 : 0;
+		}
+		const FVector ToPlayer = (Player->GetActorLocation() - Loc).GetSafeNormal2D();
+		const FVector Fwd = L.E->GetActorForwardVector().GetSafeNormal2D();
+		if (!ToPlayer.IsNearlyZero())
+		{
+			const double Err = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Fwd, ToPlayer), -1.0, 1.0)));
+			ProbeFacingDeg.Add(Err);
+			C.FacingErrDeg.Add(Err);
+		}
+		if (L.E->GetVelocity().Size2D() < AshenReviewProbe::StillSpeedCmS)
+		{
+			C.IdleRunSec += DeltaSec;
+			if (C.IdleRunSec > C.MaxIdleSec)
+			{
+				C.MaxIdleSec = C.IdleRunSec;
+				const AAshenAIController* AI = Cast<AAshenAIController>(L.E->GetController());
+				C.MaxIdleTask = AI ? StaticEnum<EAshenAIBrainTask>()->GetNameStringByValue(static_cast<int64>(AI->GetCombatContext().ActiveTask)) : TEXT("?");
+			}
+		}
+		else { C.IdleRunSec = 0.0; }
+	}
+	if (Eligible > 0) { ProbeCrowded.Add(Crowded); }
 }
 
 void UAshenReviewSubsystem::FinishProbe(UWorld* World)
@@ -807,22 +980,29 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	const int32 N = ProbeCreatures.Num();
 	int32 MovedOk = 0, Engaged = 0, OnNav = 0, Grounded = 0, Attacks = 0, Stalls = 0, Passed = 0;
 	double MovedMin = N ? TNumericLimits<double>::Max() : 0.0, DistMin = TNumericLimits<double>::Max();
-	double GapMax = 0.0, PitchMax = 0.0, HeadMin = TNumericLimits<double>::Max();
+	double GapMax = 0.0, PitchMax = 0.0, HeadMin = TNumericLimits<double>::Max(), BodyPitchMax = 0.0, IdleMax = 0.0;
+	FString IdleMaxWho;
 	TArray<TSharedPtr<FJsonValue>> JsonCreatures;
 	for (const FProbeCreature& C : ProbeCreatures)
 	{
 		const bool bMoved = C.MaxMovedCm >= P.MinMovedCm;
 		const bool bEngaged = C.MinPlayerDistCm <= FMath::Max(P.EngageCm, C.OwnRangeCm) || C.Attacks > 0;
 		const bool bGrounded = C.GroundSamples > 0 && C.MaxFloorGapCm <= P.FloorToleranceCm && C.MaxPitchDeg <= P.MaxPitchDeg
-			&& C.MinHeadHeightCm >= P.MinHeadHeightCm;
-		const bool bPass = bMoved && bEngaged && C.bStartOnNav && bGrounded && !C.bLost;
+			&& C.MinHeadHeightCm >= P.MinHeadHeightCm && C.MaxBodyPitchDeg <= P.MaxBodyPitchDeg;
+		const bool bNotIdle = C.MaxIdleSec <= P.MaxIdleSec;
+		const bool bPass = bMoved && bEngaged && C.bStartOnNav && bGrounded && bNotIdle && !C.bLost;
+		const double FacingMedian = AshenReviewProbe::Quantile(C.FacingErrDeg, 0.5);
+		const double NearestMedian = AshenReviewProbe::Quantile(C.NearestCm, 0.5);
+		BodyPitchMax = FMath::Max(BodyPitchMax, C.MaxBodyPitchDeg);
+		if (C.MaxIdleSec > IdleMax) { IdleMax = C.MaxIdleSec; IdleMaxWho = C.Name + TEXT(":") + C.MaxIdleTask; }
 		MovedOk += bMoved; Engaged += bEngaged; OnNav += C.bStartOnNav; Grounded += bGrounded; Passed += bPass;
 		Attacks += C.Attacks; Stalls += C.Stalls;
 		MovedMin = FMath::Min(MovedMin, C.MaxMovedCm); DistMin = FMath::Min(DistMin, C.MinPlayerDistCm);
 		GapMax = FMath::Max(GapMax, C.MaxFloorGapCm); PitchMax = FMath::Max(PitchMax, C.MaxPitchDeg); HeadMin = FMath::Min(HeadMin, C.MinHeadHeightCm);
-		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_CREATURE station=%s name=%s pass=%d moved_cm=%.0f player_dist_min_cm=%.0f own_range_cm=%.0f attacks=%d ranged_holds=%d stalls=%d on_nav=%d ground_samples=%d floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f head_min_montage=%s head_min_t=%.1f head_min_staggered=%d peak_speed=%.0f lost=%d"),
+		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_CREATURE station=%s name=%s pass=%d moved_cm=%.0f player_dist_min_cm=%.0f own_range_cm=%.0f attacks=%d ranged_holds=%d stalls=%d on_nav=%d ground_samples=%d floor_gap_max_cm=%.1f pitch_max_deg=%.1f root_tilt_max_deg=%.1f pitch_montage=%s body_pitch_max_deg=%.1f body_pitch_montage=%s body_pitch_t=%.2f head_min_cm=%.0f head_min_montage=%s head_min_t=%.2f head_min_staggered=%d peak_speed=%.0f pack_samples=%d idle_max_s=%.1f idle_task=%s facing_median_deg=%.1f nearest_median_cm=%.0f lost=%d"),
 			*S.Id, *C.Name, bPass, C.MaxMovedCm, C.MinPlayerDistCm, C.OwnRangeCm, C.Attacks, C.RangedHolds, C.Stalls, C.bStartOnNav, C.GroundSamples, C.MaxFloorGapCm,
-			C.MaxPitchDeg, C.MinHeadHeightCm, *C.HeadMinMontage, C.HeadMinTimeS, C.bHeadMinStaggered, C.PeakSpeed, C.bLost);
+			C.MaxPitchDeg, C.MaxRootTiltDeg, *C.PitchMontage, C.MaxBodyPitchDeg, *C.BodyPitchMontage, C.BodyPitchTimeS, C.MinHeadHeightCm, *C.HeadMinMontage, C.HeadMinTimeS,
+			C.bHeadMinStaggered, C.PeakSpeed, C.PackSamples, C.MaxIdleSec, *C.MaxIdleTask, FacingMedian, NearestMedian, C.bLost);
 		TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 		J->SetStringField(TEXT("name"), C.Name);
 		J->SetBoolField(TEXT("pass"), bPass);
@@ -836,6 +1016,16 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		J->SetNumberField(TEXT("ground_samples"), C.GroundSamples);
 		J->SetNumberField(TEXT("floor_gap_max_cm"), C.MaxFloorGapCm);
 		J->SetNumberField(TEXT("pitch_max_deg"), C.MaxPitchDeg);
+		J->SetNumberField(TEXT("root_tilt_max_deg"), C.MaxRootTiltDeg);
+		J->SetStringField(TEXT("pitch_montage"), C.PitchMontage);
+		J->SetNumberField(TEXT("body_pitch_max_deg"), C.MaxBodyPitchDeg);
+		J->SetStringField(TEXT("body_pitch_montage"), C.BodyPitchMontage);
+		J->SetNumberField(TEXT("body_pitch_t"), C.BodyPitchTimeS);
+		J->SetNumberField(TEXT("pack_samples"), C.PackSamples);
+		J->SetNumberField(TEXT("idle_max_s"), C.MaxIdleSec);
+		J->SetStringField(TEXT("idle_task"), C.MaxIdleTask);
+		J->SetNumberField(TEXT("facing_median_deg"), FacingMedian);
+		J->SetNumberField(TEXT("nearest_median_cm"), NearestMedian);
 		J->SetNumberField(TEXT("head_min_cm"), C.MinHeadHeightCm);
 		J->SetStringField(TEXT("head_min_montage"), C.HeadMinMontage);
 		J->SetNumberField(TEXT("head_min_t"), C.HeadMinTimeS);
@@ -846,12 +1036,26 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 		JsonCreatures.Add(MakeShared<FJsonValueObject>(J));
 	}
 	if (N < P.MinCreatures) { ProbeProblems.Add(FString::Printf(TEXT("%d creature(s) at the first sample, expected at least %d"), N, P.MinCreatures)); }
-	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents && ProbeProblems.Num() == 0;
+	// Pack metrics over every eligible (aggroed, not attacking/staggered/down/casting) creature sample.
+	const double SpacingMedian = AshenReviewProbe::Quantile(ProbeSpacingCm, 0.5);
+	TArray<double> CrowdedD;
+	for (const int32 Cn : ProbeCrowded) { CrowdedD.Add(Cn); }
+	const double CrowdedP90 = AshenReviewProbe::Quantile(CrowdedD, 0.9);
+	const double FacingMedianAll = AshenReviewProbe::Quantile(ProbeFacingDeg, 0.5);
+	const bool bPackChecked = P.MinSpacingMedianCm > 0.0 || P.MinFacingMedianDeg > 0.0 || P.MaxCrowded < 32;
+	if (bPackChecked && ProbeSpacingCm.Num() == 0) { ProbeProblems.Add(TEXT("pack check on: no pack sample (no aggroed creature outside an attack)")); }
+	const bool bSpacingOk = P.MinSpacingMedianCm <= 0.0 || SpacingMedian >= P.MinSpacingMedianCm;
+	const bool bCrowdOk = CrowdedP90 <= P.MaxCrowded;
+	const bool bFacingOk = P.MinFacingMedianDeg <= 0.0 || FacingMedianAll >= P.MinFacingMedianDeg;
+	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents
+		&& bSpacingOk && bCrowdOk && bFacingOk && ProbeProblems.Num() == 0;
 	const double Elapsed = World->GetTimeSeconds() - ProbeStartGameSeconds;
 
-	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f stalls=%d problems=%d frames=%d duration_s=%.1f"),
+	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d vocals=%d steps=%d all_sounds=%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f body_pitch_max_deg=%.1f/%.0f spacing_median_cm=%.0f/%.0f crowded_p90=%.0f/%d idle_max_s=%.1f/%.1f(%s) facing_median_deg=%.1f/%.0f pack_samples=%d excluded=%d stalls=%d problems=%d frames=%d duration_s=%.1f"),
 		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents, Vocals, Steps, AllSounds,
-		MovedMin, DistMin, GapMax, PitchMax, HeadMin, Stalls, ProbeProblems.Num(), FrameIndex, Elapsed);
+		MovedMin, DistMin, GapMax, PitchMax, HeadMin, BodyPitchMax, P.MaxBodyPitchDeg, SpacingMedian, P.MinSpacingMedianCm, CrowdedP90, P.MaxCrowded,
+		IdleMax, P.MaxIdleSec, IdleMaxWho.IsEmpty() ? TEXT("-") : *IdleMaxWho, FacingMedianAll, P.MinFacingMedianDeg, ProbeSpacingCm.Num(), ProbeExcludedCreatures,
+		Stalls, ProbeProblems.Num(), FrameIndex, Elapsed);
 	for (const FString& Problem : ProbeProblems) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: %s"), *Problem); }
 	if (bPass) { UE_LOG(LogAshenWorld, Display, TEXT("%s"), *Line); }
 	else { UE_LOG(LogAshenWorld, Error, TEXT("%s"), *Line); }
@@ -871,6 +1075,13 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	for (const TPair<FString, int32>& Pair : SoundsByName) { ByName->SetNumberField(Pair.Key, Pair.Value); }
 	Root->SetObjectField(TEXT("sound_events"), ByName);
 	Root->SetNumberField(TEXT("frames"), FrameIndex);
+	Root->SetNumberField(TEXT("spacing_median_cm"), SpacingMedian);
+	Root->SetNumberField(TEXT("crowded_p90"), CrowdedP90);
+	Root->SetNumberField(TEXT("idle_max_s"), IdleMax);
+	Root->SetNumberField(TEXT("facing_median_deg"), FacingMedianAll);
+	Root->SetNumberField(TEXT("body_pitch_max_deg"), BodyPitchMax);
+	Root->SetNumberField(TEXT("pack_samples"), ProbeSpacingCm.Num());
+	Root->SetNumberField(TEXT("excluded_creatures"), ProbeExcludedCreatures);
 	TSharedRef<FJsonObject> Expect = MakeShared<FJsonObject>();
 	Expect->SetNumberField(TEXT("min_creatures"), P.MinCreatures);
 	Expect->SetNumberField(TEXT("min_moved_cm"), P.MinMovedCm);
@@ -880,6 +1091,13 @@ void UAshenReviewSubsystem::FinishProbe(UWorld* World)
 	Expect->SetNumberField(TEXT("max_pitch_deg"), P.MaxPitchDeg);
 	Expect->SetNumberField(TEXT("min_head_height_cm"), P.MinHeadHeightCm);
 	Expect->SetNumberField(TEXT("min_sound_events"), P.MinSoundEvents);
+	Expect->SetNumberField(TEXT("creature_radius_cm"), P.CreatureRadiusCm);
+	Expect->SetNumberField(TEXT("max_body_pitch_deg"), P.MaxBodyPitchDeg);
+	Expect->SetNumberField(TEXT("min_spacing_median_cm"), P.MinSpacingMedianCm);
+	Expect->SetNumberField(TEXT("crowd_radius_cm"), P.CrowdRadiusCm);
+	Expect->SetNumberField(TEXT("max_crowded"), P.MaxCrowded);
+	Expect->SetNumberField(TEXT("max_idle_s"), P.MaxIdleSec);
+	Expect->SetNumberField(TEXT("min_facing_median_deg"), P.MinFacingMedianDeg);
 	Root->SetObjectField(TEXT("expect"), Expect);
 	TArray<TSharedPtr<FJsonValue>> JsonProblems;
 	for (const FString& Problem : ProbeProblems) { JsonProblems.Add(MakeShared<FJsonValueString>(Problem)); }

@@ -164,7 +164,9 @@ namespace
 	void ParseProbe(const FJsonObject& Obj, FAshenReviewProbe& Out, const FString& Where, TArray<FString>& Errors)
 	{
 		static const TSet<FString> Keys = { TEXT("duration_s"), TEXT("min_creatures"), TEXT("min_moved_cm"), TEXT("engage_cm"),
-			TEXT("min_attacks"), TEXT("floor_tolerance_cm"), TEXT("max_pitch_deg"), TEXT("min_head_height_cm"), TEXT("min_sound_events") };
+			TEXT("min_attacks"), TEXT("floor_tolerance_cm"), TEXT("max_pitch_deg"), TEXT("min_head_height_cm"), TEXT("min_sound_events"),
+			TEXT("creature_radius_cm"), TEXT("max_body_pitch_deg"), TEXT("min_spacing_median_cm"), TEXT("crowd_radius_cm"), TEXT("max_crowded"),
+			TEXT("max_idle_s"), TEXT("min_facing_median_deg") };
 		CheckKeys(Obj, Keys, Where, Errors);
 		double D = 0.0;
 		if (ReadProbeNumber(Obj, TEXT("duration_s"), 3.0, 60.0, false, D, Where, Errors)) { Out.DurationSec = D; }
@@ -176,6 +178,13 @@ namespace
 		if (ReadProbeNumber(Obj, TEXT("max_pitch_deg"), 1.0, 90.0, false, D, Where, Errors)) { Out.MaxPitchDeg = D; }
 		if (ReadProbeNumber(Obj, TEXT("min_head_height_cm"), 0.0, 500.0, false, D, Where, Errors)) { Out.MinHeadHeightCm = D; }
 		if (ReadProbeNumber(Obj, TEXT("min_sound_events"), 0.0, 10000.0, true, D, Where, Errors)) { Out.MinSoundEvents = static_cast<int32>(D); }
+		if (ReadProbeNumber(Obj, TEXT("creature_radius_cm"), 0.0, 10000.0, false, D, Where, Errors)) { Out.CreatureRadiusCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("max_body_pitch_deg"), 1.0, 180.0, false, D, Where, Errors)) { Out.MaxBodyPitchDeg = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_spacing_median_cm"), 0.0, 1000.0, false, D, Where, Errors)) { Out.MinSpacingMedianCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("crowd_radius_cm"), 0.0, 500.0, false, D, Where, Errors)) { Out.CrowdRadiusCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("max_crowded"), 0.0, 32.0, true, D, Where, Errors)) { Out.MaxCrowded = static_cast<int32>(D); }
+		if (ReadProbeNumber(Obj, TEXT("max_idle_s"), 0.5, 60.0, false, D, Where, Errors)) { Out.MaxIdleSec = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_facing_median_deg"), 0.0, 90.0, false, D, Where, Errors)) { Out.MinFacingMedianDeg = D; }
 	}
 }
 

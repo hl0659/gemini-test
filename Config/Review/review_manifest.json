@@ -8,7 +8,9 @@
       "map": "/Game/Maps/L_CreatureArena",
       "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
       "probe": { "duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
-                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20 },
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
       "judge_only": [
         "How the pack spreads out and closes in on you",
         "Whether hits on goblins read clearly"
@@ -24,7 +26,9 @@
       "map": "/Game/Maps/L_CreatureArena",
       "spawner": { "function": "StartLive1v1Duel", "args": [] },
       "probe": { "duration_s": 10, "min_creatures": 1, "min_moved_cm": 300, "engage_cm": 250, "min_attacks": 1,
-                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 80, "min_sound_events": 0 },
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 80, "min_sound_events": 0,
+                 "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 0, "crowd_radius_cm": 80,
+                 "max_crowded": 32, "max_idle_s": 60, "min_facing_median_deg": 0 },
       "judge_only": [
         "Parry and block timing against a single enemy"
       ],
@@ -59,8 +63,14 @@
       "id": "mini_dungeon",
       "title": "Mini dungeon (seeded run)",
       "map": "/Game/Maps/L_MiniDungeon",
+      "spawner": { "function": "ReviewStartAtGoblinRoom", "args": [8] },
+      "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+                 "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0,
+                 "creature_radius_cm": 1500, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
+                 "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
       "judge_only": [
-        "Room-to-room flow of the generated layout"
+        "Room-to-room flow of the generated layout",
+        "The goblin pack at the guardhouse doorway: spread out, circling and feinting, not queued in a row"
       ],
       "known_broken": [
         "Rooms are still grey-box cubes"

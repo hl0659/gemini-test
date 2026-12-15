@@ -41,6 +41,13 @@ PROBE_KEYS = {
     "max_pitch_deg": (1, 90, False),
     "min_head_height_cm": (0, 500, False),
     "min_sound_events": (0, 10000, True),
+    "creature_radius_cm": (0, 10000, False),
+    "max_body_pitch_deg": (1, 180, False),
+    "min_spacing_median_cm": (0, 1000, False),
+    "crowd_radius_cm": (0, 500, False),
+    "max_crowded": (0, 32, True),
+    "max_idle_s": (0.5, 60, False),
+    "min_facing_median_deg": (0, 90, False),
 }
 ID_RE = re.compile(r"^[a-z0-9_\-]+$")
 MAX_STATIONS = 9

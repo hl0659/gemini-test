@@ -31,6 +31,8 @@ struct FInputActionInstance;
  * -ReviewProbe: on a station with a "probe" block, samples every live enemy for the probe duration after READY (the player
  * pawn gets no input and stands still) and logs one `REVIEW_PROBE station=<id> pass=<0|1> ...` line plus
  * ReviewProbe_<id>.json next to the log. The idle player's vitals are refilled every 1 s so it outlives the pack.
+ * Besides moving/engaging/grounding it grades posture every frame (mesh pitch, root-bone tilt, pelvis->head lean, head
+ * height) and the pack every 0.1 s (nearest-neighbour spacing, crowding, stand-still time, yaw error to the player).
  * -ReviewFrames=<dir> saves a PNG every 0.1 s while the probe runs (for an mp4); -ReviewFramesView=inspect takes them from a
  * fixed external inspection camera behind and above the player instead of the 1P camera.
  * -ReviewManifest=<file> reads that manifest instead of Config/Review/review_manifest.json (unattended checks only).
@@ -105,7 +107,32 @@ private:
 		FString HeadMinMontage;   // montage playing at the lowest head sample (None = locomotion)
 		double HeadMinTimeS = 0.0;
 		bool bHeadMinStaggered = false;
+		// Posture, sampled every frame outside knockdown/ragdoll/death (the 0.1 s sample misses a 0.3 s dive):
+		FName PelvisBone = NAME_None;
+		int32 RootBoneIndex = INDEX_NONE;
+		FQuat RootRefQuat = FQuat::Identity;   // root bone component-space rotation in the reference pose
+		double MaxRootTiltDeg = 0.0;           // root bone up-axis tilt vs its reference pose (a clip that rolls the whole body)
+		double MaxBodyPitchDeg = 0.0;          // pelvis->head lean from vertical
+		FString BodyPitchMontage;
+		double BodyPitchTimeS = 0.0;
+		FString PitchMontage;                  // montage at the largest mesh pitch / root tilt
+		// Pack behaviour (aggroed, not attacking/staggered/down/casting), sampled every 0.1 s:
+		int32 PackSamples = 0;
+		double IdleRunSec = 0.0;               // current continuous stand-still time
+		double MaxIdleSec = 0.0;
+		FString MaxIdleTask;                   // brain task during the longest stand-still
+		TArray<double> FacingErrDeg;
+		TArray<double> NearestCm;
 	};
+	/** Posture sample for one creature (every probe tick). */
+	void SampleProbePosture(UWorld* World, FProbeCreature& C, double Now);
+	/** Pack spacing / idle / facing sample over all probe creatures (every 0.1 s). */
+	void SampleProbePack(UWorld* World, const APawn* Player, double DeltaSec);
+	TArray<double> ProbeSpacingCm;    // nearest-neighbour distance per eligible creature per sample
+	TArray<int32> ProbeCrowded;       // eligible creatures with a neighbour inside crowd_radius_cm, per sample
+	TArray<double> ProbeFacingDeg;    // |yaw error to the player| per eligible creature per sample
+	int32 ProbeExcludedCreatures = 0; // enemies outside creature_radius_cm / sight at the first sample
+	double ProbeLastPackSampleSeconds = 0.0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
