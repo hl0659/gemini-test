@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECKER = HERE / "check_lfs_diff.py"
 sys.path.insert(0, str(HERE))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (every launch hidden: check_repo rule hidden-launch)
 import check_lfs_diff as cld  # noqa: E402  (parser unit tests + real .gitattributes check)
 
 ATTRS = """# test attributes
@@ -48,7 +49,7 @@ class Repo:
             self.git("config", k, v)
 
     def git(self, *a: str) -> str:
-        r = subprocess.run(["git", *a], cwd=self.root, env=self.env, capture_output=True)
+        r = subprocess.run(["git", *a], cwd=self.root, env=self.env, capture_output=True, **hidden_popen_kwargs())
         if r.returncode != 0:
             raise RuntimeError(f"git {a} failed: {r.stderr.decode(errors='replace')}")
         return r.stdout.decode(errors="replace").strip()
@@ -69,7 +70,7 @@ class Repo:
 
     def check(self, *args: str) -> tuple[int, str]:
         r = subprocess.run([sys.executable, str(CHECKER), *args], cwd=self.root, env=self.env, capture_output=True,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace", **hidden_popen_kwargs())
         return r.returncode, r.stdout + r.stderr
 
 

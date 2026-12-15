@@ -28,7 +28,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
-from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+from ashen_paths import hidden_popen_kwargs, local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
 
 GEMX_ROOT = local_ai_repos() / "gem-x"
 GEMX_CONFIG = GEMX_ROOT / "weights" / "body_video_native77.yaml"
@@ -74,7 +74,7 @@ def run_gemx_infer(video_path: Path, pt_path: Path, camera_mode: str = "static",
     ]
     print(f"[GEM-X] Inferring {video_path.name} -> {pt_path.name} (camera={camera_mode}, postprocess=ON)...", flush=True)
     t0 = time.time()
-    proc = subprocess.run(cmd, cwd=str(GEMX_ROOT))
+    proc = subprocess.run(cmd, cwd=str(GEMX_ROOT), **hidden_popen_kwargs())
     if proc.returncode != 0:
         raise RuntimeError(f"gem-infer failed ({proc.returncode}) on {video_path.name}")
     print(f"[GEM-X] Done {video_path.name} in {time.time() - t0:.1f}s", flush=True)

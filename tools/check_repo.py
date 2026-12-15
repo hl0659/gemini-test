@@ -26,9 +26,15 @@ Rules:
                  docs/ASSET_SOURCES.md), every `/Game/...` path resolves under Content/, and every
                  Source/<Module>/Public/*.h is named at least once (by file stem). Tokens holding placeholder
                  characters (< > * { } $ |) are not checked.
+  hidden-launch  Nothing we start may open a window (Hayden uses the PC while agents work). In tools/: every
+                 subprocess.run/Popen/call/check_call/check_output passes **hidden_popen_kwargs() or **ue_polite_kwargs()
+                 (tools/ashen_paths.py); os.system/os.popen/os.startfile/os.spawn*/os.exec*/subprocess.getoutput are
+                 banned. In every tracked .ps1: Start-Process has -NoNewWindow or -WindowStyle Hidden. In .bat/.cmd:
+                 no `start` without /b. Proved by tools/window_watch.py (WINDOW_WATCH new_visible=0).
 """
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
@@ -36,6 +42,8 @@ import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ashen_paths import hidden_popen_kwargs  # noqa: E402  (this checker obeys its own hidden-launch rule)
 CONTENT = ROOT / "Content"
 
 # /Game paths that intentionally don't exist yet (output folders a script creates). Keep tiny, give a reason.
@@ -74,6 +82,16 @@ CODEBASE_MAP = "docs/CODEBASE_MAP.md"
 BACKTICK_RE = re.compile(r"`([^`\n]+)`")
 MAP_REPO_PATH_RE = re.compile(r"^(?:\.agents|ArtSource|Config|Content|docs|Plugins|Source|tools)/")
 MAP_PLACEHOLDER_CHARS = set("<>*{}$|")
+# hidden-launch: spawn calls that must carry a hidden helper, calls that are banned, and the helpers themselves.
+PY_SPAWN_FUNCS = {"run", "Popen", "call", "check_call", "check_output"}
+PY_BANNED_CALLS = {("os", "system"), ("os", "popen"), ("os", "startfile"), ("subprocess", "getoutput"),
+                   ("subprocess", "getstatusoutput")}
+PY_BANNED_PREFIXES = (("os", "spawn"), ("os", "exec"))
+HIDDEN_HELPERS = {"hidden_popen_kwargs", "ue_polite_kwargs"}
+HIDDEN_HELPER_FILE = "tools/ashen_paths.py"
+PS_START_PROCESS_RE = re.compile(r"(?<![\w-])Start-Process(?![\w-])", re.IGNORECASE)
+PS_HIDDEN_RE = re.compile(r"-NoNewWindow\b|-WindowStyle\s+[\"']?Hidden\b", re.IGNORECASE)
+BAT_START_RE = re.compile(r"^\s*@?start\b(?!.*\s/b\b)", re.IGNORECASE)
 
 failures: list[str] = []
 
@@ -83,7 +101,7 @@ def fail(rule: str, where: str, msg: str) -> None:
 
 
 def tracked_files() -> list[Path]:
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, **hidden_popen_kwargs()).stdout
     return [ROOT / p for p in out.decode("utf-8").split("\0") if p and p not in SELF_FILES]
 
 
@@ -304,6 +322,84 @@ def check_codebase_map(tracked: set[str]) -> int:
     return n
 
 
+def _call_name(func: ast.expr) -> tuple[str, str] | None:
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        return func.value.id, func.attr
+    return None
+
+
+def _has_hidden_helper(call: ast.Call) -> bool:
+    for kw in call.keywords:
+        if kw.arg is None and isinstance(kw.value, ast.Call):
+            f = kw.value.func
+            if (f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")) in HIDDEN_HELPERS:
+                return True
+    return False
+
+
+def _ps_statements(text: str):
+    """(first line number, logical line) for a .ps1, with <# #> and # comments dropped and ` continuations joined."""
+    text = re.sub(r"<#.*?#>", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    buf, start = "", 0
+    for lineno, line in enumerate(text.splitlines(), 1):
+        code = line.split(" #", 1)[0] if not line.lstrip().startswith("#") else ""
+        if not buf:
+            start = lineno
+        if code.rstrip().endswith("`"):
+            buf += code.rstrip()[:-1] + " "
+            continue
+        yield start, buf + code
+        buf = ""
+    if buf:
+        yield start, buf
+
+
+def check_hidden_launch(files: list[Path]) -> int:
+    n = 0
+    scan = list(files) + [ROOT / f for f in sorted(SELF_FILES) if (ROOT / f).is_file()]
+    for p in scan:
+        r = rel(p)
+        if p.suffix == ".py" and r.startswith("tools/") and r != HIDDEN_HELPER_FILE:
+            try:
+                tree = ast.parse(read(p))
+            except SyntaxError:
+                continue  # python-syntax reports it
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                    bad = [a.name for a in node.names if a.name in PY_SPAWN_FUNCS | {"getoutput", "getstatusoutput"}]
+                    if bad:
+                        fail("hidden-launch", f"{r}:{node.lineno}", f"'from subprocess import {', '.join(bad)}' hides "
+                             "spawns from this rule - call subprocess.<fn>(..., **hidden_popen_kwargs())")
+                if not isinstance(node, ast.Call):
+                    continue
+                name = _call_name(node.func)
+                if not name:
+                    continue
+                if name in PY_BANNED_CALLS or any(name[0] == m and name[1].startswith(f) for m, f in PY_BANNED_PREFIXES):
+                    n += 1
+                    fail("hidden-launch", f"{r}:{node.lineno}", f"{name[0]}.{name[1]}() can open a console window - "
+                         "use subprocess.run(..., **hidden_popen_kwargs()) (tools/ashen_paths.py)")
+                elif name[0] == "subprocess" and name[1] in PY_SPAWN_FUNCS:
+                    n += 1
+                    if not _has_hidden_helper(node):
+                        fail("hidden-launch", f"{r}:{node.lineno}", f"subprocess.{name[1]}() without "
+                             "**hidden_popen_kwargs() / **ue_polite_kwargs() (tools/ashen_paths.py) opens a console "
+                             "window when the parent has none")
+        elif p.suffix == ".ps1":
+            for lineno, stmt in _ps_statements(read(p)):
+                if PS_START_PROCESS_RE.search(stmt):
+                    n += 1
+                    if not PS_HIDDEN_RE.search(stmt):
+                        fail("hidden-launch", f"{r}:{lineno}", "Start-Process without -NoNewWindow or -WindowStyle "
+                             "Hidden opens a window - or call the program with & so it inherits the hidden console")
+        elif p.suffix in (".bat", ".cmd"):
+            for lineno, line in enumerate(read(p).splitlines(), 1):
+                if BAT_START_RE.search(line):
+                    n += 1
+                    fail("hidden-launch", f"{r}:{lineno}", "'start' without /b opens a new console window")
+    return n
+
+
 def main() -> int:
     files = [p for p in tracked_files() if p.is_file()]
     tracked = {rel(p) for p in files}
@@ -314,6 +410,7 @@ def main() -> int:
         "listed tests": check_test_list(files),
         "doc links": check_doc_links(files, tracked),
         "codebase-map refs": check_codebase_map(tracked),
+        "process launches": check_hidden_launch(files),
     }
     check_machine_paths(files)
     check_socket_writers(files)

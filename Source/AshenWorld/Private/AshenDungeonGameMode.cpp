@@ -6,6 +6,8 @@
 #include "AshenCombatComponent.h"
 #include "AshenDungeonBuilder.h"
 #include "AshenDungeonHUD.h"
+#include "AshenDungeonLayoutGenerator.h"
+#include "AshenWorldModule.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenShrineActor.h"
 #include "AshenSkillComponent.h"
@@ -639,6 +641,54 @@ void AAshenDungeonGameMode::QuickReturnToShrine()
 		TEXT("[DEBUG] RETURNED TO CAMP ENTRANCE"),
 		TEXT("Press [X] to Rest at Bedroll, [V] to Swap Loadout, or [N] for New Seed."),
 		2.8f);
+}
+
+bool AAshenDungeonGameMode::ReviewStartAtGoblinRoom(int32 MinGoblins)
+{
+	EnsurePlayerBound();
+	AAshenCharacter* Knight = BoundKnight.Get();
+	if (!Knight || !DungeonBuilder.IsValid())
+	{
+		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: no player or no dungeon builder"));
+		return false;
+	}
+	const FAshenPlacedRoomNode* Best = nullptr;
+	int32 BestGoblins = 0;
+	for (const FAshenPlacedRoomNode& Room : DungeonBuilder->GetLayout().Rooms)
+	{
+		int32 Goblins = 0;
+		bool bSameFloor = true;
+		for (const FAshenEncounterSpawnSpec& Spawn : Room.EncounterSpawns)
+		{
+			Goblins += (Spawn.Role == EAshenEnemyRole::Goblin) ? 1 : 0;
+			bSameFloor &= FMath::IsNearlyZero(Spawn.LocalOffset.Z, 1.f);
+		}
+		if (Goblins >= MinGoblins && bSameFloor && (!Best || Room.DepthFromShrine < Best->DepthFromShrine))
+		{
+			Best = &Room;
+			BestGoblins = Goblins;
+		}
+	}
+	if (!Best)
+	{
+		UE_LOG(LogAshenWorld, Error, TEXT("ReviewStartAtGoblinRoom: seed %d has no same-floor room with >= %d goblins"), ActiveSeed, MinGoblins);
+		return false;
+	}
+	// Socket 0 is the entry doorway (South, -X); the room's +X points inward toward the spawns.
+	FVector DoorPos;
+	float DoorYaw = 0.f;
+	FAshenDungeonLayoutGenerator::GetSocketWorldTransform(FAshenDungeonLayoutGenerator::GetArchetypeSpec(Best->Archetype), Best->WorldTransform, 0, DoorPos, DoorYaw);
+	const FVector Inward = Best->WorldTransform.GetRotation().GetForwardVector().GetSafeNormal2D();
+	const FVector PlayerLoc = DoorPos + Inward * 60.f + FVector(0.f, 0.f, 100.f);
+	const FRotator Facing(0.f, Inward.Rotation().Yaw, 0.f);
+	Knight->SetActorLocationAndRotation(PlayerLoc, Facing, false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* Ctrl = Knight->GetController())
+	{
+		Ctrl->SetControlRotation(Facing);
+	}
+	UE_LOG(LogAshenWorld, Display, TEXT("ReviewStartAtGoblinRoom: seed %d room %d '%s' (%d goblins, depth %d); player at its entry doorway %s"),
+		ActiveSeed, Best->RoomIndex, *Best->RoomLabel, BestGoblins, Best->DepthFromShrine, *PlayerLoc.ToCompactString());
+	return true;
 }
 
 void AAshenDungeonGameMode::HandleDungeonEnemySlain(AAshenEnemyCharacter* Enemy, int32 /*ShardReward*/)

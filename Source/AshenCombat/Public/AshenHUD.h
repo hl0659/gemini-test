@@ -42,7 +42,15 @@ class ASHENCOMBAT_API AAshenHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	virtual void BeginPlay() override;
 	virtual void DrawHUD() override;
+
+	/** Developer overlays = the top-left controls legend and the test-room arena banner/pad prompt.
+	 *  Gameplay HUD (reticle, vitals, skill bar, enemy bars, loot) is always drawn. */
+	bool AreDevOverlaysShown() const { return bShowDevOverlays; }
+	void SetDevOverlaysShown(bool bShown) { bShowDevOverlays = bShown; }
+	/** Default for a launch: hidden under -ReviewHub (review stations show only the subject), shown otherwise. */
+	static bool DevOverlaysDefaultFor(const TCHAR* CommandLine);
 
 	/** Appends a squad bark subtitle line to the bottom-center stack (max 3 visible). */
 	void PushSquadBarkSubtitle(const FString& Speaker, const FText& Text, float DurationSec = 2.6f);
@@ -63,4 +71,5 @@ private:
 	void DrawLootPromptsAndPouch(class AAshenCharacter* Knight);
 
 	TArray<FAshenHUDSubtitleEntry> ActiveSubtitles;
+	bool bShowDevOverlays = true;
 };

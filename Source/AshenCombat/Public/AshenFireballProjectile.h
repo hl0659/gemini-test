@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "AshenProjectileVfxSettings.h"
 #include "AshenFireballProjectile.generated.h"
 
 class UPointLightComponent;
@@ -31,7 +32,8 @@ public:
 		float InPostureDamage,
 		float InExplosionRadius,
 		float InImpulseStrength,
-		const TSoftObjectPtr<USoundBase>& InImpactSFX);
+		const TSoftObjectPtr<USoundBase>& InImpactSFX,
+		EAshenProjectileType InType = EAshenProjectileType::Fireball);
 
 	virtual void Tick(float DeltaTime) override;
 
@@ -68,6 +70,14 @@ protected:
 	float ExplosionRadius = 280.f;
 	float ImpulseStrength = 400.f;
 	TSoftObjectPtr<USoundBase> ImpactSFX;
+
+	/** Applies the data-driven art entry (Config/DefaultGame.ini) for ProjectileType: core sphere, trail system, light. */
+	void ApplyVfxEntry();
+
+	EAshenProjectileType ProjectileType = EAshenProjectileType::Fireball;
+	float CoreBaseScale = 0.34f;
+	float FlightLightCd = 1800.f;
+	float ImpactLightCd = 2400.f;
 
 	bool bDetonated = false;
 	float FlightAge = 0.f;

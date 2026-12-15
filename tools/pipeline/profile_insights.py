@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ashen_paths import unreal_insights_exe  # noqa: E402  (UE5_ROOT env var)
+from ashen_paths import hidden_popen_kwargs, unreal_insights_exe  # noqa: E402  (UE5_ROOT env var)
 
 DEFAULT_INSIGHTS_EXE = unreal_insights_exe() if os.environ.get("UE5_ROOT") else None
 
@@ -140,7 +140,7 @@ def main() -> int:
             ],
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=180, **hidden_popen_kwargs()
         )
         frame_stats, steady_win = parse_game_frames(frames_csv, args.warmup_sec)
 
@@ -163,7 +163,7 @@ def main() -> int:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=180,
+                timeout=180, **hidden_popen_kwargs()
             )
             proc2_rc = proc2.returncode
             timers = parse_timer_stats(timers_csv)

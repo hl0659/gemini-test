@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
+from ashen_paths import hidden_popen_kwargs, ue_polite_kwargs  # noqa: E402  (hidden + BelowNormal UE launches)
 VT2_REF_PATH = REPO_ROOT / "Saved" / "Reference" / "VT2" / "measurements.json"
 
 SCENARIO_TO_TEST = {
@@ -56,7 +56,7 @@ def resolve_editor_cmd() -> str:
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        check=False,
+        check=False, **hidden_popen_kwargs()
     )
     if probe.returncode == 0 and probe.stdout.strip():
         cand = probe.stdout.strip().splitlines()[-1].strip()
@@ -121,7 +121,7 @@ def encode_mp4_and_strips(seq_dir: Path, step: int = 2) -> Tuple[Path, List[Path
             "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
             str(mp4_path),
         ],
-        check=True,
+        check=True, **hidden_popen_kwargs()
     )
 
     sampled = pngs[::step]

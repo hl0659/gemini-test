@@ -41,7 +41,8 @@ ArtSource/MaterialMaker/
 ArtSource/Meshy/
 ArtSource/Blends/
 ArtSource/QA/
-ArtSource/Audio/
+ArtSource/Audio/*
+!ArtSource/Audio/ElevenLabs/
 ArtSource/CC0_Fabrics/
 ArtSource/Exports/
 ArtSource/Motion/

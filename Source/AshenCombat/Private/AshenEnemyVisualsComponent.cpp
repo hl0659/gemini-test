@@ -1,6 +1,8 @@
 // Copyright Ashen Spire. All Rights Reserved.
 
 #include "AshenEnemyVisualsComponent.h"
+#include "AshenEnemyAudioComponent.h"
+#include "AshenProjectileVfxSettings.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AshenAIController.h"
@@ -331,9 +333,10 @@ void UAshenEnemyVisualsComponent::LoadEnemyAssets()
 
 	if (E.CombatComponent)
 	{
-		const bool bArchetypeHelm = E.ActiveArchetype && E.ActiveArchetype->bShowHelm;
-		E.CombatComponent->bHasMetalHelm = !E.IsTrainingDummy() && bArchetypeHelm;
-		E.CombatComponent->bHasMetalArmor = !E.IsTrainingDummy() && bArchetypeHelm;
+		// Impact surface is archetype data (bMetalBodyArmor / bMetalHelm), never the helm visual flag: the rival wears the gambeson above.
+		const bool bWorn = !E.IsTrainingDummy() && E.ActiveArchetype;
+		E.CombatComponent->bHasMetalHelm = bWorn && E.ActiveArchetype->bMetalHelm;
+		E.CombatComponent->bHasMetalArmor = bWorn && E.ActiveArchetype->bMetalBodyArmor;
 	}
 
 	if (E.WeaponMeshComp)
@@ -684,6 +687,7 @@ bool UAshenEnemyVisualsComponent::LoadVisualProfileAssets(const UAshenEnemyVisua
 	E.MontageCastEmber   = LoadOptionalReact(Profile->MontageCastSpell,   TEXT("CastSpell"));
 	E.MontageRally       = LoadOptionalReact(Profile->MontageRally,       TEXT("Rally"));
 	E.CachedFeralRoarSFX = !Profile->FeralRoarSFX.IsNull() ? Profile->FeralRoarSFX.LoadSynchronous() : nullptr;
+	if (E.EnemyAudioComponent) { E.EnemyAudioComponent->Configure(&Profile->CreatureSounds); }
 
 	if (E.CombatComponent)
 	{
@@ -731,6 +735,7 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 
 	E.RoleWindupSFX = nullptr;
 	E.RoleImpactSFX = nullptr;
+	if (E.EnemyAudioComponent) { E.EnemyAudioComponent->Configure(nullptr); }
 	if (E.PyroCastLight) { E.PyroCastLight->SetVisibility(false); E.PyroCastLight->SetIntensity(0.f); }
 
 	// Data-driven VisualProfile path (Goblin and future A4 creatures — Rule 6: fail loud & never fall back to MetaHuman/John)
@@ -923,8 +928,10 @@ void UAshenEnemyVisualsComponent::LoadRoleVisualAssets()
 
 	if (E.EnemyRole == EAshenEnemyRole::HeavyBrute)
 	{
-		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollRoar.MS_Ashen_TrollRoar"),
+		E.RoleWindupSFX = SafeLoadSound(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar"), TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_TrollRoar.SC_Ashen_Fab_TrollRoar"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Roar.SFX_Monster_Troll_Roar"));
+		E.RoleSwingSFX = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh.SFX_Monster_Troll_MaulWhoosh"));
+		if (!E.RoleSwingSFX) { UE_LOG(LogAshenCombat, Error, TEXT("HeavyBrute '%s': /Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh missing (Rule 6)."), *E.GetName()); }
 		E.RoleImpactSFX = SafeLoadSound(TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam"), TEXT("/Game/Audio/MetaSounds/MS_Ashen_TrollSlam.MS_Ashen_TrollSlam"),
 			TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam"), TEXT("/Game/Audio/Combat/SFX_Monster_Troll_Slam.SFX_Monster_Troll_Slam"));
 		ConfigureNativeMonster(
@@ -1301,11 +1308,11 @@ void UAshenEnemyVisualsComponent::RefreshStaffEmberLight()
 	{
 		E.PyroCastLight->AttachToComponent(E.WeaponMeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		E.PyroCastLight->SetRelativeLocation(FVector(0.f, 0.f, E.ActiveVisualProfile->StaffTipOffsetCm));
-		E.PyroCastLight->SetLightColor(FLinearColor(0.70f, 0.34f, 1.0f));
+		E.PyroCastLight->SetLightColor(UAshenProjectileVfxSettings::Get()->ShamanRallyColor);
 		E.PyroCastLight->SetAttenuationRadius(240.f);
 		const bool bStaffLit = !E.bIsDefeated && !E.bWeaponDropped && !E.IsWeaponArmSevered() && E.WeaponMeshComp->IsVisible();
 		E.PyroCastLight->SetVisibility(bStaffLit);
-		E.PyroCastLight->SetIntensity(bStaffLit ? 14.f : 0.f);
+		E.PyroCastLight->SetIntensity(bStaffLit ? UAshenProjectileVfxSettings::Get()->ClampCastLightCd(14.f) : 0.f);
 	}
 	else if (E.GetMesh() && E.GetMesh()->DoesSocketExist(TEXT("hand_l")))
 	{

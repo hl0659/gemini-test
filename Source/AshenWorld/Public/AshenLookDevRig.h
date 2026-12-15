@@ -176,6 +176,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ashen|LookDev")
 	void WarpPlayerToViewpoint(int32 ViewpointIndex);
 
+	/** Names of the WarpPlayerToViewpoint indices (0..N-1); the review hub manifest refers to viewpoints by name. */
+	static const TArray<FString>& GetViewpointNames();
+
+	/** Index of a viewpoint name (case-insensitive), or INDEX_NONE. */
+	static int32 FindViewpointIndexByName(const FString& Name);
+
 	UFUNCTION(BlueprintCallable, Category = "Ashen|LookDev")
 	void SetRivalAIFrozen(bool bFrozen);
 

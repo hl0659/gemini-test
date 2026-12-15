@@ -20,6 +20,7 @@ class UAnimSequence;
 class UAshenAnimInstance;
 class UAshenAttributeSet;
 class UAshenCombatComponent;
+class UAshenEnemyAudioComponent;
 class UAshenEnemyAnimInstance;
 class UAshenEnemyVisualProfile;
 class UAshenEquipmentComponent;
@@ -144,6 +145,7 @@ public:
 	bool HasActiveAmbientPose() const { return VisualsComponent->HasActiveAmbientPose(); }
 	int32 GetLoadedAttackMontageVariantCount(EAshenAttackVector Vector) const { return VisualsComponent->GetLoadedAttackMontageVariantCount(Vector); }
 	UAshenEnemyVisualsComponent* GetVisualsComponent() const { return VisualsComponent; }
+	UAshenEnemyAudioComponent* GetEnemyAudioComponent() const { return EnemyAudioComponent; }
 	EAshenEnemyRole GetEnemyRole() const { return EnemyRole; }
 	int32 GetAshShardReward() const { return AshShardReward; }
 	int32 GetAssignedRoomIndex() const { return AssignedRoomIndex; }
@@ -274,6 +276,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visuals")
 	TObjectPtr<UAshenEnemyVisualsComponent> VisualsComponent;
 
+	/** Creature vocals + footsteps from the VisualProfile's CreatureSounds (UAshenEnemyAudioComponent). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Audio")
+	TObjectPtr<UAshenEnemyAudioComponent> EnemyAudioComponent;
+
 	// --- A2 Enemy 3P AnimBP + Montages (humanoid Rival Climbers & Training Dummies) ---
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashRight;
 	UPROPERTY() TObjectPtr<UAnimMontage> MontageSlashLeft;
@@ -333,6 +339,8 @@ protected:
 
 	UPROPERTY() TObjectPtr<USoundBase> RoleWindupSFX;
 	UPROPERTY() TObjectPtr<USoundBase> RoleImpactSFX;
+	/** Heavy melee swing whoosh (Highland Troll maul); played at the Active phase. Null = none. */
+	UPROPERTY() TObjectPtr<USoundBase> RoleSwingSFX;
 
 	FTransform BaseSpawnTransform;
 	FTransform InitialSpawnTransform;

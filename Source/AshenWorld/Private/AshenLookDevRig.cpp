@@ -1447,6 +1447,22 @@ void AAshenLookDevRig::TogglePanel()
 	SetPanelOpen(!bPanelOpen);
 }
 
+const TArray<FString>& AAshenLookDevRig::GetViewpointNames()
+{
+	static const TArray<FString> Names = { TEXT("Chamber Torchlight"), TEXT("16m Backlit Corridor"), TEXT("Neutral 6500K Studio") };
+	return Names;
+}
+
+int32 AAshenLookDevRig::FindViewpointIndexByName(const FString& Name)
+{
+	const TArray<FString>& Names = GetViewpointNames();
+	for (int32 i = 0; i < Names.Num(); ++i)
+	{
+		if (Names[i].Equals(Name, ESearchCase::IgnoreCase)) { return i; }
+	}
+	return INDEX_NONE;
+}
+
 void AAshenLookDevRig::WarpPlayerToViewpoint(int32 ViewpointIndex)
 {
 	UWorld* World = GetWorld();
@@ -1467,19 +1483,17 @@ void AAshenLookDevRig::WarpPlayerToViewpoint(int32 ViewpointIndex)
 	constexpr float BayBY = 2400.f;
 	FVector TargetLoc(460.f, BayBY + 345.f, 96.f);
 	FVector LookTarget(28.f, BayBY + 320.f, 175.f);
-	const TCHAR* Name = TEXT("Chamber Torchlight");
+	const FString& Name = GetViewpointNames()[(ViewpointIndex == 1 || ViewpointIndex == 2) ? ViewpointIndex : 0];
 
 	if (ViewpointIndex == 1)
 	{
 		TargetLoc = FVector(110.f, BayBY + 205.f, 96.f);
 		LookTarget = FVector(-740.f, BayBY + 205.f, 130.f);
-		Name = TEXT("16m Backlit Corridor");
 	}
 	else if (ViewpointIndex == 2)
 	{
 		TargetLoc = FVector(540.f, 310.f, 96.f);
 		LookTarget = FVector(235.f, 255.f, 115.f);
-		Name = TEXT("Neutral 6500K Studio");
 	}
 
 	FRotator AimRot = (LookTarget - (TargetLoc + FVector(0.f, 0.f, 72.f))).Rotation();
@@ -1489,7 +1503,7 @@ void AAshenLookDevRig::WarpPlayerToViewpoint(int32 ViewpointIndex)
 	{
 		PC->SetControlRotation(AimRot);
 	}
-	LastStatusMessage = FString::Printf(TEXT("Warped to %s"), Name);
+	LastStatusMessage = FString::Printf(TEXT("Warped to %s"), *Name);
 }
 
 void AAshenLookDevRig::SetRivalAIFrozen(bool bFrozen)

@@ -45,15 +45,34 @@ def local_ai_repos() -> Path:
     return _env_path("ASHEN_LOCAL_AI_REPOS", "the folder holding the cloned local-AI tool repos")
 
 
+CREATE_NO_WINDOW = 0x08000000
+DETACHED_PROCESS = 0x00000008
+
+
+def hidden_popen_kwargs(detached: bool = False) -> dict:
+    """subprocess.run/Popen/check_output kwargs every tools/ launch must use (check_repo rule hidden-launch): the child
+    gets no visible console window (CREATE_NO_WINDOW), so nothing flashes or steals focus while Hayden uses the PC.
+    Python passes our std handles explicitly, so captured or inherited output still works. detached=True also drops
+    the console entirely (for background processes such as tools/window_watch.py).
+    Usage: subprocess.run(cmd, check=True, **hidden_popen_kwargs())"""
+    if os.name != "nt":
+        return {}
+    flags = CREATE_NO_WINDOW | (DETACHED_PROCESS if detached else 0)
+    if detached:
+        flags &= ~CREATE_NO_WINDOW  # DETACHED_PROCESS and CREATE_NO_WINDOW are mutually exclusive in CreateProcess
+    return {"creationflags": flags}
+
+
 def ue_polite_kwargs() -> dict:
-    """subprocess.run/Popen kwargs that start an Unreal process at BelowNormal priority (Windows), so Hayden can use
-    the PC while agents run UE. Same rule and ASHEN_UE_PRIORITY override (Normal | BelowNormal | Idle) as
-    Invoke-AshenPolite in tools/AshenEnv.ps1. Children (ShaderCompileWorker etc.) inherit it unless UE sets their own."""
+    """subprocess.run/Popen kwargs that start an Unreal process hidden (CREATE_NO_WINDOW) at BelowNormal priority
+    (Windows), so Hayden can use the PC while agents run UE. Same rule and ASHEN_UE_PRIORITY override
+    (Normal | BelowNormal | Idle) as Invoke-AshenPolite in tools/AshenEnv.ps1. Children (ShaderCompileWorker etc.)
+    inherit the priority unless UE sets their own."""
     prio = os.environ.get("ASHEN_UE_PRIORITY") or "BelowNormal"
     flags = {"Normal": 0x00000020, "BelowNormal": 0x00004000, "Idle": 0x00000040}  # *_PRIORITY_CLASS values
     if prio not in flags:
         raise RuntimeError(f"ASHEN_UE_PRIORITY='{prio}' is not Normal, BelowNormal or Idle.")
-    return {"creationflags": flags[prio]} if os.name == "nt" else {}
+    return {"creationflags": flags[prio] | CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 def fab_vault_root() -> Path:

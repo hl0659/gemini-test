@@ -5214,6 +5214,7 @@ namespace AshenPIETestInternal
 					int32 ColorWallCount = 0;
 					if (UWorld* LiveWorld = Char->GetWorld())
 					{
+#if WITH_EDITOR
 						for (TActorIterator<ASkeletalMeshActor> It(LiveWorld); It; ++It)
 						{
 							if (*It && It->GetActorLabel().StartsWith(TEXT("ColorWall_")))
@@ -5225,6 +5226,7 @@ namespace AshenPIETestInternal
 									ECollisionEnabled::NoCollision);
 							}
 						}
+#endif // WITH_EDITOR
 					}
 					Test->TestEqual(TEXT("TestRoom Monster Color Wall has all 4 Floor 1 display meshes"), ColorWallCount, 4);
 					SnapShot(TEXT("14_TestRoom_MonsterColorWall.png"));

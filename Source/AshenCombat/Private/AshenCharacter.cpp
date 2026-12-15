@@ -211,7 +211,20 @@ AAshenCharacter::AAshenCharacter()
 	FrostAuraLight->SetVisibility(false);
 
 	// Stage 2 MetaSound Movement Foley SFX (dodge routed via UAshenAudioSubsystem)
-	SFX_FootstepStone = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/MetaSounds/MS_Ashen_FootstepStone.MS_Ashen_FootstepStone")));
+	auto SoundList = [](const TCHAR* Stem, int32 Count)
+	{
+		TArray<TSoftObjectPtr<USoundBase>> Out;
+		for (int32 i = 1; i <= Count; ++i)
+		{
+			const FString Name = FString::Printf(TEXT("SFX_Player_%s_%02d"), Stem, i);
+			Out.Add(TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Audio/Combat/%s.%s"), *Name, *Name))));
+		}
+		return Out;
+	};
+	SFX_FootstepWalk = SoundList(TEXT("StepStone_Walk"), 4);
+	SFX_FootstepRun = SoundList(TEXT("StepStone_Run"), 4);
+	SFX_ArmorFoleyMove = SoundList(TEXT("ArmorFoley_Move"), 4);
+	SFX_ArmorFoleyHeavy = SoundList(TEXT("ArmorFoley_Heavy"), 2);
 }
 
 void AAshenCharacter::BeginPlay()
@@ -891,26 +904,24 @@ void AAshenCharacter::Tick(float DeltaTime)
 	InteractionComponent->TickInteraction(DeltaTime);
 }
 
-void AAshenCharacter::PlayMovementSFX(const TSoftObjectPtr<USoundBase>& SoundPtr, float Volume, float PitchMin, float PitchMax) const
+void AAshenCharacter::PlayMovementSFX(const TArray<TSoftObjectPtr<USoundBase>>& Set, int32& LastIndex, float Volume, float PitchMin, float PitchMax, const TCHAR* Label)
 {
-	if (!GetWorld() || IsRunningCommandlet() || SoundPtr.IsNull())
+	UWorld* World = GetWorld();
+	if (!World || IsRunningCommandlet() || Set.Num() == 0)
 	{
 		return;
 	}
-	const FString PkgName = SoundPtr.ToSoftObjectPath().GetLongPackageName();
-	if (PkgName.IsEmpty() || !FPackageName::DoesPackageExist(PkgName))
+	const int32 Pick = UAshenAudioSubsystem::PickNoRepeat(Set.Num(), LastIndex, MovementSfxStream);
+	LastIndex = Pick;
+	USoundBase* Sound = Set[Pick].LoadSynchronous();
+	if (!Sound)
 	{
+		UE_LOG(LogAshenCombat, Error, TEXT("AAshenCharacter::PlayMovementSFX: %s sound '%s' failed to load (Rule 6)."), Label, *Set[Pick].ToString());
 		return;
 	}
-	if (USoundBase* Sound = SoundPtr.LoadSynchronous())
+	if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
 	{
-		if (UWorld* World = GetWorld())
-		{
-			if (UAshenAudioSubsystem* AudioSub = World->GetSubsystem<UAshenAudioSubsystem>())
-			{
-				AudioSub->PlaySpatialSoundDirect(Sound, GetActorLocation(), Volume, PitchMin, PitchMax);
-			}
-		}
+		AudioSub->PlayLabeledSound(Sound, GetActorLocation(), Label, Volume, PitchMin, PitchMax);
 	}
 }
 
@@ -1299,6 +1310,10 @@ void AAshenCharacter::OnSprintStarted()
 }
 void AAshenCharacter::OnSprintCompleted() { bIsSprinting = false; }
 
+void AAshenCharacter::ApplyScriptedMoveInput(const FVector2D& Input) { OnMove(FInputActionValue(Input)); }
+void AAshenCharacter::SetScriptedSprintHeld(bool bHeld) { if (bHeld) { OnSprintStarted(); } else { OnSprintCompleted(); } }
+void AAshenCharacter::ScriptedDodge(const FVector2D& Input) { LastMoveInput = Input; OnDodgePressed(); }
+
 void AAshenCharacter::OnAttackPressed()
 {
 	if (IsLootMenuOpen())
@@ -1413,6 +1428,7 @@ void AAshenCharacter::OnDodgePressed()
 	{
 		DodgeBankRoll = (FMath::Abs(LastMoveInput.X) > 0.1f) ? (-LastMoveInput.X * 6.5f) : 0.f;
 		DodgeFOVImpulse = 3.5f;
+		PlayMovementSFX(SFX_ArmorFoleyHeavy, LastArmorHeavySfxIndex, 0.70f, 0.97f, 1.04f, TEXT("Player.Foley.Heavy"));
 		if (UAshenAudioSubsystem* AudioSub = GetWorld() ? GetWorld()->GetSubsystem<UAshenAudioSubsystem>() : nullptr)
 		{
 			AudioSub->PlayAttachedCombatSound(nullptr, EAshenCombatSoundEvent::DodgeWhoosh, GetRootComponent(), 0.72f, 0.94f, 1.08f, 0, true);

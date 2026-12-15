@@ -52,6 +52,14 @@ public:
 	/** [G] Quiet Stage 1 debug unstuck fallback back to Camp Entrance. */
 	void QuickReturnToShrine();
 
+	/**
+	 * Review hub spawner (allow-listed in DefaultGame.ini): moves the player into the entry doorway of the shallowest
+	 * same-floor room whose encounter has at least MinGoblins goblins, facing in, so the pack fights at a choke point.
+	 * Returns false (station problem) when no room qualifies.
+	 */
+	UFUNCTION()
+	bool ReviewStartAtGoblinRoom(int32 MinGoblins);
+
 	/** Reclaims the dropped Fragmented Soul if present and within range (also auto-triggered on walk-over). */
 	bool TryReclaimSoulFragment(bool bIgnoreRange = false);
 

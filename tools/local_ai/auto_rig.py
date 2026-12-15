@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
-from ashen_paths import local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
+from ashen_paths import hidden_popen_kwargs, local_ai_repos  # noqa: E402  (ASHEN_LOCAL_AI_REPOS env var)
 
 RIG_REPO = local_ai_repos() / "riganything"
 
@@ -56,7 +56,7 @@ def main() -> int:
         "--load", str(ckpt_dir / "riganything_ckpt.pt"),
         "--mesh_path", str(args.mesh.resolve()),
     ]
-    proc = subprocess.run(cmd, cwd=str(RIG_REPO), capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=str(RIG_REPO), capture_output=True, text=True, **hidden_popen_kwargs())
     print(json.dumps({
         "status": "PASS" if proc.returncode == 0 else "FAIL",
         "exit_code": proc.returncode,
