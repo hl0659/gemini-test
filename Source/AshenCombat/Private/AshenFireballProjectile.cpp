@@ -104,6 +104,12 @@ void AAshenFireballProjectile::InitializeFireball(
 	}
 }
 
+void AAshenFireballProjectile::SetAllySplash(float InAllyDamageMultiplier, bool bInAllyKnockdown)
+{
+	AllyDamageMultiplier = FMath::Clamp(InAllyDamageMultiplier, 0.f, 1.f);
+	bAllyKnockdown = bInAllyKnockdown;
+}
+
 void AAshenFireballProjectile::ApplyVfxEntry()
 {
 	const UAshenProjectileVfxSettings* Settings = UAshenProjectileVfxSettings::Get();
@@ -213,6 +219,7 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 	}
 	bDetonated = true;
 	LastDetonationHitCount = 0;
+	LastDetonationKnockdownCount = 0;
 
 	SetActorLocation(ImpactLocation);
 	if (ProjectileMovement)
@@ -316,6 +323,10 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 			const float Falloff = bIsDirect
 				? 1.0f
 				: FMath::Lerp(1.0f, 0.55f, FMath::Clamp(Dist / FMath::Max(1.f, ExplosionRadius), 0.f, 1.f));
+			// Pack allies of the caster (goblins under a Shaman's cinderball) take the data's ally share, maybe no knockdown.
+			const bool bPackAlly = UAshenCombatComponent::IsPackAlly(InstigatorActor, Candidate);
+			const float DamageScale = Falloff * (bPackAlly ? AllyDamageMultiplier : 1.f);
+			const bool bKnockdown = !bPackAlly || bAllyKnockdown;
 
 			FVector OutwardDir = Candidate->GetActorLocation() - ImpactLocation;
 			OutwardDir.Z = 0.f;
@@ -331,22 +342,23 @@ void AAshenFireballProjectile::Detonate(const FVector& ImpactLocation, AActor* D
 			BlastInfo.AttackerCombat = InstigatorCombat;
 			BlastInfo.AttackVector = EAshenAttackVector::Thrust;
 			BlastInfo.ComboNodeId = TEXT("Skill_Fireball");
-			BlastInfo.BaseDamage = BaseDamage * Falloff;
-			BlastInfo.PostureDamage = PostureDamage * Falloff;
+			BlastInfo.BaseDamage = BaseDamage * DamageScale;
+			BlastInfo.PostureDamage = PostureDamage * DamageScale;
 			BlastInfo.ArmorPierceRatio = 0.85f;
 			BlastInfo.StaggerImpulse = ImpulseStrength * Falloff;
-			BlastInfo.KnockdownForce = 560.f * Falloff;
+			BlastInfo.KnockdownForce = bKnockdown ? 560.f * Falloff : 0.f;
 			BlastInfo.HitstopSeconds = 0.045f;
 			BlastInfo.bIsHeavy = true;
 			BlastInfo.bBreaksGuard = false;
 			BlastInfo.bUnblockable = true; // Fireball splash wraps around a raised guard!
 			BlastInfo.bIsMagical = true;
-			BlastInfo.bCanKnockdownRagdoll = true;
+			BlastInfo.bCanKnockdownRagdoll = bKnockdown;
 			BlastInfo.HitLocation = ImpactLocation;
 			BlastInfo.SwingDirection = OutwardDir;
 
 			TargetCombat->ReceiveMeleeHit(BlastInfo);
 			++LastDetonationHitCount;
+			LastDetonationKnockdownCount += bKnockdown ? 1 : 0;
 		}
 	}
 

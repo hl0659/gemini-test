@@ -986,6 +986,10 @@ void AAshenEnemyCharacter::TickEmberCast(float DeltaTime)
 						const float SplashForce   = ActiveArchetype ? ActiveArchetype->RangedSplashKnockdownForce : 210.f;
 						Bolt->SetActorScale3D(FVector(0.68f));
 						Bolt->InitializeFireball(this, AimDir, SplashDmg, SplashPosture, SplashRadius, SplashForce, ActiveArchetype ? ActiveArchetype->ImpactSFX : TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Cinderball);
+						if (ActiveArchetype)
+						{
+							Bolt->SetAllySplash(ActiveArchetype->RangedSplashAllyDamageMultiplier, ActiveArchetype->bRangedSplashKnocksDownAllies);
+						}
 					}
 					if (ActiveArchetype && !ActiveArchetype->CastSFX.IsNull() && !IsRunningCommandlet())
 					{

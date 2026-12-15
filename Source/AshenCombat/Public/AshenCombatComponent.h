@@ -199,6 +199,13 @@ public:
 	/** Sanitizes a client-supplied dodge direction (finite, flat, unit length; zero stays zero). Exposed for tests. */
 	static FVector SanitizeDodgeDirection(const FVector& InDirection);
 
+	/**
+	 * True when Attacker and Target are both non-rival enemies (goblin packmates). The one ally test for enemy damage:
+	 * melee sweeps skip pack allies, and enemy AoE splash uses it for its ally multiplier/knockdown data. Rival Climbers
+	 * are neutral, not packmates, so they are never pack allies.
+	 */
+	static bool IsPackAlly(const AActor* Attacker, const AActor* Target);
+
 	/** Explicit deterministic combo actions (useful for binds & automated testing). */
 	bool RequestLightAttack();
 	bool RequestHeavyAttack();

@@ -37,11 +37,17 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
+	/** Splash on pack allies of the instigator (UAshenCombatComponent::IsPackAlly): damage/posture scale and whether it
+	 *  can knock them down. Defaults (1, true) leave every target on the full blast. */
+	void SetAllySplash(float InAllyDamageMultiplier, bool bInAllyKnockdown);
+
 	/** Detonates immediately at the given location (also callable deterministically in tests). */
 	void Detonate(const FVector& ImpactLocation, AActor* DirectHitActor = nullptr);
 
 	bool HasDetonated() const { return bDetonated; }
 	int32 GetLastDetonationHitCount() const { return LastDetonationHitCount; }
+	/** Combatants the last detonation hit with knockdown allowed (pack allies under bAllyKnockdown=false are not counted). */
+	int32 GetLastDetonationKnockdownCount() const { return LastDetonationKnockdownCount; }
 
 protected:
 	UFUNCTION()
@@ -70,6 +76,8 @@ protected:
 	float ExplosionRadius = 280.f;
 	float ImpulseStrength = 400.f;
 	TSoftObjectPtr<USoundBase> ImpactSFX;
+	float AllyDamageMultiplier = 1.f;
+	bool bAllyKnockdown = true;
 
 	/** Applies the data-driven art entry (Config/DefaultGame.ini) for ProjectileType: core sphere, trail system, light. */
 	void ApplyVfxEntry();
@@ -84,4 +92,5 @@ protected:
 	float BlastVisualElapsed = 0.f;
 	float BlastVisualDuration = 0.22f;
 	int32 LastDetonationHitCount = 0;
+	int32 LastDetonationKnockdownCount = 0;
 };

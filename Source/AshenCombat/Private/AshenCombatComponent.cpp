@@ -899,6 +899,14 @@ bool UAshenCombatComponent::HasMinimumAttackStamina() const
 	return !Attributes || Attributes->GetStamina() >= 4.f;
 }
 
+bool UAshenCombatComponent::IsPackAlly(const AActor* Attacker, const AActor* Target)
+{
+	const AAshenEnemyCharacter* AttackerEnemy = Cast<AAshenEnemyCharacter>(Attacker);
+	const AAshenEnemyCharacter* TargetEnemy = Cast<AAshenEnemyCharacter>(Target);
+	return AttackerEnemy && TargetEnemy && AttackerEnemy != TargetEnemy
+		&& !AttackerEnemy->IsRivalClimber() && !TargetEnemy->IsRivalClimber();
+}
+
 float UAshenCombatComponent::ComputeKickKnockdownForce() const
 {
 	if (!EquippedWeapon)
@@ -1992,14 +2000,10 @@ void UAshenCombatComponent::PerformActiveBladeSweep()
 		}
 
 		// Enemy melee never hurts its own side (goblin pack members circling the player). The sweep is the single path
-		// every melee swing takes. Rival Climbers are neutral, not packmates, so they are not filtered.
-		if (const AAshenEnemyCharacter* AttackerEnemy = Cast<AAshenEnemyCharacter>(OwnerChar))
+		// every melee swing takes.
+		if (IsPackAlly(OwnerChar, HitActor))
 		{
-			const AAshenEnemyCharacter* TargetEnemy = Cast<AAshenEnemyCharacter>(HitActor);
-			if (TargetEnemy && !AttackerEnemy->IsRivalClimber() && !TargetEnemy->IsRivalClimber())
-			{
-				continue;
-			}
+			continue;
 		}
 
 		// Wall & floor occlusion guard: prevent melee hits connecting through solid dungeon walls or ceiling slabs!

@@ -572,6 +572,9 @@ namespace AshenEnemyAIBuilderInternal
 		A->RangedSplashPostureDamage = 16.f;
 		A->RangedSplashRadiusCm = 185.f;
 		A->RangedSplashKnockdownForce = 145.f;
+		// Hayden 2026-12-15: the cinderball still scorches goblin allies, at 25% and with no knockdown (full on the player/rivals).
+		A->RangedSplashAllyDamageMultiplier = 0.25f;
+		A->bRangedSplashKnocksDownAllies = false;
 		// Periodic Pack Frenzy Rally buff for nearby Goblin Swarmers (covers full 1150 cm ranged casting band!)
 		A->bHasPackRallyBuff = true;
 		A->RallyCooldownSec = 9.0f;
