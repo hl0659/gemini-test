@@ -52,7 +52,7 @@ planted("unknown station key", lambda d: s0(d).update(camera="x"), "unknown key 
 planted("unknown viewpoint key", lambda d: d["stations"][2]["viewpoint"].update(fov=70), "unknown key 'fov'")
 planted("unknown spawner key", lambda d: s0(d)["spawner"].update(delay=2), "unknown key 'delay'")
 planted("schema version", lambda d: d.update(schema_version=2), "'schema_version' must be 1")
-planted("map has no .umap", lambda d: s0(d).update(map="/Game/Maps/L_DoesNotExist"), "has no .umap")
+planted("map has no .umap", lambda d: s0(d).update(map="/Game/Maps/" + "L_DoesNotExist"), "has no .umap")
 planted("map not a /Game path", lambda d: s0(d).update(map="L_CombatTestRoom"), "must be a /Game/ package path")
 planted("map is the hub", lambda d: s0(d).update(map=hub), "hub map itself")
 planted("spawner off allow-list", lambda d: s0(d)["spawner"].update(function="DestroyEverything"), "not on the allow-list")
@@ -69,7 +69,7 @@ planted("unknown preset", lambda d: d["stations"][2].update(lookdev_preset="Mood
 planted("viewpoint both kinds", lambda d: d["stations"][2]["viewpoint"].update(location=[0, 0, 0]), "either 'lookdev' or")
 planted("viewpoint short vector", lambda d: d["stations"][2].update(viewpoint={"location": [0, 0], "rotation": [0, 0, 0]}),
         "lists of 3 numbers")
-planted("hub map missing", lambda d: None, "HubMap", hub_map="/Game/Maps/L_NoHub")
+planted("hub map missing", lambda d: None, "HubMap", hub_map="/Game/Maps/" + "L_NoHub")
 
 if failures:
     print(f"[REVIEW_MANIFEST_TEST] FAIL - {len(failures)} of {checks} checks:")
