@@ -86,7 +86,9 @@ function Invoke-AshenPolite {
 # -Unattended suppresses dialogs, -NoSound keeps it quiet, -abslog writes the log without the -log console window.
 # Returns the process (BelowNormal); the caller waits on it or stops it. Example (30 s run, then stop):
 #   $p = Start-AshenPackagedGame -ExePath "$env:ASHEN_REVIEW_DIR\AshenSpire.exe" -LogPath "$AshenRepoRoot\Saved\Logs\game.log"
-#   if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force }
+#   if (-not $p.WaitForExit(30000)) { Stop-AshenPackagedGame $p }
+# The root AshenSpire.exe is a bootstrap that starts Binaries\Win64\AshenSpire.exe; Stop-Process on it leaves the
+# game running, so always stop with Stop-AshenPackagedGame (whole process tree).
 function Start-AshenPackagedGame {
     param(
         [Parameter(Mandatory = $true)][string]$ExePath,
@@ -100,6 +102,11 @@ function Start-AshenPackagedGame {
     $p = Invoke-AshenPolite { Start-Process -FilePath $ExePath -ArgumentList (ConvertTo-AshenCommandLine $gameArgs) `
             -WorkingDirectory (Split-Path -Parent $ExePath) -PassThru -WindowStyle Hidden }
     return $p
+}
+function Stop-AshenPackagedGame {
+    param([Parameter(Mandatory = $true)][System.Diagnostics.Process]$Process)
+    & taskkill.exe /PID $Process.Id /T /F 2>&1 | Out-Null   # /T: the bootstrap and the real game binary under it
+    $global:LASTEXITCODE = 0
 }
 
 # Headless Blender with no window: -b (background, no UI) via the always-hidden launch. Output lines go to the
