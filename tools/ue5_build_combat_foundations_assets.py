@@ -331,7 +331,9 @@ def _extend_cue_specs_from_data():
     for c in _el_cues():
         if c["target"] == "troll_roar_variant":
             n += 1
-            variants.append(f"{VT2_WAV_PKG}/SFX_VT2_TrollRoar_{n + 3:02d}")
+            extra = f"{VT2_WAV_PKG}/SFX_VT2_TrollRoar_{n + sum(1 for v in troll['variants'] if v.get('cc0_source')):02d}"
+            if extra not in variants:
+                variants.append(extra)
     CUE_SPECS[troll["cue"]] = (0.94, 1.04, 0.95, 1.05, variants)
 
 

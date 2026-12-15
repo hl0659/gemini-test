@@ -44,7 +44,7 @@ Known problems / still broken:
 - ElevenLabs takes are stereo; pack mixes down to mono.
 
 Tychus sign-off (via John, 2026-12-14): both [RULE-5 REVIEW] limits approved: hi_pct 10.0 and HitFleshHeavy air_pct 3.5.
-Tychus co-gate blocker: CC0 TrollRoar_01..03 sound like thin human grunts; replacement ElevenLabs roars pending (add WAVs + manifest entries, repoint TrollRoarVariants.json, drop CC0 takes).
+Tychus co-gate blocker (CC0 troll_01..03 sounded like thin human grunts) resolved: TrollRoar_01..03 are now Tychus's ElevenLabs roars (ArtSource/Audio/ElevenLabs/TrollRoar_0N.wav, LFS, sha256 verified, manifest target troll_roar_variant); Config/Audio/TrollRoarVariants.json no longer has a CC0 source. Peak/RMS dBFS after build: 01 -1.62/-8.50, 02 -1.62/-9.95, 03 -1.62/-9.02. Round 3: build_vt2_sfx_pack OK wavs=48, run_checks -Logic -> [TESTS] PASS (36/36 ...), check_repo OK, check_lfs_diff OK.
 Needs from Hayden: nothing (RULE-5 items listed in the Review Build).
 
 Next step:

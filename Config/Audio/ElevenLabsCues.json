@@ -78,6 +78,45 @@
       "source_format": "opus (ElevenLabs opus_48000_192)",
       "conversion": "wav_48k_16",
       "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "TrollRoar_01",
+      "prompt": "massive 3-meter cave troll deep guttural bellowing war roar before smashing a war maul, heavy sub-bass chest rumble 60-150 Hz plus gravelly bestial snarl, grounded dark fantasy monster vocal, dry dungeon acoustics, no words, no music, no human voice",
+      "duration_seconds": 1.7,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/TrollRoar_01.wav",
+      "sha256": "0c413af5b992c4b52e48d46c3276d08afdacd2f675af85f4c27487adb2040011",
+      "date": "2026-12-14",
+      "target": "troll_roar_variant",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "TrollRoar_02",
+      "prompt": "giant enraged highland troll ferocious deep rasping roar and low chest growl, primal cavernous bass vocal resonance with ragged bestial bark, grounded dark fantasy beast, dry close mic, no speech, no music",
+      "duration_seconds": 1.5,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/TrollRoar_02.wav",
+      "sha256": "58dd41cbdf57b329a10103b0be1386434a91227ec6cf7c1b81ed21c819eeb9cf",
+      "date": "2026-12-14",
+      "target": "troll_roar_variant",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "TrollRoar_03",
+      "prompt": "massive 3-meter giant cave troll short brutal combat battle-bellow, deep cavernous sub-bass 60-140 Hz chest growl erupting into ragged gravelly monstrous roar, huge beast vocal, dry close acoustics, no human voice, no speech, no music",
+      "duration_seconds": 1.4,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/TrollRoar_03.wav",
+      "sha256": "7b379c26d7faae64bd0908dfd8abe0c9278b4c20cd62bb67be87d30abeea660a",
+      "date": "2026-12-14",
+      "target": "troll_roar_variant",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
     }
   ]
 }

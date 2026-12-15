@@ -442,6 +442,7 @@ def main() -> int:
 
     # 10c. ElevenLabs takes into their asset / troll-variant targets (layers were mixed into the flesh hits above).
     el_troll = 0
+    cc0_troll = sum(1 for v in json.loads(TROLL_CFG_PATH.read_text(encoding="utf-8"))["variants"] if v.get("cc0_source"))
     for c in el_cues:
         t = c["target"]
         if t in EL_LAYERS:
@@ -449,7 +450,7 @@ def main() -> int:
         take = trim_onset(el_load(c), thresh=0.04, pre_ms=3.0)
         if t == EL_TROLL_VARIANT:
             el_troll += 1
-            emit(f"SFX_VT2_TrollRoar_{el_troll + 3:02d}", fade_out(take, 45.0))
+            emit(f"SFX_VT2_TrollRoar_{el_troll + cc0_troll:02d}", fade_out(take, 45.0))
         else:
             m = save_wav_mono(EL_OUT_DIR / f"{t[len(EL_ASSET_PREFIX):]}.wav", fade_out(take, 45.0))
             metrics[f"EL:{t[len(EL_ASSET_PREFIX):]}"] = m
