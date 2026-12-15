@@ -9,7 +9,7 @@
       "windup_end_s": 0.562,
       "active_end_s": 0.702,
       "recovery_end_s": 1.152,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -20,7 +20,7 @@
       "windup_end_s": 0.388,
       "active_end_s": 0.528,
       "recovery_end_s": 0.978,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -31,7 +31,7 @@
       "windup_end_s": 0.589,
       "active_end_s": 0.739,
       "recovery_end_s": 1.189,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -42,7 +42,7 @@
       "windup_end_s": 1.368,
       "active_end_s": 1.594,
       "recovery_end_s": 2.0333333015441895,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -53,7 +53,7 @@
       "windup_end_s": 0.759,
       "active_end_s": 0.899,
       "recovery_end_s": 1.349,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -64,7 +64,7 @@
       "windup_end_s": 1.008,
       "active_end_s": 1.182,
       "recovery_end_s": 1.632,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -75,7 +75,7 @@
       "windup_end_s": 0.615,
       "active_end_s": 0.765,
       "recovery_end_s": 1.215,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -86,7 +86,7 @@
       "windup_end_s": 0.762,
       "active_end_s": 0.902,
       "recovery_end_s": 1.352,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -97,7 +97,7 @@
       "windup_end_s": 0.538,
       "active_end_s": 0.713,
       "recovery_end_s": 1.163,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -108,7 +108,7 @@
       "windup_end_s": 1.11,
       "active_end_s": 1.26,
       "recovery_end_s": 1.71,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {
@@ -119,7 +119,7 @@
       "windup_end_s": 0.862,
       "active_end_s": 1.212,
       "recovery_end_s": 1.662,
-      "blend_in_s": 0.12,
+      "blend_in_s": 0.14,
       "blend_out_s": 0.3
     },
     {

@@ -598,6 +598,11 @@ def _measure_and_audit(clips: dict, gob_skm) -> dict:
     return report
 
 
+# Inertialized attack blend-in (s) for every goblin attack montage (UAshenEnemyAnimInstance::PlayEnemyMontage blends
+# attacks with Inertialization at the montage's BlendIn time). Stage 2 rework: 0.14 (range 0.12-0.15).
+ATTACK_BLEND_IN_S = 0.14
+
+
 def _write_timings_json(report: dict) -> None:
     def atk_entry(mname: str, cname: str, warp: bool):
         r = report[cname]
@@ -609,7 +614,7 @@ def _write_timings_json(report: dict) -> None:
             "windup_end_s": r["measured_active_start_s"],
             "active_end_s": r["measured_active_end_s"],
             "recovery_end_s": r["measured_recovery_end_s"],
-            "blend_in_s": 0.12,
+            "blend_in_s": ATTACK_BLEND_IN_S,
             "blend_out_s": 0.30,
         }
 
