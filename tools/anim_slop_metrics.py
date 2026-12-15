@@ -20,6 +20,8 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
+from anim_clip_sets import resolve_clips
+
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
 METRIC_ORDER = ["edge_lead", "flat_facing", "direction", "windup_plane", "foot_contact", "foot_slide",
                 "rotation_snap", "loop_seam"]
@@ -359,10 +361,18 @@ def fit_ground_motion(xy: Dict[str, np.ndarray], planted: Dict[str, np.ndarray],
     return sol
 
 
-def metric_foot_slide(h: Dict[str, np.ndarray], xy: Dict[str, np.ndarray], kind: str, fps: float, cfg: dict) -> dict:
+def metric_foot_slide(h: Dict[str, np.ndarray], xy: Dict[str, np.ndarray], kind: str, fps: float, cfg: dict,
+                      in_place: bool = False) -> dict:
+    """Top-level accept/reject are the PIE (phase B) limits. An offline in-place walk/run clip has no real travel,
+    so the ground fit stands in for it; those clips use the `offline_in_place` limits when the file has them."""
     name = "foot_slide"
     acc, rej = cfg["accept_cm"].get(kind), cfg["reject_cm"].get(kind)
-    thr = f"accept <= {acc if acc is not None else '-'}, reject > {rej if rej is not None else '-'} cm ({kind})"
+    src = kind
+    off = cfg.get("offline_in_place") if in_place and kind in ("walk", "run") else None
+    if off:
+        acc, rej = off["accept_cm"].get(kind, acc), off["reject_cm"].get(kind, rej)
+        src = f"{kind}, offline in-place"
+    thr = f"accept <= {acc if acc is not None else '-'}, reject > {rej if rej is not None else '-'} cm ({src})"
     planted = {limb: h[limb] <= cfg["planted_height_cm"] for limb in h}
     g = fit_ground_motion(xy, planted, fps) if kind in ("walk", "run") else np.zeros(3)
     worst, worst_limb, spans = 0.0, None, 0
@@ -480,7 +490,10 @@ def grade_clip(doc: dict, th: dict, limbs: Sequence[str] = (), label_overrides: 
             h[limb] = pos[:, i, 2] - rest[limb]
             xy[limb] = pos[:, i, :2]
         results.append(metric_foot_contact(h, kind, loop, th["foot_contact"], rest))
-        results.append(metric_foot_slide(h, xy, kind, fps, th["planted_foot_slide"]))
+        # In place = the root bone does not travel (net horizontal move <= 1 cm over the clip).
+        root = next((i for i, pi in enumerate(parents) if pi < 0), 0)
+        in_place = float(np.linalg.norm(pos[-1, root, :2] - pos[0, root, :2])) <= 1.0
+        results.append(metric_foot_slide(h, xy, kind, fps, th["planted_foot_slide"], in_place))
 
     results.append(metric_rotation_snap(local_q, bones, doc.get("tags", {}), th["rotation_snap"]))
     if loop and kind in th["loop_seam"]["kinds"]:
@@ -521,7 +534,11 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
         errors.append(f"{set_name}/{e.get('name')}: sampler error: {e.get('error')}")
     expected = list(man.get("expected", []))
     if set_cfg.get("source") == "clips":
-        cfg_names = [c["path"].rsplit("/", 1)[-1] for c in set_cfg.get("clips", [])]
+        try:
+            cfg_names = [c["path"].rsplit("/", 1)[-1] for c in resolve_clips(repo_root, set_cfg)]
+        except (ValueError, OSError) as exc:
+            cfg_names = []
+            errors.append(f"{set_name}: clip list: {exc}")
         if cfg_names != expected:
             errors.append(f"{set_name}: sampler expected list {expected} != presets clip list {cfg_names}")
     if not expected:
@@ -541,6 +558,13 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
     unknown = sorted(set(overrides) - set(expected))
     if unknown:
         errors.append(f"{set_name}: label_overrides name clips that are not in the set: {unknown}")
+    wctx = None
+    if isinstance(set_cfg.get("roles"), dict) and "weight_metrics" in th:
+        import anim_weight_metrics as awm  # weight metrics live in their own module (WARN-only)
+        try:
+            wctx = awm.weight_context(repo_root, set_cfg, man, th, limbs)
+        except (SampleError, KeyError, ValueError, OSError) as exc:
+            errors.append(f"{set_name}: weight metrics context: {exc}")
     for name in expected:
         f = sample_dir / sampled.get(name, f"{name}.json")
         if name not in sampled or not f.is_file():
@@ -548,7 +572,13 @@ def grade_set(repo_root: Path, set_name: str, set_cfg: dict, sample_dir: Path, t
             continue
         try:
             doc = json.loads(f.read_text(encoding="utf-8"))
-            clips.append(grade_clip(doc, th, limbs, overrides))
+            clip = grade_clip(doc, th, limbs, overrides)
+            clip["calibration"] = dict(set_cfg.get("calibration_label_by_kind", {})).get(
+                clip["kind"], set_cfg.get("calibration_label", "unlabeled"))
+            clip["weight_class"] = set_cfg.get("weight_class")
+            if wctx is not None:
+                clip["weight"] = awm.grade_weight(doc, wctx)
+            clips.append(clip)
         except (SampleError, KeyError, ValueError) as exc:
             errors.append(f"{set_name}/{name}: {exc}")
     return {"set": set_name, "clips": clips, "errors": errors, "ref_pose_floor": floor}
@@ -578,3 +608,24 @@ def format_table(set_result: dict) -> List[str]:
         lines.append(f"- ERROR: {e}")
     lines.append("")
     return lines
+
+
+# ----------------------------------------------------------------------------- audit report (Markdown)
+
+def _fmt(v) -> str:
+    return "-" if v is None else (f"{v:.3g}" if isinstance(v, float) and abs(v) < 1000 else f"{v:.0f}" if isinstance(v, float) else str(v))
+
+
+def format_audit_table(set_results: Sequence[dict]) -> List[str]:
+    """Part 1: one row per clip x graded metric: value next to its threshold, verdict. Report-only."""
+    lines = ["| Set | Clip | Kind | Metric | Value | Threshold | Verdict | Detail |", "|---|---|---|---|---|---|---|---|"]
+    for sr in set_results:
+        for c in sr["clips"]:
+            for r in c["results"]:
+                if r["verdict"] == NA:
+                    continue
+                det = r["detail"].replace("|", "/")
+                lines.append(f"| {sr['set']} | `{c['name']}` | {c['label']} | {r['metric']} | {_fmt(r['value'])} | "
+                             f"{r['threshold']} | **{r['verdict']}** | {det} |")
+    return lines
+
