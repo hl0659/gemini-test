@@ -8,6 +8,7 @@
 #include "AshenSkillDataAsset.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "AshenCharacter.h"
+#include "AshenAttributeSet.h"
 #include "AshenCombatComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -660,7 +661,20 @@ void UAshenReviewSubsystem::TickProbe(UWorld* World)
 	if (AAshenCharacter* Knight = Cast<AAshenCharacter>(Player); Knight && Now >= NextRefillGameSeconds)
 	{
 		NextRefillGameSeconds = Now + AshenReviewProbe::RefillSeconds;
-		Knight->RestoreVitalsForShrineRest();
+		UAshenAttributeSet* Attrs = Knight->GetAttributeSet();
+		if (!DemoName.IsEmpty() && Attrs)
+		{
+			// A scripted demo is acting: top up the bars only. The full shrine reset would cancel its fireball, cut its
+			// swings and stop its walk every second (RB3 capture: the demo fireball never fired).
+			Attrs->SetHealth(Attrs->GetMaxHealth());
+			Attrs->SetStamina(Attrs->GetMaxStamina());
+			Attrs->SetMana(Attrs->GetMaxMana());
+			Attrs->SetPosture(Attrs->GetMaxPosture());
+		}
+		else
+		{
+			Knight->RestoreVitalsForShrineRest();
+		}
 	}
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 
