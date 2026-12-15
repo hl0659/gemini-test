@@ -20,6 +20,7 @@
 #include "AnimationGraph.h"
 #include "AshenAnimNotifies.h"
 #include "AshenEnemyAnimInstance.h"
+#include "AshenLocomotionData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "EdGraph/EdGraphPin.h"
@@ -48,6 +49,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAnimBuilder, Log, All);
 
 namespace AshenEnemyAnimBuilderInternal
 {
+	using AshenLocomotion::FBlendSampleSpec;
+	using AshenLocomotion::FLocomotionData;
+
 	static constexpr const TCHAR* BaseDir         = TEXT("/Game/Art/Animations/Enemy3P");
 	static constexpr const TCHAR* MontageDir      = TEXT("/Game/Art/Animations/Enemy3P/Montages");
 	static constexpr const TCHAR* SkelPath        = TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman");
@@ -91,13 +95,6 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		return Seq;
 	}
-
-	struct FBlendSampleSpec
-	{
-		FString Clip;
-		float DirDeg;
-		float Speed;
-	};
 
 	UBlendSpace* BuildLocomotionBlendSpace(
 		const TCHAR* OutBaseDir, const TCHAR* OutBSName,
@@ -270,80 +267,6 @@ namespace AshenEnemyAnimBuilderInternal
 			OutSpecs.Add(MoveTemp(S));
 		}
 		return OutSpecs.Num() > 0;
-	}
-
-	/** Blend-space samples + bounded play-rate table from Config/Animation/<Creature>_Locomotion.json (single source). */
-	struct FLocomotionData
-	{
-		TArray<FBlendSampleSpec> Specs;
-		TArray<float> TopSpeedByHeading; // 8 entries at -180, -135, ..., +135 deg
-		float MaxSpeed = 0.f;
-		float MaxPlayRate = 1.f;
-	};
-
-	bool LoadLocomotionDataFromJsonFile(const TCHAR* JsonFileName, FLocomotionData& Out)
-	{
-		Out = FLocomotionData();
-		const FString JsonPath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("Animation"), JsonFileName);
-		FString Raw;
-		TSharedPtr<FJsonObject> Root;
-		if (!FFileHelper::LoadFileToString(Raw, *JsonPath)
-			|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Raw), Root) || !Root.IsValid())
-		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Missing or unparsable locomotion data: %s"), *JsonPath);
-			return false;
-		}
-		FString ClipDir;
-		const TSharedPtr<FJsonObject>* Clips = nullptr;
-		const TArray<TSharedPtr<FJsonValue>>* Samples = nullptr;
-		double MaxRate = 0.0;
-		if (!Root->TryGetStringField(TEXT("clip_dir"), ClipDir) || !Root->TryGetObjectField(TEXT("clips"), Clips)
-			|| !Root->TryGetArrayField(TEXT("samples"), Samples) || !Root->TryGetNumberField(TEXT("max_play_rate"), MaxRate))
-		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: needs clip_dir, clips, samples, max_play_rate"), *JsonPath);
-			return false;
-		}
-		if (MaxRate < 1.0 || MaxRate > UAshenEnemyAnimInstance::MaxAllowedLocoPlayRate)
-		{
-			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: max_play_rate %.3f outside [1, %.2f]"), *JsonPath, MaxRate,
-				UAshenEnemyAnimInstance::MaxAllowedLocoPlayRate);
-			return false;
-		}
-		Out.MaxPlayRate = static_cast<float>(MaxRate);
-		Out.TopSpeedByHeading.Init(0.f, 8);
-		for (const TSharedPtr<FJsonValue>& Val : *Samples)
-		{
-			const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
-			FString Clip;
-			double Dir = 0.0, Speed = -1.0;
-			const TSharedPtr<FJsonObject>* ClipObj = nullptr;
-			if (!Obj.IsValid() || !Obj->TryGetStringField(TEXT("clip"), Clip) || !Obj->TryGetNumberField(TEXT("dir_deg"), Dir)
-				|| !(*Clips)->TryGetObjectField(Clip, ClipObj) || !(*ClipObj)->TryGetNumberField(TEXT("speed_cm_s"), Speed) || Speed < 0.0)
-			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: bad sample (clip '%s' missing from clips or no speed_cm_s)"), *JsonPath, *Clip);
-				return false;
-			}
-			const float Heading = FRotator::NormalizeAxis(static_cast<float>(Dir));
-			const float Slot = (Heading + 180.f) / 45.f;
-			if (!FMath::IsNearlyEqual(Slot, FMath::RoundToFloat(Slot), 1e-3f))
-			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: sample %s dir %.1f is not on the 45 deg ring"), *JsonPath, *Clip, Dir);
-				return false;
-			}
-			const int32 Idx = FMath::RoundToInt32(Slot) % 8;
-			Out.TopSpeedByHeading[Idx] = FMath::Max(Out.TopSpeedByHeading[Idx], static_cast<float>(Speed));
-			Out.MaxSpeed = FMath::Max(Out.MaxSpeed, static_cast<float>(Speed));
-			Out.Specs.Add({ FString::Printf(TEXT("%s/%s"), *ClipDir, *Clip), static_cast<float>(Dir), static_cast<float>(Speed) });
-		}
-		for (int32 i = 0; i < 8; ++i)
-		{
-			if (!(Out.TopSpeedByHeading[i] > 0.f))
-			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: no moving sample at heading %d deg"), *JsonPath, -180 + 45 * i);
-				return false;
-			}
-		}
-		return Out.Specs.Num() > 0;
 	}
 
 	void AddPhaseNotifyState(UAnimMontage* Montage, int32 TrackIdx, EAshenCombatPhase Phase, float StartSec, float EndSec)
@@ -1202,7 +1125,7 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 
 	// Sample speeds = what each clip's feet carry (measured), from the one data file; see the JSON's _note.
 	FLocomotionData GoblinLoco;
-	if (!LoadLocomotionDataFromJsonFile(TEXT("Goblin_Locomotion.json"), GoblinLoco))
+	if (!AshenLocomotion::LoadLocomotionData(TEXT("Goblin"), GoblinLoco))
 	{
 		return false;
 	}
