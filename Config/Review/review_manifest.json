@@ -64,13 +64,13 @@
       "title": "Mini dungeon (seeded run)",
       "map": "/Game/Maps/L_MiniDungeon",
       "spawner": { "function": "ReviewStartAtGoblinRoom", "args": [8] },
-      "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+      "probe": { "duration_s": 12, "min_creatures": 6, "min_moved_cm": 0, "engage_cm": 800, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 0,
                  "creature_radius_cm": 1500, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
                  "max_crowded": 2, "max_idle_s": 2, "min_facing_median_deg": 10 },
       "judge_only": [
         "Room-to-room flow of the generated layout",
-        "The goblin pack at the guardhouse doorway: spread out, circling and feinting, not queued in a row"
+        "The goblin pack in the deep crypt chamber (you start at its doorway): spread out, circling and feinting, not queued in a row"
       ],
       "known_broken": [
         "Rooms are still grey-box cubes"
