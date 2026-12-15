@@ -8,7 +8,8 @@ Niagara systems via UE 5.9's NiagaraToolset_System API:
 
   Niagara Systems (/Game/Art/VFX/Niagara/):
     - NS_Ashen_Fireball_Trail       (warm 2400K flame + dark charcoal soot + ember sparks)
-    - NS_Ashen_Fireball_Impact      (concussive fireburst + billowing soot + scatter embers)
+    - NS_Ashen_Fireball_Impact      (core flash + painterly billows + lingering charcoal smoke + bouncing embers)
+    - NS_Ashen_Fireball_CastFlash   (1P hand ignition: inward spark gather, golden-amber flare, forward sparks)
     - NS_Ashen_Cinderball_Trail     (smoked crimson-ember + dirty ash-soot + jagged cinders)
     - NS_Ashen_Cinderball_Impact    (punchy cinder burst + dense ash puff + flying cinders)
     - NS_Ashen_Shaman_Cast          (smoked ember-amber/crimson ritual flame + soot + cinders, zero magenta)
@@ -27,7 +28,7 @@ Niagara systems via UE 5.9's NiagaraToolset_System API:
 
 Usage (headless, zero visible UE windows):
   UnrealEditor-Cmd.exe AshenSpire.uproject -ExecutePythonScript=tools/ue5_build_wave1_vfx.py
-      -Unattended -NoSplash -NoSound -NullRHI -RenderOffscreen -stdout -FullStdOutLogOutput
+      -Unattended -NoSplash -NoSound -RenderOffscreen -stdout -FullStdOutLogOutput
 """
 from __future__ import annotations
 
@@ -54,11 +55,14 @@ MANTAFLOW_SMOKE_TEX = "/Game/Art/Textures/VFX/T_Ashen_VFX_TorchSmoke_2K_8x8"
 TPL_FOUNTAIN = "/Niagara/DefaultAssets/Templates/Emitters/Fountain"
 TPL_OMNI_BURST = "/Niagara/DefaultAssets/Templates/Emitters/OmnidirectionalBurst"
 TPL_DIR_BURST = "/Niagara/DefaultAssets/Templates/Emitters/DirectionalBurst"
+TPL_RIBBON = "/Niagara/DefaultAssets/Templates/Emitters/LocationBasedRibbon"
 
 MOD_CURL_NOISE = "/Niagara/Modules/Update/Forces/V2/CurlNoiseForce"
 MOD_SCALE_SIZE = "/Niagara/Modules/Update/Size/ScaleSpriteSize"
 MOD_SPRITE_ROT_RATE = "/Niagara/Modules/Update/Orientation/SpriteRotationRate"
 MOD_COLLISION = "/Niagara/Modules/Collision/Collision"
+MOD_INHERIT_VELOCITY = "/Niagara/Modules/Update/Velocity/InheritVelocity"
+MOD_SPAWN_RATE = "/Niagara/Modules/Emitter/SpawnRate"
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +145,30 @@ def _build_decal_scorch_mark(unreal, tex_bc, tex_er):
     mat_lib.connect_material_expressions(m_op1, "", m_op2, "A")
     mat_lib.connect_material_expressions(n_life, "", m_op2, "B")
 
-    # Emissive = ER.R * EmberColor * EmberGlowIntensity * DecalLifetimeOpacity
+    # Ember cooling: 1 - saturate((Time - SpawnTime) / EmberFadeSeconds), squared. The game sets SpawnTime on a dynamic
+    # instance (AAshenFireballProjectile::SpawnScorch); the default SpawnTime (-1000) leaves a placed decal cold.
+    p_spawn = add(unreal.MaterialExpressionScalarParameter, -620, 560)
+    p_spawn.set_editor_property("parameter_name", "SpawnTime")
+    p_spawn.set_editor_property("default_value", -1000.0)
+    p_fade = add(unreal.MaterialExpressionScalarParameter, -620, 660)
+    p_fade.set_editor_property("parameter_name", "EmberFadeSeconds")
+    p_fade.set_editor_property("default_value", 2.5)
+    n_time = add(unreal.MaterialExpressionTime, -620, 480)
+    m_age = add(unreal.MaterialExpressionSubtract, -440, 520)
+    mat_lib.connect_material_expressions(n_time, "", m_age, "A")
+    mat_lib.connect_material_expressions(p_spawn, "", m_age, "B")
+    m_frac = add(unreal.MaterialExpressionDivide, -300, 560)
+    mat_lib.connect_material_expressions(m_age, "", m_frac, "A")
+    mat_lib.connect_material_expressions(p_fade, "", m_frac, "B")
+    m_sat = add(unreal.MaterialExpressionSaturate, -180, 560)
+    mat_lib.connect_material_expressions(m_frac, "", m_sat, "")
+    m_cool = add(unreal.MaterialExpressionOneMinus, -80, 560)
+    mat_lib.connect_material_expressions(m_sat, "", m_cool, "")
+    m_cool2 = add(unreal.MaterialExpressionMultiply, 20, 560)
+    mat_lib.connect_material_expressions(m_cool, "", m_cool2, "A")
+    mat_lib.connect_material_expressions(m_cool, "", m_cool2, "B")
+
+    # Emissive = ER.R * EmberColor * EmberGlowIntensity * DecalLifetimeOpacity * cooling
     m_em1 = add(unreal.MaterialExpressionMultiply, -140, 20)
     mat_lib.connect_material_expressions(n_er, "R", m_em1, "A")
     mat_lib.connect_material_expressions(p_em_col, "", m_em1, "B")
@@ -151,10 +178,26 @@ def _build_decal_scorch_mark(unreal, tex_bc, tex_er):
     m_em3 = add(unreal.MaterialExpressionMultiply, 180, 80)
     mat_lib.connect_material_expressions(m_em2, "", m_em3, "A")
     mat_lib.connect_material_expressions(n_life, "", m_em3, "B")
+    m_em4 = add(unreal.MaterialExpressionMultiply, 300, 120)
+    mat_lib.connect_material_expressions(m_em3, "", m_em4, "A")
+    mat_lib.connect_material_expressions(m_cool2, "", m_em4, "B")
+
+    # Matte charcoal: roughness = lerp(0.94, 0.98, ER.G), specular 0.05
+    c_r0 = add(unreal.MaterialExpressionConstant, -380, 200)
+    c_r0.set_editor_property("r", 0.94)
+    c_r1 = add(unreal.MaterialExpressionConstant, -380, 240)
+    c_r1.set_editor_property("r", 0.98)
+    m_rough = add(unreal.MaterialExpressionLinearInterpolate, -140, 180)
+    mat_lib.connect_material_expressions(c_r0, "", m_rough, "A")
+    mat_lib.connect_material_expressions(c_r1, "", m_rough, "B")
+    mat_lib.connect_material_expressions(n_er, "G", m_rough, "Alpha")
+    c_spec = add(unreal.MaterialExpressionConstant, -140, 300)
+    c_spec.set_editor_property("r", 0.05)
 
     mat_lib.connect_material_property(n_bc, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    mat_lib.connect_material_property(n_er, "G", unreal.MaterialProperty.MP_ROUGHNESS)
-    mat_lib.connect_material_property(m_em3, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mat_lib.connect_material_property(m_rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mat_lib.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mat_lib.connect_material_property(m_em4, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     mat_lib.connect_material_property(m_op2, "", unreal.MaterialProperty.MP_OPACITY)
 
     mat_lib.recompile_material(mat)
@@ -233,6 +276,7 @@ def _build_notchb_flame_material(unreal):
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("used_with_niagara_sprites", True)
     mat.set_editor_property("used_with_particle_sprites", True)
+    mat.set_editor_property("used_with_niagara_ribbons", True)  # NS_Ashen_Fireball_Trail HotRibbon
 
     def add(cls, x, y):
         return mat_lib.create_material_expression(mat, cls, x, y)
@@ -652,6 +696,8 @@ class NiagaraBuilder:
         enable_collision: bool = False,
         local_space: bool = False,
         sort_order_hint: int = 0,
+        burst_time: float = 0.0,
+        inherit_velocity: float = 0.0,
     ) -> str:
         ename, _ = self.add_emitter(system, template_path, emitter_name)
         self.set_emitter_props(system, ename, {"bLocalSpace": bool(local_space)})
@@ -669,6 +715,8 @@ class NiagaraBuilder:
             self.set_input(system, ename, "EmitterUpdateScript", spawn_rate_mod, ["SpawnRate"], float(spawn_rate_or_count))
         elif spawn_burst_mod:
             self.set_input(system, ename, "EmitterUpdateScript", spawn_burst_mod, ["Spawn Count"], int(round(spawn_rate_or_count)))
+            if burst_time > 0.0:
+                self.set_input(system, ename, "EmitterUpdateScript", spawn_burst_mod, ["Spawn Time"], float(burst_time))
 
         # InitializeParticle: lifetime, color, uniform sprite size
         init_mod = self.find_module_name(system, ename, "particle_spawn_script", "InitializeParticle")
@@ -757,6 +805,10 @@ class NiagaraBuilder:
             except Exception as exc:
                 self.unreal.log_warning(f"[WAVE1_VFX] {ename} SpriteRotationRate skipped: {exc}")
 
+        # Optional InheritVelocity: particles keep this fraction of the moving source's velocity (trail length control)
+        if inherit_velocity > 0.0:
+            self.add_inherit_velocity(system, ename, inherit_velocity)
+
         # Optional Collision for bouncing GroundSlam rock chunks
         if enable_collision:
             col_mod, _ = self.add_module(system, ename, "ParticleUpdateScript", MOD_COLLISION)
@@ -767,6 +819,83 @@ class NiagaraBuilder:
                 self.unreal.log_warning(f"[WAVE1_VFX] {ename} Collision params note: {exc}")
 
         return ename
+
+    def _module_input_names(self, system, emitter_name: str, script_attr: str, module_name: str) -> list[str]:
+        topo = self._exec("GetEmitterTopology", {"EmitterRef": self._ref(system.get_path_name(), emitter_name=emitter_name)})
+        parts = script_attr.split("_")
+        camel = parts[0] + "".join(p.capitalize() for p in parts[1:])
+        for m in topo.get(camel, {}).get("modules", []):
+            if str(m.get("moduleName", "")) == module_name:
+                return [str(i.get("inputName", i.get("name", ""))) for i in m.get("inputs", [])] or [json.dumps(m)[:600]]
+        return []
+
+    def add_inherit_velocity(self, system, emitter_name: str, scale: float) -> None:
+        mod, _ = self.add_module(system, emitter_name, "ParticleSpawnScript", MOD_INHERIT_VELOCITY)
+        name = "Inherited Velocity Amount Scale"  # UE 5.9 InheritVelocity input (float or per-axis vector)
+        for value in ((float(scale), float(scale), float(scale)), float(scale)):
+            try:
+                self.set_input(system, emitter_name, "ParticleSpawnScript", mod, [name], value)
+                self.unreal.log(f"[WAVE1_VFX] {emitter_name} InheritVelocity.{name}={value}")
+                return
+            except Exception:
+                continue
+        names = self._module_input_names(system, emitter_name, "particle_spawn_script", mod)
+        raise RuntimeError(f"{emitter_name}: InheritVelocity has no known scale input; inputs={names}")
+
+    def configure_ribbon_emitter(self, system, emitter_name: str, material, *, spawn_rate: float, lifetime: tuple[float, float],
+                                 width: float, color: tuple[float, float, float, float], sort_order_hint: int = 0) -> str:
+        """World-space ribbon behind a moving source (LocationBasedRibbon template): length ~= source speed * lifetime."""
+        ename, _ = self.add_emitter(system, TPL_RIBBON, emitter_name)
+        self.set_emitter_props(system, ename, {"bLocalSpace": False})
+        ref = self._ref(system.get_path_name(), emitter_name=ename, renderer_index=0)
+        cur = self._exec("GetRendererData", {"RendererRef": ref})
+        data = json.loads(cur.get("propertyValues", "{}") if isinstance(cur, dict) else "{}")
+        data["Material"] = {"refPath": material.get_path_name()}
+        data["SortOrderHint"] = int(sort_order_hint)
+        self._exec("SetRendererData", {"RendererRef": ref, "RendererData": {"PropertyValues": json.dumps(data)}})
+        self.set_enum_input(system, ename, "EmitterUpdateScript", "EmitterState", ["Loop Behavior"], "Infinite")
+        rate_mod = self.find_module_name(system, ename, "emitter_update_script", "SpawnRate")
+        if not rate_mod:
+            # The template spawns another way (e.g. SpawnPerUnit/PerFrame): switch it off, spawn at a fixed rate instead.
+            topo = self._exec("GetEmitterTopology", {"EmitterRef": self._ref(system.get_path_name(), emitter_name=ename)})
+            for m in topo.get("emitterUpdateScript", {}).get("modules", []):
+                mname = str(m.get("moduleName", ""))
+                if mname.startswith("Spawn"):
+                    self.unreal.log(f"[WAVE1_VFX] {ename}: disabling template spawn module {mname}")
+                    self._exec("SetModuleEnabled", {"ModuleRef": self._ref(system.get_path_name(), emitter_name=ename,
+                               script_name="EmitterUpdateScript", module_name=mname), "bEnabled": False})
+            rate_mod, _ = self.add_module(system, ename, "EmitterUpdateScript", MOD_SPAWN_RATE)
+        self.set_input(system, ename, "EmitterUpdateScript", rate_mod, ["SpawnRate"], float(spawn_rate))
+        init_mod = self.find_module_name(system, ename, "particle_spawn_script", "InitializeParticle")
+        if not init_mod:
+            topo = self._exec("GetEmitterTopology", {"EmitterRef": self._ref(system.get_path_name(), emitter_name=ename)})
+            mods = [str(m.get("moduleName")) for m in topo.get("particleSpawnScript", {}).get("modules", [])]
+            raise RuntimeError(f"{ename}: ribbon template has no InitializeParticle module; spawn modules={mods}")
+        try:  # the ribbon template's InitializeParticle uses a direct lifetime; switch it to a random range
+            self.set_enum_input(system, ename, "ParticleSpawnScript", init_mod, ["Lifetime Mode"], "Random")
+            self.set_input(system, ename, "ParticleSpawnScript", init_mod, ["Lifetime Min"], float(lifetime[0]))
+            self.set_input(system, ename, "ParticleSpawnScript", init_mod, ["Lifetime Max"], float(lifetime[1]))
+        except Exception as exc:
+            self.unreal.log(f"[WAVE1_VFX] {ename}: random lifetime unavailable ({exc}); direct Lifetime")
+            self.set_input(system, ename, "ParticleSpawnScript", init_mod, ["Lifetime"], float(sum(lifetime) / 2.0))
+        self.set_input(system, ename, "ParticleSpawnScript", init_mod, ["Color"], color)
+        for mod_prefix, inp in (("InitializeParticle", "Ribbon Width"), ("InitializeRibbon", "Ribbon Width")):
+            mod = self.find_module_name(system, ename, "particle_spawn_script", mod_prefix)
+            if not mod:
+                continue
+            for mode in ("Direct Set", "Direct", "Uniform"):
+                try:
+                    self.set_enum_input(system, ename, "ParticleSpawnScript", mod, ["Ribbon Width Mode"], mode)
+                    break
+                except Exception:
+                    continue
+            try:
+                self.set_input(system, ename, "ParticleSpawnScript", mod, [inp], float(width))
+                return ename
+            except Exception:
+                continue
+        names = [n for n in self._module_input_names(system, ename, "particle_spawn_script", init_mod) if "ibbon" in n]
+        raise RuntimeError(f"{ename}: no Ribbon Width input found; ribbon inputs={names}")
 
     def compile_and_save(self, system, full_pkg: str) -> None:
         # Auto-apply any Fix-style stack ordering issues (e.g., moving CurlNoiseForce/Collision above SolveForcesAndVelocity)
@@ -816,64 +945,108 @@ def build_all_niagara_systems(unreal, mats: dict[str, object]) -> list[str]:
     mat_rock = mats["M_AshenVFX_RockChunk"]
     mat_cinder = mats["M_AshenVFX_CinderFleck"]
 
-    # 1. NS_Ashen_Fireball_Trail — cohesive local-space leading flame head (~18-24 cm 2400-2800K) + continuous
-    #    overlapping flame & charcoal-soot ribbon (zero beaded gaps!) + trailing orange-gold embers
+    # 1. NS_Ashen_Fireball_Trail (Tychus target, fix/fireball-look): pale-gold head ~24-32 cm (LeadingFlameCore, local
+    #    space), orange-crimson flame tongues, a hot ribbon for the first ~0.7 m, then embers and charcoal ash. Trail
+    #    particles live 0.25-0.35 s and inherit ~half the ball's 1650 cm/s, so the wake is ~1.8-2.5 m and continuous.
     sys_fb_trail, pkg = nb.create_empty_system("NS_Ashen_Fireball_Trail")
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "SootPlume", mat_smoke,
-        looping=True, spawn_rate_or_count=96.0, lifetime=(0.36, 0.62), size=(26.0, 44.0),
-        color=(0.14, 0.12, 0.11, 0.18), speed=(8.0, 26.0), sphere_radius=6.0,
-        cone_angle=180.0, gravity_z=46.0, drag=1.9, curl_strength=88.0, curl_freq=2.8,
-        rotation_rate_deg=55.0, sort_order_hint=0,
+        looping=True, spawn_rate_or_count=110.0, lifetime=(0.25, 0.35), size=(18.0, 34.0),
+        color=(0.034, 0.031, 0.029, 0.42), speed=(8.0, 26.0), sphere_radius=6.0,
+        cone_angle=180.0, gravity_z=46.0, drag=0.6, curl_strength=88.0, curl_freq=2.8,
+        rotation_rate_deg=55.0, sort_order_hint=0, inherit_velocity=0.52,
     )
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "FlameBody", mat_flame,
-        looping=True, spawn_rate_or_count=165.0, lifetime=(0.15, 0.26), size=(22.0, 36.0),
-        color=(6.40, 2.75, 0.36, 0.98), speed=(6.0, 24.0), sphere_radius=4.5,
-        cone_angle=180.0, gravity_z=40.0, drag=2.5, curl_strength=68.0, curl_freq=4.0,
-        sort_order_hint=10,
+        looping=True, spawn_rate_or_count=180.0, lifetime=(0.10, 0.16), size=(18.0, 28.0),
+        color=(5.20, 1.70, 0.25, 0.98), speed=(6.0, 24.0), sphere_radius=4.5,
+        cone_angle=180.0, gravity_z=40.0, drag=0.6, curl_strength=68.0, curl_freq=4.0,
+        sort_order_hint=10, inherit_velocity=0.55,
+    )
+    nb.configure_ribbon_emitter(
+        sys_fb_trail, "HotRibbon", mat_flame, spawn_rate=240.0, lifetime=(0.042, 0.046), width=20.0,
+        color=(4.60, 1.85, 0.30, 0.95), sort_order_hint=12,
     )
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "LeadingFlameCore", mat_flame,
-        looping=True, spawn_rate_or_count=86.0, lifetime=(0.13, 0.21), size=(22.0, 30.0),
-        color=(7.80, 3.45, 0.44, 1.0), speed=(4.0, 14.0), sphere_radius=2.8,
+        looping=True, spawn_rate_or_count=90.0, lifetime=(0.13, 0.21), size=(30.0, 36.0),
+        color=(4.60, 3.90, 1.70, 1.0), speed=(4.0, 14.0), sphere_radius=2.8,
         cone_angle=180.0, gravity_z=12.0, drag=4.5, curl_strength=28.0, curl_freq=4.5,
         local_space=True, sort_order_hint=15,
     )
     nb.configure_common_emitter(
         sys_fb_trail, TPL_FOUNTAIN, "EmberSparks", mat_cinder,
-        looping=True, spawn_rate_or_count=72.0, lifetime=(0.28, 0.60), size=(3.6, 6.8),
-        color=(5.60, 2.35, 0.36, 0.98), speed=(38.0, 125.0), sphere_radius=9.0,
-        cone_angle=180.0, gravity_z=-240.0, drag=1.5, curl_strength=95.0, curl_freq=5.0,
-        rotation_rate_deg=180.0, sort_order_hint=20,
+        looping=True, spawn_rate_or_count=72.0, lifetime=(0.25, 0.35), size=(3.0, 5.6),
+        color=(5.20, 2.10, 0.32, 0.98), speed=(38.0, 125.0), sphere_radius=9.0,
+        cone_angle=180.0, gravity_z=-240.0, drag=0.8, curl_strength=95.0, curl_freq=5.0,
+        rotation_rate_deg=180.0, sort_order_hint=20, inherit_velocity=0.50,
     )
     nb.compile_and_save(sys_fb_trail, pkg)
     built.append(pkg)
 
-    # 2. NS_Ashen_Fireball_Impact — concussive fireburst + dark billowing soot puff + scattering hot embers (0.8-1.2s)
+    # 2. NS_Ashen_Fireball_Impact (Tychus target): a 0.06 s golden-white core flash, painterly billows #D9440C -> #6B1406
+    #    out to ~2.2-2.8 m across, 18-25 embers bouncing off stone, charcoal smoke lingering 1.2-1.8 s.
     sys_fb_imp, pkg = nb.create_empty_system("NS_Ashen_Fireball_Impact")
     nb.configure_common_emitter(
         sys_fb_imp, TPL_OMNI_BURST, "SootBillow", mat_smoke,
-        looping=False, spawn_rate_or_count=20, lifetime=(0.68, 1.15), size=(54.0, 90.0),
-        color=(0.11, 0.095, 0.088, 0.48), speed=(85.0, 240.0), sphere_radius=18.0,
+        looping=False, spawn_rate_or_count=20, lifetime=(1.2, 1.8), size=(60.0, 100.0),
+        color=(0.030, 0.028, 0.026, 0.55), speed=(85.0, 240.0), sphere_radius=18.0,
         gravity_z=68.0, drag=3.2, curl_strength=130.0, curl_freq=2.2,
-        rotation_rate_deg=60.0, sort_order_hint=0,
+        rotation_rate_deg=40.0, sort_order_hint=0,
     )
     nb.configure_common_emitter(
         sys_fb_imp, TPL_OMNI_BURST, "FireBurst", mat_flame,
-        looping=False, spawn_rate_or_count=38, lifetime=(0.28, 0.54), size=(48.0, 86.0),
-        color=(3.50, 1.45, 0.30, 0.98), speed=(110.0, 320.0), sphere_radius=14.0,
+        looping=False, spawn_rate_or_count=34, lifetime=(0.30, 0.55), size=(56.0, 96.0),
+        color=(3.00, 0.92, 0.17, 0.98), speed=(110.0, 320.0), sphere_radius=14.0,
         gravity_z=95.0, drag=4.2, curl_strength=120.0, curl_freq=3.2,
         sort_order_hint=10,
     )
     nb.configure_common_emitter(
+        sys_fb_imp, TPL_OMNI_BURST, "CoreFlash", mat_flame,
+        looping=False, spawn_rate_or_count=3, lifetime=(0.055, 0.065), size=(110.0, 140.0),
+        color=(3.40, 2.70, 1.25, 1.0), speed=(0.0, 10.0), sphere_radius=4.0,
+        gravity_z=0.0, drag=0.0, sort_order_hint=12,
+    )
+    nb.configure_common_emitter(
         sys_fb_imp, TPL_OMNI_BURST, "ScatterEmbers", mat_cinder,
-        looping=False, spawn_rate_or_count=60, lifetime=(0.45, 0.98), size=(3.8, 7.6),
-        color=(3.80, 1.55, 0.30, 0.98), speed=(220.0, 560.0), sphere_radius=12.0,
-        gravity_z=-740.0, drag=1.7, curl_strength=85.0, curl_freq=4.5,
-        rotation_rate_deg=240.0, sort_order_hint=20,
+        looping=False, spawn_rate_or_count=22, lifetime=(0.70, 1.20), size=(4.0, 7.6),
+        color=(3.80, 1.55, 0.30, 0.98), speed=(220.0, 520.0), sphere_radius=12.0,
+        gravity_z=-980.0, drag=0.9, curl_strength=40.0, curl_freq=4.5,
+        rotation_rate_deg=240.0, enable_collision=True, sort_order_hint=20,
     )
     nb.compile_and_save(sys_fb_imp, pkg)
+    built.append(pkg)
+
+    # 2b. NS_Ashen_Fireball_CastFlash (new, Tychus target a): 1P hand ignition, attached to the 1P camera lower-right
+    #     (UAshenProjectileVfxSettings CastFlashCameraOffset). 0.00-0.12 s sparks gather inward, then on release a
+    #     golden-white -> forge-amber flare (~12-18% of screen height at ~55 cm), 8 forward sparks and thin soot wisps.
+    sys_cast, pkg = nb.create_empty_system("NS_Ashen_Fireball_CastFlash")
+    nb.configure_common_emitter(
+        sys_cast, TPL_OMNI_BURST, "GatherSparks", mat_cinder,
+        looping=False, spawn_rate_or_count=14, lifetime=(0.10, 0.12), size=(0.5, 0.9),
+        color=(4.60, 2.30, 0.50, 1.0), speed=(-70.0, -56.0), sphere_radius=7.0,
+        gravity_z=0.0, drag=0.0, local_space=True, sort_order_hint=20,
+    )
+    nb.configure_common_emitter(
+        sys_cast, TPL_OMNI_BURST, "Flare", mat_flame,
+        looping=False, spawn_rate_or_count=3, lifetime=(0.13, 0.16), size=(8.0, 10.5),
+        color=(3.40, 2.60, 1.10, 1.0), speed=(1.0, 4.0), sphere_radius=0.8,
+        gravity_z=0.0, drag=2.0, local_space=True, sort_order_hint=10, burst_time=0.12,
+    )
+    nb.configure_common_emitter(
+        sys_cast, TPL_DIR_BURST, "ForwardSparks", mat_cinder,
+        looping=False, spawn_rate_or_count=8, lifetime=(0.10, 0.16), size=(0.5, 1.0),
+        color=(5.20, 2.20, 0.40, 1.0), speed=(180.0, 320.0), sphere_radius=1.5,
+        cone_angle=18.0, cone_axis=(1.0, 0.0, 0.0), gravity_z=-200.0, drag=0.5,
+        local_space=True, sort_order_hint=20, burst_time=0.12,
+    )
+    nb.configure_common_emitter(
+        sys_cast, TPL_OMNI_BURST, "SootWisps", mat_smoke,
+        looping=False, spawn_rate_or_count=3, lifetime=(0.12, 0.14), size=(4.0, 7.0),
+        color=(0.030, 0.028, 0.026, 0.45), speed=(4.0, 12.0), sphere_radius=1.5,
+        gravity_z=20.0, drag=1.0, local_space=True, sort_order_hint=0, burst_time=0.14,
+    )
+    nb.compile_and_save(sys_cast, pkg)
     built.append(pkg)
 
     # 3. NS_Ashen_Cinderball_Trail — fierce local-space smoked ember-crimson head + continuous ash-soot & crimson
