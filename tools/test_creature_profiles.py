@@ -109,6 +109,13 @@ def main() -> int:
             else:
                 expect(any(e.startswith(rule + ":") for e in errs), f"defect '{name}' not caught as {rule}: {errs or 'no errors'}")
 
+        # Local-source preflight: an empty root has none of the generated sources, so every one is reported.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            miss = cp.missing_local_sources(real[base_name], cp.STEPS, Path(tmp))
+            expect(real[base_name]["import"]["mesh"]["fbx"] in miss and real[base_name]["gore"]["manifest"] in miss,
+                   f"missing_local_sources() did not report missing sources: {miss}")
+
     for text, ok in [("import,gore", True), ("gore,import", True), ("import", True), ("retarget", False),
                      ("import,retarget", False), ("import,import", False), ("imprt", False), ("", False)]:
         try:

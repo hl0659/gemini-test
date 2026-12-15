@@ -31,6 +31,10 @@ def main() -> None:
     profile = creature_profile.load(args.creature)
     steps = creature_profile.parse_steps(args.steps, profile)
     gore_cfg = creature_profile.load_gore_config(profile)
+    missing = creature_profile.missing_local_sources(profile, steps)
+    if missing:
+        raise RuntimeError("missing local source(s), see docs/ASSET_SOURCES.md for how each is generated:\n  "
+                           + "\n  ".join(missing))
 
     import unreal  # noqa: E402  (only inside the editor)
     import ue5_apply_socket_contract  # noqa: E402

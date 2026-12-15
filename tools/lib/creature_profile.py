@@ -251,14 +251,7 @@ def validate(profile: dict, profile_name: str, root: Path = ROOT, tracked: set[s
     sources_doc_path = root / "docs" / "ASSET_SOURCES.md"
     sources_doc = sources_doc_path.read_text(encoding="utf-8") if sources_doc_path.exists() else ""
     tracked = tracked or set()
-    srcs = [("import.mesh.fbx", imp["mesh"]["fbx"])]
-    srcs += [(f"import.textures[{i}].files.{f}", f"{t['dir'].rstrip('/')}/{f}") for i, t in enumerate(imp["textures"]) for f in t["files"]]
-    if "hand_pose" in imp:
-        srcs.append(("import.hand_pose.fbx", imp["hand_pose"]["fbx"]))
-    srcs += [(f"import.weapons[{i}].fbx", w["fbx"]) for i, w in enumerate(imp.get("weapons", []))]
-    if "gore" in profile:
-        srcs.append(("gore.manifest", profile["gore"]["manifest"]))
-    for where, p in srcs:
+    for where, p in _sources(profile, STEPS):
         if not p.startswith("ArtSource/"):
             out.append(f"source: {profile_name}.{where}: {p} must be under ArtSource/ (generated source art)")
         elif not _source_listed(p, tracked, sources_doc):
@@ -323,6 +316,36 @@ def validate(profile: dict, profile_name: str, root: Path = ROOT, tracked: set[s
                     if isinstance(s, str) and _norm_obj(s) in gore_strs:
                         out.append(f"gore-dup: {profile_name}{kpath}: value {s!r} lives in {profile['gore_config']}")
     return out
+
+
+def _sources(profile: dict, steps) -> list[tuple[str, str]]:
+    """(where, repo-relative path) of every generated source input the given steps read."""
+    imp, srcs = profile["import"], []
+    if "import" in steps:
+        srcs.append(("import.mesh.fbx", imp["mesh"]["fbx"]))
+        srcs += [(f"import.textures[{i}].files.{f}", f"{t['dir'].rstrip('/')}/{f}")
+                 for i, t in enumerate(imp["textures"]) for f in t["files"]]
+        if "hand_pose" in imp:
+            srcs.append(("import.hand_pose.fbx", imp["hand_pose"]["fbx"]))
+        srcs += [(f"import.weapons[{i}].fbx", w["fbx"]) for i, w in enumerate(imp.get("weapons", []))]
+    if "gore" in steps and "gore" in profile:
+        srcs.append(("gore.manifest", profile["gore"]["manifest"]))
+    return srcs
+
+
+def missing_local_sources(profile: dict, steps, root: Path = ROOT) -> list[str]:
+    """Generated sources are gitignored and live only on the PC that built them, so CI never checks they exist.
+    The entry point calls this before importing anything. Includes the FBXs named by the gore manifest."""
+    missing = [p for _, p in _sources(profile, steps) if not (root / p).is_file()]
+    if "gore" in steps and "gore" in profile and profile["gore"]["manifest"] not in missing:
+        manifest = json.loads((root / profile["gore"]["manifest"]).read_text(encoding="utf-8"))
+        for zid, mz in sorted(manifest.get("zones", {}).items()):
+            for key in ("stump_fbx", "gib_fbx"):
+                if key not in mz:
+                    missing.append(f"{profile['gore']['manifest']} zones.{zid}.{key} (not in manifest)")
+                elif not (root / mz[key]).is_file():
+                    missing.append(mz[key])
+    return missing
 
 
 def load(creature_id: str, root: Path = ROOT, tracked: set[str] | None = None) -> dict:
