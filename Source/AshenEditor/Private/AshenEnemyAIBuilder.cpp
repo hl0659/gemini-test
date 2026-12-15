@@ -417,9 +417,9 @@ namespace AshenEnemyAIBuilderInternal
 		};
 		TryBindVariant(EAshenAttackVector::SlashRight, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt"), TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_SlashRight_Alt.AM_Goblin_SlashRight_Alt"));
 		TryBindVariant(EAshenAttackVector::Overhead,   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt"),   TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Overhead_Alt.AM_Goblin_Overhead_Alt"));
-		TryBindVariant(EAshenAttackVector::Thrust,     TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
+		// AM_Goblin_ShivStab is not bound: its pose folds the goblin face-down (pelvis->head lean 88 deg, head 35 cm off the
+		// floor at montage 0.76 s; review probe body_pitch). Rebind once the clip is re-authored (Art lane).
 		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust"),         TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Thrust.AM_Goblin_Thrust"));
-		TryBindVariant(EAshenAttackVector::DashAttack, TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab"),       TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShivStab.AM_Goblin_ShivStab"));
 
 		VP->MontageHitFront    = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Front.AM_Goblin_Hit_Front")));
 		VP->MontageHitBack     = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Hit_Back.AM_Goblin_Hit_Back")));
