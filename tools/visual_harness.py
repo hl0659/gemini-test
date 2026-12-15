@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
+from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
 DEFAULT_PRESETS = REPO_ROOT / "Config" / "QA" / "visual_harness_presets.json"
 DEFAULT_ANIM_THRESHOLDS = REPO_ROOT / "Config" / "QA" / "anim_slop_thresholds.json"
 ANIM_SAMPLER = REPO_ROOT / "tools" / "ue5_sample_anim_clips.py"
@@ -416,14 +417,15 @@ def run_ue_harness(output_dir: Path) -> int:
         "-unattended",
         "-nop4",
         "-nosplash",
+        "-RenderOffscreen",
         "-NoSound",
         "-NoVerifyGC",
         "-ResX=1280",
-        "-ResY=720",
+        "-ResY=722",
         "-ExecCmds=Automation RunTests AshenPIE.VisualHarnessTier1;Quit",
         f"-AbsLog={log_path}",
     ]
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, check=False, **ue_polite_kwargs())
     ok_log, reason = verify_ue_harness_log(log_path)
     if proc.returncode != 0 or not ok_log:
         print(f"[VISUAL_HARNESS] FAIL: UE run failed (rc={proc.returncode}, log={reason})", file=sys.stderr)
@@ -453,7 +455,7 @@ def run_ue_anim_sampler(set_name: str, sample_dir: Path) -> Tuple[bool, str]:
     env = dict(os.environ, ASHEN_SLOP_SET=set_name, ASHEN_SLOP_OUT_DIR=str(sample_dir.resolve()))
     cmd = [editor_cmd, str(REPO_ROOT / "AshenSpire.uproject"), f"-ExecutePythonScript={ANIM_SAMPLER}",
            "-Unattended", "-NoSplash", "-NoSound", "-NullRHI", f"-AbsLog={log_path}"]
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False, **ue_polite_kwargs())
     text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
     marker = f"ANIM_SLOP_SAMPLE_OK set={set_name} "
     if proc.returncode != 0 or marker not in text:

@@ -24,6 +24,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from ashen_paths import ue_polite_kwargs  # noqa: E402  (BelowNormal UE launches, see tools/AshenEnv.ps1)
 VT2_REF_PATH = REPO_ROOT / "Saved" / "Reference" / "VT2" / "measurements.json"
 
 SCENARIO_TO_TEST = {
@@ -82,16 +84,17 @@ def run_ue_capture(scenarios: Sequence[str], out_dir: Path, vfx_off: bool = Fals
         "-unattended",
         "-nop4",
         "-nosplash",
+        "-RenderOffscreen",
         "-NoSound",
         "-NoVerifyGC",
         "-UseFixedTimeStep",
         "-FPS=60",
         "-ResX=1280",
-        "-ResY=720",
+        "-ResY=722",
         f"-ExecCmds=Automation RunTests {test_expr};Quit",
         f"-AbsLog={log_path}",
     ]
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False, **ue_polite_kwargs())
     if not log_path.is_file():
         return False, f"Missing UE log: {log_path}"
     text = log_path.read_text(encoding="utf-8", errors="replace")

@@ -10,7 +10,8 @@
 .NOTES
   In -Logic / -Render / -All modes, exact passing test NAMES must match tools/expected_tests.txt and/or
   tools/expected_render_tests.txt (missing, renamed, skipped, or extra tests fail closed).
-  Machine paths come from tools/AshenEnv.ps1 (needs $env:UE5_ROOT).
+  Machine paths come from tools/AshenEnv.ps1 (needs $env:UE5_ROOT). Every UE/UBT launch runs BelowNormal via
+  Invoke-AshenPolite; render tests run -RenderOffscreen (no window steals focus).
 #>
 param(
     [switch]$Logic,
@@ -64,8 +65,9 @@ if (-not $SkipBuild) {
         exit 2
     }
     $buildLog = Join-Path $LogDir "ubt_build.log"
-    Write-Host "[BUILD] Running UBT AshenSpireEditor Win64 Development..."
-    & $BuildBat AshenSpireEditor Win64 Development "-Project=$Project" -WaitMutex -FromMsBuild *> $buildLog
+    $ubtConfig = Install-AshenUbtConfig
+    Write-Host "[BUILD] Running UBT AshenSpireEditor Win64 Development (priority $(Get-AshenUEPriority), config $ubtConfig)..."
+    Invoke-AshenPolite { & $BuildBat AshenSpireEditor Win64 Development "-Project=$Project" -WaitMutex -FromMsBuild *> $buildLog }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[BUILD] FAIL (exit $LASTEXITCODE) — error lines:" -ForegroundColor Red
         Select-String -Path $buildLog -Pattern "error C|error LNK|Error:|FAILED" | Select-Object -First 30 | ForEach-Object { Write-Host $_.Line }
@@ -93,7 +95,7 @@ function Invoke-AshenLogicSuite {
         Write-Host "[TESTS] WARNING: custom -TestFilter '$Filter' — names NOT enforced (not citable as Checked)." -ForegroundColor Yellow
     }
     Write-Host "[TESTS][LOGIC] Running UE 5.9 Automation (-NullRHI): $Filter..."
-    & $EditorCmd $Project "-ExecCmds=Automation RunTests $Filter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog
+    Invoke-AshenPolite { & $EditorCmd $Project "-ExecCmds=Automation RunTests $Filter; Quit" -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $testLog }
     $ueExit = $LASTEXITCODE
     $lines = if (Test-Path $testLog) { Get-Content -LiteralPath $testLog } else { @() }
     $verdict = Test-AshenAutomationLog -LogLines $lines -ExpectedNames $ExpectedNames -ExpectedCount $Count
@@ -125,15 +127,18 @@ function Invoke-AshenRenderSuite {
     if (Test-Path $qaVerifyDir) {
         Get-ChildItem -Path $qaVerifyDir -Include *.png, *.json -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
     }
+    $renderStart = Get-Date
     Write-Host "[TESTS][RENDER] Running UE 5.9 Automation (real DX12 PIE, timeout=${RenderTimeoutSeconds}s): $Filter..."
     $procArgs = @(
         "`"$Project`"",
         "`"-ExecCmds=Automation RunTests $Filter; Quit`"",
         "`"-abslog=$renderLog`"",
-        "-Windowed", "-ResX=960", "-ResY=540",
+        "-RenderOffscreen", "-ResX=1280", "-ResY=722",
         "-NoTextureStreaming", "-NoSplash", "-Unattended", "-NoSound"
     )
-    $proc = Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow
+    # -RenderOffscreen: real DX12 PIE with no window, so nothing pops in front of Hayden. The 1280x722 capture size is
+    # pinned in C++ (Source/AshenEditor/Private/AshenPIEViewportPin.cpp), not by the saved PIE window size.
+    $proc = Invoke-AshenPolite { Start-Process -FilePath $EditorCmd -ArgumentList $procArgs -PassThru -NoNewWindow }
     $null = $proc.Handle  # Required in Windows PowerShell 5.1 so $proc.ExitCode populates after WaitForExit
     $finished = $proc.WaitForExit($RenderTimeoutSeconds * 1000)
     if (-not $finished) {
@@ -172,6 +177,15 @@ function Invoke-AshenRenderSuite {
         $t = $tele.Telemetry
         Write-Host "[TESTS][RENDER] PIE telemetry OK (FPS=$($t.avg_fps), Moved=$($t.player_moved_cm)cm, Mutable=$($t.mutable_active))" -ForegroundColor Green
     }
+
+    # Every PIE capture this run wrote must be the 1280x722 reference size (AshenPIEViewportPin pins the viewport).
+    $sizes = Test-AshenCaptureSizes -Root (Join-Path $RepoRoot "Saved\QA") -Since $renderStart
+    if (-not $sizes.Passed) {
+        Write-Host "[TESTS][RENDER] FAIL — capture size (expected 1280x722; $($sizes.Count) PNGs: $($sizes.Histogram)):" -ForegroundColor Red
+        $sizes.Failures | Select-Object -First 20 | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+        return $false
+    }
+    Write-Host "[TESTS][RENDER] Capture sizes OK ($($sizes.Count) PNGs: $($sizes.Histogram))" -ForegroundColor Green
 
     Write-Host "[TESTS][RENDER] PASS ($($verdict.PassedCount)/$($verdict.ExpectedCount) render tests succeeded, names match $ManifestLabel, 0 automation warnings/errors)" -ForegroundColor Green
     $verdict.ResultLines | ForEach-Object { Write-Host "  $($_.Trim())" }

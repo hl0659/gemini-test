@@ -13,7 +13,7 @@ $QaDir = Join-Path $AshenRepoRoot "Saved\QA\KitGym"
 if (Test-Path $Log) { Remove-Item $Log -Force }
 
 Write-Host "[KIT_GYM] Running UE 5.9 DX12 Lumen Kit v1 Importer & Dual-Lighting Capture..."
-& $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null
+Invoke-AshenPolite { & $UECmd $Proj -ExecutePythonScript="$Py" -abslog="$Log" -RenderOffScreen -NoTextureStreaming -NoSplash -Unattended -NoSound -stdout | Out-Null }
 
 $saveErrors = Select-String -Path $Log -Pattern "LogSavePackage: Error|failed to save|Error moving file"
 if ($saveErrors) {

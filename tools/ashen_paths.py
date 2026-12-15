@@ -45,6 +45,17 @@ def local_ai_repos() -> Path:
     return _env_path("ASHEN_LOCAL_AI_REPOS", "the folder holding the cloned local-AI tool repos")
 
 
+def ue_polite_kwargs() -> dict:
+    """subprocess.run/Popen kwargs that start an Unreal process at BelowNormal priority (Windows), so Hayden can use
+    the PC while agents run UE. Same rule and ASHEN_UE_PRIORITY override (Normal | BelowNormal | Idle) as
+    Invoke-AshenPolite in tools/AshenEnv.ps1. Children (ShaderCompileWorker etc.) inherit it unless UE sets their own."""
+    prio = os.environ.get("ASHEN_UE_PRIORITY") or "BelowNormal"
+    flags = {"Normal": 0x00000020, "BelowNormal": 0x00004000, "Idle": 0x00000040}  # *_PRIORITY_CLASS values
+    if prio not in flags:
+        raise RuntimeError(f"ASHEN_UE_PRIORITY='{prio}' is not Normal, BelowNormal or Idle.")
+    return {"creationflags": flags[prio]} if os.name == "nt" else {}
+
+
 def fab_vault_root() -> Path:
     """External UE 5.9 Fab staging project root (AshenFabVault, outside git)."""
     return _env_path("ASHEN_FAB_VAULT", "your external AshenFabVault UE 5.9 project folder")
