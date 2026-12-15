@@ -119,8 +119,9 @@ void UAshenSkillLoadoutDataAsset::InitializeDefaultKnightElementalistDraft()
 	Fireball->SpellSpec.EssenceRank = EAshenEssenceRank::RankD;
 	Fireball->SpellSpec.DeliveryShape = EAshenSpellDeliveryShape::Orb;
 	Fireball->AccentColor = FLinearColor(1.0f, 0.48f, 0.12f, 1.0f);
-	Fireball->SFX_Cast = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Dodge_Whoosh.SFX_Dodge_Whoosh")));
-	Fireball->SFX_Impact = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Posture_Break.SFX_Posture_Break")));
+	// Same assets as UAshenEnemyArchetype::CastSFX/ImpactSFX defaults (Tychus's ElevenLabs Fireball_Cast/Fireball_Impact, Config/Audio/ElevenLabsCues.json).
+	Fireball->SFX_Cast = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Ashen_Fireball_Cast.SFX_Ashen_Fireball_Cast")));
+	Fireball->SFX_Impact = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/SFX_Ashen_Fireball_Impact.SFX_Ashen_Fireball_Impact")));
 
 	// 4. [F] Knight + Elementalist Synergy Combo Skill (Draft): FROST AURA
 	UAshenSkillDataAsset* FrostAura = NewObject<UAshenSkillDataAsset>(this, TEXT("Skill_Combo_FrostAura"));
