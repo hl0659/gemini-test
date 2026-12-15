@@ -5601,6 +5601,15 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 		TestTrue(TEXT("Goblin FeralRoar gain 0.55, pitch 0.95-1.05"),
 			FMath::IsNearlyEqual(GoblinVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMin, 0.95f) && FMath::IsNearlyEqual(GoblinVP->FeralRoarPitchMax, 1.05f));
 	}
+	// RB4 (Tychus ear gate): the Shaman's aggro roar uses the pack's aggro cue, pitched lower, not the legacy ShamanRally hiss.
+	const UAshenEnemyVisualProfile* ShamanVP = LoadObject<UAshenEnemyVisualProfile>(nullptr, TEXT("/Game/Data/AI/VP_Ashen_Goblin_Shaman.VP_Ashen_Goblin_Shaman"));
+	TestNotNull(TEXT("Shaman visual profile loads"), ShamanVP);
+	if (ShamanVP)
+	{
+		TestTrue(TEXT("Shaman FeralRoarSFX points at the aggro cue (not the legacy ShamanRally hiss)"), ShamanVP->FeralRoarSFX.ToString().Contains(TEXT("SC_Ashen_Fab_GoblinAggro")));
+		TestTrue(TEXT("Shaman FeralRoar gain 0.55, pitch 0.85-0.95"),
+			FMath::IsNearlyEqual(ShamanVP->FeralRoarVolume, 0.55f) && FMath::IsNearlyEqual(ShamanVP->FeralRoarPitchMin, 0.85f) && FMath::IsNearlyEqual(ShamanVP->FeralRoarPitchMax, 0.95f));
+	}
 	if (GoblinAudio)
 	{
 		TestTrue(TEXT("Goblin audio component loaded its vocals"), GoblinAudio->HasVocals());

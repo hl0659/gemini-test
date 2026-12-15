@@ -514,9 +514,11 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MontageShout       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_Shout.AM_Goblin_Shout")));
 		VP->MontageCastSpell   = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_CastFireball.AM_Goblin_CastFireball")));
 		VP->MontageRally       = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/Art/Animations/Goblin/Montages/AM_Goblin_ShamanRally.AM_Goblin_ShamanRally")));
-		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinShamanRally.SC_Ashen_Fab_GoblinShamanRally")));
-		VP->FeralRoarPitchMin  = 0.95f;
-		VP->FeralRoarPitchMax  = 1.06f;
+		// RB4 (Tychus ear gate): the legacy ShamanRally hiss fired at 00:00 of the mini dungeon; same aggro cue as the pack, pitched lower.
+		VP->FeralRoarSFX       = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Audio/Combat/Fab/SC_Ashen_Fab_GoblinAggro.SC_Ashen_Fab_GoblinAggro")));
+		VP->FeralRoarPitchMin  = 0.85f;
+		VP->FeralRoarPitchMax  = 0.95f;
+		VP->FeralRoarVolume    = 0.55f;
 		VP->GoreProfile        = TSoftObjectPtr<UAshenGoreProfile>(FSoftObjectPath(UAshenGoreProfile::GoblinFloor1Path));
 		SetGoblinCreatureSounds(VP);  // the shaman is a goblin too: same vocal family and clawed feet
 
