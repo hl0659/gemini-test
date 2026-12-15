@@ -15,7 +15,7 @@
   Exit codes: 0 pass, 1 build/cook/verify failed, 2 environment/preflight problem (nothing was run).
 .PARAMETER Maps        Map names (comma or + separated). Default: L_CombatTestRoom, L_DungeonGym, L_MiniDungeon.
 .PARAMETER CookOnly    -cook -skipbuild only (needs built editor binaries); no stage/pak/archive/swap/shortcut.
-  Folders: $env:ASHEN_REVIEW_DIR (required; e.g. setx ASHEN_REVIEW_DIR E:\AshenReview\Current) is the fixed build
+  Folders: $env:ASHEN_REVIEW_DIR (required; e.g. setx ASHEN_REVIEW_DIR <drive>:\AshenReview\Current) is the fixed build
   folder; its siblings are Previous (last good build) and Cache. $env:ASHEN_PACKAGE_DDC overrides Cache\DDC.
 .PARAMETER NoShortcut  Do not create/update the desktop shortcut.
 .PARAMETER DryRun      Validate env and print the exact command; launch and write nothing.

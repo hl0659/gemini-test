@@ -25,6 +25,6 @@ function Get-AshenBlenderExe {
     return $env:BLENDER_EXE
 }
 function Get-AshenReviewDir {
-    if (-not $env:ASHEN_REVIEW_DIR) { throw "ASHEN_REVIEW_DIR is not set. Set it once to the packaged Review Build folder, e.g. setx ASHEN_REVIEW_DIR E:\AshenReview\Current, then reopen the shell." }
+    if (-not $env:ASHEN_REVIEW_DIR) { throw "ASHEN_REVIEW_DIR is not set. Set it once to the packaged Review Build folder, e.g. setx ASHEN_REVIEW_DIR <drive>:\AshenReview\Current (on this PC E:), then reopen the shell." }
     return [System.IO.Path]::GetFullPath($env:ASHEN_REVIEW_DIR)
 }
