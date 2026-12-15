@@ -22,6 +22,7 @@ Changed:
 - tools/review_probe_check.ps1 (new; per-station hidden launch check):
   - Fails a station on: pass=0, no READY, any `Error:`, `Recreating dtNavMesh`, or missing JSON.
   - Start-AshenPackagedGame gained `-Map` and `-PrefixArgs`.
+- Kael should-fix (b288ed7): under `-ReviewHub` AAshenHUD hides its developer overlays (top-left controls legend, test-room arena banner and pad prompt; HUD-side flag, GameMode untouched). Gameplay HUD stays. READY reports a problem if they show on a station, so review_probe_check fails. No H toggle: H is already Inspect.
 
 Checked (command → result):
 - FAIL before (build without the nav fix, test room): `tr_goblin_pack pass=0 moved_ok=0/8 on_nav=0/8 attacks=0/1 moved_min_cm=91`; `tr_duel_frontliner pass=0 moved_ok=0/1 on_nav=0/1`.
@@ -30,11 +31,12 @@ Checked (command → result):
 - `review_probe_check.ps1` on all 5 stations → `PASS - 5 station(s)`. REVIEW_PROBE_NAV has 0 zero-size volumes on all 4 station maps. L_DungeonGym and L_MiniDungeon have no probe (no creature station).
 - window_watch (scope: this agent) over packaging, cooking, every game run and ffmpeg → `WINDOW_WATCH new_visible=0 other_visible=0`.
 - run_checks -Logic → 37/37 PASS. run_checks -Render → 7/7 PASS on the second run. The first run failed on a stall warning, now Display. A 1009x546 capture flake did not repeat.
+- After b288ed7 (repackaged): review_probe_check -FramesStations 1,2 -FramesView inspect → `PASS - 5 station(s)`; goblin_pack `pass=1 moved_min_cm=655 engaged=8/8 attacks=15/1 head_min_cm=35`, duel `pass=1 moved_min_cm=1474 attacks=4/1`; every station logs `[AshenHUD] dev overlays hidden` and READY `(0 problem(s))`. run_checks -Logic → 37/37 PASS. window_watch → `new_visible=0 other_visible=0`. Clean captures: Saved/QA/RB2Goblins/0*_inspect_clean.mp4.
 - CI repo-checks run 49488322138 → success. check_repo → OK, 0 problems. test_review_manifest → 36 checks OK. test_check_repo → 21/21.
 
 Not checked:
 - Foot sliding: the 10 fps frames can't show it. Sound (d): off, content not landed.
-- Packaged evidence ran on 5dacebd. efc5e7c changes only the stall log level (Warning → Display).
+- The READY overlay check was not seen failing on a build with overlays on (the logic is a one-flag compare; the unit test covers the -ReviewHub parse). run_checks -Render not rerun for b288ed7 (normal PIE has no -ReviewHub, so overlays draw as before).
 
 Known problems / still broken:
 - Q3 not gated: ShivStab lunges and staggers drop goblin heads to 35–45 cm, and component pitch is always 0.0. So the dive is in the clip pose, not the actor. min_head_height_cm 30 (goblins) and 80 (knight) are my new thresholds, for Kael and Tychus to set.
@@ -44,4 +46,4 @@ Needs from Hayden:
 - nothing now; captures go to him after Tychus.
 
 Next step:
-- Tychus: Saved/QA/RB2Goblins/*.mp4 (inspect + 1P). Kael: e8c1e0c (nav) and AshenReviewSubsystem probe.
+- Tychus: Saved/QA/RB2Goblins/*_inspect_clean.mp4. Noticed, not touched: the arena sky above the walls renders black. Kael: e8c1e0c (nav) and AshenReviewSubsystem probe.
