@@ -30,6 +30,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "AshenEquipmentComponent.h"
 #include "AshenFireballProjectile.h"
+#include "AshenProjectileVfxSettings.h"
 #include "AshenHUD.h"
 #include "AshenTestRoomGameMode.h"
 #include "BrainComponent.h"
@@ -5699,6 +5700,113 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 	{
 		AddError(TEXT("No UAshenAudioSubsystem in the test world"));
 	}
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+// Tychus fireball target (fix/fireball-look): the ini points both projectile types at the Notch B systems (no NS_TEMP,
+// no core sphere), and the one bounded light runs cast -> travel -> impact inside his numbers and is never white.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenVfxFireballLightPhasesAndNotchBWiringTest,
+	"AshenCombat.VFX.FireballLightPhasesAndNotchBWiring",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenVfxFireballLightPhasesAndNotchBWiringTest::RunTest(const FString& Parameters)
+{
+	const UAshenProjectileVfxSettings* Settings = UAshenProjectileVfxSettings::Get();
+	auto CheckPath = [&](const TCHAR* What, const FSoftObjectPath& Path, const TCHAR* Expected)
+	{
+		TestEqual(FString::Printf(TEXT("%s -> %s"), What, Expected), Path.GetLongPackageName(), FString(Expected));
+		TestTrue(FString::Printf(TEXT("%s package exists (%s)"), What, *Path.GetLongPackageName()), FPackageName::DoesPackageExist(Path.GetLongPackageName()));
+	};
+	CheckPath(TEXT("Fireball trail"), Settings->Fireball.TrailNiagara.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Niagara/NS_Ashen_Fireball_Trail"));
+	CheckPath(TEXT("Fireball impact"), Settings->Fireball.ImpactNiagara.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Niagara/NS_Ashen_Fireball_Impact"));
+	CheckPath(TEXT("Fireball cast flash"), Settings->Fireball.CastFlashNiagara.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Niagara/NS_Ashen_Fireball_CastFlash"));
+	CheckPath(TEXT("Fireball scorch"), Settings->Fireball.ImpactDecal.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Materials/M_Decal_Scorch_Mark"));
+	CheckPath(TEXT("Cinderball trail"), Settings->Cinderball.TrailNiagara.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Niagara/NS_Ashen_Cinderball_Trail"));
+	CheckPath(TEXT("Cinderball impact"), Settings->Cinderball.ImpactNiagara.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Niagara/NS_Ashen_Cinderball_Impact"));
+	CheckPath(TEXT("Cinderball scorch"), Settings->Cinderball.ImpactDecal.ToSoftObjectPath(), TEXT("/Game/Art/VFX/Materials/M_Decal_Scorch_Mark"));
+	TestFalse(TEXT("Fireball draws no greybox core sphere"), Settings->Fireball.bUseCoreSphere);
+	TestFalse(TEXT("Cinderball draws no greybox core sphere"), Settings->Cinderball.bUseCoreSphere);
+	const FString NiagaraDir = TEXT("/Game/Art/VFX/Niagara/");  // deleted assets: no full literal path (check_repo game-path)
+	TestFalse(TEXT("NS_TEMP placeholders are gone"), FPackageName::DoesPackageExist(NiagaraDir + TEXT("NS_TEMP_Projectile_Trail"))
+		|| FPackageName::DoesPackageExist(NiagaraDir + TEXT("NS_TEMP_Projectile_Impact")));
+	const FAshenProjectileVfxEntry& FB = Settings->Fireball;
+	TestTrue(FString::Printf(TEXT("Scorch box %.0f cm paints ~1.8-2.2 m (x0.85)"), FB.ScorchSizeCm), FB.ScorchSizeCm * 0.85f >= 180.f && FB.ScorchSizeCm * 0.85f <= 220.f);
+	TestTrue(TEXT("Scorch holds 15-20 s, fades over 5 s"), FB.ScorchHoldSeconds >= 15.f && FB.ScorchHoldSeconds <= 20.f && FMath::IsNearlyEqual(FB.ScorchFadeSeconds, 5.f));
+	TestTrue(TEXT("Scorch ember cools over 2-3 s"), FB.ScorchEmberFadeSeconds >= 2.f && FB.ScorchEmberFadeSeconds <= 3.f);
+	TestTrue(TEXT("Cast flash gathers ~0.12 s"), FMath::IsNearlyEqual(FB.CastFlashGatherSeconds, 0.12f, 0.02f));
+	TestTrue(TEXT("Cast flash sits lower-right of the crosshair"), FB.CastFlashCameraOffset.Y > 5.f && FB.CastFlashCameraOffset.Z < -5.f);
+
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenFireballProjectile* Ball = World ? World->SpawnActor<AAshenFireballProjectile>(AAshenFireballProjectile::StaticClass(), FVector(0.f, 0.f, 5000.f), FRotator::ZeroRotator, Params) : nullptr;
+	TestNotNull(TEXT("Fireball spawned"), Ball);
+	if (!Ball)
+	{
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Ball->InitializeFireball(nullptr, FVector(1.f, 0.f, 0.f), 10.f, 10.f, 250.f, 100.f, TSoftObjectPtr<USoundBase>(), EAshenProjectileType::Fireball);
+
+	bool bNeverWhite = true;
+	auto Sample = [&](float& OutCd, float& OutRadius)
+	{
+		OutCd = Ball->GetLightIntensityCd();
+		OutRadius = Ball->GetLightRadiusCm();
+		const FLinearColor C = Ball->GetLightColor();
+		bNeverWhite &= OutCd <= 0.f || (C.R > 0.f && C.G / C.R <= 0.5f && C.B / C.R <= 0.2f);
+	};
+	constexpr float Dt = 1.f / 60.f;
+	float CastMax = 0.f, CastRadius = 0.f, TravelMin = TNumericLimits<float>::Max(), TravelMax = 0.f, TravelRadius = 0.f, Cd = 0.f, Radius = 0.f;
+	bool bCastSeen = Ball->GetLightPhase() == AAshenFireballProjectile::ELightPhase::Cast;
+	float CastEndAge = -1.f;
+	for (float T = 0.f; T < 0.6f; T += Dt)
+	{
+		WorldWrapper.TickTestWorld(Dt);
+		Sample(Cd, Radius);
+		if (Ball->GetLightPhase() == AAshenFireballProjectile::ELightPhase::Cast)
+		{
+			CastMax = FMath::Max(CastMax, Cd);
+			CastRadius = Radius;
+		}
+		else if (Ball->GetLightPhase() == AAshenFireballProjectile::ELightPhase::Travel)
+		{
+			if (CastEndAge < 0.f) { CastEndAge = T; }
+			if (T > CastEndAge + 0.1f) { TravelMin = FMath::Min(TravelMin, Cd); TravelMax = FMath::Max(TravelMax, Cd); TravelRadius = Radius; }
+		}
+	}
+	TestTrue(TEXT("Light starts in the cast phase"), bCastSeen);
+	TestTrue(FString::Printf(TEXT("Cast hands over to travel at ~0.22 s (%.3f)"), CastEndAge), CastEndAge >= 0.20f && CastEndAge <= 0.25f);
+	TestTrue(FString::Printf(TEXT("Cast peak %.1f cd in 80-120 +/-15%%"), CastMax), CastMax >= 68.f && CastMax <= 138.f);
+	TestTrue(FString::Printf(TEXT("Cast radius %.0f cm in 300-350"), CastRadius), CastRadius >= 300.f && CastRadius <= 350.f);
+	TestTrue(FString::Printf(TEXT("Travel %.1f-%.1f cd within 60-90 +/-18%%"), TravelMin, TravelMax), TravelMin >= 49.f && TravelMax <= 107.f && TravelMax > TravelMin);
+	TestTrue(FString::Printf(TEXT("Travel radius %.0f cm in 380-450"), TravelRadius), TravelRadius >= 380.f && TravelRadius <= 450.f);
+
+	Ball->Detonate(Ball->GetActorLocation(), nullptr);
+	Sample(Cd, Radius);
+	TestTrue(TEXT("Detonation enters the impact phase"), Ball->GetLightPhase() == AAshenFireballProjectile::ELightPhase::Impact);
+	TestTrue(FString::Printf(TEXT("Impact peak %.1f cd in 220-280"), Cd), Cd >= 220.f && Cd <= 280.f);
+	TestTrue(FString::Printf(TEXT("Impact radius %.0f cm in 550-650"), Radius), Radius >= 550.f && Radius <= 650.f);
+	const float ImpactPeak = Cd;
+	TWeakObjectPtr<AAshenFireballProjectile> WeakBall(Ball);
+	float At015 = -1.f;
+	for (float T = 0.f; T < 0.5f && WeakBall.IsValid(); T += Dt)
+	{
+		WorldWrapper.TickTestWorld(Dt);
+		if (!WeakBall.IsValid() || !IsValid(Ball)) { break; }
+		Sample(Cd, Radius);
+		if (At015 < 0.f && T + Dt >= 0.15f) { At015 = ImpactPeak > 0.f ? Cd / ImpactPeak : -1.f; }
+	}
+	TestTrue(FString::Printf(TEXT("Impact falls to ~20%% at 0.15 s (%.2f)"), At015), At015 >= 0.12f && At015 <= 0.28f);
+	TestTrue(TEXT("Impact light is gone by ~0.35 s (actor destroyed)"), !WeakBall.IsValid() || !IsValid(WeakBall.Get()));
+	TestTrue(TEXT("Light colour never white (G/R <= 0.5, B/R <= 0.2)"), bNeverWhite);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
