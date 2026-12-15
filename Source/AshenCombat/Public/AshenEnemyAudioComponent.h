@@ -45,13 +45,17 @@ public:
 	bool HasVocals() const;
 	bool HasFootsteps() const { return Footsteps.Num() > 0; }
 
-	/** Deterministic chance roll for a swing's Windup/Attack vocal (same swing index -> same answer on every machine). */
-	static bool RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, float Chance);
+	/**
+	 * Deterministic chance roll for a swing's Windup/Attack vocal. SwingSeed comes from the replicated swing index and
+	 * CreatureSeed from the replicated per-creature VocalSeed, so every machine agrees and pack members don't roll in lockstep.
+	 */
+	static bool RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, int32 CreatureSeed, float Chance);
 
 	/** Telemetry label for a vocal kind ("Creature.Vocal.Attack" ...). */
 	static const TCHAR* VocalLabel(EAshenCreatureVocal Kind);
 
 	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Server: plays the vocal on every machine (Death always; Hurt/Chatter after their cooldown checks). */
@@ -90,7 +94,11 @@ private:
 	float WindupVocalChance = 1.f;
 	float VocalFalloffCm = 0.f;
 	float StepPackGapSec = 0.f;
-	int32 LastWindupVocalSeed = INDEX_NONE;  // swing seed whose Windup vocal played (its Attack bark is skipped)
+	int32 LastWindupVocalSeed = INDEX_NONE;
+
+	/** Per-creature seed for the swing vocal rolls, picked by the server at BeginPlay (every goblin starts at swing index 0). */
+	UPROPERTY(Replicated)
+	int32 VocalSeed = 0;  // swing seed whose Windup vocal played (its Attack bark is skipped)
 
 	TArray<int32> LastVocalIndex;      // per EAshenCreatureVocal, for no-immediate-repeat
 	int32 LastFootstepIndex = INDEX_NONE;

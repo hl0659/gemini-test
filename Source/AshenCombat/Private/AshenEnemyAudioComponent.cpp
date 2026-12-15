@@ -8,6 +8,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
 
 namespace
@@ -109,7 +110,7 @@ void UAshenEnemyAudioComponent::Configure(const FAshenCreatureSoundSet* Set)
 	bDeathVocalPlayed = false;
 }
 
-bool UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, float Chance)
+bool UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal Kind, int32 SwingSeed, int32 CreatureSeed, float Chance)
 {
 	if (Chance >= 1.f)
 	{
@@ -119,7 +120,8 @@ bool UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal Kind, int32 S
 	{
 		return false;
 	}
-	FRandomStream Roll(static_cast<int32>(HashCombine(GetTypeHash(SwingSeed), GetTypeHash(static_cast<int32>(Kind) + 0x5A17))));
+	const uint32 H = HashCombine(HashCombine(GetTypeHash(SwingSeed), GetTypeHash(CreatureSeed)), GetTypeHash(static_cast<int32>(Kind) + 0x5A17));
+	FRandomStream Roll(static_cast<int32>(H));
 	return Roll.FRand() < Chance;
 }
 
@@ -128,9 +130,19 @@ bool UAshenEnemyAudioComponent::HasVocals() const
 	return AttackVocals.Num() + WindupVocals.Num() + HurtVocals.Num() + DeathVocals.Num() + ChatterVocals.Num() > 0;
 }
 
+void UAshenEnemyAudioComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(UAshenEnemyAudioComponent, VocalSeed, COND_InitialOnly);
+}
+
 void UAshenEnemyAudioComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		VocalSeed = static_cast<int32>(HashCombine(GetTypeHash(GetNameSafe(GetOwner())), GetTypeHash(GetOwner()->GetActorLocation())));
+	}
 	if (AAshenEnemyCharacter* E = GetEnemyOwner())
 	{
 		if (UAshenCombatComponent* Combat = E->GetCombatComponent())
@@ -166,7 +178,7 @@ void UAshenEnemyAudioComponent::HandlePhaseChanged(EAshenCombatPhase NewPhase, E
 	const int32 Seed = 1 + (Combat ? static_cast<int32>(Combat->GetReplicatedAttackSwingIndex()) : 0);
 	if (NewPhase == EAshenCombatPhase::Windup)
 	{
-		if (RollSwingVocal(EAshenCreatureVocal::Windup, Seed, WindupVocalChance) && PlayVocalLocal(EAshenCreatureVocal::Windup, Seed))
+		if (RollSwingVocal(EAshenCreatureVocal::Windup, Seed, VocalSeed, WindupVocalChance) && PlayVocalLocal(EAshenCreatureVocal::Windup, Seed))
 		{
 			LastWindupVocalSeed = Seed;
 		}
@@ -174,7 +186,7 @@ void UAshenEnemyAudioComponent::HandlePhaseChanged(EAshenCombatPhase NewPhase, E
 	else if (NewPhase == EAshenCombatPhase::Active)
 	{
 		// One vocal per swing: the Attack bark is skipped when this creature's Windup hiss played for the same swing.
-		if (Seed != LastWindupVocalSeed && RollSwingVocal(EAshenCreatureVocal::Attack, Seed, AttackVocalChance))
+		if (Seed != LastWindupVocalSeed && RollSwingVocal(EAshenCreatureVocal::Attack, Seed, VocalSeed, AttackVocalChance))
 		{
 			PlayVocalLocal(EAshenCreatureVocal::Attack, Seed);
 		}

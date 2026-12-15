@@ -5522,23 +5522,30 @@ bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString
 		TestTrue(TEXT("Goblin audio component loaded its footsteps"), GoblinAudio->HasFootsteps());
 	}
 
-	// 5. Swing vocal roll: same swing -> same answer, about half the swings at 0.5, never at 0, always at 1.
+	// 5. Swing vocal roll: same (swing, creature) -> same answer, about half at 0.5, never at 0, always at 1, and creatures
+	//    on the same swing index don't all roll alike (a pack starts at swing 0 together).
 	{
 		int32 Hits = 0;
 		bool bDeterministic = true;
 		for (int32 Swing = 1; Swing <= 256; ++Swing)
 		{
-			const bool bA = UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 0.5f);
-			bDeterministic &= (bA == UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 0.5f));
+			const bool bA = UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 12345, 0.5f);
+			bDeterministic &= (bA == UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Attack, Swing, 12345, 0.5f));
 			Hits += bA ? 1 : 0;
-			if (UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 0.f)
-				|| !UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 1.f))
+			if (UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 12345, 0.f)
+				|| !UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, Swing, 12345, 1.f))
 			{
 				AddError(FString::Printf(TEXT("RollSwingVocal chance 0/1 wrong at swing %d"), Swing));
 			}
 		}
 		TestTrue(TEXT("RollSwingVocal is deterministic per swing"), bDeterministic);
 		TestTrue(FString::Printf(TEXT("RollSwingVocal 0.5 plays 96..160 of 256 swings (got %d)"), Hits), Hits >= 96 && Hits <= 160);
+		int32 PackHits = 0;
+		for (int32 Creature = 0; Creature < 64; ++Creature)
+		{
+			PackHits += UAshenEnemyAudioComponent::RollSwingVocal(EAshenCreatureVocal::Windup, 1, 7919 * (Creature + 1), 0.5f) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("RollSwingVocal same swing across 64 creatures: 16..48 play (got %d)"), PackHits), PackHits >= 16 && PackHits <= 48);
 	}
 
 	// 6. Pack group slot (peek does not claim) and the tighter vocal attenuation copy.
