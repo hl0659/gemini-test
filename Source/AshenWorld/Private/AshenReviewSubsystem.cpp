@@ -36,7 +36,10 @@ namespace AshenReviewUI
 	constexpr double ShotDelay = 4.0;
 	constexpr int32 OverlayZOrder = 80;        // under the lookdev panel (90/100)
 
+	constexpr float PanelWidth = 430.f;
+	constexpr float PanelTop = 140.f;          // Slate units; clears the HUD currency strip, lookdev pill and MiniDungeon expedition box
 	const FLinearColor Panel(0.015f, 0.015f, 0.02f, 0.80f);
+	const FLinearColor Edge(0.36f, 0.27f, 0.14f, 0.90f);   // 1 px dark-amber edge so the card reads over dark stone
 	const FLinearColor TitleColor(0.96f, 0.93f, 0.86f, 1.f);
 	const FLinearColor BodyColor(0.86f, 0.85f, 0.82f, 1.f);
 	const FLinearColor DimColor(0.60f, 0.60f, 0.62f, 1.f);
@@ -94,9 +97,10 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_AshenReviewHub"));
-	static const FKey Keys[10] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
-		EKeys::Seven, EKeys::Eight, EKeys::Nine };
-	for (int32 i = 0; i < 10; ++i)
+	// [0..9] = number keys, [10] = I (hide/show the card; F1 is the engine's wireframe debug key in Development builds).
+	static const FKey Keys[11] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six,
+		EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::I };
+	for (int32 i = 0; i < 11; ++i)
 	{
 		UInputAction* Action = NewObject<UInputAction>(this, *FString::Printf(TEXT("IA_AshenReview_%d"), i));
 		KeyActions.Add(Action);
@@ -106,6 +110,7 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	int32 Auto = INDEX_NONE;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ReviewAutoStation="), Auto) && Auto >= 0 && Auto <= 9) { AutoStation = Auto; }
 	FParse::Value(FCommandLine::Get(), TEXT("ReviewShot="), ShotPath);
+	bAutoHide = FParse::Param(FCommandLine::Get(), TEXT("ReviewAutoHide"));
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAshenReviewSubsystem::TickReview), 0.0f);
 	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] active (hub %s, %d allow-listed spawner(s))"), *HubMap, AllowedSpawners.Num());
@@ -139,6 +144,13 @@ void UAshenReviewSubsystem::OnReviewKey(const FInputActionInstance& Instance)
 {
 	const int32 KeyIndex = KeyActions.IndexOfByKey(Instance.GetSourceAction());
 	if (KeyIndex == INDEX_NONE) { return; }
+	if (KeyIndex == HideKeyIndex)
+	{
+		bPanelHidden = !bPanelHidden;
+		UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] review card %s"), bPanelHidden ? TEXT("hidden") : TEXT("shown"));
+		RebuildOverlay();
+		return;
+	}
 	GoToStation(KeyIndex == 0 ? INDEX_NONE : KeyIndex - 1);
 }
 
@@ -232,6 +244,18 @@ bool UAshenReviewSubsystem::TickReview(float DeltaTime)
 		return true;
 	}
 	const bool bAutoPending = AutoStation != INDEX_NONE && AutoStation != 0 && ActiveStation == INDEX_NONE;
+	if (bAutoHide && !bAutoHideDone && !bAutoPending && Now - ReadySeconds >= AshenReviewUI::AutoPressDelay)
+	{
+		bAutoHideDone = true;
+		if (UEnhancedInputLocalPlayerSubsystem* EIS = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+		{
+			const TArray<FKey> Mapped = EIS->QueryKeysMappedToAction(KeyActions[HideKeyIndex]);
+			UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] auto-press hide key (mapped keys: %s)"), Mapped.Num() ? *Mapped[0].ToString() : TEXT("none"));
+			if (Mapped.Num() == 0) { ReportProblem(TEXT("hide key is not mapped (review mapping context missing)")); }
+			EIS->InjectInputForAction(KeyActions[HideKeyIndex], FInputActionValue(true), {}, {});
+		}
+		return true;
+	}
 	if (!ShotPath.IsEmpty() && !bShotTaken && !bAutoPending && Now - ReadySeconds >= AshenReviewUI::ShotDelay)
 	{
 		bShotTaken = true;
@@ -251,6 +275,7 @@ void UAshenReviewSubsystem::ApplyStation(UWorld* World)
 	{
 		if (!Rig) { ReportProblem(FString::Printf(TEXT("preset '%s' needs an AAshenLookDevRig in %s"), *S.LookDevPreset, *S.Map)); }
 		else if (!Rig->SelectPresetById(S.LookDevPreset)) { ReportProblem(FString::Printf(TEXT("lookdev preset '%s' not found"), *S.LookDevPreset)); }
+		else { Rig->SetRivalAIFrozen(true); }  // lighting stations: rivals stand still instead of attacking the camera
 	}
 
 	if (S.Viewpoint.Kind == FAshenReviewViewpoint::EKind::LookDev)
@@ -305,17 +330,23 @@ void UAshenReviewSubsystem::RebuildOverlay()
 	Overlay = SNew(SBox)
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Top)
-		.Padding(FMargin(0.f, 64.f, 28.f, 0.f))  // below the HUD currency strip and the lookdev status pill
+		.Padding(FMargin(0.f, AshenReviewUI::PanelTop, 28.f, 0.f))
 		[
 			SNew(SBox)
-			.WidthOverride(520.f)
+			.WidthOverride(bPanelHidden ? FOptionalSize() : FOptionalSize(AshenReviewUI::PanelWidth))
 			[
 				SNew(SBorder)
 				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(AshenReviewUI::Panel)
-				.Padding(FMargin(22.f, 18.f))
+				.BorderBackgroundColor(AshenReviewUI::Edge)
+				.Padding(1.f)
 				[
-					ActiveStation == INDEX_NONE ? BuildHubPanel() : BuildStationPanel()
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(AshenReviewUI::Panel)
+					.Padding(bPanelHidden ? FMargin(12.f, 6.f) : FMargin(20.f, 16.f))
+					[
+						bPanelHidden ? BuildHiddenPill() : (ActiveStation == INDEX_NONE ? BuildHubPanel() : BuildStationPanel())
+					]
 				]
 			]
 		];
@@ -342,8 +373,13 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildHubPanel() const
 	}
 	for (const FString& E : ManifestErrors) { AddLine(Box, Text(TEXT("Manifest: ") + E, 13, ProblemColor), 6.f); }
 	for (const FString& E : StationProblems) { AddLine(Box, Text(E, 13, ProblemColor), 6.f); }
-	AddLine(Box, Text(TEXT("[0] Back to this hub from any station"), 12, DimColor), 14.f);
+	AddLine(Box, Text(TEXT("[0] Back to this hub from any station     [I] Hide"), 12, DimColor), 14.f);
 	return Box;
+}
+
+TSharedRef<SWidget> UAshenReviewSubsystem::BuildHiddenPill() const
+{
+	return AshenReviewUI::Text(TEXT("[I] Show review card     [0] Hub"), 12, AshenReviewUI::DimColor);
 }
 
 TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
@@ -363,6 +399,6 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 	}
 	if (!S.Notes.IsEmpty()) { AddLine(Box, Text(S.Notes, 13, DimColor), 12.f); }
 	for (const FString& E : StationProblems) { AddLine(Box, Text(TEXT("Setup problem: ") + E, 13, ProblemColor), 6.f); }
-	AddLine(Box, Text(TEXT("[0] Hub     [1-9] Other stations"), 12, DimColor), 14.f);
+	AddLine(Box, Text(TEXT("[0] Hub     [1-9] Other stations     [I] Hide"), 12, DimColor), 14.f);
 	return Box;
 }

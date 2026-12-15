@@ -20,13 +20,14 @@ struct FInputActionInstance;
  * Review hub for the packaged Review Build. Exists only when the game is launched with -ReviewHub (the desktop
  * shortcut passes it), so normal play never sees it.
  * - Reads Config/Review/review_manifest.json (AshenReviewManifest.h).
- * - Binds keys 1-9 (stations) and 0 (hub) through its own Enhanced Input mapping context on each new PlayerController.
+ * - Binds keys 1-9 (stations), 0 (hub) and I (hide/show the card) through its own Enhanced Input mapping context on each new PlayerController.
  * - A key OpenLevel()s the station map; after load it applies the lookdev preset (needs an AAshenLookDevRig in the
  *   map), the viewpoint and the allow-listed GameMode spawner call.
  * - Draws a Slate overlay on the game viewport (works under any GameMode/HUD): the station list in the hub, the
  *   station's Judge ONLY / Known broken lines elsewhere.
  * Unattended checks: -ReviewAutoStation=<0-9> presses that key once (Enhanced Input injection) when the hub is ready;
- * -ReviewShot=<file.png> takes one screenshot with UI a few seconds after the hub or station is ready.
+ * -ReviewShot=<file.png> takes one screenshot with UI a few seconds after the hub or station is ready;
+ * -ReviewAutoHide presses I (hide the card) first.
  */
 UCLASS(Config = Game)
 class ASHENWORLD_API UAshenReviewSubsystem : public UGameInstanceSubsystem
@@ -65,12 +66,13 @@ private:
 	void RemoveOverlay();
 	TSharedRef<SWidget> BuildHubPanel() const;
 	TSharedRef<SWidget> BuildStationPanel() const;
+	TSharedRef<SWidget> BuildHiddenPill() const;
 	void ReportProblem(const FString& Message);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
 
-	/** [0] = key 0 (hub), [1..9] = keys 1-9 (stations). */
+	/** [0] = key 0 (hub), [1..9] = keys 1-9 (stations), [HideKeyIndex] = I (hide/show the card). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInputAction>> KeyActions;
 
@@ -87,6 +89,9 @@ private:
 	TWeakObjectPtr<UGameViewportClient> OverlayViewport;
 	TSharedPtr<SWidget> Overlay;
 
+	static constexpr int32 HideKeyIndex = 10;
+	bool bPanelHidden = false;  // survives station changes, so a hidden card stays hidden
+
 	int32 ActiveStation = INDEX_NONE;
 	int32 PendingStation = INDEX_NONE;
 	bool bStationReady = false;
@@ -98,6 +103,8 @@ private:
 	bool bAutoStationDone = false;
 	FString ShotPath;                // -ReviewShot
 	bool bShotTaken = false;
+	bool bAutoHide = false;          // -ReviewAutoHide: press I once where the run settles (before the shot)
+	bool bAutoHideDone = false;
 
 	FTSTicker::FDelegateHandle TickHandle;
 };

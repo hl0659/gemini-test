@@ -1,7 +1,7 @@
 # Review Build: manifest, package, shortcut
 
 For the Review Build worker (John's step). Hayden double-clicks **Ashen Spire Review** on the desktop, which opens the
-review hub. Keys **1-9** open a station, and key **0** returns to the hub. Each station shows what to judge on screen.
+review hub. Keys **1-9** open a station, key **0** returns to the hub, and **I** hides or shows the card. Each station shows what to judge on screen.
 
 ## 1. Write the manifest: `Config/Review/review_manifest.json`
 Rewrite it for every build. Up to 9 stations; station N is key N.
@@ -30,6 +30,8 @@ Rewrite it for every build. Up to 9 stations; station N is key N.
   `Config/DefaultGame.ini`. Today these are `StartLive1v1Duel`, `StartLive1v3Party`, `StartLiveGoblinPreview` (one arg, 0/1)
   and `StartLiveGoblinPack` (pack size, seed). Each is a public UFUNCTION on `AAshenTestRoomGameMode`, so use them only on
   `L_CombatTestRoom`. Adding a name to the allow-list is a code-lane change (Kael).
+- **Matched environments:** never judge an exterior or open-sky mood inside a dungeon map, so don't put the `Floor1_MoodA_*`
+  presets on `L_DungeonGym` (AGENTS.md, Review Build rule).
 - **Lookdev:** preset ids come from `Config/LookDev/Floor1_ArtDirection_Presets.json`. The viewpoint names are
   `Chamber Torchlight`, `16m Backlit Corridor` and `Neutral 6500K Studio`. Only `L_DungeonGym` has the rig.
 - **Validate before packaging:** `python tools/review_manifest.py` must print `[REVIEW_MANIFEST] OK`. CI runs it too.
@@ -45,11 +47,12 @@ Rewrite it for every build. Up to 9 stations; station N is key N.
 ## 3. What the shortcut does
 - `-ReviewHub` turns on `UAshenReviewSubsystem`. Without it, normal play never sees the hub.
 - The hub lists the stations. A key loads that station's map, then applies its preset, viewpoint and spawner after the
-  pawn spawns. The panel on the right shows the title, the **Judge ONLY** lines and the **Known broken** lines.
+  pawn spawns. On lookdev stations the rival AI is frozen. The panel on the right shows the title, the **Judge ONLY** lines and the **Known broken** lines.
 - Setup problems (for example, a missing rig) are shown in red on the panel and logged as `Error:` lines.
 
 ## 4. Checking a build unattended (no window)
 `AshenSpire.exe /Game/Maps/L_ReviewHub -ReviewHub -ReviewAutoStation=N -ReviewShot=<abs path>.png -RenderOffscreen
 -unattended -nosplash -log`
+- Add `-ReviewAutoHide` to press I (hide the card) before the shot.
 - This presses key N once from the hub and saves one screenshot with the UI about 4 s after the station is ready.
 - Leave out `-ReviewAutoStation` for a hub shot. Grep the log for `[ReviewHub] READY` (it includes the load time) and for `Error:`.

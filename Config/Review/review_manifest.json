@@ -41,17 +41,15 @@
       ]
     },
     {
-      "id": "gym_overland",
-      "title": "Dungeon gym: open-sky mood",
+      "id": "gym_studio",
+      "title": "Dungeon gym: neutral 6500K studio",
       "map": "/Game/Maps/L_DungeonGym",
-      "lookdev_preset": "Floor1_MoodA_HighlandOverland",
-      "viewpoint": { "lookdev": "16m Backlit Corridor" },
+      "lookdev_preset": "Floor1_Neutral_6500K",
+      "viewpoint": { "lookdev": "Neutral 6500K Studio" },
       "judge_only": [
-        "Daylight mood down the corridor"
+        "Material colour and roughness under neutral light"
       ],
-      "known_broken": [
-        "Open-sky preset renders dark in the packaged build (no daylight yet)"
-      ]
+      "known_broken": []
     },
     {
       "id": "mini_dungeon",
