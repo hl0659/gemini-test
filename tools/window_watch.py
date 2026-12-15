@@ -16,6 +16,8 @@ Usage (run from any shell; the watcher itself always runs hidden under pythonw w
   python tools/window_watch.py --self-test --out Saved/QA/WindowWatch/selftest.jsonl
       proves the watcher can fail: a child shows one tiny no-activate tool window offscreen (no focus steal, no
       taskbar entry); exit 0 only if exactly that window is counted (new_visible=1).
+  python tools/window_watch.py --self-test --console --out Saved/QA/WindowWatch/selftest_console.jsonl
+      opens real console windows (cmd, powershell, python with default flags); exit 0 only if each is counted.
 
 Windows visible at start are recorded as the baseline and never counted. With --scope-pid, a window counts toward
 new_visible only if its process descends from a scope pid (e.g. the agent harness), so Hayden's own new windows and
@@ -140,6 +142,11 @@ class ProcTracker:
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.refresh(initial=True)
+        # A scope pid counts only while it is the same process (pids are reused): pin each to its creation time.
+        self.scope_ctime = {pid: self.cache[pid]["ctime"] for pid in self.scope if pid in self.cache}
+        missing = sorted(self.scope - set(self.scope_ctime))
+        if missing:
+            raise SystemExit(f"window_watch: scope pid(s) not running: {missing}")
 
     def _add(self, pid: int, ppid: int, name: str, initial: bool) -> dict:
         rec = {"pid": pid, "ppid": ppid, "name": name, "seen": time.time(), **query_process(pid)}
@@ -180,7 +187,8 @@ class ProcTracker:
     def in_scope(self, pid: int) -> bool:
         if not self.scope:
             return True
-        return any(r["pid"] in self.scope for r in self.chain(pid, depth=32))
+        return any(r["pid"] in self.scope_ctime and r["ctime"] == self.scope_ctime[r["pid"]]
+                   for r in self.chain(pid, depth=32))
 
     def public(self, chain: list[dict], in_scope: bool) -> list[dict]:
         """Chain entries for the log. Command lines of out-of-scope processes (Hayden's own apps, which can carry
@@ -362,19 +370,46 @@ u.DestroyWindow(h)
 """ % (PROBE_CLASS, PROBE_CLASS)
 
 
-def self_test(out: Path) -> int:
-    """Watch this process's descendants while a child shows one probe window; exactly 1 must be counted."""
+CREATE_NEW_CONSOLE = 0x10
+CONSOLE_PROBES = {  # what an unhidden launch does: each must open a console window the watcher counts
+    "cmd": ["cmd", "/c", "ping", "-n", "3", "127.0.0.1"],
+    "powershell": ["powershell", "-NoProfile", "-c", "Start-Sleep 2"],
+    "python": [sys.executable, "-c", "import time; time.sleep(2)"],
+}
+
+
+def self_test(out: Path, console: bool) -> int:
+    """Watch this process's descendants while a child shows one probe window; exactly 1 must be counted.
+    --console instead opens one REAL console window per CONSOLE_PROBES entry (CREATE_NEW_CONSOLE, as a launch from
+    a console-less parent does; on Windows 11 usually hosted by Windows Terminal, outside our process tree): each
+    must be counted as ours. It flashes real windows, so it is opt-in."""
     me = str(Path(__file__).resolve())
     base = [sys.executable, me, "--out", str(out)]
     if subprocess.run(base + ["--start", "--scope-pid", str(os.getpid())], **hidden_popen_kwargs()).returncode != 0:
         print("WINDOW_WATCH_SELFTEST FAIL - watcher did not start")
         return 1
+    starts: list[tuple[str, float, float]] = []
     try:
-        subprocess.run([sys.executable, "-c", PROBE_SRC], check=True, timeout=30, **hidden_popen_kwargs())
+        if console:
+            for name, cmd in CONSOLE_PROBES.items():
+                t0 = time.time()
+                subprocess.run(cmd, timeout=60, creationflags=CREATE_NEW_CONSOLE)  # unhidden on purpose
+                starts.append((name, t0, time.time() + 1.0))
+                time.sleep(1.5)
+        else:
+            subprocess.run([sys.executable, "-c", PROBE_SRC], check=True, timeout=30, **hidden_popen_kwargs())
         time.sleep(0.5)
     finally:
         r = subprocess.run(base + ["--stop"], capture_output=True, text=True, **hidden_popen_kwargs())
     wins = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if '"kind": "window"' in line]
+    if console:
+        miss = [n for n, t0, t1 in starts if not any(w["in_scope"] and t0 <= w["t"] <= t1 for w in wins)]
+        if not miss and "WINDOW_WATCH new_visible=0 " not in r.stdout:
+            print(f"WINDOW_WATCH_SELFTEST OK - every console probe was counted ({', '.join(n for n, _, _ in starts)}); "
+                  f"classes: {sorted({w['class'] for w in wins if w['in_scope']})}")
+            return 0
+        print(f"WINDOW_WATCH_SELFTEST FAIL - console probes not counted: {miss}; summary:\n{r.stdout}{r.stderr}")
+        return 1
     probes = [w for w in wins if w["class"] == PROBE_CLASS and w["in_scope"]]
     if len(probes) == 1 and "WINDOW_WATCH new_visible=1 " in r.stdout:
         print("WINDOW_WATCH_SELFTEST OK - the probe window was caught (new_visible=1, process chain "
@@ -394,13 +429,14 @@ def main() -> int:
     mode.add_argument("--self-test", action="store_true", help="prove the watcher catches a (harmless) probe window")
     ap.add_argument("--out", required=True, type=Path, help="JSON-lines log path")
     ap.add_argument("--scope-pid", type=int, action="append", default=[], help="count only descendants of this pid")
+    ap.add_argument("--console", action="store_true", help="--self-test: open real console windows (see self_test)")
     ap.add_argument("--duration", type=float, default=0, help="--run: stop after N seconds (0 = until --stop)")
     a = ap.parse_args()
     out = a.out.resolve()
     if a.run:
         return watch(out, set(a.scope_pid), a.duration)
     if a.self_test:
-        return self_test(out)
+        return self_test(out, a.console)
     if a.start:
         pyw = Path(sys.executable).with_name("pythonw.exe")
         exe = str(pyw) if pyw.exists() else sys.executable
