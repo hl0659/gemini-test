@@ -88,6 +88,7 @@ try {
     $nightlyRoot = Join-Path (Resolve-Path (Join-Path $here "..")).Path "Saved\QA\Nightly"
     $nightlyBefore = if (Test-Path $nightlyRoot) { @(Get-ChildItem $nightlyRoot).Count } else { -1 }
     $savedUE = $env:UE5_ROOT
+    $savedReview = $env:ASHEN_REVIEW_DIR
 
     function Invoke-Nightly { param([string[]]$ScriptArgs)
         $o = & $hostExe -NoProfile -ExecutionPolicy Bypass -File $nightly @ScriptArgs | Out-String
@@ -95,6 +96,7 @@ try {
     }
     try {
         $env:UE5_ROOT = $fakeUE
+        $env:ASHEN_REVIEW_DIR = Join-Path $tmp "Review\Current"   # cook output/DDC paths derive from it (never created by -DryRun)
         $r = Invoke-Nightly @("-DryRun", "-Cook")
         Assert-That ($r.Code -eq 0) "dry-run with a valid env should exit 0, got $($r.Code):`n$($r.Out)"
         foreach ($needle in @("tools/check_repo.py", "tools/test_check_lfs_diff.py", "run_checks.ps1", " -All", "BuildCookRun", "-platform=Win64",
@@ -118,6 +120,10 @@ try {
         Assert-That ($r.Code -eq 0 -and $r.Out.Contains("not registering anything") -and $r.Out.Contains("AshenSpire-NightlyCheck")) "dry-run install should preview only (exit $($r.Code))"
         Assert-That ($taskBefore -eq $taskAfter) "-DryRun must not change the scheduler (before=$taskBefore after=$taskAfter)"
 
+        Remove-Item Env:\ASHEN_REVIEW_DIR
+        $r = Invoke-Nightly @("-DryRun", "-Cook")
+        Assert-That ($r.Code -ne 0 -and $r.Out.Contains("ASHEN_REVIEW_DIR is not set")) "-Cook without ASHEN_REVIEW_DIR must fail (exit $($r.Code))"
+        Assert-That (-not (Test-Path (Join-Path $tmp "Review"))) "dry-run must not create the review/cache folders"
         Remove-Item Env:\UE5_ROOT
         $r = Invoke-Nightly @("-DryRun")
         Assert-That ($r.Code -ne 0 -and $r.Out.Contains("UE5_ROOT is not set")) "missing UE5_ROOT must fail (exit $($r.Code))"
@@ -126,6 +132,7 @@ try {
         Assert-That ($r.Code -ne 0) "bogus UE5_ROOT must fail (exit $($r.Code))"
     } finally {
         if ($null -eq $savedUE) { Remove-Item Env:\UE5_ROOT -ErrorAction SilentlyContinue } else { $env:UE5_ROOT = $savedUE }
+        if ($null -eq $savedReview) { Remove-Item Env:\ASHEN_REVIEW_DIR -ErrorAction SilentlyContinue } else { $env:ASHEN_REVIEW_DIR = $savedReview }
     }
     Assert-That (-not (Test-Path $sentinel)) "dry-run must never launch RunUAT/Build"
     $nightlyAfter = if (Test-Path $nightlyRoot) { @(Get-ChildItem $nightlyRoot).Count } else { -1 }
