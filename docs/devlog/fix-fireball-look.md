@@ -21,9 +21,13 @@ Checked (command -> result):
 - UnrealEditor-Cmd -ExecutePythonScript=tools/ue5_build_wave1_vfx.py -> WAVE1_VFX_BUILD_OK textures=8 decals=2 sprite_mats=5 niagara=7
 - run_checks.ps1 -Logic -SkipBuild (at 0d61696 code) -> [TESTS] PASS (40/40 logic tests succeeded, names match tools/expected_tests.txt, 0 automation warnings/errors)
 - check_repo.py -> OK, 0 problems; check_lfs_diff.py --base origin/review/rb4 -> OK, 21 valid pointers, 0 problems
+- Uncooked dev run (UnrealEditor.exe -game, not evidence for a Review Build): review_probe_check -Stations 3 -Demo fireball
+  -FramesSec 26 -RecordAudio -> PASS station 3; `demo: fireball cast=1 at AshenEnemyCharacter_1 (788 cm)`; 781 frames,
+  no Error: lines. Frames in Saved/Temp/fbl/dev_s3 (local, not looked at yet).
+- window_watch (scope claude.exe, from the dev run on) -> WINDOW_WATCH new_visible=0 other_visible=3
 
 Not checked:
-- Any look in motion: no package, no 1P mp4s, no scorch stills, no probes, no CI run, window_watch not stopped/summarised.
+- Any look in motion: no package, no 1P mp4s, no scorch stills, mini dungeon not run, no CI run; dev frames not viewed.
 - Test edit after the logic run (NS_TEMP path built from parts for check_repo) is not compiled/re-run.
 - Editor build and builder runs happened before window_watch was started.
 
