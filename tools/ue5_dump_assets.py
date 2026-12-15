@@ -5,7 +5,7 @@ it only loads assets and reads properties. Compare two dumps with tools/diff_ass
 
 Args (via run_ue_python.ps1 -ScriptArgs, read from ASHEN_SCRIPT_ARGS as a JSON list):
     --out <file.json>                  output path (deleted first so a stale dump can never be graded)
-    --folders /Game/A /Game/B ...      folders to dump (recursive)
+    --folders <folder> ...             /Game folders to dump (recursive), e.g. /Game/Data/AI
     --folders-json <file.json>         or a JSON list of folders
 Prints ASSET_DUMP_OK only on success. Any load failure, empty folder or read error raises (no marker).
 
