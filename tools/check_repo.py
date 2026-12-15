@@ -21,6 +21,11 @@ Rules:
                  git-history refs (<rev>:docs/X.md), placeholders (docs/<name>.md, docs/*.md), other projects'
                  nested docs/ folders (Foo/docs/X.md), files in ALLOW_DOC_LINK_HISTORY, and files under
                  ALLOW_DOC_LINK_HISTORY_PREFIXES (docs/devlog/).
+  codebase-map   docs/CODEBASE_MAP.md stays true: every `backticked` repo path in it (tools/..., Source/..., Config/...,
+                 docs/..., Content/..., ArtSource/..., .agents/...; backslashes read as /) is a tracked file or folder (or is listed in
+                 docs/ASSET_SOURCES.md), every `/Game/...` path resolves under Content/, and every
+                 Source/<Module>/Public/*.h is named at least once (by file stem). Tokens holding placeholder
+                 characters (< > * { } $ |) are not checked.
 """
 from __future__ import annotations
 
@@ -65,6 +70,10 @@ DOC_EXT = CODE_EXT | {".md", ".txt", ".yml", ".yaml"}
 # "docs/" not glued to a word, a path ("Foo/docs/") or a git revision ("abc123:docs/"); placeholder characters such as
 # < > * { are outside the path class, so "docs/<name>.md" and "docs/*.md" never match.
 DOC_LINK_RE = re.compile(r"(?<![\w/.:\-])docs/[\w./\-]+\.md\b")
+CODEBASE_MAP = "docs/CODEBASE_MAP.md"
+BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+MAP_REPO_PATH_RE = re.compile(r"^(?:\.agents|ArtSource|Config|Content|docs|Plugins|Source|tools)/")
+MAP_PLACEHOLDER_CHARS = set("<>*{}$|")
 
 failures: list[str] = []
 
@@ -258,6 +267,43 @@ def check_doc_links(files: list[Path], tracked: set[str]) -> int:
     return n
 
 
+def check_codebase_map(tracked: set[str]) -> int:
+    map_file = ROOT / CODEBASE_MAP
+    if not map_file.exists():
+        fail("codebase-map", CODEBASE_MAP, "missing")
+        return 0
+    text = read(map_file)
+    sources_doc = ROOT / "docs" / "ASSET_SOURCES.md"
+    listed = read(sources_doc) if sources_doc.exists() else ""
+    known = tracked | SELF_FILES  # the map may name the checker itself
+    folders = {f.rsplit("/", i)[0] for f in known for i in range(1, f.count("/") + 1)}
+    n = 0
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for span in BACKTICK_RE.findall(line):
+            for token in span.split():
+                token = token.replace("\\", "/").rstrip(".,;:)")
+                if token.startswith("./"):
+                    token = token[2:]
+                is_game = token.startswith("/Game/")
+                if not (is_game or MAP_REPO_PATH_RE.match(token)) or MAP_PLACEHOLDER_CHARS & set(token):
+                    continue
+                n += 1
+                if is_game:
+                    if not game_path_exists(token.rstrip("/")):
+                        fail("codebase-map", f"{CODEBASE_MAP}:{lineno}", f"{token} has no asset or folder under Content/")
+                    continue
+                path = token.rstrip("/")
+                if path not in known and path not in folders and f"`{path}`" not in listed:
+                    fail("codebase-map", f"{CODEBASE_MAP}:{lineno}",
+                         f"{token} is not a tracked file or folder (and not listed in docs/ASSET_SOURCES.md)")
+    for header in sorted(t for t in known if re.match(r"^Source/[^/]+/Public/.+\.h$", t)):
+        n += 1
+        stem = header.rsplit("/", 1)[1][:-2]
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(stem)}(?![A-Za-z0-9_])", text):
+            fail("codebase-map", CODEBASE_MAP, f"public header {header} is never named - add one line for it")
+    return n
+
+
 def main() -> int:
     files = [p for p in tracked_files() if p.is_file()]
     tracked = {rel(p) for p in files}
@@ -267,6 +313,7 @@ def main() -> int:
         "python files": check_python_syntax(files),
         "listed tests": check_test_list(files),
         "doc links": check_doc_links(files, tracked),
+        "codebase-map refs": check_codebase_map(tracked),
     }
     check_machine_paths(files)
     check_socket_writers(files)
