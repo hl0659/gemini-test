@@ -8,6 +8,9 @@ Changed:
 - `AshenEnemyAIBuilder.cpp`: Shaman RallyMoveSpeedMultiplier read from the JSON (was C++ 1.22; missing key fails Validate).
 - Assets: BS_Goblin_CombatLocomotion, ABP_Ashen_Goblin, Foot_L_Down/Foot_R_Down on 16 clips (no keys changed), DA_Archetype_GoblinShaman.
 - `tools/ue5_apply_locomotion_markers.py --creature <Id>`; `AshenLocomotionDataTests.cpp` (every `*_Locomotion.json`).
+- Kael S1: `tools/measure_locomotion.py --creature <Id> --write|--check [--run-ue]` + `tools/lib/locomotion_measure.py` on `ue5_sample_anim_clips.py` dumps (set `goblin_locomotion`); `tools/test_locomotion_measure.py` in CI. anim_weight_metrics should import `locomotion_measure` later (not touched here).
+- Kael S2: one loader `AshenLocomotion::LoadLocomotionData(<Id>)` (`AshenEditor/Private/AshenLocomotionData.h/.cpp`) used by both builders; fail-closed kept.
+- `[RULE-5 REVIEW]` 6f640e8 additive only (sampler set + CI step; tripwire paths).
 - `[RULE-5 REVIEW]` f063d12 (test rename) and 8433891 (Shaman rally test: multiplier == archetype data, > 1.0, was > 1.15).
 
 Checked (command → result):
@@ -15,10 +18,12 @@ Checked (command → result):
 - Audit (light, 0.80-1.35): stride ratio Walk 1.11-1.22, Run 1.26-1.34, all PASS (was 2.24-4.72). Foot slide 0.9-2.7 cm PASS (was 32-42 on walk). Bob 2.00/stride.
 - `LOCO_MARKERS_OK creature=Goblin mode=apply clips=16 markers=32`, then verify OK.
 - `run_checks.ps1 -Logic -SkipBuild` → `PASS (38/38 logic tests succeeded ...)` (UBT `Result: Succeeded`). `check_repo.py` → `0 problems`.
+- S1/S2: `measure_locomotion.py --creature Goblin --write --run-ue` → `MEASURE_LOCOMOTION_OK ... mode=write clips=16`; 3 speeds moved 0.1 cm/s (Walk_FR, Run_B, Run_FR, rounding), reverted, `--check` → `MEASURE_LOCOMOTION_OK creature=Goblin mode=check clips=16`. `test_locomotion_measure.py` → `LOCOMOTION_MEASURE_TESTS_OK checks=22` (fails on loop-frame and median->mean mutations). UBT after S2 `Result: Succeeded`; `run_checks.ps1 -Logic -SkipBuild` → `PASS (38/38 logic tests succeeded, ...)`.
 - Offscreen capture `AshenCapture.VT2Feel.Goblin` (-RenderOffscreen) → Success, 150/150 frames; modelled capsule/feet ratio on moving frames 1.00 (was 2.76).
 
 Not checked:
 - `run_checks -Render`: waits for polite-unreal-jobs (offscreen render runner).
+- Builders not re-run after S2 (C++ move only, JSON values unchanged): asset output of the shared loader not compared; the data tests compare built assets to the JSON.
 - Locomotion slide in PIE: the Goblin capture has 19 moving frames, none planted outside a montage; its slide max 12.01 cm/frame comes from attack frames. Prowl and rally not captured. Hayden live feel.
 
 Known problems / still broken:
