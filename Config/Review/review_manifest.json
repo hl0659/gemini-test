@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "build": "Sample manifest - the Review Build worker replaces this file for each build",
+  "stations": [
+    {
+      "id": "goblin_pack",
+      "title": "Goblin pack of 8",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
+      "judge_only": [
+        "How the pack spreads out and closes in on you",
+        "Whether hits on goblins read clearly"
+      ],
+      "known_broken": [
+        "Goblin animation set is still placeholder"
+      ],
+      "notes": "Fight with the left mouse button; right mouse button blocks."
+    },
+    {
+      "id": "duel_frontliner",
+      "title": "1v1 duel: Frontliner",
+      "map": "/Game/Maps/L_CombatTestRoom",
+      "spawner": { "function": "StartLive1v1Duel", "args": [] },
+      "judge_only": [
+        "Parry and block timing against a single enemy"
+      ],
+      "known_broken": []
+    },
+    {
+      "id": "gym_torchlight",
+      "title": "Dungeon gym: torchlit chamber",
+      "map": "/Game/Maps/L_DungeonGym",
+      "lookdev_preset": "Floor1_MoodB_SubterraneanDungeon",
+      "viewpoint": { "lookdev": "Chamber Torchlight" },
+      "judge_only": [
+        "Torch fire and the light it throws on stone",
+        "Overall darkness of the chamber"
+      ],
+      "known_broken": [
+        "F6 lookdev panel is a dev tool; ignore its look"
+      ]
+    },
+    {
+      "id": "gym_overland",
+      "title": "Dungeon gym: open-sky mood",
+      "map": "/Game/Maps/L_DungeonGym",
+      "lookdev_preset": "Floor1_MoodA_HighlandOverland",
+      "viewpoint": { "lookdev": "16m Backlit Corridor" },
+      "judge_only": [
+        "Daylight mood down the corridor"
+      ],
+      "known_broken": [
+        "Ceiling hiding for the open sky may not work in a packaged build"
+      ]
+    },
+    {
+      "id": "mini_dungeon",
+      "title": "Mini dungeon (seeded run)",
+      "map": "/Game/Maps/L_MiniDungeon",
+      "judge_only": [
+        "Room-to-room flow of the generated layout"
+      ],
+      "known_broken": [
+        "Rooms are still grey-box cubes"
+      ]
+    }
+  ]
+}

@@ -24,6 +24,7 @@ public class AshenWorld : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"InputCore",
+			"EnhancedInput",
 			"Slate",
 			"SlateCore",
 			"Json",
