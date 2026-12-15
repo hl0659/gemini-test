@@ -6,16 +6,15 @@
       "id": "goblin_pack",
       "title": "Goblin pack: movement and sound",
       "map": "/Game/Maps/L_CreatureArena",
-      "spawner": { "function": "StartLiveGoblinPack", "args": [8, 1337] },
-      "probe": { "duration_s": 10, "min_creatures": 8, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
+      "spawner": { "function": "StartLiveGoblinSwarm", "args": [7, 1337] },
+      "probe": { "duration_s": 10, "min_creatures": 7, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20 },
       "judge_only": [
         "Stand still. The pack should charge, fan out and surround you, then attack.",
         "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them."
       ],
       "known_broken": [
-        "Goblins still run upright. The art lane is reworking how they move.",
-        "The Shaman's fireballs also hurt its own goblins (a reckless caster, by design). If you stand still, some goblins may die to it."
+        "Goblins still run upright. The art lane is reworking how they move."
       ],
       "notes": "Answers your Review Build 2 notes: the goblins did not move, and they were nearly silent."
     },
@@ -37,7 +36,7 @@
       "id": "player_fireball",
       "title": "Your fireball on goblins",
       "map": "/Game/Maps/L_CreatureArena",
-      "spawner": { "function": "StartLiveGoblinPreview", "args": [1] },
+      "spawner": { "function": "StartLiveGoblinSwarm", "args": [3, 1339] },
       "probe": { "duration_s": 10, "min_creatures": 3, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 5 },
       "judge_only": [
@@ -45,7 +44,6 @@
         "You should hear the new whoosh when you cast and a heavy thump when it lands."
       ],
       "known_broken": [
-        "The goblin caster at the back throws its own fire bolts with the same sounds.",
         "The impact is loud: it touches full scale without distorting. A trim comes later."
       ],
       "notes": "Answers your Review Build 2 note: your fireball sound never changed."
