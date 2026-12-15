@@ -260,12 +260,16 @@ function Install-AshenNightlyTask {
     $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath)
     if ($SkipRenderFlag) { $argList += "-SkipRender" }
     if ($CookFlag) { $argList += @("-Cook", "-Maps", ($MapNames -join ",")) }
-    $argString = Join-AshenArgs $argList
+    # Task Scheduler gives an interactive task a fresh console: powershell.exe there is a visible window for the whole
+    # run, and -WindowStyle Hidden still flashes one. conhost --headless hosts it with no window (window_watch measured
+    # 0 vs 2); the task's Last Run Result is then conhost's 0, so read the nightly report, not the scheduler status.
+    $launcher = Join-Path $env:SystemRoot "System32\conhost.exe"
+    $argString = Join-AshenArgs (@("--headless", $hostExe) + $argList)
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     Write-Host "[NIGHTLY] task '$TaskName': daily $($at.ToString('HH:mm')) as $user (only when logged on)"
-    Write-Host "[NIGHTLY]   action: $hostExe $argString"
+    Write-Host "[NIGHTLY]   action: $launcher $argString"
     if ($Preview) { Write-Host "[NIGHTLY][DRY-RUN] not registering anything."; return }
-    $action = New-ScheduledTaskAction -Execute $hostExe -Argument $argString -WorkingDirectory $AshenRepoRoot
+    $action = New-ScheduledTaskAction -Execute $launcher -Argument $argString -WorkingDirectory $AshenRepoRoot
     $trigger = New-ScheduledTaskTrigger -Daily -At $at
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6)
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
