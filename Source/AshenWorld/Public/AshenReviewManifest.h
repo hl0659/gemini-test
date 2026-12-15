@@ -27,6 +27,23 @@ struct ASHENWORLD_API FAshenReviewViewpoint
 	FString LookDevName;
 };
 
+/**
+ * Behaviour probe expectations for a creature station ("probe" in the manifest; every key required). With -ReviewProbe
+ * the hub samples every spawned enemy for DurationSec after READY and logs one REVIEW_PROBE line (UAshenReviewSubsystem).
+ */
+struct ASHENWORLD_API FAshenReviewProbe
+{
+	double DurationSec = 10.0;        // duration_s, 3-60
+	int32 MinCreatures = 1;           // min_creatures, 1-32: fewer live enemies at the first sample fails
+	double MinMovedCm = 300.0;        // min_moved_cm: each creature's peak 2D displacement from where it was first seen
+	double EngageCm = 250.0;          // engage_cm: each creature gets this close to the player or starts an attack
+	int32 MinAttacks = 1;             // min_attacks: attacks started (melee, gap-closer, ranged) summed over creatures
+	double FloorToleranceCm = 20.0;   // floor_tolerance_cm: |capsule bottom - floor trace| while walking
+	double MaxPitchDeg = 35.0;        // max_pitch_deg: mesh pitch/roll
+	double MinHeadHeightCm = 50.0;    // min_head_height_cm: head bone above the floor trace
+	int32 MinSoundEvents = 0;         // min_sound_events: UAshenAudioSubsystem events played (0 = not checked)
+};
+
 struct ASHENWORLD_API FAshenReviewStation
 {
 	FString Id;
@@ -37,6 +54,8 @@ struct ASHENWORLD_API FAshenReviewStation
 	FAshenReviewViewpoint Viewpoint;
 	bool bHasSpawner = false;
 	FAshenReviewSpawner Spawner;
+	bool bHasProbe = false;
+	FAshenReviewProbe Probe;
 	TArray<FString> JudgeOnly;
 	TArray<FString> KnownBroken;
 	FString Notes;

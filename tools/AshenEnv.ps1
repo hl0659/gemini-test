@@ -96,11 +96,15 @@ function Start-AshenPackagedGame {
         [Parameter(Mandatory = $true)][string]$ExePath,
         [Parameter(Mandatory = $true)][string]$LogPath,
         [string[]]$ExtraArgs = @(),
-        [int]$ResX = 1280, [int]$ResY = 722
+        [int]$ResX = 1280, [int]$ResY = 722,
+        [string]$Map = "",            # map URL; must be the first token on the command line
+        [string[]]$PrefixArgs = @()     # tokens before everything else (e.g. the .uproject for UnrealEditor.exe -game)
     )
     if (-not (Test-Path -LiteralPath $ExePath)) { throw "Packaged game not found: $ExePath" }
     $gameArgs = @("-RenderOffscreen", "-Unattended", "-NoSound", "-NoSplash", "-ResX=$ResX", "-ResY=$ResY",
                   "-abslog=$LogPath") + $ExtraArgs
+    if ($Map) { $gameArgs = @($Map) + $gameArgs }
+    $gameArgs = @($PrefixArgs) + $gameArgs
     $p = Invoke-AshenPolite { Start-Process -FilePath $ExePath -ArgumentList (ConvertTo-AshenCommandLine $gameArgs) `
             -WorkingDirectory (Split-Path -Parent $ExePath) -PassThru -WindowStyle Hidden }
     return $p

@@ -22,7 +22,7 @@ namespace
 	const TSet<FString>& StationKeys()
 	{
 		static const TSet<FString> K = { TEXT("id"), TEXT("title"), TEXT("map"), TEXT("lookdev_preset"), TEXT("viewpoint"),
-			TEXT("spawner"), TEXT("judge_only"), TEXT("known_broken"), TEXT("notes") };
+			TEXT("spawner"), TEXT("probe"), TEXT("judge_only"), TEXT("known_broken"), TEXT("notes") };
 		return K;
 	}
 
@@ -145,6 +145,38 @@ namespace
 			Out.Args.Add(static_cast<int32>(D));
 		}
 	}
+
+	/** Required number in [Min, Max] (integer when bInt). Same keys, ranges and messages as tools/review_manifest.py. */
+	bool ReadProbeNumber(const FJsonObject& Obj, const TCHAR* Key, double Min, double Max, bool bInt, double& Out,
+		const FString& Where, TArray<FString>& Errors)
+	{
+		const TSharedPtr<FJsonValue> V = Obj.TryGetField(Key);
+		const double D = (V.IsValid() && V->Type == EJson::Number) ? V->AsNumber() : 0.0;
+		if (!V.IsValid() || V->Type != EJson::Number || (bInt && FMath::Frac(D) != 0.0) || D < Min || D > Max)
+		{
+			Errors.Add(FString::Printf(TEXT("%s: '%s' must be %s from %g to %g"), *Where, Key, bInt ? TEXT("an integer") : TEXT("a number"), Min, Max));
+			return false;
+		}
+		Out = D;
+		return true;
+	}
+
+	void ParseProbe(const FJsonObject& Obj, FAshenReviewProbe& Out, const FString& Where, TArray<FString>& Errors)
+	{
+		static const TSet<FString> Keys = { TEXT("duration_s"), TEXT("min_creatures"), TEXT("min_moved_cm"), TEXT("engage_cm"),
+			TEXT("min_attacks"), TEXT("floor_tolerance_cm"), TEXT("max_pitch_deg"), TEXT("min_head_height_cm"), TEXT("min_sound_events") };
+		CheckKeys(Obj, Keys, Where, Errors);
+		double D = 0.0;
+		if (ReadProbeNumber(Obj, TEXT("duration_s"), 3.0, 60.0, false, D, Where, Errors)) { Out.DurationSec = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_creatures"), 1.0, 32.0, true, D, Where, Errors)) { Out.MinCreatures = static_cast<int32>(D); }
+		if (ReadProbeNumber(Obj, TEXT("min_moved_cm"), 0.0, 5000.0, false, D, Where, Errors)) { Out.MinMovedCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("engage_cm"), 50.0, 3000.0, false, D, Where, Errors)) { Out.EngageCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_attacks"), 0.0, 1000.0, true, D, Where, Errors)) { Out.MinAttacks = static_cast<int32>(D); }
+		if (ReadProbeNumber(Obj, TEXT("floor_tolerance_cm"), 1.0, 200.0, false, D, Where, Errors)) { Out.FloorToleranceCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("max_pitch_deg"), 1.0, 90.0, false, D, Where, Errors)) { Out.MaxPitchDeg = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_head_height_cm"), 0.0, 500.0, false, D, Where, Errors)) { Out.MinHeadHeightCm = D; }
+		if (ReadProbeNumber(Obj, TEXT("min_sound_events"), 0.0, 10000.0, true, D, Where, Errors)) { Out.MinSoundEvents = static_cast<int32>(D); }
+	}
 }
 
 FString AshenReview::GetManifestPath()
@@ -228,6 +260,16 @@ bool AshenReview::ParseManifestJson(const FString& Json, FAshenReviewManifest& O
 				ParseSpawner(**SP, St.Spawner, Where + TEXT(" spawner"), OutErrors);
 			}
 			else { OutErrors.Add(Where + TEXT(": 'spawner' must be an object")); }
+		}
+		if (S.HasField(TEXT("probe")))
+		{
+			const TSharedPtr<FJsonObject>* PR = nullptr;
+			if (S.TryGetObjectField(TEXT("probe"), PR) && PR && PR->IsValid())
+			{
+				St.bHasProbe = true;
+				ParseProbe(**PR, St.Probe, Where + TEXT(" probe"), OutErrors);
+			}
+			else { OutErrors.Add(Where + TEXT(": 'probe' must be an object")); }
 		}
 		ReadLines(S, TEXT("judge_only"), true, St.JudgeOnly, Where, OutErrors);
 		ReadLines(S, TEXT("known_broken"), false, St.KnownBroken, Where, OutErrors);

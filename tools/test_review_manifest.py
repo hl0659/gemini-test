@@ -70,6 +70,15 @@ planted("viewpoint both kinds", lambda d: d["stations"][2]["viewpoint"].update(l
 planted("viewpoint short vector", lambda d: d["stations"][2].update(viewpoint={"location": [0, 0], "rotation": [0, 0, 0]}),
         "lists of 3 numbers")
 planted("hub map missing", lambda d: None, "HubMap", hub_map="/Game/Maps/" + "L_NoHub")
+# Behaviour probe expectations (same fixtures as AshenWorld.ReviewHub.SampleManifestStationsAndAllowList).
+expect(sum(1 for st in sample["stations"] if "probe" in st) >= 2, "sample must probe the two creature stations")
+planted("probe not an object", lambda d: s0(d).update(probe=5), "'probe' must be an object")
+planted("unknown probe key", lambda d: s0(d)["probe"].update(min_fps=30), "unknown key 'min_fps'")
+planted("probe key missing", lambda d: s0(d)["probe"].pop("min_moved_cm"), "'min_moved_cm' must be a number from 0 to 5000")
+planted("probe duration too short", lambda d: s0(d)["probe"].update(duration_s=1), "'duration_s' must be a number from 3 to 60")
+planted("probe creatures not int", lambda d: s0(d)["probe"].update(min_creatures=2.5), "'min_creatures' must be an integer from 1 to 32")
+planted("probe pitch out of range", lambda d: s0(d)["probe"].update(max_pitch_deg=120), "'max_pitch_deg' must be a number from 1 to 90")
+planted("probe sound bool", lambda d: s0(d)["probe"].update(min_sound_events=True), "'min_sound_events' must be an integer")
 
 if failures:
     print(f"[REVIEW_MANIFEST_TEST] FAIL - {len(failures)} of {checks} checks:")

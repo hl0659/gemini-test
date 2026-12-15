@@ -28,6 +28,12 @@ struct FInputActionInstance;
  * Unattended checks: -ReviewAutoStation=<0-9> presses that key once (Enhanced Input injection) when the hub is ready;
  * -ReviewShot=<file.png> takes one screenshot with UI a few seconds after the hub or station is ready;
  * -ReviewAutoHide presses I (hide the card) first.
+ * -ReviewProbe: on a station with a "probe" block, samples every live enemy for the probe duration after READY (the player
+ * pawn gets no input and stands still) and logs one `REVIEW_PROBE station=<id> pass=<0|1> ...` line plus
+ * ReviewProbe_<id>.json next to the log. The idle player's vitals are refilled every 1 s so it outlives the pack.
+ * -ReviewFrames=<dir> saves a PNG every 0.1 s while the probe runs (for an mp4); -ReviewFramesView=inspect takes them from a
+ * fixed external inspection camera behind and above the player instead of the 1P camera.
+ * -ReviewManifest=<file> reads that manifest instead of Config/Review/review_manifest.json (unattended checks only).
  */
 UCLASS(Config = Game)
 class ASHENWORLD_API UAshenReviewSubsystem : public UGameInstanceSubsystem
@@ -68,6 +74,38 @@ private:
 	TSharedRef<SWidget> BuildStationPanel() const;
 	TSharedRef<SWidget> BuildHiddenPill() const;
 	void ReportProblem(const FString& Message);
+	void StartProbe(UWorld* World);
+	void TickProbe(UWorld* World);
+	void FinishProbe(UWorld* World);
+
+	/** Per-enemy probe record (REVIEW_PROBE; UAshenReviewSubsystem::TickProbe). */
+	struct FProbeCreature
+	{
+		TWeakObjectPtr<APawn> Pawn;
+		FString Name;
+		FVector StartLoc = FVector::ZeroVector;
+		bool bStartOnNav = false;
+		int32 StartAttacks = 0;
+		int32 StartStalls = 0;
+		int32 Attacks = 0;
+		int32 Stalls = 0;
+		int32 StartRangedHolds = 0;
+		int32 RangedHolds = 0;       // ranged casts held back for friendly fire
+		double OwnRangeCm = 0.0;     // archetype RangedCastMaxCm for casters, else 0 (melee uses the station's engage_cm)
+		double MaxMovedCm = 0.0;
+		double MinPlayerDistCm = TNumericLimits<double>::Max();
+		double PeakSpeed = 0.0;
+		double MaxFloorGapCm = 0.0;
+		double MaxPitchDeg = 0.0;
+		double MinHeadHeightCm = TNumericLimits<double>::Max();
+		int32 GroundSamples = 0;
+		int32 Samples = 0;
+		bool bLost = false;
+		FName HeadBone = NAME_None;
+		FString HeadMinMontage;   // montage playing at the lowest head sample (None = locomotion)
+		double HeadMinTimeS = 0.0;
+		bool bHeadMinStaggered = false;
+	};
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
@@ -105,6 +143,19 @@ private:
 	bool bShotTaken = false;
 	bool bAutoHide = false;          // -ReviewAutoHide: press I once where the run settles (before the shot)
 	bool bAutoHideDone = false;
+
+	bool bProbeArmed = false;        // -ReviewProbe
+	bool bProbeRunning = false;
+	bool bProbeDone = false;
+	double ProbeStartGameSeconds = 0.0;
+	double ProbeNextSampleGameSeconds = 0.0;
+	TArray<FProbeCreature> ProbeCreatures;
+	TArray<FString> ProbeProblems;
+	FString FramesDir;               // -ReviewFrames
+	int32 FrameIndex = 0;
+	bool bFramesInspect = false;     // -ReviewFramesView=inspect: frames from a fixed external camera instead of 1P
+	double NextRefillGameSeconds = 0.0;
+	double NextFrameSeconds = 0.0;
 
 	FTSTicker::FDelegateHandle TickHandle;
 };

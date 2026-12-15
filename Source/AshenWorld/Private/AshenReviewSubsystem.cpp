@@ -2,6 +2,14 @@
 
 #include "AshenReviewSubsystem.h"
 
+#include "AshenAIController.h"
+#include "AshenAudioSubsystem.h"
+#include "AshenCharacter.h"
+#include "AshenCombatComponent.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "AshenEnemyArchetype.h"
+#include "AshenEnemyCharacter.h"
 #include "AshenLookDevRig.h"
 #include "AshenWorldModule.h"
 #include "EngineUtils.h"
@@ -10,6 +18,21 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "NavigationSystem.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -82,7 +105,8 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	const FString Path = AshenReview::GetManifestPath();
+	FString Path = AshenReview::GetManifestPath();
+	FParse::Value(FCommandLine::Get(), TEXT("ReviewManifest="), Path);
 	if (AshenReview::LoadManifestFile(Path, Manifest, ManifestErrors))
 	{
 		UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] manifest %s: %d station(s), build '%s'"), *Path, Manifest.Stations.Num(), *Manifest.Build);
@@ -111,6 +135,11 @@ void UAshenReviewSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(FCommandLine::Get(), TEXT("ReviewAutoStation="), Auto) && Auto >= 0 && Auto <= 9) { AutoStation = Auto; }
 	FParse::Value(FCommandLine::Get(), TEXT("ReviewShot="), ShotPath);
 	bAutoHide = FParse::Param(FCommandLine::Get(), TEXT("ReviewAutoHide"));
+	bProbeArmed = FParse::Param(FCommandLine::Get(), TEXT("ReviewProbe"));
+	FParse::Value(FCommandLine::Get(), TEXT("ReviewFrames="), FramesDir);
+	FString FramesView;
+	FParse::Value(FCommandLine::Get(), TEXT("ReviewFramesView="), FramesView);
+	bFramesInspect = FramesView.Equals(TEXT("inspect"), ESearchCase::IgnoreCase);
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAshenReviewSubsystem::TickReview), 0.0f);
 	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] active (hub %s, %d allow-listed spawner(s))"), *HubMap, AllowedSpawners.Num());
@@ -161,6 +190,9 @@ void UAshenReviewSubsystem::ResetForNewWorld(UWorld* World)
 	BoundController.Reset();
 	StationProblems.Reset();
 	bStationReady = false;
+	bProbeRunning = false;
+	bProbeDone = false;
+	ProbeCreatures.Reset();
 	WorldStartSeconds = FPlatformTime::Seconds();
 
 	const FString Loaded = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
@@ -226,6 +258,11 @@ bool UAshenReviewSubsystem::TickReview(float DeltaTime)
 			ActiveStation == INDEX_NONE ? TEXT("hub") : *FString::Printf(TEXT("station %d '%s'"), ActiveStation + 1, *Manifest.Stations[ActiveStation].Id),
 			*UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()), LoadSeconds, StationProblems.Num());
 		RebuildOverlay();
+	}
+	if (bProbeArmed && !bProbeDone && ActiveStation != INDEX_NONE && Manifest.Stations[ActiveStation].bHasProbe)
+	{
+		if (!bProbeRunning) { StartProbe(World); }
+		TickProbe(World);
 	}
 
 	// Unattended checks: press a key once from the hub, then take one screenshot where the run settles.
@@ -403,4 +440,316 @@ TSharedRef<SWidget> UAshenReviewSubsystem::BuildStationPanel() const
 	for (const FString& E : StationProblems) { AddLine(Box, Text(TEXT("Setup problem: ") + E, 13, ProblemColor), 6.f); }
 	AddLine(Box, Text(TEXT("[0] Hub     [1-9] Other stations     [I] Hide"), 12, DimColor), 14.f);
 	return Box;
+}
+
+// --- Behaviour probe (-ReviewProbe) ---------------------------------------------------------------------------------
+// READY only proves the spawner ran. The probe proves the creatures behave: each one moved, closed on the player (or
+// attacked), started on the navmesh, and stayed on its feet. Fails closed: a missing head bone, a missing AI controller,
+// fewer creatures than expected or a creature that vanished all fail the station.
+
+namespace AshenReviewProbe
+{
+	constexpr double SampleSeconds = 0.1;
+	constexpr double FrameSeconds = 0.1;
+	constexpr double RefillSeconds = 1.0;   // the idle player would otherwise die mid-probe and the pack would stop
+
+	FString JsonPathFor(const FString& StationId)
+	{
+		const FString LogFile = FPlatformOutputDevices::GetAbsoluteLogFilename();
+		const FString Dir = LogFile.IsEmpty() ? FPaths::ProjectLogDir() : FPaths::GetPath(LogFile);
+		return FPaths::Combine(Dir, FString::Printf(TEXT("ReviewProbe_%s.json"), *StationId));
+	}
+
+	FName FindHeadBone(USkeletalMeshComponent* Mesh)
+	{
+		if (!Mesh) { return NAME_None; }
+		TArray<FName> Bones;
+		Mesh->GetBoneNames(Bones);
+		for (const FName& B : Bones) { if (B.ToString().Equals(TEXT("head"), ESearchCase::IgnoreCase)) { return B; } }
+		for (const FName& B : Bones)
+		{
+			const FString S = B.ToString();
+			if (S.Contains(TEXT("head"), ESearchCase::IgnoreCase) && !S.Contains(TEXT("end"), ESearchCase::IgnoreCase)) { return B; }
+		}
+		return NAME_None;
+	}
+
+	int32 AttacksStarted(const FAshenAIBrainTelemetry& T)
+	{
+		return T.MeleeAttacksStarted + T.GapCloserAttacksStarted + T.RangedCastsStarted;
+	}
+}
+
+void UAshenReviewSubsystem::StartProbe(UWorld* World)
+{
+	const FAshenReviewStation& S = Manifest.Stations[ActiveStation];
+	bProbeRunning = true;
+	ProbeCreatures.Reset();
+	ProbeProblems.Reset();
+	ProbeStartGameSeconds = World->GetTimeSeconds();
+	ProbeNextSampleGameSeconds = ProbeStartGameSeconds;
+	FrameIndex = 0;
+	NextFrameSeconds = 0.0;
+	IFileManager::Get().Delete(*AshenReviewProbe::JsonPathFor(S.Id), false, true, true);  // never grade a stale file
+	if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+	{
+		Audio->ResetTelemetryLog();
+		Audio->SetTelemetryRecordingEnabled(true);
+	}
+	else if (S.Probe.MinSoundEvents > 0)
+	{
+		ProbeProblems.Add(TEXT("no UAshenAudioSubsystem in the world to count sound events"));
+	}
+	if (!FramesDir.IsEmpty()) { IFileManager::Get().MakeDirectory(*FramesDir, true); }
+	APlayerController* PC = World->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (bFramesInspect && PC && Player)
+	{
+		// Fixed external inspection camera: behind-left of the idle player and above, looking 6 m ahead of them,
+		// so the whole pack is in frame while it closes in and attacks (the 1P camera only sees the front).
+		const FVector Fwd = Player->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+		const FVector CamLoc = Player->GetActorLocation() - Fwd * 650.f - Right * 380.f + FVector(0.f, 0.f, 420.f);
+		const FVector LookAt = Player->GetActorLocation() + Fwd * 600.f;
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.ObjectFlags |= RF_Transient;
+		if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamLoc, (LookAt - CamLoc).Rotation(), SpawnParams))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+			PC->SetViewTarget(Cam);
+			UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe frames from the external inspection camera at %s"), *CamLoc.ToCompactString());
+		}
+	}
+	if (Player) { UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe: player is idle; its vitals are refilled every %.1f s so the probe outlives the pack"), AshenReviewProbe::RefillSeconds); }
+	NextRefillGameSeconds = ProbeStartGameSeconds;
+	UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe started on station %d '%s' for %.1f s (player gets no input)"),
+		ActiveStation + 1, *S.Id, S.Probe.DurationSec);
+}
+
+void UAshenReviewSubsystem::TickProbe(UWorld* World)
+{
+	const FAshenReviewProbe& P = Manifest.Stations[ActiveStation].Probe;
+	const double Now = World->GetTimeSeconds();
+
+	if (!FramesDir.IsEmpty() && FPlatformTime::Seconds() >= NextFrameSeconds && !FScreenshotRequest::IsScreenshotRequested())
+	{
+		NextFrameSeconds = FPlatformTime::Seconds() + AshenReviewProbe::FrameSeconds;
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FramesDir, FString::Printf(TEXT("frame_%04d.png"), FrameIndex++)),
+			/*bShowUI*/ false, /*bAddFilenameSuffix*/ false);
+	}
+	if (Now < ProbeNextSampleGameSeconds) { return; }
+	const bool bFirstSample = ProbeNextSampleGameSeconds == ProbeStartGameSeconds;
+	ProbeNextSampleGameSeconds = Now + AshenReviewProbe::SampleSeconds;
+
+	APlayerController* PC = World->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (AAshenCharacter* Knight = Cast<AAshenCharacter>(Player); Knight && Now >= NextRefillGameSeconds)
+	{
+		NextRefillGameSeconds = Now + AshenReviewProbe::RefillSeconds;
+		Knight->RestoreVitalsForShrineRest();
+	}
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+
+	if (bFirstSample)
+	{
+		// The creatures the station spawned: every live, non-dummy enemy at the first sample.
+		for (TActorIterator<AAshenEnemyCharacter> It(World); It; ++It)
+		{
+			AAshenEnemyCharacter* E = *It;
+			if (!E || E->IsTrainingDummy() || E->IsDefeated()) { continue; }
+			FProbeCreature& C = ProbeCreatures.AddDefaulted_GetRef();
+			C.Pawn = E;
+			C.Name = E->GetName();
+			C.StartLoc = E->GetActorLocation();
+			FNavLocation Projected;
+			C.bStartOnNav = NavSys && NavSys->ProjectPointToNavigation(C.StartLoc, Projected, FVector(50.f, 50.f, 250.f));
+			C.HeadBone = AshenReviewProbe::FindHeadBone(E->GetMesh());
+			if (C.HeadBone.IsNone()) { ProbeProblems.Add(FString::Printf(TEXT("%s: no head bone on %s"), *C.Name, *GetNameSafe(E->GetMesh() ? E->GetMesh()->GetSkeletalMeshAsset() : nullptr))); }
+			if (const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController()))
+			{
+				C.StartAttacks = AshenReviewProbe::AttacksStarted(AI->GetBrainTelemetry());
+				C.StartStalls = AI->GetBrainTelemetry().MoveStalls;
+				C.StartRangedHolds = AI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire;
+				if (const UAshenEnemyArchetype* Arch = AI->GetArchetype())
+				{
+					// A caster is in its attack range at RangedCastMaxCm (the shaman holds a 900 cm ranged slot).
+					C.OwnRangeCm = Arch->bIsRangedCaster ? Arch->RangedCastMaxCm : 0.0;
+				}
+			}
+			else { ProbeProblems.Add(FString::Printf(TEXT("%s: not driven by an AAshenAIController"), *C.Name)); }
+		}
+		// Nav evidence (Review Build #2: the cooked test room logged "Recreating dtNavMesh" and had no usable tiles).
+		FString Volumes;
+		for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+		{
+			const FBox B = It->GetComponentsBoundingBox(true);
+			Volumes += FString::Printf(TEXT("%s[%s size=%s] "), *It->GetName(), *B.GetCenter().ToCompactString(), *B.GetSize().ToCompactString());
+		}
+		int32 Tiles = -1;
+		if (const ARecastNavMesh* Recast = NavSys ? Cast<ARecastNavMesh>(NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)) : nullptr)
+		{
+			Tiles = Recast->GetNavMeshTilesCount();
+		}
+		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_NAV station=%s navdata=%d tiles=%d volumes=%s"),
+			*Manifest.Stations[ActiveStation].Id, NavSys && NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) ? 1 : 0, Tiles, *Volumes);
+		if (Player)
+		{
+			FNavLocation Projected;
+			if (!(NavSys && NavSys->ProjectPointToNavigation(Player->GetActorLocation(), Projected, FVector(50.f, 50.f, 250.f))))
+			{
+				ProbeProblems.Add(FString::Printf(TEXT("player start %s is not on the navmesh"), *Player->GetActorLocation().ToCompactString()));
+			}
+		}
+		else { ProbeProblems.Add(TEXT("no player pawn")); }
+	}
+
+	for (FProbeCreature& C : ProbeCreatures)
+	{
+		AAshenEnemyCharacter* E = Cast<AAshenEnemyCharacter>(C.Pawn.Get());
+		if (!E) { C.bLost = true; continue; }
+		if (E->IsDefeated()) { continue; }
+		++C.Samples;
+		const FVector Loc = E->GetActorLocation();
+		C.MaxMovedCm = FMath::Max(C.MaxMovedCm, FVector::Dist2D(Loc, C.StartLoc));
+		C.PeakSpeed = FMath::Max(C.PeakSpeed, static_cast<double>(E->GetVelocity().Size2D()));
+		if (Player) { C.MinPlayerDistCm = FMath::Min(C.MinPlayerDistCm, FVector::Dist2D(Loc, Player->GetActorLocation())); }
+		if (const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController()))
+		{
+			C.Attacks = AshenReviewProbe::AttacksStarted(AI->GetBrainTelemetry()) - C.StartAttacks;
+			C.Stalls = AI->GetBrainTelemetry().MoveStalls - C.StartStalls;
+			C.RangedHolds = AI->GetBrainTelemetry().RangedCastsHeldForFriendlyFire - C.StartRangedHolds;
+		}
+		if (E->IsKnockedDown() || E->IsRagdolling()) { continue; }
+
+		const USkeletalMeshComponent* Mesh = E->GetMesh();
+		if (Mesh)
+		{
+			const FRotator R = Mesh->GetComponentRotation();
+			C.MaxPitchDeg = FMath::Max(C.MaxPitchDeg, static_cast<double>(FMath::Max(FMath::Abs(R.Pitch), FMath::Abs(R.Roll))));
+		}
+		const float Half = E->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(AshenReviewProbe), false, E);
+		if (World->LineTraceSingleByObjectType(Hit, Loc, Loc - FVector(0.f, 0.f, Half + 200.f), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			const UCharacterMovementComponent* CMC = E->GetCharacterMovement();
+			if (CMC && CMC->IsMovingOnGround())
+			{
+				++C.GroundSamples;
+				C.MaxFloorGapCm = FMath::Max(C.MaxFloorGapCm, FMath::Abs((Loc.Z - Half) - Hit.ImpactPoint.Z));
+			}
+			if (Mesh && !C.HeadBone.IsNone())
+			{
+				const double HeadCm = Mesh->GetSocketLocation(C.HeadBone).Z - Hit.ImpactPoint.Z;
+				if (HeadCm < C.MinHeadHeightCm)
+				{
+					C.MinHeadHeightCm = HeadCm;
+					const UAnimInstance* Anim = Mesh->GetAnimInstance();
+					C.HeadMinMontage = GetNameSafe(Anim ? Anim->GetCurrentActiveMontage() : nullptr);
+					C.HeadMinTimeS = Now - ProbeStartGameSeconds;
+					const AAshenAIController* AI = Cast<AAshenAIController>(E->GetController());
+					C.bHeadMinStaggered = AI && AI->GetEnemyCombat() && AI->GetEnemyCombat()->IsStaggered();
+				}
+			}
+		}
+	}
+
+	if (Now - ProbeStartGameSeconds >= P.DurationSec) { FinishProbe(World); }
+}
+
+void UAshenReviewSubsystem::FinishProbe(UWorld* World)
+{
+	const FAshenReviewStation& S = Manifest.Stations[ActiveStation];
+	const FAshenReviewProbe& P = S.Probe;
+	bProbeRunning = false;
+	bProbeDone = true;
+
+	int32 Sounds = 0;
+	if (UAshenAudioSubsystem* Audio = World->GetSubsystem<UAshenAudioSubsystem>())
+	{
+		for (const FAshenAudioTelemetryEvent& Ev : Audio->GetTelemetryLog()) { Sounds += Ev.bPlayed ? 1 : 0; }
+		Audio->SetTelemetryRecordingEnabled(false);
+	}
+
+	const int32 N = ProbeCreatures.Num();
+	int32 MovedOk = 0, Engaged = 0, OnNav = 0, Grounded = 0, Attacks = 0, Stalls = 0, Passed = 0;
+	double MovedMin = N ? TNumericLimits<double>::Max() : 0.0, DistMin = TNumericLimits<double>::Max();
+	double GapMax = 0.0, PitchMax = 0.0, HeadMin = TNumericLimits<double>::Max();
+	TArray<TSharedPtr<FJsonValue>> JsonCreatures;
+	for (const FProbeCreature& C : ProbeCreatures)
+	{
+		const bool bMoved = C.MaxMovedCm >= P.MinMovedCm;
+		const bool bEngaged = C.MinPlayerDistCm <= FMath::Max(P.EngageCm, C.OwnRangeCm) || C.Attacks > 0;
+		const bool bGrounded = C.GroundSamples > 0 && C.MaxFloorGapCm <= P.FloorToleranceCm && C.MaxPitchDeg <= P.MaxPitchDeg
+			&& C.MinHeadHeightCm >= P.MinHeadHeightCm;
+		const bool bPass = bMoved && bEngaged && C.bStartOnNav && bGrounded && !C.bLost;
+		MovedOk += bMoved; Engaged += bEngaged; OnNav += C.bStartOnNav; Grounded += bGrounded; Passed += bPass;
+		Attacks += C.Attacks; Stalls += C.Stalls;
+		MovedMin = FMath::Min(MovedMin, C.MaxMovedCm); DistMin = FMath::Min(DistMin, C.MinPlayerDistCm);
+		GapMax = FMath::Max(GapMax, C.MaxFloorGapCm); PitchMax = FMath::Max(PitchMax, C.MaxPitchDeg); HeadMin = FMath::Min(HeadMin, C.MinHeadHeightCm);
+		UE_LOG(LogAshenWorld, Display, TEXT("REVIEW_PROBE_CREATURE station=%s name=%s pass=%d moved_cm=%.0f player_dist_min_cm=%.0f own_range_cm=%.0f attacks=%d ranged_holds=%d stalls=%d on_nav=%d ground_samples=%d floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f head_min_montage=%s head_min_t=%.1f head_min_staggered=%d peak_speed=%.0f lost=%d"),
+			*S.Id, *C.Name, bPass, C.MaxMovedCm, C.MinPlayerDistCm, C.OwnRangeCm, C.Attacks, C.RangedHolds, C.Stalls, C.bStartOnNav, C.GroundSamples, C.MaxFloorGapCm,
+			C.MaxPitchDeg, C.MinHeadHeightCm, *C.HeadMinMontage, C.HeadMinTimeS, C.bHeadMinStaggered, C.PeakSpeed, C.bLost);
+		TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
+		J->SetStringField(TEXT("name"), C.Name);
+		J->SetBoolField(TEXT("pass"), bPass);
+		J->SetNumberField(TEXT("moved_cm"), C.MaxMovedCm);
+		J->SetNumberField(TEXT("player_dist_min_cm"), C.MinPlayerDistCm);
+		J->SetNumberField(TEXT("attacks"), C.Attacks);
+		J->SetNumberField(TEXT("own_range_cm"), C.OwnRangeCm);
+		J->SetNumberField(TEXT("ranged_holds"), C.RangedHolds);
+		J->SetNumberField(TEXT("stalls"), C.Stalls);
+		J->SetBoolField(TEXT("on_nav"), C.bStartOnNav);
+		J->SetNumberField(TEXT("ground_samples"), C.GroundSamples);
+		J->SetNumberField(TEXT("floor_gap_max_cm"), C.MaxFloorGapCm);
+		J->SetNumberField(TEXT("pitch_max_deg"), C.MaxPitchDeg);
+		J->SetNumberField(TEXT("head_min_cm"), C.MinHeadHeightCm);
+		J->SetStringField(TEXT("head_min_montage"), C.HeadMinMontage);
+		J->SetNumberField(TEXT("head_min_t"), C.HeadMinTimeS);
+		J->SetBoolField(TEXT("head_min_staggered"), C.bHeadMinStaggered);
+		J->SetNumberField(TEXT("peak_speed"), C.PeakSpeed);
+		J->SetNumberField(TEXT("samples"), C.Samples);
+		J->SetBoolField(TEXT("lost"), C.bLost);
+		JsonCreatures.Add(MakeShared<FJsonValueObject>(J));
+	}
+	if (N < P.MinCreatures) { ProbeProblems.Add(FString::Printf(TEXT("%d creature(s) at the first sample, expected at least %d"), N, P.MinCreatures)); }
+	const bool bPass = N >= P.MinCreatures && Passed == N && Attacks >= P.MinAttacks && Sounds >= P.MinSoundEvents && ProbeProblems.Num() == 0;
+	const double Elapsed = World->GetTimeSeconds() - ProbeStartGameSeconds;
+
+	const FString Line = FString::Printf(TEXT("REVIEW_PROBE station=%s pass=%d creatures=%d/%d moved_ok=%d/%d engaged=%d/%d on_nav=%d/%d grounded=%d/%d attacks=%d/%d sounds=%d/%d moved_min_cm=%.0f player_dist_min_cm=%.0f floor_gap_max_cm=%.1f pitch_max_deg=%.1f head_min_cm=%.0f stalls=%d problems=%d frames=%d duration_s=%.1f"),
+		*S.Id, bPass, N, P.MinCreatures, MovedOk, N, Engaged, N, OnNav, N, Grounded, N, Attacks, P.MinAttacks, Sounds, P.MinSoundEvents,
+		MovedMin, DistMin, GapMax, PitchMax, HeadMin, Stalls, ProbeProblems.Num(), FrameIndex, Elapsed);
+	for (const FString& Problem : ProbeProblems) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: %s"), *Problem); }
+	if (bPass) { UE_LOG(LogAshenWorld, Display, TEXT("%s"), *Line); }
+	else { UE_LOG(LogAshenWorld, Error, TEXT("%s"), *Line); }
+
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("station"), S.Id);
+	Root->SetStringField(TEXT("map"), S.Map);
+	Root->SetBoolField(TEXT("pass"), bPass);
+	Root->SetStringField(TEXT("line"), Line);
+	Root->SetNumberField(TEXT("duration_s"), Elapsed);
+	Root->SetNumberField(TEXT("attacks"), Attacks);
+	Root->SetNumberField(TEXT("sounds"), Sounds);
+	Root->SetNumberField(TEXT("frames"), FrameIndex);
+	TSharedRef<FJsonObject> Expect = MakeShared<FJsonObject>();
+	Expect->SetNumberField(TEXT("min_creatures"), P.MinCreatures);
+	Expect->SetNumberField(TEXT("min_moved_cm"), P.MinMovedCm);
+	Expect->SetNumberField(TEXT("engage_cm"), P.EngageCm);
+	Expect->SetNumberField(TEXT("min_attacks"), P.MinAttacks);
+	Expect->SetNumberField(TEXT("floor_tolerance_cm"), P.FloorToleranceCm);
+	Expect->SetNumberField(TEXT("max_pitch_deg"), P.MaxPitchDeg);
+	Expect->SetNumberField(TEXT("min_head_height_cm"), P.MinHeadHeightCm);
+	Expect->SetNumberField(TEXT("min_sound_events"), P.MinSoundEvents);
+	Root->SetObjectField(TEXT("expect"), Expect);
+	TArray<TSharedPtr<FJsonValue>> JsonProblems;
+	for (const FString& Problem : ProbeProblems) { JsonProblems.Add(MakeShared<FJsonValueString>(Problem)); }
+	Root->SetArrayField(TEXT("problems"), JsonProblems);
+	Root->SetArrayField(TEXT("creatures"), JsonCreatures);
+	FString Out;
+	FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Out));
+	const FString JsonPath = AshenReviewProbe::JsonPathFor(S.Id);
+	if (!FFileHelper::SaveStringToFile(Out, *JsonPath)) { UE_LOG(LogAshenWorld, Error, TEXT("[ReviewHub] probe: cannot write %s"), *JsonPath); }
+	else { UE_LOG(LogAshenWorld, Log, TEXT("[ReviewHub] probe JSON: %s"), *JsonPath); }
 }

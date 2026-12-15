@@ -27,9 +27,21 @@ LOOKDEV_JSON = ROOT / "Config" / "LookDev" / "Floor1_ArtDirection_Presets.json"
 SECTION = "[/Script/AshenWorld.AshenReviewSubsystem]"
 
 TOP_KEYS = {"schema_version", "build", "stations"}
-STATION_KEYS = {"id", "title", "map", "lookdev_preset", "viewpoint", "spawner", "judge_only", "known_broken", "notes"}
+STATION_KEYS = {"id", "title", "map", "lookdev_preset", "viewpoint", "spawner", "probe", "judge_only", "known_broken", "notes"}
 VIEWPOINT_KEYS = {"lookdev", "location", "rotation"}
 SPAWNER_KEYS = {"function", "args"}
+# Behaviour probe expectations (all required): key -> (min, max, integer). Same ranges as AshenReviewManifest.cpp.
+PROBE_KEYS = {
+    "duration_s": (3, 60, False),
+    "min_creatures": (1, 32, True),
+    "min_moved_cm": (0, 5000, False),
+    "engage_cm": (50, 3000, False),
+    "min_attacks": (0, 1000, True),
+    "floor_tolerance_cm": (1, 200, False),
+    "max_pitch_deg": (1, 90, False),
+    "min_head_height_cm": (0, 500, False),
+    "min_sound_events": (0, 10000, True),
+}
 ID_RE = re.compile(r"^[a-z0-9_\-]+$")
 MAX_STATIONS = 9
 
@@ -67,6 +79,18 @@ def _nonempty_str(v) -> bool:
 
 def _num_list(v, n: int) -> bool:
     return isinstance(v, list) and len(v) == n and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)
+
+
+def _probe_errors(pr, where: str) -> list[str]:
+    if not isinstance(pr, dict):
+        return [f"{where.rsplit(' ', 1)[0]}: 'probe' must be an object"]
+    errs = [f"{where}: unknown key '{k}'" for k in pr if k not in PROBE_KEYS]
+    for key, (lo, hi, want_int) in PROBE_KEYS.items():
+        v = pr.get(key)
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi and (not want_int or float(v).is_integer())
+        if not ok:
+            errs.append(f"{where}: '{key}' must be {'an integer' if want_int else 'a number'} from {lo:g} to {hi:g}")
+    return errs
 
 
 def validate(data, *, hub_map: str, allowed: list[str], presets: set[str], root: Path = ROOT) -> list[str]:
@@ -148,6 +172,8 @@ def validate(data, *, hub_map: str, allowed: list[str], presets: set[str], root:
                 args = sp.get("args", [])
                 if not isinstance(args, list) or not all(isinstance(a, int) and not isinstance(a, bool) for a in args):
                     errs.append(f"{where} spawner: 'args' must be a list of integers")
+        if "probe" in st:
+            errs += _probe_errors(st["probe"], f"{where} probe")
     return errs
 
 

@@ -137,6 +137,37 @@ bool FAshenReviewHubManifestTest::RunTest(const FString& Parameters)
 	ParseFails(TEXT("non-integer spawner args"),
 		TEXT("{\"schema_version\":1,\"stations\":[{\"id\":\"a\",\"title\":\"A\",\"map\":\"/Game/Maps/L_CombatTestRoom\",\"judge_only\":[\"x\"],\"known_broken\":[],\"spawner\":{\"function\":\"StartLiveGoblinPack\",\"args\":[8.5]}}]}"),
 		TEXT("list of integers"));
+
+	// 4. Behaviour probe expectations (same planted defects as tools/test_review_manifest.py).
+	int32 Probed = 0;
+	for (const FAshenReviewStation& S : Manifest.Stations) { Probed += S.bHasProbe ? 1 : 0; }
+	TestTrue(TEXT("sample probes the two creature stations"), Probed >= 2);
+	const FString GoodProbe = TEXT("\"duration_s\":10,\"min_creatures\":8,\"min_moved_cm\":300,\"engage_cm\":450,\"min_attacks\":1,")
+		TEXT("\"floor_tolerance_cm\":20,\"max_pitch_deg\":35,\"min_head_height_cm\":50,\"min_sound_events\":0");
+	auto WithProbe = [](const FString& ProbeBody)
+	{
+		return FString::Printf(TEXT("{\"schema_version\":1,\"stations\":[{\"id\":\"a\",\"title\":\"A\",\"map\":\"/Game/Maps/L_CreatureArena\",")
+			TEXT("\"judge_only\":[\"x\"],\"known_broken\":[],\"probe\":%s}]}"), *ProbeBody);
+	};
+	{
+		FAshenReviewManifest M;
+		TArray<FString> E;
+		TestTrue(TEXT("a full probe parses"), AshenReview::ParseManifestJson(WithProbe(TEXT("{") + GoodProbe + TEXT("}")), M, E));
+		TestTrue(TEXT("probe values land in the struct"), M.Stations.Num() == 1 && M.Stations[0].bHasProbe
+			&& M.Stations[0].Probe.MinCreatures == 8 && FMath::IsNearlyEqual(M.Stations[0].Probe.EngageCm, 450.0) && M.Stations[0].Probe.MinSoundEvents == 0);
+	}
+	ParseFails(TEXT("a probe that is not an object"), WithProbe(TEXT("5")), TEXT("'probe' must be an object"));
+	ParseFails(TEXT("an unknown probe key"), WithProbe(TEXT("{") + GoodProbe + TEXT(",\"min_fps\":30}")), TEXT("unknown key 'min_fps'"));
+	ParseFails(TEXT("a missing probe key"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"min_moved_cm\":300,"), TEXT("")) + TEXT("}")),
+		TEXT("'min_moved_cm' must be a number from 0 to 5000"));
+	ParseFails(TEXT("a too-short probe"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"duration_s\":10"), TEXT("\"duration_s\":1")) + TEXT("}")),
+		TEXT("'duration_s' must be a number from 3 to 60"));
+	ParseFails(TEXT("a fractional creature count"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"min_creatures\":8"), TEXT("\"min_creatures\":2.5")) + TEXT("}")),
+		TEXT("'min_creatures' must be an integer from 1 to 32"));
+	ParseFails(TEXT("an out-of-range pitch"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"max_pitch_deg\":35"), TEXT("\"max_pitch_deg\":120")) + TEXT("}")),
+		TEXT("'max_pitch_deg' must be a number from 1 to 90"));
+	ParseFails(TEXT("a boolean sound count"), WithProbe(TEXT("{") + GoodProbe.Replace(TEXT("\"min_sound_events\":0"), TEXT("\"min_sound_events\":true")) + TEXT("}")),
+		TEXT("'min_sound_events' must be an integer"));
 	return true;
 }
 
