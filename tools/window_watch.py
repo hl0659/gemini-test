@@ -157,11 +157,15 @@ class ProcTracker:
 
     def refresh(self, initial: bool = False) -> None:
         snap = snapshot()
+        now = time.time()
         with self.lock:
             for pid, (ppid, name) in snap.items():
                 old = self.cache.get(pid)
-                if old is None or old["ppid"] != ppid or old["name"] != name:  # new process (or pid reused)
+                if old is None or "gone" in old or old["ppid"] != ppid or old["name"] != name:  # new or pid reused
                     self._add(pid, ppid, name, initial)
+            for pid, rec in self.cache.items():
+                if pid not in snap and "gone" not in rec:
+                    rec["gone"] = now  # kept for chains of its children; never adopts a later process
 
     def get(self, pid: int) -> dict | None:
         with self.lock:
@@ -179,8 +183,9 @@ class ProcTracker:
             seen.add(rec["pid"])
             out.append(rec)
             parent = self.cache.get(rec["ppid"])
-            if not parent or (parent["ctime"] and rec["ctime"] and parent["ctime"] > rec["ctime"]):
-                break  # parent gone before we saw it, or the pid was reused by a younger process
+            if (not parent or (parent["ctime"] and rec["ctime"] and parent["ctime"] > rec["ctime"])
+                    or parent.get("gone", rec["seen"] + 1) < rec["seen"] - 0.1):
+                break  # parent unknown, pid reused by a younger process, or a dead record older than this child
             rec = parent
         return out
 
