@@ -1,0 +1,9 @@
+{
+  "_comment": "Highland Troll roar variants. 'asset' = /Game SoundWave path played by cue SC_Ashen_Fab_TrollRoar (random node). 'cc0_source' = CC0 recording name tools/build_vt2_sfx_pack.py builds that asset from; omit it for hand-imported assets. To add a vocal: import the WAV, append {\"asset\": \"/Game/...\"}.",
+  "cue": "SC_Ashen_Fab_TrollRoar",
+  "variants": [
+    {"asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_01", "cc0_source": "troll_01"},
+    {"asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_02", "cc0_source": "troll_02"},
+    {"asset": "/Game/Audio/Combat/VT2/SFX_VT2_TrollRoar_03", "cc0_source": "troll_03"}
+  ]
+}

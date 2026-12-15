@@ -35,6 +35,9 @@ OUT_DIR = REPO_ROOT / "ArtSource" / "Audio" / "VT2"
 REEL_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_reel.wav"
 METRICS_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_pack_metrics.json"
 SR = 48000
+KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
+TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
+CC0_RAW_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "cc0_goblin_sfx" / "80-CC0-creature-SFX_0"
 
 
 def load_wav_mono(path: Path) -> np.ndarray:
@@ -122,7 +125,8 @@ def fft_bandpass(x: np.ndarray, lo_hz: float, hi_hz: float) -> np.ndarray:
     if lo_hz > 0:
         mask *= np.clip((freqs - lo_hz * 0.65) / max(1.0, lo_hz * 0.7), 0.0, 1.0)
     if hi_hz < SR * 0.49:
-        mask *= np.clip((hi_hz * 1.35 - freqs) / max(1.0, hi_hz * 0.7), 0.0, 1.0)
+        # Gentle 12 dB/oct roll-off (no brickwall): the old linear ramp-to-zero at 1.35*hi cut everything above ~2.2 kHz dead.
+        mask *= 1.0 / (1.0 + (freqs / hi_hz) ** 2)
     return np.fft.irfft(spec * mask, n=n)
 
 
@@ -207,7 +211,7 @@ def make_cloth_whoosh(rng: np.random.Generator, dur_ms: float, center_lo: float,
     env = np.where(u < peak_frac, (u / peak_frac) ** 1.3, np.exp(-((u - peak_frac) / (1.0 - peak_frac)) * 3.8))
     noise = rng.standard_normal(n)
     body = fft_bandpass(noise, center_lo, center_hi) * env
-    air_hi = min(2300.0, center_hi * 1.9)
+    air_hi = min(3200.0, center_hi * 2.4)
     air_lo = min(air_hi * 0.65, center_hi * 0.85)
     air = fft_bandpass(rng.standard_normal(n), air_lo, air_hi) * (env ** 1.6) * 0.28
     return fade_out(body + air, 25.0)
@@ -305,7 +309,8 @@ def main() -> int:
     for i in range(1, 5):
         boot = make_cloth_whoosh(rng, 215.0 + i * 10.0, 150.0, 780.0, peak_frac=0.32)
         cloth = make_cloth_whoosh(rng, 170.0, 600.0, 1900.0, peak_frac=0.26)
-        emit(f"SFX_VT2_KickWhoosh_0{i}", mix_layers([(boot, 0.90, 0.0), (cloth, 0.30, 8.0)]))
+        kick = mix_layers([(boot, 0.90, 0.0), (cloth, 0.30, 8.0)]) * (10.0 ** (KICK_WHOOSH_BOOST_DB / 20.0))
+        emit(f"SFX_VT2_KickWhoosh_0{i}", kick)
 
     # 9. DodgeWhoosh (4 variants: soft leather/cloth lateral step rush — NO arrow whiz!)
     for i in range(1, 5):
@@ -328,6 +333,20 @@ def main() -> int:
     emit("SFX_VT2_GoblinRoar_01", r1)
     emit("SFX_VT2_GoblinRoar_02", r2)
     emit("SFX_VT2_GoblinRoar_03", r3)
+
+    # 10b. TrollRoar variants: unused CC0 troll_NN recordings, listed as data in Config/Audio/TrollRoarVariants.json.
+    import subprocess
+    for v in json.loads(TROLL_CFG_PATH.read_text(encoding="utf-8"))["variants"]:
+        src = v.get("cc0_source")
+        if not src:
+            continue
+        ogg = CC0_RAW_DIR / f"{src}.ogg"
+        if not ogg.is_file():
+            raise RuntimeError(f"Missing CC0 troll recording: {ogg}")
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(ogg), "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"],
+                             check=True, capture_output=True).stdout
+        roar = trim_onset(np.frombuffer(raw, dtype=np.float32).astype(np.float64), thresh=0.04, pre_ms=3.0)
+        emit(Path(v["asset"]).name, fade_out(roar, 45.0))
 
     # 11. GoblinShamanRally (2 variants: high ritual goblin shriek + occult low resonance + short echo tail!)
     sh_base1 = pitch_shift_resample(cc0_vocal("scream_02"), 1.42)[: int(SR * 0.68)]
@@ -411,6 +430,16 @@ def main() -> int:
         raise RuntimeError("SFX health gate failed: " + "; ".join(bad))
 
     METRICS_PATH.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    before_path = METRICS_PATH.with_name("metrics_before.json")
+    if before_path.is_file():
+        before = json.loads(before_path.read_text(encoding="utf-8"))
+        print("asset | peak dBFS before->after | RMS dBFS before->after | >2.2k% before->after")
+        for k, m in metrics.items():
+            b = before.get(k)
+            if b is None:
+                print(f"{k} | NEW {m['peak_dbfs']} | NEW {m['rms_dbfs']} | {m.get('above_2k2_pct')}")
+            elif (b["peak_dbfs"], b["rms_dbfs"]) != (m["peak_dbfs"], m["rms_dbfs"]):
+                print(f"{k} | {b['peak_dbfs']}->{m['peak_dbfs']} | {b['rms_dbfs']}->{m['rms_dbfs']} | {b.get('above_2k2_pct')}->{m.get('above_2k2_pct')}")
     print(f"VT2_SFX_PACK_OK wavs={len(metrics)-1} reel={REEL_PATH} reel_peak={reel_m['peak_dbfs']}dBFS reel_dur={reel_m['dur_ms']}ms")
     return 0
 
