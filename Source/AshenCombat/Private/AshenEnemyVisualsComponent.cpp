@@ -332,9 +332,10 @@ void UAshenEnemyVisualsComponent::LoadEnemyAssets()
 
 	if (E.CombatComponent)
 	{
-		const bool bArchetypeHelm = E.ActiveArchetype && E.ActiveArchetype->bShowHelm;
-		E.CombatComponent->bHasMetalHelm = !E.IsTrainingDummy() && bArchetypeHelm;
-		E.CombatComponent->bHasMetalArmor = !E.IsTrainingDummy() && bArchetypeHelm;
+		// Impact surface is archetype data (bMetalBodyArmor / bMetalHelm), never the helm visual flag: the rival wears the gambeson above.
+		const bool bWorn = !E.IsTrainingDummy() && E.ActiveArchetype;
+		E.CombatComponent->bHasMetalHelm = bWorn && E.ActiveArchetype->bMetalHelm;
+		E.CombatComponent->bHasMetalArmor = bWorn && E.ActiveArchetype->bMetalBodyArmor;
 	}
 
 	if (E.WeaponMeshComp)

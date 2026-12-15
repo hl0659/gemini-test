@@ -418,6 +418,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	bool bShowHelm = true;
 
+	/** Impact-audio surface, as data (not tied to any visual flag). True only if this archetype's torso gear is metal plate/mail.
+	 *  Rule: a hit sounds metal only where real metal is worn. Rival Climbers wear the shared quilted gambeson (cloth) and
+	 *  no shared metal chest piece exists yet, so every archetype defaults to flesh/cloth. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Surface")
+	bool bMetalBodyArmor = false;
+
+	/** True only if this archetype wears a metal helm; then head/neck bone hits sound metal (UAshenCombatComponent::IsMetalArmorHit). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio|Surface")
+	bool bMetalHelm = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Visuals")
 	bool bUseArmorTint = false;
 
