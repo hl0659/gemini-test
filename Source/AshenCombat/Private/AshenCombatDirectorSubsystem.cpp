@@ -844,6 +844,298 @@ void UAshenCombatDirectorSubsystem::RefreshRingSlotNav(FTargetRing& Ring, double
 	}
 }
 
+// --- Pack skirmish: engage cap + orbit sectors ------------------------------------------------------------------
+
+UAshenCombatDirectorSubsystem::FSkirmishBoard& UAshenCombatDirectorSubsystem::FindOrCreateSkirmishBoard(AActor* Target)
+{
+	return SkirmishBoards.FindOrAdd(TObjectKey<AActor>(Target));
+}
+
+void UAshenCombatDirectorSubsystem::PruneSkirmishBoard(FSkirmishBoard& Board, double Now)
+{
+	const auto IsGone = [&](const TWeakObjectPtr<AActor>& Agent, double RenewTime)
+	{
+		const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(Agent.Get());
+		return !Agent.IsValid() || Now - RenewTime > Tuning.SkirmishLeaseSec || (Enemy && Enemy->IsDefeated());
+	};
+	Board.Engagers.RemoveAll([&](const FSkirmishEngager& E) { return IsGone(E.Agent, E.RenewTime); });
+	const int32 Before = Board.Orbiters.Num();
+	Board.Orbiters.RemoveAll([&](const FSkirmishOrbiter& O) { return IsGone(O.Agent, O.RenewTime); });
+	Board.bOrbitDirty |= Board.Orbiters.Num() != Before;
+}
+
+void UAshenCombatDirectorSubsystem::RefreshSkirmishNav(FSkirmishBoard& Board, AActor* Target, double Now)
+{
+	const int32 NumStrike = FMath::Max(4, Tuning.SkirmishStrikePositions);
+	const int32 NumSectors = FMath::Max(8, Tuning.SkirmishOrbitSectors);
+	if (Now - Board.LastNavRefresh < Tuning.SkirmishNavRefreshSec && Board.StrikeValid.Num() == NumStrike && Board.SectorValid.Num() == NumSectors)
+	{
+		return;
+	}
+	Board.LastNavRefresh = Now;
+	Board.StrikeLocations.SetNum(NumStrike);
+	Board.StrikeValid.Init(true, NumStrike);
+	const TArray<bool> OldSectors = Board.SectorValid;
+	Board.SectorValid.Init(true, NumSectors);
+	const FVector TargetLoc = Target->GetActorLocation();
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	FNavLocation TargetNav;
+	const bool bNav = NavData && NavSys->ProjectPointToNavigation(TargetLoc, TargetNav, FVector(80.f, 80.f, 250.f));
+	// A point is open when it projects onto the navmesh near where it was asked for and nothing blocks the way from the
+	// target to it (a doorway wall, the room edge).
+	const auto Probe = [&](const FVector& Raw, float MinReachFraction, FVector& OutLoc) -> bool
+	{
+		OutLoc = Raw;
+		if (!bNav)
+		{
+			return true;  // no navmesh (headless tests): pure geometry, everything open
+		}
+		FNavLocation Proj;
+		if (!NavSys->ProjectPointToNavigation(Raw, Proj, FVector(100.f, 100.f, 250.f)) || FVector::Dist2D(Proj.Location, Raw) > 100.f)
+		{
+			return false;
+		}
+		FVector Hit;
+		if (NavData->Raycast(TargetNav.Location, Proj.Location, Hit, NavData->GetDefaultQueryFilter())
+			&& FVector::Dist2D(Hit, TargetNav.Location) < MinReachFraction * FVector::Dist2D(Raw, TargetLoc))
+		{
+			return false;
+		}
+		OutLoc = Proj.Location;
+		return true;
+	};
+	for (int32 i = 0; i < NumStrike; ++i)
+	{
+		const FVector Dir = FRotator(0.f, i * 360.f / NumStrike, 0.f).Vector();
+		Board.StrikeValid[i] = Probe(TargetLoc + Dir * Board.StrikeRadiusCm, 0.9f, Board.StrikeLocations[i]);
+	}
+	for (int32 i = 0; i < NumSectors; ++i)
+	{
+		const FVector Dir = FRotator(0.f, i * 360.f / NumSectors, 0.f).Vector();
+		FVector Unused;
+		Board.SectorValid[i] = Probe(TargetLoc + Dir * Board.ProbeRadiusCm, 0.8f, Unused);
+	}
+	Board.bOrbitDirty |= OldSectors != Board.SectorValid;
+}
+
+bool UAshenCombatDirectorSubsystem::RequestEngage(AActor* Agent, AActor* Target, int32 MaxEngagers, float StrikeRadiusCm, FVector& OutStrikeLocation)
+{
+	if (!EnsureServerAuthority(TEXT("RequestEngage")) || !Agent || !Target || MaxEngagers <= 0)
+	{
+		return false;
+	}
+	const double Now = GetDirectorTimeSec();
+	FSkirmishBoard& Board = FindOrCreateSkirmishBoard(Target);
+	PruneSkirmishBoard(Board, Now);
+	if (!FMath::IsNearlyEqual(Board.StrikeRadiusCm, StrikeRadiusCm, 5.f))
+	{
+		Board.StrikeRadiusCm = StrikeRadiusCm;
+		Board.LastNavRefresh = -1000.0;
+	}
+	if (Board.ProbeRadiusCm <= 0.f)
+	{
+		Board.ProbeRadiusCm = 550.f;
+	}
+	RefreshSkirmishNav(Board, Target, Now);
+	const int32 NumStrike = Board.StrikeValid.Num();
+	const float Step = 360.f / NumStrike;
+	const auto PosYaw = [&](int32 i) { return i * Step; };
+
+	FSkirmishEngager* Mine = Board.Engagers.FindByPredicate([&](const FSkirmishEngager& E) { return E.Agent.Get() == Agent; });
+	if (Mine && Board.StrikeValid.IsValidIndex(Mine->Position) && Board.StrikeValid[Mine->Position])
+	{
+		Mine->RenewTime = Now;
+		OutStrikeLocation = Board.StrikeLocations[Mine->Position];
+		return true;
+	}
+	int32 OpenCount = 0;
+	for (bool bValid : Board.StrikeValid) { OpenCount += bValid ? 1 : 0; }
+	const int32 Cap = FMath::Min(MaxEngagers, FMath::Max(1, OpenCount / 2));
+	const int32 Others = Board.Engagers.Num() - (Mine ? 1 : 0);
+	if (Others >= Cap)
+	{
+		if (Mine) { Board.Engagers.RemoveAll([&](const FSkirmishEngager& E) { return E.Agent.Get() == Agent; }); }
+		Stats.SkirmishEngageDenials++;
+		return false;
+	}
+	// Free open position, as far (by angle) from the other engagers as possible but close to where this agent stands.
+	const float AgentYaw = (Agent->GetActorLocation() - Target->GetActorLocation()).Rotation().Yaw;
+	int32 Best = INDEX_NONE;
+	float BestScore = -TNumericLimits<float>::Max();
+	for (int32 i = 0; i < NumStrike; ++i)
+	{
+		if (!Board.StrikeValid[i]) { continue; }
+		float MinGap = 180.f;
+		bool bTaken = false;
+		for (const FSkirmishEngager& E : Board.Engagers)
+		{
+			if (E.Agent.Get() == Agent) { continue; }
+			bTaken |= E.Position == i;
+			MinGap = FMath::Min(MinGap, FMath::Abs(FMath::FindDeltaAngleDegrees(PosYaw(i), PosYaw(E.Position))));
+		}
+		if (bTaken || MinGap < Step * 1.5f) { continue; }  // never next to another engager
+		const float Score = MinGap - 0.5f * FMath::Abs(FMath::FindDeltaAngleDegrees(AgentYaw, PosYaw(i)));
+		if (Score > BestScore) { BestScore = Score; Best = i; }
+	}
+	if (Best == INDEX_NONE)
+	{
+		if (Mine) { Board.Engagers.RemoveAll([&](const FSkirmishEngager& E) { return E.Agent.Get() == Agent; }); }
+		Stats.SkirmishEngageDenials++;
+		return false;
+	}
+	if (!Mine)
+	{
+		Mine = &Board.Engagers.AddDefaulted_GetRef();
+		Mine->Agent = Agent;
+		Stats.SkirmishEngageGrants++;
+		// An engager leaves the circling pack: re-spread the rest.
+		Board.bOrbitDirty |= Board.Orbiters.RemoveAll([&](const FSkirmishOrbiter& O) { return O.Agent.Get() == Agent; }) > 0;
+	}
+	Mine->Position = Best;
+	Mine->RenewTime = Now;
+	OutStrikeLocation = Board.StrikeLocations[Best];
+	return true;
+}
+
+void UAshenCombatDirectorSubsystem::ReleaseEngage(AActor* Agent, AActor* Target)
+{
+	if (FSkirmishBoard* Board = (Agent && Target) ? SkirmishBoards.Find(TObjectKey<AActor>(Target)) : nullptr)
+	{
+		Board->Engagers.RemoveAll([&](const FSkirmishEngager& E) { return E.Agent.Get() == Agent; });
+	}
+}
+
+int32 UAshenCombatDirectorSubsystem::GetEngagerCount(AActor* Target) const
+{
+	const FSkirmishBoard* Board = Target ? SkirmishBoards.Find(TObjectKey<AActor>(Target)) : nullptr;
+	if (!Board)
+	{
+		return 0;
+	}
+	const double Now = GetDirectorTimeSec();
+	int32 Count = 0;
+	for (const FSkirmishEngager& E : Board->Engagers)
+	{
+		Count += (E.Agent.IsValid() && Now - E.RenewTime <= Tuning.SkirmishLeaseSec) ? 1 : 0;
+	}
+	return Count;
+}
+
+void UAshenCombatDirectorSubsystem::AssignOrbitSectors(FSkirmishBoard& Board, AActor* Target, float FrontConeDeg, double Now)
+{
+	Board.LastOrbitAssign = Now;
+	Board.bOrbitDirty = false;
+	const int32 N = Board.Orbiters.Num();
+	if (N == 0)
+	{
+		return;
+	}
+	// Open angles at 5 deg resolution from the nav-checked sectors.
+	const int32 NumSectors = Board.SectorValid.Num();
+	const float FacingYaw = Target->GetActorRotation().Yaw;
+	TArray<float> Open;
+	TArray<float> OpenNoFront;
+	for (int32 k = 0; k < 72; ++k)
+	{
+		const float Yaw = k * 5.f;
+		const int32 Sector = NumSectors > 0 ? FMath::RoundToInt(Yaw / (360.f / NumSectors)) % NumSectors : 0;
+		if (NumSectors > 0 && !Board.SectorValid[Sector]) { continue; }
+		Open.Add(Yaw);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(FacingYaw, Yaw)) > FrontConeDeg)
+		{
+			OpenNoFront.Add(Yaw);
+		}
+	}
+	// Skip the target's front cone when the rest still gives every circler >= 25 deg (the engagers come from the front).
+	const TArray<float>& Use = (OpenNoFront.Num() * 5.f >= N * 25.f) ? OpenNoFront : (Open.Num() > 0 ? Open : OpenNoFront);
+	TArray<float> Centres;
+	if (Use.Num() == 0)
+	{
+		for (int32 i = 0; i < N; ++i) { Centres.Add(i * 360.f / N); }
+	}
+	else
+	{
+		for (int32 i = 0; i < N; ++i)
+		{
+			Centres.Add(Use[FMath::Clamp(FMath::FloorToInt((i + 0.5f) * Use.Num() / N), 0, Use.Num() - 1)]);
+		}
+	}
+	const float HalfWidth = FMath::Clamp(0.5f * FMath::Max(Use.Num(), 1) * 5.f / N, 6.f, 35.f);
+	// Keep each circler's order round the target (no crossing through the middle): sort by current bearing, then pick
+	// the rotation of the centre list that moves the pack least.
+	const FVector TargetLoc = Target->GetActorLocation();
+	TArray<int32> Order;
+	TArray<float> Bearing;
+	for (int32 j = 0; j < N; ++j)
+	{
+		Order.Add(j);
+		const AActor* A = Board.Orbiters[j].Agent.Get();
+		Bearing.Add(A ? FRotator::ClampAxis((A->GetActorLocation() - TargetLoc).Rotation().Yaw) : 0.f);
+	}
+	Order.Sort([&](int32 A, int32 B) { return Bearing[A] < Bearing[B]; });
+	int32 BestRot = 0;
+	float BestCost = TNumericLimits<float>::Max();
+	for (int32 r = 0; r < N; ++r)
+	{
+		float Cost = 0.f;
+		for (int32 j = 0; j < N; ++j)
+		{
+			Cost += FMath::Abs(FMath::FindDeltaAngleDegrees(Bearing[Order[j]], Centres[(j + r) % N]));
+		}
+		if (Cost < BestCost) { BestCost = Cost; BestRot = r; }
+	}
+	for (int32 j = 0; j < N; ++j)
+	{
+		const int32 Slot = (j + BestRot) % N;
+		FSkirmishOrbiter& O = Board.Orbiters[Order[j]];
+		O.YawDeg = Centres[Slot];
+		O.HalfWidthDeg = HalfWidth;
+		O.RadiusAlpha = (Slot % 2 == 0) ? 0.2f : 0.8f;  // neighbours alternate inner and outer ring
+	}
+}
+
+bool UAshenCombatDirectorSubsystem::RequestOrbitSector(AActor* Agent, AActor* Target, float ProbeRadiusCm, float FrontConeDeg,
+	float& OutYawDeg, float& OutHalfWidthDeg, float& OutRadiusAlpha)
+{
+	if (!EnsureServerAuthority(TEXT("RequestOrbitSector")) || !Agent || !Target)
+	{
+		return false;
+	}
+	const double Now = GetDirectorTimeSec();
+	FSkirmishBoard& Board = FindOrCreateSkirmishBoard(Target);
+	PruneSkirmishBoard(Board, Now);
+	if (!FMath::IsNearlyEqual(Board.ProbeRadiusCm, ProbeRadiusCm, 5.f))
+	{
+		Board.ProbeRadiusCm = ProbeRadiusCm;
+		Board.LastNavRefresh = -1000.0;
+	}
+	if (Board.StrikeRadiusCm <= 0.f)
+	{
+		Board.StrikeRadiusCm = 130.f;
+	}
+	RefreshSkirmishNav(Board, Target, Now);
+	Board.Engagers.RemoveAll([&](const FSkirmishEngager& E) { return E.Agent.Get() == Agent; });
+	FSkirmishOrbiter* Mine = Board.Orbiters.FindByPredicate([&](const FSkirmishOrbiter& O) { return O.Agent.Get() == Agent; });
+	if (!Mine)
+	{
+		Mine = &Board.Orbiters.AddDefaulted_GetRef();
+		Mine->Agent = Agent;
+		Board.bOrbitDirty = true;
+	}
+	Mine->RenewTime = Now;
+	if (Board.bOrbitDirty || Now - Board.LastOrbitAssign >= Tuning.SkirmishOrbitAssignSec)
+	{
+		AssignOrbitSectors(Board, Target, FrontConeDeg, Now);
+		Mine = Board.Orbiters.FindByPredicate([&](const FSkirmishOrbiter& O) { return O.Agent.Get() == Agent; });
+	}
+	OutYawDeg = Mine->YawDeg;
+	OutHalfWidthDeg = Mine->HalfWidthDeg;
+	OutRadiusAlpha = Mine->RadiusAlpha;
+	return true;
+}
+
 void UAshenCombatDirectorSubsystem::ReportSlotUnreachable(AActor* Agent, AActor* Target)
 {
 	FTargetRing* Ring = (Agent && Target) ? TargetRings.Find(TObjectKey<AActor>(Target)) : nullptr;
@@ -1497,6 +1789,14 @@ void UAshenCombatDirectorSubsystem::CleanupExpiredAndDead(double Now)
 				Slot.LastRenewTime = 0.0;
 				Stats.ExpiredSlotLeases++;
 			}
+		}
+	}
+
+	for (auto It = SkirmishBoards.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
 		}
 	}
 
