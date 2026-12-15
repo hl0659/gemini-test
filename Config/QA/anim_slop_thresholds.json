@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "_owner": "Tychus (art director) set every numeric threshold below (task: Animation slop gate, phase A, 2026-12-14). Rule-5 protected: changes need Reviewer + Hayden sign-off. Interpretation notes marked _tychus_confirmed_ were proposed by the builder and confirmed by Tychus on 2026-12-14. Round-2 values (gate review 2026-12-14) were set by Tychus after seeing the first results.",
+  "reference_pose_floor": {
+    "max_abs_lowest_point_cm": 1.0,
+    "_note": "Set by Tychus 2026-12-14. The mesh reference pose's lowest point must sit within +/-1.0 cm of Z=0, or the whole clip set errors (a hovering bind pose would hide contact defects). Lowest point = imported mesh bounds min Z exported by the sampler."
+  },
+  "baseline_fps": 60,
+  "camera_space_note": "1P camera space as sampled by tools/ue5_export_1p_swing_path.py: UE axes, +X forward, +Y right, +Z up, camera at origin. Label axes below use the task's names: x = screen right (UE +Y), y = forward (UE +X), z = up (UE +Z).",
+  "edge_leads_swing": {
+    "active_speed_fraction_of_peak": 0.55,
+    "accept_median_deg": 25.0,
+    "accept_peak_deg": 35.0,
+    "reject_peak_deg": 45.0,
+    "reject_run_deg": 30.0,
+    "reject_run_frames": 2,
+    "exempt_vectors": ["Push", "Kick", "None", "Thrust"],
+    "_tychus_confirmed_note": "Thrust exempt (Tychus confirmed 2026-12-14): a thrust moves the tip along the blade axis, so edge-vs-velocity is undefined. Kick = blunt bash. Block/Parry are not combo nodes."
+  },
+  "blade_flat_facing_camera": {
+    "accept_max_abs_dot": 0.70,
+    "reject_abs_dot": 0.78,
+    "reject_run_frames": 2,
+    "applies_to_vectors": ["SlashLeft", "SlashRight", "Overhead", "DashAttack"]
+  },
+  "swing_direction_matches_label": {
+    "label_vectors_xyz": {
+      "SlashRight": [1.0, 0.0, 0.0],
+      "SlashLeft": [-1.0, 0.0, 0.0],
+      "DashAttack": [1.0, 0.0, 0.0],
+      "Overhead": [0.0, 0.0, -1.0],
+      "Thrust": [0.0, 1.0, 0.0],
+      "SlashLeftDown": [-0.707, 0.0, -0.707],
+      "SlashRightDown": [0.707, 0.0, -0.707]
+    },
+    "screen_plane_vectors": ["SlashLeft", "SlashRight", "DashAttack", "Overhead", "SlashLeftDown", "SlashRightDown"],
+    "_screen_plane_note": "Set by Tychus 2026-12-14: these labels are measured in the 2D screen plane (x, z) with forward y dropped; Thrust stays 3D. Diagonal labels are assigned per node via anim_slop.sets.<set>.label_overrides in Config/QA/visual_harness_presets.json (no enum values, no C++).",
+    "accept_deg": 30.0,
+    "reject_deg": 40.0,
+    "thrust_max_lateral_fraction": 0.35,
+    "_label_source_note": "Label directions come from EAshenAttackVector semantics in AshenCombatComponent.cpp (SlashRight yaw -44 -> +48 = L->R; DashAttack -36 -> +40 = L->R; Overhead pitch +40 -> -38). Thrust lateral fraction = |x| / |y| of the tip displacement."
+  },
+  "windup_matches_swing_plane": {
+    "accept_deg": 35.0,
+    "reject_deg": 45.0,
+    "apex_blade_normal_warn_deg": 50.0,
+    "_round2_note": "Set by Tychus 2026-12-14: start_side is a hard FAIL. Plane alignment = angle between the release motion vector (tip, last Windup frame -> first Active frame) and the SVD strike plane (accept/reject above). The blade flat normal at the apex vs the strike plane is WARN-only above apex_blade_normal_warn_deg.",
+    "start_side": {
+      "SlashRight": {"axis": "x", "sign": -1},
+      "SlashLeft": {"axis": "x", "sign": 1},
+      "DashAttack": {"axis": "x", "sign": -1},
+      "Overhead": {"axis": "z", "sign": 1}
+    },
+    "applies_to_vectors": ["SlashLeft", "SlashRight", "Overhead", "DashAttack"],
+    "_tychus_confirmed_note": "Wind-up frame = last Windup-phase frame (apex just before Active), Tychus confirmed 2026-12-14. Blade plane normal = blade flat normal (socket +Y); strike plane = best-fit plane (SVD) of hilt+tip points over the active window. 'Center' = camera centre line (x = 0 or z = 0 in camera space)."
+  },
+  "foot_contact": {
+    "planted_accept_cm": 1.5,
+    "planted_reject_cm": 2.0,
+    "locomotion_accept_cm": 2.0,
+    "locomotion_reject_cm": 2.5,
+    "_builder_stance_split_fraction": 0.5,
+    "_tychus_confirmed_note": "Tychus confirmed 2026-12-14. Contact height = limb bone component-space Z minus that bone's Z in the mesh reference pose (feet on floor). Planted kinds take the lowest point over the clip; locomotion takes the lowest point per stride (strides split at each limb's lift peaks)."
+  },
+  "planted_foot_slide": {
+    "planted_height_cm": 2.5,
+    "accept_cm": {"idle": 2.0, "turn": 2.0, "walk": 4.0},
+    "reject_cm": {"walk": 6.0, "run": 10.0},
+    "_tychus_confirmed_note": "Tychus confirmed 2026-12-14 (rigid ground fit). Slide = farthest horizontal excursion of a limb from where it planted, per contiguous span with contact height <= planted_height_cm. Idle/turn: measured in component space. Walk/run: in-place clips carry no travel speed, so a rigid ground motion (vx, vy, yaw rate) is least-squares fitted to all planted samples and only the residual counts. Absolute slide vs in-game capsule speed needs PIE (phase B)."
+  },
+  "rotation_snap": {
+    "reject_deg_per_frame": 22.0,
+    "spike_ratio_to_local_median": 3.0,
+    "local_median_frames": 4,
+    "hard_reject_deg_per_frame": 65.0,
+    "_round2_note": "Set by Tychus 2026-12-14: a step fails when it is >= reject_deg_per_frame AND > spike_ratio x the median of the surrounding local_median_frames steps (2 before, 2 after), or unconditionally when >= hard_reject_deg_per_frame. Steady fast rotations (wrist rolls, gallop) pass; isolated pops fail."
+  },
+  "loop_seam": {
+    "kinds": ["idle", "walk", "run"],
+    "reject_pos_cm": 2.5,
+    "reject_rot_deg": 12.0
+  },
+  "_phase_b_not_built": {
+    "hand_grip_drift": {
+      "reject_cm": 1.5,
+      "socket": "weapon_r_socket",
+      "why_not_phase_a": "Moved out of phase A (Kael S1): 1P sword clips have no finger animation (grip pose is layered at runtime by the AnimInstance hand-pose sequence) and weapon_r_socket is rigid on hand_r, so any offline measurement is constant. Plug-in: PIE per-frame weapon grip point vs palm/finger centroid with the live hand pose, graded in grade_visual_harness."
+    },
+    "crab_slide": "Heading vs velocity > 35 deg for >= 0.25 s at >= 50 cm/s: new per-preset rows in visual_harness_measurements.json from AshenPIE.VisualHarnessTier1, graded in tools/visual_harness.py grade_visual_harness.",
+    "crosshair_occlusion": "Centre 15% cone in GuardIdle/Windup: pixel mask on the same PIE preset shots, graded in grade_visual_harness.",
+    "camera_near_plane": "Penetration > 0.5 cm: extends the existing camera_clearance_signed_cm measurement row.",
+    "where_thresholds_go": "This file, new top-level blocks, flagged [RULE-5 REVIEW]."
+  }
+}

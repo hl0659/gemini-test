@@ -42,5 +42,46 @@
       "weapon_drawn": true,
       "lighting": "studio"
     }
-  ]
+  ],
+  "anim_slop": {
+    "_note": "Animation slop gate, phase A (offline clip metrics). Sampled headless by tools/ue5_sample_anim_clips.py, graded by tools/anim_slop_metrics.py against Config/QA/anim_slop_thresholds.json. Run: python tools/visual_harness.py --anim-slop [--run-ue].",
+    "output_subdir": "Saved/QA/AnimSlop",
+    "default_sets": ["arming_sword_1p"],
+    "sets": {
+      "arming_sword_1p": {
+        "source": "weapon_combo",
+        "weapon_da": "/Game/Data/Weapons/DA_Weapon_ArmingSword",
+        "mesh": "/Game/MetaHumans/JohnAshenSpire/MHC_JohnAshenSpire_Body",
+        "camera_rig": "1p_swing_path",
+        "label_overrides": {"L1": "SlashLeftDown", "L2": "SlashRightDown", "PushAttack": "SlashRightDown"},
+        "_label_overrides_note": "Set by Tychus 2026-12-14: L1, L2 and PushAttack are diagonal-down slashes; H1/H2 stay horizontal (enum label). Used only by the direction metric."
+      },
+      "ash_hound": {
+        "source": "clips",
+        "_note": "Clips live on branch a4/ash-hound (not main yet); on main this set fails closed with missing clips.",
+        "mesh": "/Game/Art/Characters/Monsters/SKM_Monster_AshHound/SKM_Monster_AshHound",
+        "limbs_from_rig_profile": "Config/Animation/RigProfiles/ash_hound.json",
+        "clips": [
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Idle", "kind": "idle", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_IdleBreathe", "kind": "idle", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Ambient_LookAround", "kind": "idle", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Loop", "kind": "idle", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_F", "kind": "walk", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_L", "kind": "walk", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Walk_R", "kind": "walk", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_F", "kind": "run", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_L", "kind": "run", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Run_R", "kind": "run", "loop": true},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Groggy_Start", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Howl", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Front", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Left", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Hit_Right", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_Bite", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_RunBite", "kind": "other", "loop": false},
+          {"path": "/Game/Art/Animations/AshHound/A_AshHound_JumpBite", "kind": "other", "loop": false}
+        ]
+      }
+    }
+  }
 }

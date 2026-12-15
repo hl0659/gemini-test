@@ -9,6 +9,9 @@ Responsibilities:
   3. Compute pure-numpy separable 11x11 Gaussian perceptual SSIM (Wang et al.) against an
      optional read-only Hayden-approved reference directory (NEVER auto-approves or writes refs).
   4. Stitch a labeled contact sheet PNG and emit a concise one-page Markdown morning report.
+  5. (--anim-slop) Animation slop gate, phase A: sample clips headless (tools/ue5_sample_anim_clips.py), grade them
+     with tools/anim_slop_metrics.py against Config/QA/anim_slop_thresholds.json, and merge the per-clip table into
+     the same morning report. Any FAIL, missing clip or NaN exits non-zero.
 
 Dependencies: Python stdlib + numpy + Pillow (no scipy or external packages). Zero machine-specific paths.
 """
@@ -28,7 +31,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 DEFAULT_PRESETS = REPO_ROOT / "Config" / "QA" / "visual_harness_presets.json"
+DEFAULT_ANIM_THRESHOLDS = REPO_ROOT / "Config" / "QA" / "anim_slop_thresholds.json"
+ANIM_SAMPLER = REPO_ROOT / "tools" / "ue5_sample_anim_clips.py"
 
 
 # ---------------------------------------------------------------------------
@@ -372,6 +378,20 @@ def verify_ue_harness_log(log_path: Path) -> Tuple[bool, str]:
     return True, "Result={Success}"
 
 
+def _resolve_editor_cmd() -> str:
+    ue5_root = os.environ.get("UE5_ROOT")
+    if ue5_root:
+        return str(Path(ue5_root) / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe")
+    probe = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ". ./tools/AshenEnv.ps1; Get-AshenEditorCmd"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return probe.stdout.strip().splitlines()[-1] if probe.returncode == 0 and probe.stdout.strip() else ""
+
+
 def run_ue_harness(output_dir: Path) -> int:
     """Wipes output_dir BEFORE launch, runs AshenPIE.VisualHarnessTier1, and verifies Result={Success} in the log."""
     # Wipe stale outputs BEFORE launching UE so an early UE failure can NEVER be graded against old files!
@@ -380,19 +400,7 @@ def run_ue_harness(output_dir: Path) -> int:
             if old.is_file():
                 old.unlink()
 
-    ue5_root = os.environ.get("UE5_ROOT")
-    if not ue5_root:
-        probe = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ". ./tools/AshenEnv.ps1; Get-AshenEditorCmd"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        editor_cmd = probe.stdout.strip().splitlines()[-1] if probe.returncode == 0 and probe.stdout.strip() else ""
-    else:
-        editor_cmd = str(Path(ue5_root) / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe")
-
+    editor_cmd = _resolve_editor_cmd()
     if not editor_cmd or not Path(editor_cmd).is_file():
         print(f"[VISUAL_HARNESS] FAIL: UnrealEditor-Cmd.exe not found (resolved: '{editor_cmd}')", file=sys.stderr)
         return 1
@@ -423,36 +431,214 @@ def run_ue_harness(output_dir: Path) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Animation slop gate, phase A (offline clip metrics; math lives in tools/anim_slop_metrics.py)
+# ---------------------------------------------------------------------------
+
+ANIM_REPORT_HEADING = "## Animation Slop Gate (phase A, offline clip metrics)"
+
+
+def run_ue_anim_sampler(set_name: str, sample_dir: Path) -> Tuple[bool, str]:
+    """Sample one anim_slop set headless (-NullRHI). The sampler wipes sample_dir itself; we wipe it first too."""
+    if sample_dir.is_dir():
+        import shutil
+        shutil.rmtree(sample_dir)
+    editor_cmd = _resolve_editor_cmd()
+    if not editor_cmd or not Path(editor_cmd).is_file():
+        return False, f"UnrealEditor-Cmd.exe not found (resolved: '{editor_cmd}')"
+    log_path = REPO_ROOT / "Saved" / "Logs" / f"anim_slop_sample_{set_name}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    if log_path.exists():
+        log_path.unlink()
+    env = dict(os.environ, ASHEN_SLOP_SET=set_name, ASHEN_SLOP_OUT_DIR=str(sample_dir.resolve()))
+    cmd = [editor_cmd, str(REPO_ROOT / "AshenSpire.uproject"), f"-ExecutePythonScript={ANIM_SAMPLER}",
+           "-Unattended", "-NoSplash", "-NoSound", "-NullRHI", f"-AbsLog={log_path}"]
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
+    text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    marker = f"ANIM_SLOP_SAMPLE_OK set={set_name} "
+    if proc.returncode != 0 or marker not in text:
+        return False, f"sampler for '{set_name}' failed (rc={proc.returncode}, marker '{marker.strip()}' {'found' if marker in text else 'missing'}, log={log_path})"
+    return True, marker.strip()
+
+
+def grade_anim_slop(presets_path: Path, thresholds_path: Path, sample_root: Path, sets: Sequence[str]) -> Dict[str, object]:
+    """Grade the requested anim_slop sets. Returns {sets, errors, fail_count, warn_count, clip_count}."""
+    import anim_slop_metrics as asm
+
+    cfg = json.loads(presets_path.read_text(encoding="utf-8")).get("anim_slop")
+    if not cfg:
+        return {"sets": [], "errors": [f"No 'anim_slop' block in {presets_path}"], "fail_count": 0, "warn_count": 0, "clip_count": 0}
+    th = json.loads(thresholds_path.read_text(encoding="utf-8"))
+    results, errors = [], []
+    for name in sets:
+        set_cfg = cfg["sets"].get(name)
+        if set_cfg is None:
+            errors.append(f"Unknown anim_slop set '{name}'")
+            continue
+        r = asm.grade_set(REPO_ROOT, name, set_cfg, sample_root / name, th)
+        results.append(r)
+        errors.extend(r["errors"])
+    clips = [c for r in results for c in r["clips"]]
+    return {
+        "sets": results,
+        "errors": errors,
+        "clip_count": len(clips),
+        "fail_count": sum(1 for c in clips if c["verdict"] == asm.FAIL),
+        "warn_count": sum(1 for c in clips if c["verdict"] == asm.WARN),
+    }
+
+
+def write_anim_slop_report(report_path: Path, data: Dict[str, object], thresholds_path: Path, pie_graded: bool) -> None:
+    """Merge the anim-slop section into the one-page morning report (creates the page if PIE grading did not run)."""
+    import anim_slop_metrics as asm
+
+    if report_path.is_file() and pie_graded:
+        lines = report_path.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
+    else:
+        lines = ["# Tier 1 Visual Harness Report", "",
+                 "- **PIE shots:** not graded in this invocation (`--anim-slop-only`).", ""]
+    lines += [ANIM_REPORT_HEADING, "",
+              f"- **Thresholds:** `{thresholds_path.relative_to(REPO_ROOT) if thresholds_path.is_relative_to(REPO_ROOT) else thresholds_path}`"
+              f" | **Clips:** {data['clip_count']} | **FAIL:** {data['fail_count']} | **WARN:** {data['warn_count']}"
+              f" | **Errors:** {len(data['errors'])}",
+              "- Cells: verdict + measured value (deg, |dot|, or cm). WARN = between accept and reject, needs a human.", ""]
+    for r in data["sets"]:
+        lines += asm.format_table(r)
+    for name in data.get("edge_lead_strips", []):
+        lines.append(f"- Edge-lead frame strip (schematic, not a render): `{name}`")
+    for e in data["errors"]:
+        if not any(e in r["errors"] for r in data["sets"]):
+            lines.append(f"- ERROR: {e}")
+    lines += ["", "### Anim gate not checked",
+              "- Phase B runtime checks (crab-slide, crosshair occlusion, camera near-plane): not built yet.",
+              "- Foot slide against the real in-game capsule speed (offline clips carry no travel speed).",
+              "- Hand-to-grip drift: phase B (1P clips have no finger animation; the grip pose is layered at runtime).", ""]
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_edge_lead_strips(data: Dict[str, object], output_dir: Path) -> List[Path]:
+    """For every clip whose edge_lead FAILs, draw its active-window frames as a schematic strip (screen plane x/z:
+    blade hilt->tip, edge direction, tip velocity). Drawn from sampled camera-space data; not a render."""
+    paths: List[Path] = []
+    font = ImageFont.load_default(size=13)
+    for r in data["sets"]:
+        for c in r["clips"]:
+            res = next((x for x in c["results"] if x["metric"] == "edge_lead" and x["verdict"] == "FAIL"), None)
+            if not res or not res.get("frames"):
+                continue
+            frames = res["frames"]
+            pts = np.array([[f["hilt"][0], f["hilt"][2]] for f in frames] + [[f["tip"][0], f["tip"][2]] for f in frames])
+            lo, hi = pts.min(axis=0) - 20.0, pts.max(axis=0) + 20.0
+            span = float(max(hi - lo))
+            tile, head = 240, 44
+            img = Image.new("RGB", (tile * len(frames), tile + head), (16, 20, 26))
+            d = ImageDraw.Draw(img)
+            d.text((8, 4), f"{r['set']}/{c['name']} edge_lead {res['verdict']} ({res['threshold']})", fill=(235, 240, 248), font=font)
+            d.text((8, 22), "Schematic from sampled 1P camera-space data (screen x right, z up), not a render. "
+                            "White = blade, orange = edge dir, cyan = tip velocity.", fill=(170, 180, 195), font=font)
+
+            def to_px(x, z, ox):
+                return (ox + (x - lo[0]) / span * (tile - 20) + 10, head + tile - 10 - (z - lo[1]) / span * (tile - 20))
+            for n, f in enumerate(frames):
+                ox = n * tile
+                d.rectangle([ox, head, ox + tile - 1, head + tile - 1], outline=(50, 58, 70))
+                hx, hy = to_px(f["hilt"][0], f["hilt"][2], ox)
+                tx, ty = to_px(f["tip"][0], f["tip"][2], ox)
+                d.line([hx, hy, tx, ty], fill=(240, 240, 240), width=3)
+                mx, my = (hx + tx) / 2, (hy + ty) / 2
+                d.line([mx, my, mx + f["edge"][0] * 30, my - f["edge"][2] * 30], fill=(255, 150, 40), width=3)
+                vx, vz = f["vel"][0], f["vel"][2]
+                vn = max(math.hypot(vx, vz), 1e-6)
+                d.line([tx, ty, tx + vx / vn * 40, ty - vz / vn * 40], fill=(60, 220, 240), width=3)
+                col = (255, 90, 90) if f["angle_deg"] > 30 else (220, 225, 235)
+                d.text((ox + 6, head + 4), f"frame {f['frame']}  edge {f['angle_deg']:.1f} deg", fill=col, font=font)
+            path = output_dir / f"anim_slop_edge_strip_{r['set']}_{c['name']}.png"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            img.save(path)
+            paths.append(path)
+    return paths
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Ashen Spire Tier 1 Unattended Visual Harness")
     parser.add_argument("--presets", type=Path, default=DEFAULT_PRESETS)
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "Saved" / "QA" / "VisualHarness")
     parser.add_argument("--ref-dir", type=Path, default=None, help="Optional read-only Hayden-approved reference PNG dir")
     parser.add_argument("--ssim-threshold", type=float, default=None)
-    parser.add_argument("--run-ue", action="store_true", help="Run AshenPIE.VisualHarnessTier1 via UnrealEditor-Cmd first")
+    parser.add_argument("--run-ue", action="store_true", help="Run UE first (PIE harness and/or headless anim sampler)")
+    parser.add_argument("--anim-slop", action="store_true", help="Also grade animation clips (slop gate, phase A)")
+    parser.add_argument("--anim-slop-only", action="store_true", help="Grade animation clips only; skip PIE shots")
+    parser.add_argument("--anim-sets", default="", help="Comma list of anim_slop sets (default: presets default_sets)")
+    parser.add_argument("--anim-thresholds", type=Path, default=DEFAULT_ANIM_THRESHOLDS)
+    parser.add_argument("--anim-sample-dir", type=Path, default=REPO_ROOT / "Saved" / "QA" / "AnimSlop")
     args = parser.parse_args(argv)
+    anim = args.anim_slop or args.anim_slop_only
+    report_path = args.output_dir / "visual_harness_report.md"
 
-    if args.run_ue:
-        rc = run_ue_harness(args.output_dir)
-        if rc != 0:
-            return rc
+    data: Dict[str, object] = {}
+    if not args.anim_slop_only:
+        if args.run_ue:
+            rc = run_ue_harness(args.output_dir)
+            if rc != 0:
+                return rc
 
-    ok, errors, data = grade_visual_harness(
-        presets_path=args.presets,
-        output_dir=args.output_dir,
-        ref_dir=args.ref_dir,
-        ssim_threshold=args.ssim_threshold,
-    )
-    if not ok:
-        print(f"[VISUAL_HARNESS] FAIL ({len(errors)} error(s)):", file=sys.stderr)
-        for e in errors:
-            print(f"  - {e}", file=sys.stderr)
+        ok, errors, data = grade_visual_harness(
+            presets_path=args.presets,
+            output_dir=args.output_dir,
+            ref_dir=args.ref_dir,
+            ssim_threshold=args.ssim_threshold,
+        )
+        if not ok:
+            print(f"[VISUAL_HARNESS] FAIL ({len(errors)} error(s)):", file=sys.stderr)
+            for e in errors:
+                print(f"  - {e}", file=sys.stderr)
+            return 1
+
+        print(
+            f"[VISUAL_HARNESS] Checked - {data['presets_count']} presets graded, "
+            f"flags={len(data['ssim_flags'])}, sheet={data['contact_sheet']}, report={data['report_md']}"
+        )
+    if not anim:
+        return 0
+
+    # Stale outputs must not be graded or read as this run's report (Honesty rule 4).
+    anim_json = args.output_dir / "anim_slop_results.json"
+    for stale in ([anim_json] + ([report_path] if args.anim_slop_only else [])):
+        if stale.exists():
+            stale.unlink()
+    presets_cfg = json.loads(args.presets.read_text(encoding="utf-8")).get("anim_slop", {})
+    sets = [s.strip() for s in args.anim_sets.split(",") if s.strip()] or list(presets_cfg.get("default_sets", []))
+    if not sets:
+        print("[ANIM_SLOP] FAIL: no anim_slop sets selected", file=sys.stderr)
         return 1
+    if args.run_ue:
+        for name in sets:
+            ok, msg = run_ue_anim_sampler(name, args.anim_sample_dir / name)
+            print(f"[ANIM_SLOP] {msg}", file=sys.stderr if not ok else sys.stdout)
+            if not ok:
+                return 1
 
-    print(
-        f"[VISUAL_HARNESS] Checked - {data['presets_count']} presets graded, "
-        f"flags={len(data['ssim_flags'])}, sheet={data['contact_sheet']}, report={data['report_md']}"
-    )
+    result = grade_anim_slop(args.presets, args.anim_thresholds, args.anim_sample_dir, sets)
+    for old in args.output_dir.glob("anim_slop_edge_strip_*.png") if args.output_dir.is_dir() else []:
+        old.unlink()
+    strips = write_edge_lead_strips(result, args.output_dir)
+    result["edge_lead_strips"] = [p.name for p in strips]
+    write_anim_slop_report(report_path, result, args.anim_thresholds, pie_graded=not args.anim_slop_only)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    anim_json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    for e in result["errors"]:
+        print(f"[ANIM_SLOP] ERROR {e}", file=sys.stderr)
+    for r in result["sets"]:
+        for c in r["clips"]:
+            bad = [f"{x['metric']}={x['value']}" for x in c["results"] if x["verdict"] in ("FAIL", "WARN")]
+            print(f"[ANIM_SLOP] {c['verdict']:4s} {r['set']}/{c['name']} ({c['label']}) {' '.join(bad)}")
+    summary = (f"sets={len(sets)} clips={result['clip_count']} fail={result['fail_count']} "
+               f"warn={result['warn_count']} errors={len(result['errors'])} report={report_path}")
+    if result["errors"] or result["fail_count"] or result["clip_count"] == 0:
+        print(f"[ANIM_SLOP] FAIL - {summary}", file=sys.stderr)
+        return 1
+    print(f"[ANIM_SLOP] Checked - {summary}")
     return 0
 
 
