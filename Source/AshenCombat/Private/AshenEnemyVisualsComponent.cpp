@@ -461,9 +461,7 @@ void UAshenEnemyVisualsComponent::ApplyVisualProfileHeadAccessoryMesh()
 
 	E.HeadAccessoryMeshComp->SetStaticMesh(HeadMesh);
 	E.HeadAccessoryMeshComp->AttachToComponent(E.GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
-	E.HeadAccessoryMeshComp->SetRelativeLocation(ActiveVisualProfile->HeadAccessoryRelativeLocation);
-	E.HeadAccessoryMeshComp->SetRelativeRotation(ActiveVisualProfile->HeadAccessoryRelativeRotation);
-	E.HeadAccessoryMeshComp->SetRelativeScale3D(ActiveVisualProfile->HeadAccessoryRelativeScale);
+	E.HeadAccessoryMeshComp->SetRelativeTransform(FTransform::Identity);
 	const FName AttachedBone = E.GetMesh()->GetSocketBoneName(SocketName);
 	const bool bAttachedBoneSevered = E.GoreComponent && !AttachedBone.IsNone() && E.GoreComponent->IsBoneOrAncestorSevered(AttachedBone);
 	E.HeadAccessoryMeshComp->SetVisibility(!bAttachedBoneSevered && !E.bAshDissolveStarted);

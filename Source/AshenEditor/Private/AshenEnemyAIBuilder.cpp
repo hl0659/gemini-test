@@ -352,9 +352,6 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MaterialOverride.Reset();
 		VP->HeadAccessoryMesh.Reset();
 		VP->HeadAccessorySocketName = TEXT("head_accessory_socket");
-		VP->HeadAccessoryRelativeLocation = FVector::ZeroVector;
-		VP->HeadAccessoryRelativeRotation = FRotator::ZeroRotator;
-		VP->HeadAccessoryRelativeScale = FVector::OneVector;
 		VP->CapsuleRadiusCm = 32.f;
 		VP->CapsuleHalfHeightCm = 72.f;
 		VP->MeshZOffsetCm = -72.f;
@@ -438,9 +435,6 @@ namespace AshenEnemyAIBuilderInternal
 		VP->MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Art/Characters/Monsters/Goblin_Floor1/MI_Ashen_Goblin_Shaman.MI_Ashen_Goblin_Shaman")));
 		VP->HeadAccessoryMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Meshes/Props/SM_Prop_GoblinShamanHeaddress_01.SM_Prop_GoblinShamanHeaddress_01")));
 		VP->HeadAccessorySocketName = TEXT("head_accessory_socket");
-		VP->HeadAccessoryRelativeLocation = FVector::ZeroVector;
-		VP->HeadAccessoryRelativeRotation = FRotator::ZeroRotator;
-		VP->HeadAccessoryRelativeScale = FVector::OneVector;
 		VP->CapsuleRadiusCm = 32.f;
 		VP->CapsuleHalfHeightCm = 72.f;
 		VP->MeshZOffsetCm = -72.f;

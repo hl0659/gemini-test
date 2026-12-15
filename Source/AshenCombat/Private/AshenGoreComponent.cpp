@@ -430,11 +430,11 @@ bool UAshenGoreComponent::ApplySeveredZoneVisuals(int32 ZoneIndex, const FAshenS
 					if (GibAccessory)
 					{
 						GibAccessory->SetStaticMesh(SeveredHeadAccessoryComp->GetStaticMesh());
-						for (int32 MatIdx = 0; MatIdx < SeveredHeadAccessoryComp->GetNumOverrideMaterials(); ++MatIdx)
+						for (int32 MatIdx = 0; MatIdx < SeveredHeadAccessoryComp->GetNumMaterials(); ++MatIdx)
 						{
-							if (UMaterialInterface* OverrideMat = SeveredHeadAccessoryComp->GetMaterial(MatIdx))
+							if (UMaterialInterface* Mat = SeveredHeadAccessoryComp->GetMaterial(MatIdx))
 							{
-								GibAccessory->SetMaterial(MatIdx, OverrideMat);
+								GibAccessory->SetMaterial(MatIdx, Mat);
 							}
 						}
 						GibAccessory->SetCollisionEnabled(ECollisionEnabled::NoCollision);
