@@ -1,4 +1,4 @@
-"""
+﻿"""
 Ashen Spire - Creature arena builder (/Game/Maps/L_CreatureArena)
 ==================================================================
 A clean, empty 40 m x 40 m floor for creature review stations (goblin pack, 1v1 duel): only the subject is in it.
@@ -148,8 +148,12 @@ def main() -> None:
         raise RuntimeError("Missing /Engine/BasicShapes/Sphere")
     dome = gym.spawn_sm(actor_sub, sphere, unreal.Vector(0, 0, 0), unreal.Rotator(0.0, 0.0, 0.0),
                         unreal.Vector(DOME_SCALE, DOME_SCALE, DOME_SCALE), "Arena_SkyDome", _sky_dome_material(), no_collision=True)
-    dome.static_mesh_component.set_cast_shadow(False)
-    dome.static_mesh_component.set_editor_property("affect_distance_field_lighting", False)
+    dome_smc = dome.static_mesh_component
+    dome_smc.set_collision_profile_name("NoCollision")   # set_collision_enabled alone kept the sphere blocking: the player was pushed out to the 500 m shell
+    dome_smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    dome_smc.set_editor_property("can_ever_affect_navigation", False)
+    dome_smc.set_cast_shadow(False)
+    dome_smc.set_editor_property("affect_distance_field_lighting", False)
     rot0 = unreal.Rotator(0.0, 0.0, 0.0)
     span = (HALF * 2.0 + 200.0) / 100.0
 
@@ -201,6 +205,8 @@ def main() -> None:
     for cls in ("NavMeshBoundsVolume", "PlayerStart", "PostProcessVolume"):
         if counts.get(cls, 0) != 1:
             raise RuntimeError(f"{MAP_PATH}: expected 1 {cls}, found {counts.get(cls, 0)}")
+    if dome_smc.get_collision_enabled() != unreal.CollisionEnabled.NO_COLLISION or dome_smc.get_collision_profile_name() != "NoCollision":
+        raise RuntimeError(f"{MAP_PATH}: Arena_SkyDome must have no collision (profile {dome_smc.get_collision_profile_name()})")
     for a in actor_sub.get_all_level_actors():
         if a.get_class().get_name() == "RecastNavMesh" and a.get_actor_bounds(False)[1].x > 1.0:
             raise RuntimeError(f"{MAP_PATH}: {a.get_actor_label()} has baked tiles; nav must be generated at runtime")
