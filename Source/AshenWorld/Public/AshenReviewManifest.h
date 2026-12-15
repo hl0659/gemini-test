@@ -52,6 +52,9 @@ struct ASHENWORLD_API FAshenReviewProbe
 	int32 MaxCrowded = 32;            // max_crowded: 90th percentile over samples of how many creatures are crowded
 	double MaxIdleSec = 60.0;         // max_idle_s: longest time one creature stands still (< 25 cm/s)
 	double MinFacingMedianDeg = 0.0;  // min_facing_median_deg: median |yaw error to the player| (0 = not checked; perfect facing = 0)
+	// Player start, measured once at the first sample (right after the station's spawner placed the player):
+	double SpawnMaxSlopeDeg = 90.0;   // spawn_max_slope_deg: floor slope under the player (90 = not checked)
+	double SpawnMinEnemyCm = 0.0;     // spawn_min_enemy_cm: distance to the nearest living enemy, any room (0 = not checked)
 };
 
 struct ASHENWORLD_API FAshenReviewStation

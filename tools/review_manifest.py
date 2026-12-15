@@ -48,6 +48,8 @@ PROBE_KEYS = {
     "max_crowded": (0, 32, True),
     "max_idle_s": (0.5, 60, False),
     "min_facing_median_deg": (0, 90, False),
+    "spawn_max_slope_deg": (0, 90, False),
+    "spawn_min_enemy_cm": (0, 10000, False),
 }
 ID_RE = re.compile(r"^[a-z0-9_\-]+$")
 MAX_STATIONS = 9
