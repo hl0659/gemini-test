@@ -15,7 +15,7 @@ import build_vt2_sfx_pack as b  # noqa: E402
 
 def entry(**kw):
     e = {"id": "a", "prompt": "p", "duration_seconds": 1.0, "model": "m", "chosen_take": "t.wav",
-         "sha256": "", "date": "2026-12-14", "target": "Fireball_Cast",
+         "sha256": "", "date": "2026-12-14", "target": "/Game/Audio/Combat/SFX_Ashen_Fireball_Cast",
          "source_format": "mp3", "conversion": "wav_48k_16"}
     e.update(kw)
     return e
@@ -64,7 +64,9 @@ expect_fail("lfs pointer", "unsmudged LFS pointer", [entry()], wav_bytes=b"versi
 expect_fail("wrong sample rate", "48 kHz 16-bit", [entry()], wav_bytes=make_wav(rate=44100))
 expect_fail("wrong bit depth", "48 kHz 16-bit", [entry()], wav_bytes=make_wav(width=3))
 expect_fail("missing source_format", "missing field 'source_format'", [entry(source_format="")])
-assert b.el_asset_name("Fireball_Cast", 2) == "SFX_VT2_EL_Fireball_Cast_02"
-assert b.el_asset_name("TrollRoar", 1) == "SFX_VT2_TrollRoar_04"
-print("ok  asset naming")
+assert b.el_target_ok("layer_light") and b.el_target_ok("troll_roar_variant") and b.el_target_ok("/Game/Audio/Combat/X")
+assert not b.el_target_ok("/Game/Audio/Combat/") and not b.el_target_ok("/Game/Other/X") and not b.el_target_ok("/Game/Audio/Combat/a/b")
+assert b.el_target_ok("layer_light") and b.el_target_ok("troll_roar_variant") and b.el_target_ok("/Game/Audio/Combat/X")
+assert not b.el_target_ok("/Game/Audio/Combat/") and not b.el_target_ok("/Game/Other/X") and not b.el_target_ok("/Game/Audio/Combat/a/b")
+print("ok  target rules")
 print("TEST_BUILD_VT2_SFX_PACK_OK")

@@ -36,19 +36,24 @@ OUT_DIR = REPO_ROOT / "ArtSource" / "Audio" / "VT2"
 REEL_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_reel.wav"
 METRICS_PATH = REPO_ROOT / "Saved" / "QA" / "VT2" / "sfx_pack_metrics.json"
 SR = 48000
+EL_LAYER_GAIN_LIGHT = 0.20  # ElevenLabs transient layers on the flesh hits (bright by design; gains kept low enough to stay inside the air gate)
+EL_LAYER_GAIN_HEAVY = 0.10
 KICK_WHOOSH_BOOST_DB = 4.0  # agreed with Tychus 2026-12-14 (kick sat ~-10 dBFS, too quiet next to impacts)
 TROLL_CFG_PATH = REPO_ROOT / "Config" / "Audio" / "TrollRoarVariants.json"
 EL_MANIFEST_PATH = REPO_ROOT / "Config" / "Audio" / "ElevenLabsCues.json"
-# Valid manifest targets. TrollRoar feeds the Troll_Roar variant list; the rest become cue SC_Ashen_Fab_<Target>.
-EL_TARGETS = ("TrollSlam_Impact", "TrollMaul_Whoosh", "Fireball_Cast", "Fireball_Impact",
-              "Foley_Transient_Light", "Foley_Transient_Heavy", "TrollRoar")
+# Valid manifest targets: a /Game/Audio/Combat/<Asset> SoundWave path (imported at that path), a pack layer, or a Troll_Roar variant.
+EL_LAYERS = ("layer_light", "layer_heavy")  # mixed into HitFlesh_NN / HitFleshHeavy_NN
+EL_TROLL_VARIANT = "troll_roar_variant"     # becomes SFX_VT2_TrollRoar_NN (after the CC0 ones) and joins the cue's variant list
+EL_ASSET_PREFIX = "/Game/Audio/Combat/"
+EL_OUT_DIR = OUT_DIR / "ElevenLabs"
 EL_REQUIRED = ("id", "prompt", "duration_seconds", "model", "chosen_take", "sha256", "date", "target", "source_format", "conversion")
 CC0_RAW_DIR = REPO_ROOT / "Saved" / "QA" / "VT2" / "cc0_goblin_sfx" / "80-CC0-creature-SFX_0"
 
 
-def el_asset_name(target: str, index: int) -> str:
-    """Output SoundWave name for the index-th (1-based) manifest take of a target. Mirrored by ue5_build_combat_foundations_assets.py."""
-    return f"SFX_VT2_TrollRoar_{index + 3:02d}" if target == "TrollRoar" else f"SFX_VT2_EL_{target}_{index:02d}"
+def el_target_ok(t: str) -> bool:
+    if t in EL_LAYERS or t == EL_TROLL_VARIANT:
+        return True
+    return t.startswith(EL_ASSET_PREFIX) and "/" not in t[len(EL_ASSET_PREFIX):] and len(t) > len(EL_ASSET_PREFIX)
 
 
 def _is_pcm48k16(path: Path) -> bool:
@@ -75,8 +80,8 @@ def load_elevenlabs_manifest(manifest: Path, repo_root: Path) -> List[dict]:
         if cid in seen:
             problems.append(f"{cid}: duplicate id")
         seen.add(cid)
-        if c.get("target") not in EL_TARGETS:
-            problems.append(f"{cid}: unknown target '{c.get('target')}' (valid: {', '.join(EL_TARGETS)})")
+        if not el_target_ok(str(c.get("target"))):
+            problems.append(f"{cid}: unknown target '{c.get('target')}' (valid: {EL_ASSET_PREFIX}<Asset>, {', '.join(EL_LAYERS)}, {EL_TROLL_VARIANT})")
         take = c.get("chosen_take")
         if take:
             tp = repo_root / take
@@ -249,6 +254,15 @@ def spectral_band_pcts(x: np.ndarray) -> dict:
     return {"cent_hz": round(cent, 1), "hi_pct": round(hi, 2), "air_pct": round(air, 2)}
 
 
+def band_energy_pcts(x: np.ndarray) -> dict:
+    """Energy share (%) in <120 Hz, 120-2.5k, 2.5-8k, >8k."""
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    f = np.fft.rfftfreq(len(x), 1.0 / SR)
+    tot = float(spec.sum()) + 1e-12
+    edges = [(0, 120, "b_lt120"), (120, 2500, "b_120_2k5"), (2500, 8000, "b_2k5_8k"), (8000, 1e9, "b_gt8k")]
+    return {n: round(100.0 * float(spec[(f >= lo) & (f < hi)].sum()) / tot, 2) for lo, hi, n in edges}
+
+
 def pct_above(x: np.ndarray, hz: float) -> float:
     if len(x) < 64:
         return 0.0
@@ -275,6 +289,19 @@ def main() -> int:
     # Wipe stale outputs first so no orphaned SFX_VT2_*.wav can ever be imported (Honesty Rule 4).
     for stale in OUT_DIR.glob("SFX_VT2_*.wav"):
         stale.unlink()
+    for stale in EL_OUT_DIR.glob("*.wav") if EL_OUT_DIR.is_dir() else []:
+        stale.unlink()
+    el_cues = load_elevenlabs_manifest(EL_MANIFEST_PATH, REPO_ROOT)  # fails closed on missing take / sha mismatch / bad format / unknown target
+
+    def el_load(c: dict) -> np.ndarray:
+        return load_wav_mono(REPO_ROOT / c["chosen_take"])
+
+    def el_layer(name: str):
+        for c in el_cues:
+            if c["target"] == name:
+                return trim_onset(el_load(c), thresh=0.04, pre_ms=2.0)
+        return None
+    layer_light, layer_heavy = el_layer("layer_light"), el_layer("layer_heavy")
     rng = np.random.default_rng(20261209)
     metrics: Dict[str, dict] = {}
     built_arrays: Dict[str, np.ndarray] = {}
@@ -315,7 +342,10 @@ def main() -> int:
         imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.86 + 0.04 * (i - 2))[: int(SR * 0.21)], 90.0, 1850.0)
         sub = make_sub_punch(134.0 + i * 4.0, 56.0, 110.0, decay=24.0)
         wet = make_wet_slice(rng, 145.0, 380.0, 2200.0, crunchy=False)
-        wav = fade_out(mix_layers([(imp, 0.72, 0.0), (wet, 0.88, 1.5), (sub, 0.82, 0.0)]), 24.0)
+        layers = [(imp, 0.72, 0.0), (wet, 0.88, 1.5), (sub, 0.82, 0.0)]
+        if layer_light is not None:
+            layers.append((layer_light[: int(SR * 0.30)], EL_LAYER_GAIN_LIGHT, 0.0))
+        wav = fade_out(mix_layers(layers), 24.0)
         emit(f"SFX_VT2_HitFlesh_0{i}", wav)
 
     # 4. HitFleshHeavy (4 variants: deep visceral VT2 heavy cleave — wet tear + organic bone crunch + heavy chest thump, ZERO metallic clang!)
@@ -323,7 +353,10 @@ def main() -> int:
         imp = fft_bandpass(pitch_shift_resample(cplo(sname), 0.70 + 0.03 * (i - 2))[: int(SR * 0.27)], 75.0, 1650.0)
         sub = make_sub_punch(118.0 + i * 3.0, 44.0, 165.0, decay=17.0)
         wet = make_wet_slice(rng, 205.0, 340.0, 2150.0, crunchy=True)
-        wav = fade_out(mix_layers([(imp, 0.76, 0.0), (wet, 0.94, 1.5), (sub, 0.96, 0.0)]), 28.0)
+        layers = [(imp, 0.76, 0.0), (wet, 0.94, 1.5), (sub, 0.96, 0.0)]
+        if layer_heavy is not None:
+            layers.append((layer_heavy[: int(SR * 0.45)], EL_LAYER_GAIN_HEAVY, 0.0))
+        wav = fade_out(mix_layers(layers), 28.0)
         emit(f"SFX_VT2_HitFleshHeavy_0{i}", wav)
 
     # Audition Variant B (extra-wet/juicy heavy cleave for Hayden comparison in sfx_reel.wav)
@@ -401,13 +434,20 @@ def main() -> int:
         roar = trim_onset(np.frombuffer(raw, dtype=np.float32).astype(np.float64), thresh=0.04, pre_ms=3.0)
         emit(Path(v["asset"]).name, fade_out(roar, 45.0))
 
-    # 10c. ElevenLabs takes (Tychus's chosen, sha256-pinned WAVs). Same trim/fade/normalize path as every other source.
-    el_count: Dict[str, int] = {}
-    for c in load_elevenlabs_manifest(EL_MANIFEST_PATH, REPO_ROOT):
-        n = el_count.get(c["target"], 0) + 1
-        el_count[c["target"]] = n
-        take = trim_onset(load_wav_mono(REPO_ROOT / c["chosen_take"]), thresh=0.04, pre_ms=3.0)
-        emit(el_asset_name(c["target"], n), fade_out(take, 45.0))
+    # 10c. ElevenLabs takes into their asset / troll-variant targets (layers were mixed into the flesh hits above).
+    el_troll = 0
+    for c in el_cues:
+        t = c["target"]
+        if t in EL_LAYERS:
+            continue
+        take = trim_onset(el_load(c), thresh=0.04, pre_ms=3.0)
+        if t == EL_TROLL_VARIANT:
+            el_troll += 1
+            emit(f"SFX_VT2_TrollRoar_{el_troll + 3:02d}", fade_out(take, 45.0))
+        else:
+            m = save_wav_mono(EL_OUT_DIR / f"{t[len(EL_ASSET_PREFIX):]}.wav", fade_out(take, 45.0))
+            metrics[f"EL:{t[len(EL_ASSET_PREFIX):]}"] = m
+            built_arrays[f"EL:{t[len(EL_ASSET_PREFIX):]}"] = load_wav_mono(EL_OUT_DIR / f"{t[len(EL_ASSET_PREFIX):]}.wav")
 
     # 11. GoblinShamanRally (2 variants: high ritual goblin shriek + occult low resonance + short echo tail!)
     sh_base1 = pitch_shift_resample(cc0_vocal("scream_02"), 1.42)[: int(SR * 0.68)]
@@ -473,6 +513,7 @@ def main() -> int:
         if k == "_sfx_reel":
             continue
         if k in built_arrays:
+            m.update(band_energy_pcts(built_arrays[k]))
             m["above_2k2_pct"] = pct_above(built_arrays[k], 2200.0)
         is_impact = any(tag in k for tag in ("HitFlesh", "GuardPush", "ParryRing", "BlockThud"))
         max_onset = 5.0 if is_impact else 60.0

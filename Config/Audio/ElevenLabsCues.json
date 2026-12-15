@@ -1,4 +1,83 @@
 {
-  "_comment": "Tychus's chosen ElevenLabs takes. Fields per cue: id, prompt, duration_seconds, prompt_influence, model, chosen_take (repo path to LFS WAV under ArtSource/Audio/ElevenLabs/<CueId>.wav (48 kHz 16-bit PCM)), sha256, date, source_format (e.g. mp3), conversion (e.g. wav_48k_16), target (TrollSlam_Impact | TrollMaul_Whoosh | Fireball_Cast | Fireball_Impact | Foley_Transient_Light | Foley_Transient_Heavy | TrollRoar). tools/build_vt2_sfx_pack.py verifies sha256 and never calls the API or reads a key.",
-  "cues": []
+  "_comment": "Tychus's chosen ElevenLabs takes (sha256 verified against his draft). target = a /Game/Audio/Combat/<Asset> SoundWave path (imported at that path), 'layer_light' / 'layer_heavy' (mixed into HitFlesh_NN / HitFleshHeavy_NN) or 'troll_roar_variant'. tools/build_vt2_sfx_pack.py never calls the API or reads a key.",
+  "cues": [
+    {
+      "id": "TrollSlam_Impact",
+      "prompt": "massive heavy iron-and-stone maul slamming wet dungeon stone floor, huge 40-100 Hz sub-bass earth thump plus heavy rock fracture crack and tumbling stone debris, grounded dark fantasy, dry close room, no music or voices",
+      "duration_seconds": 2.0,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/TrollSlam_Impact.wav",
+      "sha256": "e71a8b4e1ddbec0acb6466dd0e28ae5029683b0f8f3225021b5964253226270b",
+      "date": "2026-12-14",
+      "target": "/Game/Audio/Combat/SFX_Monster_Troll_Slam",
+      "source_format": "opus (ElevenLabs opus_48000_128)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "TrollMaul_Whoosh",
+      "prompt": "huge heavy iron-headed war maul swinging slowly through air, deep low displaced-air roar and weighty whoosh, no impact, no music",
+      "duration_seconds": 1.35,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/TrollMaul_Whoosh.wav",
+      "sha256": "4f568ebe801664ce8981d3aea8037fc224dc93e7ad65705d49632a64401ce7c1",
+      "date": "2026-12-14",
+      "target": "/Game/Audio/Combat/SFX_Monster_Troll_MaulWhoosh",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "Fireball_Cast",
+      "prompt": "fierce arcane fire ignition and pressurized flame whoosh launch with crisp crackling ember burst, grounded dark fantasy, no chime or music",
+      "duration_seconds": 1.1,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/Fireball_Cast.wav",
+      "sha256": "754e164a5961a17c7104baeb23660d36e099e2463bda95631da047113b9ac56f",
+      "date": "2026-12-14",
+      "target": "/Game/Audio/Combat/SFX_Ashen_Fireball_Cast",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "Fireball_Impact",
+      "prompt": "concussive fireball detonation on stone, tight flame thump bursting into bright sharp crackling fire roar, loud sizzling flames and crisp scattering ember sparks and stone grit, realistic dark fantasy, dry close mic, no sci-fi, no music",
+      "duration_seconds": 1.75,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/Fireball_Impact.wav",
+      "sha256": "091858ad6084337935d5788ed190d835ca6c46ef91b45ef39e28334948266684",
+      "date": "2026-12-14",
+      "target": "/Game/Audio/Combat/SFX_Ashen_Fireball_Impact",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "Foley_Transient_Light",
+      "prompt": "crisp dry medieval arming sword slash cutting leather armor and snapping bone, sharp bright steel blade bite and tight whip-crisp leather-cloth rip transient, focused upper-mid high crack with minimal bass, short punchy melee hit layer, no music",
+      "duration_seconds": 0.6,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/Foley_Transient_Light.wav",
+      "sha256": "69efc831b6246963bac958bf22427f69b6a4e5c8d7cfebec5dd79906a57b325c",
+      "date": "2026-12-14",
+      "target": "layer_light",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    },
+    {
+      "id": "Foley_Transient_Heavy",
+      "prompt": "heavy two-handed steel cleave crunching iron mail and bone, crisp high-end steel clang transient over meaty thud, dry realistic combat layer, no music",
+      "duration_seconds": 0.95,
+      "prompt_influence": 0.3,
+      "chosen_take": "ArtSource/Audio/ElevenLabs/Foley_Transient_Heavy.wav",
+      "sha256": "2118583d815c106737cb685702afab532528e418eac59fcc034e55b5847100b2",
+      "date": "2026-12-14",
+      "target": "layer_heavy",
+      "source_format": "opus (ElevenLabs opus_48000_192)",
+      "conversion": "wav_48k_16",
+      "model": "elevenlabs_mcp:text_to_sound_effects"
+    }
+  ]
 }
