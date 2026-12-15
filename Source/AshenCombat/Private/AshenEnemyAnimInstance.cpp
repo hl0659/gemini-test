@@ -51,6 +51,22 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	bHasSmoothedLocomotion = true;
 
+	// Bounded play-rate scaling: above the top blend-space sample, hold the blend at that sample and speed the feet up
+	// (at most LocoMaxPlayRate <= 1.5x) instead of letting the capsule outrun a clip clamped at the top of the axis.
+	LocoPlayRate = 1.f;
+	if (LocoTopSampleSpeedByHeading.Num() > 0)
+	{
+		const float Top = TopSampleSpeedAtHeading(LocoTopSampleSpeedByHeading, DirectionDeg);
+		if (Top <= 0.f && !bLoggedBadLocoTable)
+		{
+			bLoggedBadLocoTable = true;
+			UE_LOG(LogTemp, Error, TEXT("%s: LocoTopSampleSpeedByHeading must hold 8 positive speeds (has %d); play-rate scaling off"),
+				*GetNameSafe(GetClass()), LocoTopSampleSpeedByHeading.Num());
+		}
+		LocoPlayRate = ComputeBoundedLocoPlayRate(GroundSpeed, Top, LocoMaxPlayRate);
+	}
+	LocoBlendSpeed = GroundSpeed / LocoPlayRate;
+
 	if (const AAshenEnemyCharacter* Enemy = Cast<AAshenEnemyCharacter>(OwnerPawn))
 	{
 		bIsDead = Enemy->IsDefeated();
@@ -81,6 +97,36 @@ void UAshenEnemyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		TargetUpperWeight = FMath::Lerp(0.78f, 0.08f, SprintFrac);
 	}
 	UpperReadyWeight = (SafeDt > 0.f) ? FMath::FInterpTo(UpperReadyWeight, TargetUpperWeight, SafeDt, 8.0f) : TargetUpperWeight;
+}
+
+float UAshenEnemyAnimInstance::TopSampleSpeedAtHeading(const TArray<float>& Table, float HeadingDeg)
+{
+	if (Table.Num() != 8)
+	{
+		return 0.f;
+	}
+	for (const float S : Table)
+	{
+		if (!(S > 0.f))
+		{
+			return 0.f;
+		}
+	}
+	// Entry i sits at -180 + 45 * i; +180 wraps onto entry 0.
+	const float U = (FRotator::NormalizeAxis(HeadingDeg) + 180.f) / 45.f;
+	const int32 I0 = FMath::Clamp(FMath::FloorToInt32(U), 0, 8) % 8;
+	const float Alpha = FMath::Clamp(U - FMath::FloorToFloat(U), 0.f, 1.f);
+	return FMath::Lerp(Table[I0], Table[(I0 + 1) % 8], Alpha);
+}
+
+float UAshenEnemyAnimInstance::ComputeBoundedLocoPlayRate(float GroundSpeed, float TopSampleSpeed, float MaxPlayRate)
+{
+	if (!(TopSampleSpeed > 0.f) || !(GroundSpeed > TopSampleSpeed))
+	{
+		return 1.f;
+	}
+	const float Cap = FMath::Clamp(MaxPlayRate, 1.f, MaxAllowedLocoPlayRate);
+	return FMath::Clamp(GroundSpeed / TopSampleSpeed, 1.f, Cap);
 }
 
 bool UAshenEnemyAnimInstance::PlayEnemyMontage(UAnimMontage* Montage, float PlayRate, float StartTime)

@@ -8,8 +8,10 @@ AshenCombat.AI.GoblinPackMoraleRoarStallAndLoot
 AshenCombat.AI.GoblinShamanRecklessCasterAndRally
 AshenCombat.AI.GoblinVisualProfileAnimAndTestRoom
 AshenCombat.AI.HonestTimingAndPoise
+AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate
 AshenCombat.AI.SquadBarksOffScreenDashAndTestRoom
 AshenCombat.AI.StateTreeDirector1v3Party
+AshenCombat.Anim.LocomotionData
 AshenCombat.AnimInstance.BlendAndHitstop
 AshenCombat.Audio.FleshVsMetalFireballAndCreatureSounds
 AshenCombat.Combat.BranchingComboGraphAndPushAttack

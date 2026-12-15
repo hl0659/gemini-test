@@ -8,6 +8,7 @@
 #include "AshenEnemyVisualProfile.h"
 #include "AshenGameplayTags.h"
 #include "AshenGoreTypes.h"
+#include "AshenLocomotionData.h"
 #include "AshenLootTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
@@ -147,6 +148,22 @@ namespace AshenEnemyAIBuilderInternal
 		A->BlockWeight = Block;
 		A->DodgeWeight = Dodge;
 		A->PressureBlockChancePerFlinch = PressurePerFlinch;
+	}
+
+	/**
+	 * Goblin Shaman rally move multiplier from Config/Animation/Goblin_Locomotion.json (ai_speed_reference), next to the
+	 * clip speeds that bound it (rallied ChaseSpeed must stay within Run_F x max_play_rate). Missing/invalid data -> 0,
+	 * which fails UAshenEnemyArchetype::Validate (rally multiplier must be >= 1), so the build fails closed.
+	 */
+	float LoadGoblinRallyMoveSpeedMultiplier()
+	{
+		AshenLocomotion::FLocomotionData Loco;
+		if (!AshenLocomotion::LoadLocomotionData(TEXT("Goblin"), Loco) || !(Loco.RallyMoveSpeedMultiplier > 0.f))
+		{
+			UE_LOG(LogAshenEnemyAIBuilder, Error, TEXT("Goblin_Locomotion.json: missing or invalid data / ai_speed_reference.rally_move_speed_multiplier"));
+			return 0.f;
+		}
+		return Loco.RallyMoveSpeedMultiplier;
 	}
 
 	void ConfigureFrontliner(UAshenEnemyArchetype* A)
@@ -580,7 +597,7 @@ namespace AshenEnemyAIBuilderInternal
 		A->RallyCooldownSec = 9.0f;
 		A->RallyRadiusCm = 1250.f;
 		A->RallyDurationSec = 6.0f;
-		A->RallyMoveSpeedMultiplier = 1.22f;
+		A->RallyMoveSpeedMultiplier = LoadGoblinRallyMoveSpeedMultiplier(); // data: Goblin_Locomotion.json (John 2026-12-15)
 		A->RallyAttackSpeedMultiplier = 1.18f;
 		A->MeshScale = 1.04f; // slightly taller hunched silhouette + 139 cm Totem Staff
 		A->bShowHelm = false;

@@ -5392,7 +5392,10 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Live Shaman StateTree autonomously cast Pack Frenzy Rally"), ShamanAI && ShamanAI->GetBrainTelemetry().PackRalliesCast >= 1);
 	TestTrue(TEXT("Ally1 received Pack Frenzy buff"), Ally1->IsFrenzied());
 	TestTrue(TEXT("Ally2 received Pack Frenzy buff"), Ally2->IsFrenzied());
-	TestTrue(TEXT("Frenzied Ally1 move speed multiplier > 1.15"), Ally1->GetFrenzyMoveSpeedMultiplier() > 1.15f);
+	// Rally move multiplier is data (Goblin_Locomotion.json -> DA_Archetype_GoblinShaman), bounded by clip carry (John 2026-12-15: 1.22 -> 1.06).
+	TestTrue(TEXT("Frenzied Ally1 move speed multiplier > 1.0"), Ally1->GetFrenzyMoveSpeedMultiplier() > 1.0f);
+	TestEqual(TEXT("Frenzied Ally1 move speed multiplier == Shaman archetype RallyMoveSpeedMultiplier"),
+		Ally1->GetFrenzyMoveSpeedMultiplier(), ShamanArch->RallyMoveSpeedMultiplier);
 	TestTrue(TEXT("Frenzied Ally1 attack speed multiplier > 1.10"), Ally1->GetFrenzyAttackSpeedMultiplier() > 1.10f);
 
 	// 3b. Reckless Cinderball spawns from Shaman staff even with allies right beside Player and damages BOTH Player & allied Swarmer!

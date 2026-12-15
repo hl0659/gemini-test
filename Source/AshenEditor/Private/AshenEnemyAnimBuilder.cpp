@@ -20,6 +20,7 @@
 #include "AnimationGraph.h"
 #include "AshenAnimNotifies.h"
 #include "AshenEnemyAnimInstance.h"
+#include "AshenLocomotionData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "EdGraph/EdGraphPin.h"
@@ -48,6 +49,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogAshenEnemyAnimBuilder, Log, All);
 
 namespace AshenEnemyAnimBuilderInternal
 {
+	using AshenLocomotion::FBlendSampleSpec;
+	using AshenLocomotion::FLocomotionData;
+
 	static constexpr const TCHAR* BaseDir         = TEXT("/Game/Art/Animations/Enemy3P");
 	static constexpr const TCHAR* MontageDir      = TEXT("/Game/Art/Animations/Enemy3P/Montages");
 	static constexpr const TCHAR* SkelPath        = TEXT("/Game/MetaHumans/Common/SK_Ashen_MetaHuman.SK_Ashen_MetaHuman");
@@ -91,13 +95,6 @@ namespace AshenEnemyAnimBuilderInternal
 		}
 		return Seq;
 	}
-
-	struct FBlendSampleSpec
-	{
-		const TCHAR* Clip;
-		float DirDeg;
-		float Speed;
-	};
 
 	UBlendSpace* BuildLocomotionBlendSpace(
 		const TCHAR* OutBaseDir, const TCHAR* OutBSName,
@@ -158,7 +155,7 @@ namespace AshenEnemyAnimBuilderInternal
 
 		for (const FBlendSampleSpec& S : Specs)
 		{
-			UAnimSequence* Seq = LoadClip(S.Clip);
+			UAnimSequence* Seq = LoadClip(*S.Clip);
 			if (!Seq)
 			{
 				return nullptr;
@@ -166,7 +163,7 @@ namespace AshenEnemyAnimBuilderInternal
 			const int32 Idx = BS->AddSample(Seq, FVector(S.DirDeg, S.Speed, 0.f));
 			if (Idx == INDEX_NONE)
 			{
-				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BlendSpace AddSample failed for %s at (%.0f, %.0f)"), S.Clip, S.DirDeg, S.Speed);
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("BlendSpace AddSample failed for %s at (%.0f, %.0f)"), *S.Clip, S.DirDeg, S.Speed);
 				return nullptr;
 			}
 		}
@@ -448,6 +445,19 @@ namespace AshenEnemyAnimBuilderInternal
 		return nullptr;
 	}
 
+	UEdGraphPin* FindPinNamed(UEdGraphNode* Node, EEdGraphPinDirection Dir, const TCHAR* ExactName)
+	{
+		if (!Node) { return nullptr; }
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (Pin && Pin->Direction == Dir && Pin->PinName == FName(ExactName))
+			{
+				return Pin;
+			}
+		}
+		return nullptr;
+	}
+
 	UEdGraphPin* FindPosePin(UEdGraphNode* Node, EEdGraphPinDirection Dir, int32 Index = 0)
 	{
 		if (!Node) { return nullptr; }
@@ -623,7 +633,7 @@ namespace AshenEnemyAnimBuilderInternal
 		const TCHAR* OutBaseDir, const TCHAR* OutABPName,
 		USkeleton* Skel, USkeletalMesh* PreviewMesh, UBlendSpace* LocoBS, UAnimSequence* HandPoseSeq,
 		const TCHAR* GuardLoopPkg, const TCHAR* GroggyLoopPkg, const TCHAR* OptionalUpperReadyIdlePkg,
-		bool bArmOnlyUpperReadyBlend = false)
+		bool bArmOnlyUpperReadyBlend = false, const FLocomotionData* BoundedPlayRateData = nullptr)
 	{
 		UAnimSequence* GuardLoop = LoadClip(GuardLoopPkg);
 		UAnimSequence* GroggyLoop = LoadClip(GroggyLoopPkg);
@@ -715,9 +725,40 @@ namespace AshenEnemyAnimBuilderInternal
 		BSNode->ReconstructNode();
 
 		UK2Node_VariableGet* DirVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("DirectionDeg")), -780, -140);
-		UK2Node_VariableGet* SpdVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("GroundSpeed")),  -780, -40);
-		UEdGraphPin* BSXPin = FindPinContaining(BSNode, EGPD_Input, TEXT("X"));
-		UEdGraphPin* BSYPin = FindPinContaining(BSNode, EGPD_Input, TEXT("Y"));
+		// Bounded play rate (goblins): Y = LocoBlendSpeed (= GroundSpeed / LocoPlayRate), PlayRate pin = LocoPlayRate.
+		UK2Node_VariableGet* SpdVar = SpawnMemberVarGet(AnimGraph,
+			FName(BoundedPlayRateData ? TEXT("LocoBlendSpeed") : TEXT("GroundSpeed")), -780, -40);
+		if (BoundedPlayRateData)
+		{
+			bool bShown = false;
+			for (FOptionalPinFromProperty& Opt : BSNode->ShowPinForProperties)
+			{
+				if (Opt.PropertyName == FName(TEXT("PlayRate")))
+				{
+					Opt.bShowPin = true;
+					bShown = true;
+				}
+			}
+			if (!bShown)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: BlendSpacePlayer has no optional PlayRate pin"), OutABPName);
+				return nullptr;
+			}
+			BSNode->ReconstructNode();
+		}
+		UEdGraphPin* BSXPin = FindPinNamed(BSNode, EGPD_Input, TEXT("X"));
+		UEdGraphPin* BSYPin = FindPinNamed(BSNode, EGPD_Input, TEXT("Y"));
+		if (BoundedPlayRateData)
+		{
+			UEdGraphPin* RatePin = FindPinNamed(BSNode, EGPD_Input, TEXT("PlayRate"));
+			UK2Node_VariableGet* RateVar = SpawnMemberVarGet(AnimGraph, FName(TEXT("LocoPlayRate")), -780, 60);
+			if (!RatePin || !RateVar->GetValuePin())
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: failed locating BlendSpace PlayRate pin"), OutABPName);
+				return nullptr;
+			}
+			RateVar->GetValuePin()->MakeLinkTo(RatePin);
+		}
 		if (!BSXPin || !BSYPin || !DirVar->GetValuePin() || !SpdVar->GetValuePin())
 		{
 			UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("Failed locating BlendSpace X/Y pins on ABP_Ashen_Enemy3P"));
@@ -988,6 +1029,20 @@ namespace AshenEnemyAnimBuilderInternal
 			return nullptr;
 		}
 
+		if (BoundedPlayRateData)
+		{
+			UAshenEnemyAnimInstance* CDO = Cast<UAshenEnemyAnimInstance>(AnimBP->GeneratedClass->GetDefaultObject());
+			if (!CDO)
+			{
+				UE_LOG(LogAshenEnemyAnimBuilder, Error, TEXT("%s: generated class default is not a UAshenEnemyAnimInstance"), OutABPName);
+				return nullptr;
+			}
+			CDO->Modify();
+			CDO->LocoTopSampleSpeedByHeading = BoundedPlayRateData->TopSpeedByHeading;
+			CDO->LocoMaxPlayRate = BoundedPlayRateData->MaxPlayRate;
+			AnimBP->MarkPackageDirty();
+		}
+
 		if (!SaveAssetPackage(AnimBP))
 		{
 			return nullptr;
@@ -1068,36 +1123,15 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		return false;
 	}
 
-	const TArray<FBlendSampleSpec> GoblinLocoSpecs = {
-		// Speed 0: feral hunched goblin combat idle across heading ring
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"), -180.f, 0.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  -90.f, 0.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),    0.f, 0.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),   90.f, 0.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),  180.f, 0.f },
-		// Speed 280: hunched 8-dir prowling walk
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),  -180.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BL"), -135.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_L"),   -90.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FL"),  -45.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_F"),     0.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_FR"),   45.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_R"),    90.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_BR"),  135.f, 280.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Walk_B"),   180.f, 280.f },
-		// Speed 690: fast hunched 8-dir feral sprint (faster than Lv1 player 660 cm/s)
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),  -180.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BL"), -135.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_L"),   -90.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FL"),  -45.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_F"),     0.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_FR"),   45.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_R"),    90.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_BR"),  135.f, 690.f },
-		{ TEXT("/Game/Art/Animations/Goblin/A_Goblin_Run_B"),   180.f, 690.f },
-	};
+	// Sample speeds = what each clip's feet carry (measured), from the one data file; see the JSON's _note.
+	FLocomotionData GoblinLoco;
+	if (!AshenLocomotion::LoadLocomotionData(TEXT("Goblin"), GoblinLoco))
+	{
+		return false;
+	}
 
-	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh, 690.f, GoblinLocoSpecs);
+	UBlendSpace* LocoBS = BuildLocomotionBlendSpace(GoblinBaseDir, TEXT("BS_Goblin_CombatLocomotion"), Skel, PreviewMesh,
+		GoblinLoco.MaxSpeed, GoblinLoco.Specs);
 	if (!LocoBS)
 	{
 		return false;
@@ -1130,7 +1164,7 @@ bool UAshenEnemyAnimBuilder::BuildGoblinAnimFoundation()
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Guard_Loop"),
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Groggy_Loop"),
 		TEXT("/Game/Art/Animations/Goblin/A_Goblin_Idle"),
-		/*bArmOnlyUpperReadyBlend=*/true);
+		/*bArmOnlyUpperReadyBlend=*/true, &GoblinLoco);
 	if (!AnimBP)
 	{
 		return false;
