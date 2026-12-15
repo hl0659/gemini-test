@@ -6,7 +6,7 @@
       "id": "goblin_pack",
       "title": "Goblin pack: movement and sound",
       "map": "/Game/Maps/L_CreatureArena",
-      "spawner": { "function": "StartLiveGoblinSwarm", "args": [7, 1337] },
+      "spawner": { "function": "StartLiveGoblinPack", "args": [7, 1337] },
       "probe": { "duration_s": 10, "min_creatures": 7, "min_moved_cm": 300, "engage_cm": 450, "min_attacks": 1,
                  "floor_tolerance_cm": 20, "max_pitch_deg": 35, "min_head_height_cm": 30, "min_sound_events": 20,
                  "creature_radius_cm": 0, "max_body_pitch_deg": 75, "min_spacing_median_cm": 120, "crowd_radius_cm": 80,
@@ -15,7 +15,8 @@
       "judge_only": [
         "Stand still. The pack should charge, fan out and surround you, then attack.",
         "Listen: clawed steps under the fight, snarls when they swing, cries when you hit them.",
-        "Goblin swings only hurt you, never another goblin. Their voices vary, and no hiss repeats every 2 s."
+        "Goblin swings only hurt you, never another goblin. Their voices vary, and no hiss repeats every 2 s.",
+        "The Shaman is back. Its cinderball only singes goblins and never knocks them down; on you it hits full."
       ],
       "known_broken": [
         "Goblins still run upright. The art lane is reworking how they move."
