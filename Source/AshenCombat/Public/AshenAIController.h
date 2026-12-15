@@ -111,6 +111,24 @@ struct ASHENCOMBAT_API FAshenAICombatContext
 	float ApproachArcSign = 1.f;
 
 	EAshenAIBrainTask ActiveTask = EAshenAIBrainTask::None;
+
+	// Pack skirmish (archetype PackSkirmish; goblins). Lives here, not in task instance data: MoveToSlot re-enters every 0.15 s.
+	bool bSkirmishInitialized = false;
+	float SkirmishRingCm = 380.f;
+	float SkirmishRingTimer = 0.f;
+	float OrbitSign = 1.f;
+	float OrbitFlipTimer = 0.f;
+	float FeintTimer = 0.f;            // until the next feint
+	float FeintRemainingSec = 0.f;     // > 0 while darting in
+	float FacingOffsetDeg = 0.f;       // this creature's own yaw offset from dead-on
+	float FacingOffsetTimer = 0.f;
+	/** Last nav path query to the target was partial or failed (AAshenAIController::UpdateTargetReachability). */
+	bool bTargetUnreachable = false;
+	float ReachCheckTimer = 0.f;
+	float OrbitFlipCooldown = 0.f;     // min gap between wall/partial-path flips
+	/** True while MoveToSlot circles on the skirmish ring (telemetry/debug). */
+	float OrbitStillSec = 0.f;         // time spent nearly still while orbiting (stuck breaker)
+	bool bOrbiting = false;
 };
 
 /** Counters that let headless tests prove behaviour instead of trusting summaries. */
@@ -145,6 +163,12 @@ struct ASHENCOMBAT_API FAshenAIBrainTelemetry
 	int32 FleeTicks = 0;
 	int32 RegroupTicks = 0;
 	int32 TargetSwitches = 0;
+	/** Crowd move requests whose path ended short of the goal (bAllowPartialPath). */
+	int32 PartialPathMoves = 0;
+	/** Reachability checks that found no full path to the target. */
+	int32 UnreachableTargetChecks = 0;
+	int32 SkirmishFeints = 0;
+	int32 SkirmishOrbitFlips = 0;
 };
 
 /**
@@ -224,6 +248,15 @@ public:
 	void HaltMovement();
 	void FaceActorSmoothly(const AActor* Target, float DeltaTime, float InterpSpeed = 14.f);
 	void FaceDirectionSmoothly(const FVector& WorldDir2D, float DeltaTime, float InterpSpeed = 14.f);
+	/**
+	 * Loose facing (archetype PackSkirmish): body yaw = direction to Target + this creature's own offset + part of the
+	 * movement direction, turned with lag. Never locks dead-on; attack windups use FaceActorSmoothly instead.
+	 */
+	void FaceTargetLoosely(const AActor* Target, float DeltaTime, const FAshenPackSkirmishTuning& Tuning);
+	/** Every Tuning.ReachCheckSec: nav path query to the target; partial/failed sets CombatContext.bTargetUnreachable. */
+	void UpdateTargetReachability(float DeltaTime, const FAshenPackSkirmishTuning& Tuning);
+	/** True when a crowd move request in the last WithinSec seconds got a partial path. */
+	bool HadRecentPartialPath(double WithinSec = 1.0) const;
 	void SetDesiredMoveSpeed(float SpeedCmPerSec) const;
 	bool HasLineOfSightTo(const AActor* Other) const;
 
@@ -269,6 +302,7 @@ protected:
 	double LastMoveCallTime = -1000.0;
 	double StallRecoveryUntil = -1000.0;
 	bool bLoggedMoveStall = false;
+	double LastPartialPathTime = -1000.0;
 	FVector HomeAreaCenter = FVector::ZeroVector;
 	float HomeAreaRadiusCm = 0.f;
 	TWeakObjectPtr<AActor> LastInstigator;

@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/CrowdFollowingComponent.h"
 #include "NavigationSystem.h"
+#include "NavigationData.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Damage.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -748,6 +749,15 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 				LastCrowdGoal = EffectiveGoal;
 				LastCrowdRequestTime = Now;
 				Telemetry.CrowdMoveRequests++;
+				// bAllowPartialPath walks to the nearest reachable point and stops there; record it so callers can stop
+				// treating that point as a destination (MoveToSlot circles instead of parking at the path end).
+				const UPathFollowingComponent* PFC = GetPathFollowingComponent();
+				const FNavPathSharedPtr Path = PFC ? PFC->GetPath() : nullptr;
+				if (Path.IsValid() && Path->IsPartial())
+				{
+					LastPartialPathTime = Now;
+					Telemetry.PartialPathMoves++;
+				}
 				return;
 			}
 
@@ -795,6 +805,75 @@ void AAshenAIController::MoveTowardLocation(const FVector& Goal, float Acceptanc
 	{
 		MyPawn->AddMovementInput(ToGoal.GetSafeNormal2D(), 1.0f);
 	}
+}
+
+bool AAshenAIController::HadRecentPartialPath(double WithinSec) const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() - LastPartialPathTime <= WithinSec;
+}
+
+void AAshenAIController::UpdateTargetReachability(float DeltaTime, const FAshenPackSkirmishTuning& Tuning)
+{
+	FAshenAICombatContext& Ctx = CombatContext;
+	Ctx.ReachCheckTimer -= DeltaTime;
+	if (Ctx.ReachCheckTimer > 0.f)
+	{
+		return;
+	}
+	Ctx.ReachCheckTimer = Tuning.ReachCheckSec * AIRng.FRandRange(0.8f, 1.2f);  // jittered so a pack never queries on one frame
+	const APawn* MyPawn = GetPawn();
+	const AActor* Target = Ctx.Target.Get();
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	if (!MyPawn || !Target || !NavData)
+	{
+		Ctx.bTargetUnreachable = false;  // no navmesh (headless tests): direct steering always "reaches"
+		return;
+	}
+	FPathFindingQuery Query(this, *NavData, GetNavAgentLocation(), Target->GetActorLocation());
+	Query.SetAllowPartialPaths(true);
+	const FPathFindingResult Result = NavSys->FindPathSync(Query);
+	bool bUnreachable = !Result.IsSuccessful() || !Result.Path.IsValid() || Result.IsPartial();
+	if (!bUnreachable)
+	{
+		// A "full" path can still end on the floor under a target that stands on a ledge or a prop.
+		const FVector End = Result.Path->GetEndLocation();
+		const FVector TargetLoc = Target->GetActorLocation();
+		bUnreachable = FVector::Dist2D(End, TargetLoc) > 150.f || FMath::Abs(End.Z - TargetLoc.Z) > 200.f;
+	}
+	if (bUnreachable)
+	{
+		Telemetry.UnreachableTargetChecks++;
+	}
+	Ctx.bTargetUnreachable = bUnreachable;
+}
+
+void AAshenAIController::FaceTargetLoosely(const AActor* Target, float DeltaTime, const FAshenPackSkirmishTuning& Tuning)
+{
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn || !Target)
+	{
+		return;
+	}
+	const FVector ToTarget = (Target->GetActorLocation() - MyPawn->GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return;
+	}
+	const float TargetYaw = ToTarget.Rotation().Yaw;
+	float DesiredYaw = TargetYaw + CombatContext.FacingOffsetDeg;
+	// Body follows the feet: turn part of the way toward the movement direction (sideways skitter while circling).
+	const FVector Vel = MyPawn->GetVelocity();
+	if (Vel.SizeSquared2D() > FMath::Square(60.f))
+	{
+		const float MoveDelta = FRotator::NormalizeAxis(Vel.Rotation().Yaw - TargetYaw);
+		DesiredYaw += FMath::Clamp(MoveDelta * Tuning.MoveFacingWeight, -Tuning.MoveFacingMaxDeg, Tuning.MoveFacingMaxDeg);
+	}
+	const FRotator NewRot = FMath::RInterpTo(MyPawn->GetActorRotation(), FRotator(0.f, DesiredYaw, 0.f), DeltaTime, Tuning.FacingInterpSpeed);
+	MyPawn->SetActorRotation(NewRot);
+	SetControlRotation(NewRot);
 }
 
 void AAshenAIController::FaceActorSmoothly(const AActor* Target, float DeltaTime, float InterpSpeed)
