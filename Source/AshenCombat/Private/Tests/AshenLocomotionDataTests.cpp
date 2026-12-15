@@ -205,6 +205,10 @@ bool FAshenLocomotionSpeedsWithinClipPlayRateTest::RunTest(const FString& Parame
 		{
 			Check(A->GetName() + TEXT(" prowl (WalkSpeed)"), A->WalkSpeed, ProwlCarry);
 			Check(A->GetName() + TEXT(" chase (ChaseSpeed)"), A->ChaseSpeed, ChaseCarry);
+			// One source: the archetype builder sets the move speeds to the reference clips' speeds (play rate 1.0).
+			TestTrue(FString::Printf(TEXT("%s: %s WalkSpeed %.1f == prowl clip speed %.1f, ChaseSpeed %.1f == chase clip speed %.1f"), *D.Id,
+				*A->GetName(), A->WalkSpeed, ProwlCarry / MaxRate, A->ChaseSpeed, ChaseCarry / MaxRate),
+				FMath::IsNearlyEqual(A->WalkSpeed, ProwlCarry / MaxRate, 0.5f) && FMath::IsNearlyEqual(A->ChaseSpeed, ChaseCarry / MaxRate, 0.5f));
 		}
 		for (const UAshenEnemyArchetype* Rallier : Archs)
 		{

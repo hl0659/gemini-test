@@ -4856,9 +4856,8 @@ bool FAshenGoblinPackMoraleRoarStallAndLootTest::RunTest(const FString& Paramete
 		return false;
 	}
 
-	// Speed faster than Lv1 player (430 walk / 660 sprint), high aggression, 0 block even under flinch pressure
-	TestTrue(TEXT("Goblin WalkSpeed > Lv1 player 430 cm/s"), GoblinArch->WalkSpeed > 430.f);
-	TestTrue(TEXT("Goblin ChaseSpeed > Lv1 player 660 cm/s"), GoblinArch->ChaseSpeed > 660.f);
+	// High aggression, 0 block even under flinch pressure. Speed: Hayden 2026-12-15 (looks first, may be slower than the
+	// player); WalkSpeed/ChaseSpeed == the prowl/chase clips' measured speeds is checked in AshenCombat.AI.LocomotionSpeedsWithinClipPlayRate.
 	TestTrue(TEXT("Goblin Aggression >= 0.90"), GoblinArch->Aggression >= 0.90f);
 	TestEqual(TEXT("Goblin Defense == 0.0"), GoblinArch->Defense, 0.f);
 	TestEqual(TEXT("Goblin BlockWeight == 0.0"), GoblinArch->BlockWeight, 0.f);
