@@ -42,6 +42,12 @@ def const1(mat, val, x, y):
     return e
 
 
+def const3(mat, r, g, b, x, y):
+    e = make_expr(mat, unreal.MaterialExpressionConstant3Vector, x, y)
+    e.set_editor_property("constant", unreal.LinearColor(float(r), float(g), float(b), 1.0))
+    return e
+
+
 def mask(mat, src, r=False, g=False, b=False, a=False, x=0, y=0, src_out=""):
     e = make_expr(mat, unreal.MaterialExpressionComponentMask, x, y)
     e.set_editor_property("r", r)
@@ -299,6 +305,117 @@ def extend_ashen_master():
         MAT_LIB.connect_material_property(metal_final, "", unreal.MaterialProperty.MP_METALLIC)
         print("[MASTER] Spliced AlbedoGain + Macro + Soot + Dampness + Moss + Frost into M_AshenMaster")
 
+    # ------------------------------------------------------------------
+    # 3. Splice Notch B: CreviceTintColor + RoughnessContrast + Smoothstep Puddle/Seepage Mask
+    # ------------------------------------------------------------------
+    if "RoughnessContrast" not in existing_scalars:
+        bc_cur = MAT_LIB.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+        bc_cur_out = MAT_LIB.get_material_property_input_node_output_name(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+        rough_cur = MAT_LIB.get_material_property_input_node(mat, unreal.MaterialProperty.MP_ROUGHNESS)
+        rough_cur_out = MAT_LIB.get_material_property_input_node_output_name(mat, unreal.MaterialProperty.MP_ROUGHNESS)
+        arm_tex = tex_by_name.get("ARMMap")
+
+        if arm_tex:
+            inv_ao_nb = one_minus(mat, arm_tex, 2900, 1520, src_out="R")
+        else:
+            inv_ao_nb = const1(mat, 0.0, 2900, 1520)
+
+        # (3A) Chromatic CreviceTintColor (Prussian-slate/damp-moss instead of dead black)
+        crev_tint = vector_param(mat, "CreviceTintColor", 0.055, 0.085, 0.115, 1.0, 2900, 620, "04_NotchB")
+        crev_tint_str = scalar_param(mat, "CreviceTintStrength", 0.28, 2900, 740, "04_NotchB")
+        crev_alpha = sat(mat, mul(mat, inv_ao_nb, crev_tint_str, 3120, 740), 3260, 740)
+        crev_blended = add(
+            mat,
+            mul(mat, bc_cur, const1(mat, 0.55, 3060, 560), 3200, 580, a_out=bc_cur_out),
+            mul(mat, crev_tint, const1(mat, 0.45, 3060, 660), 3200, 660),
+            3360, 620,
+        )
+        bc_creviced = lerp(mat, bc_cur, crev_blended, crev_alpha, 3520, 720, a_out=bc_cur_out)
+
+        # (3B) Grouped RoughnessContrast around 0.55 midpoint (calm matte planes vs crisp wear)
+        r_contrast = scalar_param(mat, "RoughnessContrast", 1.15, 2900, 1140, "04_NotchB")
+        r_centered = mul(mat, sub(mat, rough_cur, const1(mat, 0.55, 2900, 1060), 3060, 1080, a_out=rough_cur_out), r_contrast, 3220, 1100)
+        rough_grouped = clamp_node(
+            mat,
+            add(mat, r_centered, const1(mat, 0.55, 3220, 1180), 3380, 1120),
+            const1(mat, 0.06, 3380, 1200),
+            const1(mat, 0.96, 3380, 1260),
+            3540, 1120,
+        )
+
+        # (3C) High-contrast Smoothstep Puddle / Seepage Mask (~75% matte dry slabs / ~25% localized wet streaks)
+        puddle_str = scalar_param(mat, "PuddleStrength", 0.0, 2900, 1660, "04_NotchB")
+        puddle_thresh = scalar_param(mat, "PuddleThreshold", 0.60, 2900, 1740, "04_NotchB")
+        puddle_soft = scalar_param(mat, "PuddleSoftness", 0.12, 2900, 1820, "04_NotchB")
+        puddle_rough = scalar_param(mat, "PuddleRoughness", 0.26, 2900, 1900, "04_NotchB")
+        puddle_scale = scalar_param(mat, "PuddleNoiseScale", 0.0042, 2900, 1980, "04_NotchB")
+
+        wpos_pud = mul(mat, wpos, puddle_scale, 3080, 1980)
+        noise_pud = make_expr(mat, unreal.MaterialExpressionNoise, 3240, 1980)
+        noise_pud.set_editor_property("scale", 1.0)
+        noise_pud.set_editor_property("levels", 3)
+        noise_pud.set_editor_property("output_min", 0.0)
+        noise_pud.set_editor_property("output_max", 1.0)
+        MAT_LIB.connect_material_expressions(wpos_pud, "", noise_pud, "Position")
+
+        # Weight puddles into mortar/stone depressions (0.62 + 0.38 * inv_ao)
+        ao_dep = add(mat, const1(mat, 0.62, 3120, 1520), mul(mat, inv_ao_nb, const1(mat, 0.38, 3120, 1580), 3260, 1560), 3400, 1560)
+        pud_field = mul(mat, noise_pud, ao_dep, 3440, 1900)
+
+        # Hermite smoothstep: t = sat((field - (thresh - soft)) / (2*soft + 0.001)); s = t*t*(3 - 2*t)
+        edge_lo = sub(mat, puddle_thresh, puddle_soft, 3160, 1760)
+        edge_span = add(mat, mul(mat, puddle_soft, const1(mat, 2.0, 3160, 1840), 3280, 1840), const1(mat, 0.001, 3280, 1900), 3400, 1840)
+        pud_t = sat(mat, div(mat, sub(mat, pud_field, edge_lo, 3560, 1860), edge_span, 3700, 1860), 3840, 1860)
+        pud_smooth = mul(
+            mat,
+            mul(mat, pud_t, pud_t, 3980, 1820),
+            sub(mat, const1(mat, 3.0, 3980, 1900), mul(mat, pud_t, const1(mat, 2.0, 3980, 1960), 4100, 1940), 4220, 1900),
+            4360, 1860,
+        )
+
+        # Gate puddles onto upward-facing slabs/ledges (never ceilings)
+        wnorm_z_nb = mask(mat, wnorm, b=True, x=3640, y=1640)
+        up_gate_nb = sat(mat, mul(mat, sub(mat, wnorm_z_nb, const1(mat, 0.55, 3780, 1680), 3920, 1660), const1(mat, 4.0, 3920, 1720), 4060, 1660), 4200, 1660)
+        puddle_mask = sat(mat, mul(mat, mul(mat, pud_smooth, up_gate_nb, 4480, 1740), puddle_str, 4620, 1740), 4760, 1740)
+
+        bc_nb_final = lerp(mat, bc_creviced, mul(mat, bc_creviced, const1(mat, 0.62, 3680, 820), 3820, 820), puddle_mask, 4920, 760)
+        rough_nb_final = lerp(mat, rough_grouped, puddle_rough, puddle_mask, 4920, 1140)
+
+        MAT_LIB.connect_material_property(bc_nb_final, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        MAT_LIB.connect_material_property(rough_nb_final, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        print("[MASTER] Spliced Notch B CreviceTintColor + RoughnessContrast + Smoothstep Puddle/Seepage Mask into M_AshenMaster")
+
+    # ------------------------------------------------------------------
+    # 4. Splice Optional UseEmissiveMask StaticSwitch (zero cost when False)
+    # ------------------------------------------------------------------
+    if "UseEmissiveMask" not in existing_switches:
+        albedo_tex = tex_by_name.get("AlbedoMap")
+        em_tex = make_expr(mat, unreal.MaterialExpressionTextureSampleParameter2D, 3200, 2240)
+        em_tex.set_editor_property("parameter_name", "EmissiveMap")
+        em_tex.set_editor_property("group", "05_Emissive")
+        if albedo_tex:
+            try:
+                if albedo_tex.texture:
+                    em_tex.texture = albedo_tex.texture
+            except Exception:
+                pass
+            inps = MAT_LIB.get_inputs_for_material_expression(mat, albedo_tex)
+            if inps:
+                MAT_LIB.connect_material_expressions(inps[0], "", em_tex, "UVs")
+
+        em_col = vector_param(mat, "EmissiveColor", 1.0, 1.0, 1.0, 1.0, 3200, 2440, "05_Emissive")
+        em_int = scalar_param(mat, "EmissiveIntensity", 2.0, 3200, 2560, "05_Emissive")
+        em_tinted = mul(mat, mul(mat, em_tex, em_col, 3440, 2320, a_out="RGB"), em_int, 3620, 2360)
+
+        em_switch = make_expr(mat, unreal.MaterialExpressionStaticSwitchParameter, 3840, 2360)
+        em_switch.set_editor_property("parameter_name", "UseEmissiveMask")
+        em_switch.set_editor_property("default_value", False)
+        em_switch.set_editor_property("group", "05_Emissive")
+        MAT_LIB.connect_material_expressions(em_tinted, "", em_switch, "True")
+        MAT_LIB.connect_material_expressions(const3(mat, 0.0, 0.0, 0.0, 3620, 2520), "", em_switch, "False")
+        MAT_LIB.connect_material_property(em_switch, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        print("[MASTER] Spliced UseEmissiveMask static switch into M_AshenMaster")
+
     mat.set_editor_property("used_with_nanite", True)
     MAT_LIB.recompile_material(mat)
     EAL.save_loaded_asset(mat, only_if_is_dirty=False)
@@ -458,7 +575,7 @@ def create_stage2_mis():
         "ARMMap": "/Game/Art/Textures/T_Ashen_WroughtIron_ARM",
     }
 
-    # BAND 1 — WALLS: Dark weathered castle/dungeon stone masonry (cool slate-grey)
+    # BAND 1 — WALLS: Dark weathered castle/dungeon stone masonry (Notch B calm 60% broad planes)
     ensure_mi(
         "/Game/Art/Materials/MI_Ashen_CryptWall",
         master,
@@ -466,24 +583,30 @@ def create_stage2_mis():
         switches={"UseWorldAlignedUV": True},
         scalars={
             "WorldUVScaleCm": 190.0,
-            "Desaturation": 0.32,
+            "Desaturation": 0.30,
             "AlbedoGain": 0.88,
-            "CreviceDarken": 0.48,
+            "CreviceDarken": 0.44,
+            "CreviceTintStrength": 0.34,
             "RoughnessScale": 0.96,
-            "RoughnessBias": 0.02,
+            "RoughnessBias": 0.04,
+            "RoughnessContrast": 1.18,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.45,
-            "MacroVariationStrength": 0.42,
+            "NormalIntensity": 0.85,
+            "MacroVariationStrength": 0.38,
             "MacroNoiseScale": 0.0024,
-            "SootStrength": 0.34,
-            "DampnessStrength": 0.56,
+            "SootStrength": 0.30,
+            "DampnessStrength": 0.28,
             "DampnessBaseZ": -200.0,
-            "DampnessHeight": 150.0,
-            "DampnessRoughness": 0.22,
+            "DampnessHeight": 140.0,
+            "DampnessRoughness": 0.30,
+            "PuddleStrength": 0.0,
             "GroundGrimeStrength": 0.0,
         },
-        vectors={"AlbedoTint": (0.76, 0.82, 0.92, 1.0)},
+        vectors={
+            "AlbedoTint": (0.76, 0.82, 0.92, 1.0),
+            "CreviceTintColor": (0.045, 0.075, 0.110, 1.0),
+        },
     )
 
     # BAND 2 — CEILINGS: Deep smoked soot dark-charcoal vault (frames lit combat lane!)
@@ -494,23 +617,29 @@ def create_stage2_mis():
         switches={"UseWorldAlignedUV": True},
         scalars={
             "WorldUVScaleCm": 210.0,
-            "Desaturation": 0.45,
-            "AlbedoGain": 0.42,
-            "CreviceDarken": 0.60,
-            "RoughnessScale": 1.05,
+            "Desaturation": 0.42,
+            "AlbedoGain": 0.44,
+            "CreviceDarken": 0.54,
+            "CreviceTintStrength": 0.32,
+            "RoughnessScale": 1.04,
             "RoughnessBias": 0.06,
+            "RoughnessContrast": 1.12,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.35,
-            "MacroVariationStrength": 0.40,
-            "SootStrength": 0.65,
+            "NormalIntensity": 0.72,
+            "MacroVariationStrength": 0.36,
+            "SootStrength": 0.58,
             "DampnessStrength": 0.0,
+            "PuddleStrength": 0.0,
             "GroundGrimeStrength": 0.0,
         },
-        vectors={"AlbedoTint": (0.50, 0.54, 0.64, 1.0)},
+        vectors={
+            "AlbedoTint": (0.50, 0.55, 0.65, 1.0),
+            "CreviceTintColor": (0.040, 0.065, 0.095, 1.0),
+        },
     )
 
-    # BAND 3 — FLOORS: Recreate MI_Ashen_CryptFloor_Damp cleanly with proven dark castle stone calibrated as wet slate flagstones!
+    # BAND 3 — FLOORS: Notch B matte flagstones (~75% dry 0.68-0.88 + ~25% smoothstep wet torchlight streaks 0.22-0.34)
     if EAL.does_asset_exist("/Game/Art/Materials/MI_Ashen_CryptFloor_Damp"):
         EAL.delete_asset("/Game/Art/Materials/MI_Ashen_CryptFloor_Damp")
     ensure_mi(
@@ -520,28 +649,38 @@ def create_stage2_mis():
         switches={"UseWorldAlignedUV": True},
         scalars={
             "WorldUVScaleCm": 175.0,
-            "Desaturation": 0.36,
-            "AlbedoGain": 0.62,
-            "CreviceDarken": 0.58,
-            "RoughnessScale": 0.72,
-            "RoughnessBias": -0.06,
+            "Desaturation": 0.32,
+            "AlbedoGain": 0.66,
+            "CreviceDarken": 0.52,
+            "CreviceTintStrength": 0.36,
+            "RoughnessScale": 0.96,
+            "RoughnessBias": 0.06,
+            "RoughnessContrast": 1.24,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.55,
-            "MacroVariationStrength": 0.45,
+            "NormalIntensity": 0.82,
+            "MacroVariationStrength": 0.40,
             "MacroNoiseScale": 0.0022,
-            "DampnessStrength": 0.72,
+            "DampnessStrength": 0.0,
             "DampnessBaseZ": -200.0,
             "DampnessHeight": 160.0,
-            "DampnessRoughness": 0.18,
-            "MossStrength": 0.16,
+            "DampnessRoughness": 0.28,
+            "PuddleStrength": 0.85,
+            "PuddleThreshold": 0.60,
+            "PuddleSoftness": 0.12,
+            "PuddleRoughness": 0.26,
+            "PuddleNoiseScale": 0.0042,
+            "MossStrength": 0.18,
             "MossNormalBias": 0.62,
             "GroundGrimeStrength": 0.0,
         },
-        vectors={"AlbedoTint": (0.58, 0.64, 0.76, 1.0)},
+        vectors={
+            "AlbedoTint": (0.58, 0.64, 0.76, 1.0),
+            "CreviceTintColor": (0.045, 0.080, 0.105, 1.0),
+        },
     )
 
-    # BAND 4 — CARVED ARCHITECTURAL TRIM / ARCHES / PIERS / BALUSTRADES / DAIS: Distinct weathered warm-grey stone popping cleanly against dark walls!
+    # BAND 4 — CARVED ARCHITECTURAL TRIM / ARCHES / PIERS / BALUSTRADES / DAIS: Crisp 30% chiseled warm-grey stone
     ensure_mi(
         "/Game/Art/Materials/MI_Ashen_CryptTrim_World",
         master,
@@ -549,23 +688,29 @@ def create_stage2_mis():
         switches={"UseWorldAlignedUV": True},
         scalars={
             "WorldUVScaleCm": 165.0,
-            "Desaturation": 0.32,
-            "AlbedoGain": 0.52,
-            "CreviceDarken": 0.48,
-            "RoughnessScale": 0.90,
-            "RoughnessBias": 0.0,
+            "Desaturation": 0.30,
+            "AlbedoGain": 0.56,
+            "CreviceDarken": 0.44,
+            "CreviceTintStrength": 0.30,
+            "RoughnessScale": 0.94,
+            "RoughnessBias": 0.02,
+            "RoughnessContrast": 1.16,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.45,
-            "MacroVariationStrength": 0.36,
-            "SootStrength": 0.28,
-            "DampnessStrength": 0.40,
+            "NormalIntensity": 0.92,
+            "MacroVariationStrength": 0.32,
+            "SootStrength": 0.24,
+            "DampnessStrength": 0.22,
             "DampnessBaseZ": -200.0,
             "DampnessHeight": 130.0,
-            "DampnessRoughness": 0.24,
+            "DampnessRoughness": 0.30,
+            "PuddleStrength": 0.0,
             "GroundGrimeStrength": 0.0,
         },
-        vectors={"AlbedoTint": (0.86, 0.82, 0.76, 1.0)},
+        vectors={
+            "AlbedoTint": (0.86, 0.82, 0.76, 1.0),
+            "CreviceTintColor": (0.055, 0.080, 0.105, 1.0),
+        },
     )
 
     # Bind real high-contrast dark dungeon stone onto Gothic WallBay / GateArch / Pillar / DoorArch / Balustrade UV0 MIs!
@@ -575,17 +720,22 @@ def create_stage2_mis():
         textures=wall_tex,
         scalars={
             "UV_Tiling": 0.75,
-            "Desaturation": 0.30,
+            "Desaturation": 0.28,
             "AlbedoGain": 0.92,
-            "CreviceDarken": 0.45,
-            "RoughnessScale": 0.95,
-            "NormalIntensity": 1.40,
-            "SootStrength": 0.30,
+            "CreviceDarken": 0.42,
+            "CreviceTintStrength": 0.32,
+            "RoughnessScale": 0.96,
+            "RoughnessContrast": 1.15,
+            "NormalIntensity": 0.85,
+            "SootStrength": 0.26,
             "MossStrength": 0.14,
-            "MacroVariationStrength": 0.34,
-            "GroundGrimeStrength": 0.38,
+            "MacroVariationStrength": 0.32,
+            "GroundGrimeStrength": 0.32,
         },
-        vectors={"AlbedoTint": (0.78, 0.84, 0.92, 1.0)},
+        vectors={
+            "AlbedoTint": (0.78, 0.84, 0.92, 1.0),
+            "CreviceTintColor": (0.050, 0.080, 0.110, 1.0),
+        },
     )
     ensure_mi(
         "/Game/Art/Materials/MI_Ashen_StoneTrim",
@@ -593,21 +743,34 @@ def create_stage2_mis():
         textures=trim_tex,
         scalars={
             "UV_Tiling": 0.95,
-            "Desaturation": 0.32,
-            "AlbedoGain": 0.56,
-            "CreviceDarken": 0.46,
-            "RoughnessScale": 0.90,
-            "NormalIntensity": 1.35,
-            "SootStrength": 0.26,
-            "MacroVariationStrength": 0.30,
-            "GroundGrimeStrength": 0.34,
+            "Desaturation": 0.30,
+            "AlbedoGain": 0.58,
+            "CreviceDarken": 0.42,
+            "CreviceTintStrength": 0.28,
+            "RoughnessScale": 0.94,
+            "RoughnessContrast": 1.15,
+            "NormalIntensity": 0.90,
+            "SootStrength": 0.22,
+            "MacroVariationStrength": 0.28,
+            "GroundGrimeStrength": 0.30,
         },
-        vectors={"AlbedoTint": (0.88, 0.84, 0.78, 1.0)},
+        vectors={
+            "AlbedoTint": (0.88, 0.84, 0.78, 1.0),
+            "CreviceTintColor": (0.055, 0.080, 0.105, 1.0),
+        },
     )
     ensure_mi(
         "/Game/Art/Materials/MI_Ashen_AgedOak",
         master,
-        scalars={"AlbedoGain": 0.48, "RoughnessScale": 1.0, "RoughnessBias": 0.16, "CreviceDarken": 0.40},
+        scalars={
+            "AlbedoGain": 0.52,
+            "RoughnessScale": 1.0,
+            "RoughnessBias": 0.14,
+            "RoughnessContrast": 1.12,
+            "NormalIntensity": 0.85,
+            "CreviceDarken": 0.36,
+            "CreviceTintStrength": 0.22,
+        },
     )
 
     ensure_mi(
@@ -617,26 +780,33 @@ def create_stage2_mis():
         switches={"UseWorldAlignedUV": True},
         scalars={
             "WorldUVScaleCm": 190.0,
-            "Desaturation": 0.24,
+            "Desaturation": 0.22,
             "AlbedoGain": 0.96,
-            "CreviceDarken": 0.44,
-            "RoughnessScale": 0.92,
+            "CreviceDarken": 0.40,
+            "CreviceTintStrength": 0.34,
+            "RoughnessScale": 0.94,
+            "RoughnessContrast": 1.16,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.45,
-            "MacroVariationStrength": 0.42,
+            "NormalIntensity": 0.84,
+            "MacroVariationStrength": 0.38,
             "MossStrength": 0.42,
             "MossNormalBias": 0.48,
-            "MossRoughness": 0.84,
-            "DampnessStrength": 0.48,
+            "MossRoughness": 0.86,
+            "DampnessStrength": 0.24,
             "DampnessBaseZ": -20.0,
             "DampnessHeight": 120.0,
-            "DampnessRoughness": 0.22,
+            "DampnessRoughness": 0.28,
+            "PuddleStrength": 0.35,
+            "PuddleThreshold": 0.64,
+            "PuddleSoftness": 0.12,
+            "PuddleRoughness": 0.26,
             "GroundGrimeStrength": 0.0,
         },
         vectors={
             "AlbedoTint": (0.80, 0.86, 0.84, 1.0),
             "MossColor": (0.045, 0.115, 0.028, 1.0),
+            "CreviceTintColor": (0.045, 0.090, 0.080, 1.0),
         },
     )
 
@@ -648,10 +818,11 @@ def create_stage2_mis():
             "UV_Tiling": 5.0,
             "AlbedoGain": 0.26,
             "Desaturation": 0.30,
-            "CreviceDarken": 0.50,
+            "CreviceDarken": 0.46,
             "RoughnessScale": 1.0,
             "RoughnessBias": 0.26,
-            "NormalIntensity": 1.45,
+            "RoughnessContrast": 1.12,
+            "NormalIntensity": 0.88,
             "GroundGrimeStrength": 0.0,
         },
         vectors={"AlbedoTint": (0.40, 0.22, 0.13, 1.0)},
@@ -665,13 +836,15 @@ def create_stage2_mis():
         scalars={
             "WorldUVScaleCm": 260.0,
             "Desaturation": 0.16,
-            "AlbedoGain": 1.42,
-            "CreviceDarken": 0.16,
+            "AlbedoGain": 1.24,
+            "CreviceDarken": 0.18,
+            "CreviceTintStrength": 0.26,
             "RoughnessScale": 0.96,
+            "RoughnessContrast": 1.14,
             "MetallicMin": 0.0,
             "MetallicMax": 0.0,
-            "NormalIntensity": 1.10,
-            "MacroVariationStrength": 0.32,
+            "NormalIntensity": 0.82,
+            "MacroVariationStrength": 0.30,
             "MossStrength": 0.38,
             "MossNormalBias": 0.42,
             "GroundGrimeStrength": 0.0,
@@ -679,6 +852,7 @@ def create_stage2_mis():
         vectors={
             "AlbedoTint": (1.0, 0.95, 0.86, 1.0),
             "MossColor": (0.095, 0.185, 0.048, 1.0),
+            "CreviceTintColor": (0.075, 0.075, 0.115, 1.0),
         },
     )
 
@@ -746,17 +920,18 @@ def create_stage2_mis():
 
 
 def ensure_all_mis_nanite_ready():
-    """Ensures every MI under /Game/Art/Materials has its Nanite permutation updated and saved."""
+    """Ensures every dirty/updated MI under /Game/Art/Materials has its Nanite permutation updated and saved."""
     for asset_path in EAL.list_assets("/Game/Art/Materials", recursive=True, include_folder=False):
         obj = EAL.load_asset(asset_path)
         if isinstance(obj, unreal.MaterialInstanceConstant):
             try:
-                obj.set_editor_property("used_with_nanite", True)
+                if not obj.get_editor_property("used_with_nanite"):
+                    obj.set_editor_property("used_with_nanite", True)
+                    MAT_LIB.update_material_instance(obj)
+                    EAL.save_loaded_asset(obj, only_if_is_dirty=True)
             except Exception:
                 pass
-            MAT_LIB.update_material_instance(obj)
-            EAL.save_loaded_asset(obj, only_if_is_dirty=False)
-    print("[MI] Refreshed and saved all Material Instances under /Game/Art/Materials")
+    print("[MI] Verified Nanite readiness for Material Instances under /Game/Art/Materials")
 
 
 def main():

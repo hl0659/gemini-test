@@ -454,19 +454,31 @@ def import_rival_gate3_assets_and_calibrate():
 
 
 def main():
-    import_rival_gate3_assets_and_calibrate()
+    if os.path.isdir(os.path.join(REPO, "ArtSource", "Exports", "RivalGate3")):
+        import_rival_gate3_assets_and_calibrate()
+    else:
+        print("[GYM] ArtSource/Exports/RivalGate3 absent in worktree; reusing imported /Game/Art/Characters/Enemy_Swordsman assets")
 
-    tex_fire = gym.import_texture_2d(TEX_FIRE_4K, TEX_DEST, "T_Ashen_VFX_TorchFire_4K_8x8", srgb=True, compression=unreal.TextureCompressionSettings.TC_BC7)
-    tex_mv = gym.import_texture_2d(TEX_MV_2K, TEX_DEST, "T_Ashen_VFX_TorchFire_MotionVec_8x8", srgb=False, compression=unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
-    tex_smoke = gym.import_texture_2d(TEX_SMOKE_2K, TEX_DEST, "T_Ashen_VFX_TorchSmoke_2K_8x8", srgb=False, compression=unreal.TextureCompressionSettings.TC_BC7)
+    if os.path.exists(TEX_FIRE_4K) and os.path.exists(TEX_MV_2K) and os.path.exists(TEX_SMOKE_2K):
+        tex_fire = gym.import_texture_2d(TEX_FIRE_4K, TEX_DEST, "T_Ashen_VFX_TorchFire_4K_8x8", srgb=True, compression=unreal.TextureCompressionSettings.TC_BC7)
+        tex_mv = gym.import_texture_2d(TEX_MV_2K, TEX_DEST, "T_Ashen_VFX_TorchFire_MotionVec_8x8", srgb=False, compression=unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+        tex_smoke = gym.import_texture_2d(TEX_SMOKE_2K, TEX_DEST, "T_Ashen_VFX_TorchSmoke_2K_8x8", srgb=False, compression=unreal.TextureCompressionSettings.TC_BC7)
+        mat_optflow = build_optflow_fire_material(tex_fire, tex_mv)
+        mat_smoke = build_layered_smoke_material(tex_smoke)
+        mat_haze = build_heat_haze_material()
+    else:
+        mat_optflow = gym.EAL.load_asset(f"{MAT_DEST}/M_Ashen_TorchFire_OptFlow")
+        mat_smoke = gym.EAL.load_asset(f"{MAT_DEST}/M_Ashen_TorchSmoke_Layered")
+        mat_haze = gym.EAL.load_asset(f"{MAT_DEST}/M_Ashen_TorchHeatHaze")
 
-    mat_optflow = build_optflow_fire_material(tex_fire, tex_mv)
-    mat_smoke = build_layered_smoke_material(tex_smoke)
-    mat_haze = build_heat_haze_material()
-
-    sm_flame = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchFlame_4KQuad.fbx"), MESH_DEST, "SM_TorchFlame_4KQuad", {"M_Ashen_TorchFire_OptFlow": mat_optflow})
-    sm_smoke = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchSmoke_Quad.fbx"), MESH_DEST, "SM_TorchSmoke_Quad", {"M_Ashen_TorchSmoke_Layered": mat_smoke})
-    sm_haze = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchHeatHaze_Quad.fbx"), MESH_DEST, "SM_TorchHeatHaze_Quad", {"M_Ashen_TorchHeatHaze": mat_haze})
+    if os.path.exists(os.path.join(MESH_DIR, "SM_TorchFlame_4KQuad.fbx")):
+        sm_flame = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchFlame_4KQuad.fbx"), MESH_DEST, "SM_TorchFlame_4KQuad", {"M_Ashen_TorchFire_OptFlow": mat_optflow})
+        sm_smoke = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchSmoke_Quad.fbx"), MESH_DEST, "SM_TorchSmoke_Quad", {"M_Ashen_TorchSmoke_Layered": mat_smoke})
+        sm_haze = gym.import_static_mesh(os.path.join(MESH_DIR, "SM_TorchHeatHaze_Quad.fbx"), MESH_DEST, "SM_TorchHeatHaze_Quad", {"M_Ashen_TorchHeatHaze": mat_haze})
+    else:
+        sm_flame = gym.EAL.load_asset(f"{MESH_DEST}/SM_TorchFlame_4KQuad")
+        sm_smoke = gym.EAL.load_asset(f"{MESH_DEST}/SM_TorchSmoke_Quad")
+        sm_haze = gym.EAL.load_asset(f"{MESH_DEST}/SM_TorchHeatHaze_Quad")
 
     meshes = gym.load_survival_kit_meshes()
     world, level_sub, actor_sub = gym.open_or_create_clean_level(MAP_PATH, "L_DungeonGym")
@@ -489,10 +501,23 @@ def main():
     ppv, _fog = gym.spawn_gym_walkway_and_env(actor_sub, meshes, BAY_B_Y, "CANONICAL")
     gym.spawn_navmesh_bounds(actor_sub, unreal.Vector(-400.0, BAY_B_Y + 400.0, 120.0), unreal.Vector(14.0, 6.0, 3.0), "NavMeshBounds_DungeonGym")
 
-    gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(28.0, BAY_B_Y + 345.0, 206.0), 0.0, "Dungeon_DoorwayTorch", lit=True, intensity_cd=24.0, radius=900.0, temp_k=2040.0, vol_scatter=1.35, source_r=18.0, flame_scale=1.25, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
-    gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(-1596.0, BAY_B_Y + 215.0, 210.0), 0.0, "Dungeon_FarHallwayTorch", lit=True, intensity_cd=20.0, radius=980.0, temp_k=1950.0, vol_scatter=2.55, source_r=18.0, flame_scale=1.15, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
-    # Strict Motivated-Lights-Only Rule (Phase 2B User Direction): NO fake floating blue fill lights in Mood B!
-    # True shadows are core gameplay and dark visibility scales via player Sight / Perception (Phase 2F).
+    gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(28.0, BAY_B_Y + 345.0, 206.0), 0.0, "Dungeon_DoorwayTorch", lit=True, intensity_cd=24.0, radius=900.0, temp_k=2300.0, vol_scatter=1.35, source_r=18.0, flame_scale=1.25, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
+    gym.spawn_torch(actor_sub, meshes["sconce"], sm_flame, unreal.Vector(-1596.0, BAY_B_Y + 215.0, 210.0), 0.0, "Dungeon_FarHallwayTorch", lit=True, intensity_cd=20.0, radius=980.0, temp_k=2150.0, vol_scatter=2.55, source_r=18.0, flame_scale=1.15, smoke_mesh=sm_smoke, haze_mesh=sm_haze)
+
+    # S3: Physical Prussian-slate cool crypt seepage fill placed inside the shadowed archway/corridor depth behind the chamber.
+    # Driven live by AAshenLookDevRig via the LookDevColdSeepage tag (turns OFF automatically in Mood A / Neutral 6500K).
+    cold_seepage = gym.add_point_light(
+        actor_sub,
+        "Dungeon_ColdSeepageFill",
+        unreal.Vector(-260.0, BAY_B_Y + 210.0, 245.0),
+        10.0,
+        1600.0,
+        (0.22, 0.44, 0.70),
+        source_r=140.0,
+        cast_shadows=False,
+        vol_scatter=0.25,
+    )
+    cold_seepage.tags = [unreal.Name("LookDevColdSeepage")]
 
     # Phase 2B Live PIE Look-Dev Rig ([F6] / [L] Slider Panel + Save JSON) + dormant Mood A Highland Sun/Sky/Atmosphere
     lookdev_rig, _sun, _sky, _atmo = gym.spawn_lookdev_rig_and_sky(actor_sub, BAY_B_Y)
@@ -506,6 +531,9 @@ def main():
     # Save the CLEAN live-PIE level BEFORE headless animation posing / mood showcase staging!
     level_sub.save_current_level()
     print(f"[GYM] Saved clean canonical {MAP_PATH} (Phase 2B Look-Dev Rig + Mood A/B presets ready for live PIE)")
+    if os.environ.get("ASHEN_SKIP_GYM_CAPTURE", "0") == "1":
+        print("DUNGEON_GYM_MAP_ONLY_PASS")
+        return
 
     # =========================================================================
     # PHASE 2B HEADLESS DX12 LUMEN QA: FLOOR 1 MOOD B vs. MOOD A COMPARISON
@@ -559,8 +587,8 @@ def main():
         fp_char=fp_char, fov=60.0, pass_token="PHASE2B_MOODB_CHAMBER_PASS", pp_volume=ppv, run_health=False,
     )
 
-    # 3. Mood A1: Highland Overland (Roof Lifted -> Real UE 5.9 SkyAtmosphere + 5900K Sun + Cool Slate SkyLight!)
-    lookdev_rig.select_preset_by_id("Floor1_MoodA_HighlandOverland")
+    # 3. Mood A1: Highland Sunset (Roof Lifted -> Real UE 5.9 SkyAtmosphere + 3150K Golden Sun + Cool Slate SkyLight!)
+    lookdev_rig.select_preset_by_id("Floor1_MoodA_HighlandSunset")
     for _ in range(3):
         unreal.AshenPillar2AssetBuilder.advance_world_for_video_capture(world, 0.05)
     gym.capture_shots(

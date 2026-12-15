@@ -920,26 +920,63 @@ bool FAshenLookDevRigPresetsTest::RunTest(const FString& Parameters)
 	const FString CanonicalJson = AAshenLookDevRig::GetDefaultPresetsFilePath();
 	TestTrue(TEXT("Canonical Config/LookDev/Floor1_ArtDirection_Presets.json exists"), FPaths::FileExists(CanonicalJson));
 	TestTrue(TEXT("Rig loads canonical Floor 1 presets JSON"), Rig->LoadPresetsFromJson(CanonicalJson));
-	TestEqual(TEXT("Loaded 4 Floor 1 presets (Mood B, Mood A Overland, Village Dusk, Neutral 6500K)"), Rig->Presets.Num(), 4);
+	TestEqual(TEXT("Loaded 4 Floor 1 presets (Mood B, Mood A Highland Sunset, Village Dusk, Neutral 6500K)"), Rig->Presets.Num(), 4);
 
-	// 2. Mood B: Subterranean Dungeon keeps roof closed, Sun/Sky OFF, fog dense, torch 1.0x
+	// Lookup helper against canonical built-in defaults so art tuning doesn't break hardcoded literals (B1)
+	const TArray<FAshenLookDevPreset> BuiltInDefaults = FAshenLookDevPreset::MakeBuiltInDefaults();
+	auto FindDefault = [&BuiltInDefaults](const TCHAR* Id) -> const FAshenLookDevPreset*
+	{
+		for (const FAshenLookDevPreset& D : BuiltInDefaults)
+		{
+			if (D.PresetId.Equals(Id, ESearchCase::IgnoreCase)) { return &D; }
+		}
+		return nullptr;
+	};
+	const FAshenLookDevPreset* DefaultMoodB = FindDefault(TEXT("Floor1_MoodB_SubterraneanDungeon"));
+	const FAshenLookDevPreset* DefaultSunset = FindDefault(TEXT("Floor1_MoodA_HighlandSunset"));
+	TestNotNull(TEXT("Built-in defaults contain Floor1_MoodB_SubterraneanDungeon"), DefaultMoodB);
+	TestNotNull(TEXT("Built-in defaults contain Floor1_MoodA_HighlandSunset"), DefaultSunset);
+	if (!DefaultMoodB || !DefaultSunset)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+
+	// 2. Mood B: Subterranean Dungeon keeps roof closed, Sun/Sky OFF, applies canonical fog/torch/bloom/seepage/exposure
 	TestTrue(TEXT("Select Mood B: Subterranean Dungeon"), Rig->SelectPresetById(TEXT("Floor1_MoodB_SubterraneanDungeon")));
+	const FAshenLookDevPreset* ActiveMoodB = Rig->GetActivePreset();
+	TestNotNull(TEXT("Active Mood B preset valid"), ActiveMoodB);
 	TestFalse(TEXT("Mood B keeps Dungeon Roof visible"), Roof->IsHidden());
 	TestTrue(TEXT("Mood B turns DirectionalLight Sun OFF"), Sun->GetLightComponent()->Intensity <= 0.01f);
 	TestTrue(TEXT("Mood B turns SkyLight OFF"), Sky->GetLightComponent()->Intensity <= 0.01f);
-	TestTrue(TEXT("Mood B applies dense dungeon fog (~0.019)"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, 0.019f, 0.001f));
-	TestTrue(TEXT("Mood B keeps doorway torch intensity at 24 cd"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 24.0f, 0.2f));
-	TestTrue(TEXT("Mood B sets PostProcess ExposureBias=0.10"), FMath::IsNearlyEqual(PPV->Settings.AutoExposureBias, 0.10f, 0.01f));
+	TestTrue(TEXT("Mood B applies canonical dungeon fog density"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, ActiveMoodB->FogDensity, 0.001f));
+	TestTrue(TEXT("Mood B scales doorway torch intensity by TorchIntensityScale"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 24.0f * ActiveMoodB->TorchIntensityScale, 0.25f));
+	TestTrue(TEXT("Mood B sets PostProcess ExposureBias from preset"), FMath::IsNearlyEqual(PPV->Settings.AutoExposureBias, ActiveMoodB->ExposureBias, 0.01f));
+	TestTrue(TEXT("Mood B sets PostProcess BloomThreshold from preset"), FMath::IsNearlyEqual(PPV->Settings.BloomThreshold, ActiveMoodB->BloomThreshold, 0.01f));
+	TestTrue(TEXT("Mood B sets RGB FogInscatterColor from preset"),
+		Fog->GetComponent()->FogInscatteringLuminance.Equals(ActiveMoodB->FogInscatterColor, 0.002f));
+	TestTrue(TEXT("Mood B sets ColdSeepageColor on tagged LookDevColdSeepage light"),
+		ColdSeepage->PointLightComponent->GetLightColor().Equals(ActiveMoodB->ColdSeepageColor, 0.025f));
 
-	// 3. Mood A: Highland Overland lifts roof, turns Sun/Sky ON, lightens fog, subdues torches
-	TestTrue(TEXT("Select Mood A: Highland Overland"), Rig->SelectPresetById(TEXT("Floor1_MoodA_HighlandOverland")));
+	// 3. Mood A: Highland Sunset lifts roof, turns Sun/Sky ON, applies SkyLightColor & subdues torches
+	TestTrue(TEXT("Select Mood A: Highland Sunset"), Rig->SelectPresetById(TEXT("Floor1_MoodA_HighlandSunset")));
+	const FAshenLookDevPreset* ActiveSunset = Rig->GetActivePreset();
+	TestNotNull(TEXT("Active Highland Sunset preset valid"), ActiveSunset);
 	TestTrue(TEXT("Mood A lifts Dungeon Roof (hidden) for true exterior sun/sky preview"), Roof->IsHidden());
 	TestTrue(TEXT("Mood A activates Highland Sun (>5 lux)"), Sun->GetLightComponent()->Intensity >= 5.0f);
 	TestTrue(TEXT("Mood A activates SkyLight (>1.0)"), Sky->GetLightComponent()->Intensity >= 1.0f);
-	TestTrue(TEXT("Mood A lightens distant valley fog (~0.0045)"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, 0.0045f, 0.001f));
-	TestTrue(TEXT("Mood A subdues exterior torch intensity (~10.8 cd)"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 10.8f, 0.3f));
+	TestTrue(TEXT("Mood A sets SkyLightColor from preset"),
+		Sky->GetLightComponent()->GetLightColor().Equals(ActiveSunset->SkyLightColor, 0.025f));
+	TestTrue(TEXT("Mood A applies canonical sunset fog density"), FMath::IsNearlyEqual(Fog->GetComponent()->FogDensity, ActiveSunset->FogDensity, 0.001f));
+	TestTrue(TEXT("Mood A subdues exterior torch intensity by TorchIntensityScale"), FMath::IsNearlyEqual(Torch->BaseIntensityCd, 24.0f * ActiveSunset->TorchIntensityScale, 0.3f));
 
-	// 4. Live slider mutation -> Save JSON -> Reload roundtrip preserves custom value & Layer 1 PBR anchors
+	// 3b. Backward-compatible preset ID alias: Floor1_MoodA_HighlandOverland -> Floor1_MoodA_HighlandSunset
+	TestTrue(TEXT("Switch away to Neutral 6500K before testing legacy alias"), Rig->SelectPresetById(TEXT("Floor1_Neutral_6500K")));
+	TestTrue(TEXT("Legacy alias Floor1_MoodA_HighlandOverland resolves cleanly"), Rig->SelectPresetById(TEXT("Floor1_MoodA_HighlandOverland")));
+	TestEqual(TEXT("Legacy alias selects Floor1_MoodA_HighlandSunset"), Rig->GetActivePreset()->PresetId, FString(TEXT("Floor1_MoodA_HighlandSunset")));
+
+	// 4. Live slider mutation -> Save JSON -> Reload roundtrip preserves custom value, Layer 1 anchors, and v2 schema (no legacy fog_inscatter_brightness)
 	if (FAshenLookDevPreset* Mut = Rig->GetActivePresetMutable())
 	{
 		Mut->ExposureBias = 0.42f;
@@ -958,15 +995,51 @@ bool FAshenLookDevRigPresetsTest::RunTest(const FString& Parameters)
 	FString SavedStr;
 	FFileHelper::LoadFileToString(SavedStr, *TempJson);
 	TestTrue(TEXT("Saved JSON preserves layer1_pbr_anchors"), SavedStr.Contains(TEXT("layer1_pbr_anchors")));
+	TestFalse(TEXT("Saved v2 JSON omits legacy fog_inscatter_brightness"), SavedStr.Contains(TEXT("fog_inscatter_brightness")));
 
 	Rig->ResetCurrentPresetToDefault();
-	TestTrue(TEXT("Reset restores default Mood A ExposureBias=0.25"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ExposureBias, 0.25f, 0.01f));
+	TestTrue(TEXT("Reset restores canonical Highland Sunset default ExposureBias"),
+		FMath::IsNearlyEqual(Rig->GetActivePreset()->ExposureBias, DefaultSunset->ExposureBias, 0.01f));
 
 	TestTrue(TEXT("Reloading saved JSON restores dialed values"), Rig->LoadPresetsFromJson(TempJson));
 	TestTrue(TEXT("Roundtripped ExposureBias == 0.42"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ExposureBias, 0.42f, 0.01f));
 	TestTrue(TEXT("Roundtripped ShadowCoolness == 0.14"), FMath::IsNearlyEqual(Rig->GetActivePreset()->ShadowCoolness, 0.14f, 0.01f));
 
+	// 5. Legacy v1 JSON fallback test (omits all v2 fields; verifies exact v1 struct defaults + fog_inscatter_brightness derivation)
+	const FString LegacyV1Json = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("QA"), TEXT("LookDevLegacyV1Test.json"));
+	const FString V1Payload = TEXT(R"({
+		"schema_version": 1,
+		"active_preset": "Floor1_MoodB_SubterraneanDungeon",
+		"presets": [
+			{
+				"preset_id": "Floor1_MoodB_SubterraneanDungeon",
+				"display_name": "Legacy V1 Dungeon",
+				"open_sky_roof": false,
+				"exposure_bias": 0.10,
+				"fog_density": 0.019,
+				"fog_inscatter_brightness": 0.016
+			}
+		]
+	})");
+	FFileHelper::SaveStringToFile(V1Payload, *LegacyV1Json);
+	TestTrue(TEXT("Legacy v1 JSON (omitting v2 fields) loads cleanly"), Rig->LoadPresetsFromJson(LegacyV1Json));
+	const FAshenLookDevPreset* V1Loaded = Rig->GetActivePreset();
+	TestNotNull(TEXT("Legacy v1 preset valid"), V1Loaded);
+	if (V1Loaded)
+	{
+		TestTrue(TEXT("Legacy v1 fallback ShadowOffsetStrength == 0.0"), FMath::IsNearlyZero(V1Loaded->ShadowOffsetStrength, 1e-5f));
+		TestTrue(TEXT("Legacy v1 fallback ColdSeepageCd == 0.0"), FMath::IsNearlyZero(V1Loaded->ColdSeepageCd, 1e-5f));
+		TestTrue(TEXT("Legacy v1 fallback SkyLightIntensity == 0.0"), FMath::IsNearlyZero(V1Loaded->SkyLightIntensity, 1e-5f));
+		TestTrue(TEXT("Legacy v1 fallback SkyLightColor == (0.84, 0.91, 1.0)"),
+			V1Loaded->SkyLightColor.Equals(FLinearColor(0.84f, 0.91f, 1.0f, 1.f), 0.002f));
+		TestTrue(TEXT("Legacy v1 fallback derives FogInscatterColor from fog_inscatter_brightness"),
+			V1Loaded->FogInscatterColor.Equals(FLinearColor(0.016f * 0.50f, 0.016f * 0.94f, 0.016f * 1.62f, 1.f), 0.0005f));
+		TestTrue(TEXT("Legacy v1 fallback DirectionalInscatterColor == Black"),
+			V1Loaded->DirectionalInscatterColor.Equals(FLinearColor(0.f, 0.f, 0.f, 1.f), 1e-5f));
+	}
+
 	IFileManager::Get().Delete(*TempJson, false, true, true);
+	IFileManager::Get().Delete(*LegacyV1Json, false, true, true);
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);

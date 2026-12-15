@@ -12,6 +12,7 @@ all Stage 2 character & Floor 1 monster Material Instances for L_MiniDungeon's d
   - MI_Ashen_FP_Gauntlet
 """
 
+import os
 import unreal
 
 EAL = unreal.EditorAssetLibrary
@@ -90,18 +91,19 @@ def build_ashen_character_master():
         ts_n.texture = def_n
     MAT.connect_material_expressions(uv_mul, "", ts_n, "UVs")
 
-    # BaseColor: Albedo * AlbedoTint * AlbedoGain -> Desaturation -> CreviceDarken (from ARM.R)
+    # BaseColor: Albedo * AlbedoTint * AlbedoGain -> Desaturation -> CreviceDarken + optional CreviceTintColor
     tint = vec("AlbedoTint", 1.0, 1.0, 1.0, -480, -300)
     mul_tint = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, -320, -200)
     MAT.connect_material_expressions(ts_d, "RGB", mul_tint, "A")
     MAT.connect_material_expressions(tint, "", mul_tint, "B")
 
-    gain = scalar("AlbedoGain", 0.45, -320, -80)
+    # Clean Gain=1.0 default for Notch B Cycles Golden bakes (legacy MIs still explicitly override their own gain)
+    gain = scalar("AlbedoGain", 1.0, -320, -80)
     mul_gain = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, -160, -180)
     MAT.connect_material_expressions(mul_tint, "", mul_gain, "A")
     MAT.connect_material_expressions(gain, "", mul_gain, "B")
 
-    desat_amt = scalar("Desaturation", 0.04, -160, -40)
+    desat_amt = scalar("Desaturation", 0.0, -160, -40)
     desat = MAT.create_material_expression(mat, unreal.MaterialExpressionDesaturation, 0, -180)
     MAT.connect_material_expressions(mul_gain, "", desat, "")
     MAT.connect_material_expressions(desat_amt, "", desat, "Fraction")
@@ -112,27 +114,52 @@ def build_ashen_character_master():
     MAT.connect_material_expressions(ts_arm, "R", ao_lerp_bc, "B")
     MAT.connect_material_expressions(crevice, "", ao_lerp_bc, "Alpha")
 
-    bc_final = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, 200, -140)
-    MAT.connect_material_expressions(desat, "", bc_final, "A")
-    MAT.connect_material_expressions(ao_lerp_bc, "", bc_final, "B")
+    bc_creviced = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, 200, -140)
+    MAT.connect_material_expressions(desat, "", bc_creviced, "A")
+    MAT.connect_material_expressions(ao_lerp_bc, "", bc_creviced, "B")
 
-    # Roughness: Clamp(ARM.G * RoughnessScale + RoughnessBias, 0.06, 0.96)
+    # Optional Notch B chromatic crevice tint (default strength 0.0 preserves legacy MIs 100%)
+    crev_tint_col = vec("CreviceTintColor", 0.055, 0.085, 0.115, 200, -320, "02_NotchB")
+    crev_tint_str = scalar("CreviceTintStrength", 0.0, 200, -240, "02_NotchB")
+    inv_ao = MAT.create_material_expression(mat, unreal.MaterialExpressionOneMinus, 200, -40)
+    MAT.connect_material_expressions(ts_arm, "R", inv_ao, "")
+    crev_tint_a = MAT.create_material_expression(mat, unreal.MaterialExpressionSaturate, 360, -200)
+    crev_tint_mul = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, 320, -120)
+    MAT.connect_material_expressions(inv_ao, "", crev_tint_mul, "A")
+    MAT.connect_material_expressions(crev_tint_str, "", crev_tint_mul, "B")
+    MAT.connect_material_expressions(crev_tint_mul, "", crev_tint_a, "")
+    bc_final = MAT.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 480, -160)
+    MAT.connect_material_expressions(bc_creviced, "", bc_final, "A")
+    MAT.connect_material_expressions(crev_tint_col, "", bc_final, "B")
+    MAT.connect_material_expressions(crev_tint_a, "", bc_final, "Alpha")
+
+    # Roughness: Clamp(((ARM.G * RoughnessScale + RoughnessBias) - 0.55) * RoughnessContrast + 0.55, 0.06, 0.96)
     r_scale = scalar("RoughnessScale", 1.0, -420, 180)
-    r_bias = scalar("RoughnessBias", 0.04, -260, 260)
+    r_bias = scalar("RoughnessBias", 0.0, -260, 260)
+    r_contrast = scalar("RoughnessContrast", 1.0, -100, 280, "02_NotchB")
     r_mul = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, -260, 160)
     MAT.connect_material_expressions(ts_arm, "G", r_mul, "A")
     MAT.connect_material_expressions(r_scale, "", r_mul, "B")
     r_add = MAT.create_material_expression(mat, unreal.MaterialExpressionAdd, -100, 180)
     MAT.connect_material_expressions(r_mul, "", r_add, "A")
     MAT.connect_material_expressions(r_bias, "", r_add, "B")
-    r_clamp = MAT.create_material_expression(mat, unreal.MaterialExpressionClamp, 80, 180)
-    MAT.connect_material_expressions(r_add, "", r_clamp, "")
-    MAT.connect_material_expressions(const1(0.06, -40, 260), "", r_clamp, "Min")
-    MAT.connect_material_expressions(const1(0.96, -40, 320), "", r_clamp, "Max")
+    r_sub_mid = MAT.create_material_expression(mat, unreal.MaterialExpressionSubtract, 40, 180)
+    MAT.connect_material_expressions(r_add, "", r_sub_mid, "A")
+    MAT.connect_material_expressions(const1(0.55, -80, 240), "", r_sub_mid, "B")
+    r_mul_con = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, 180, 180)
+    MAT.connect_material_expressions(r_sub_mid, "", r_mul_con, "A")
+    MAT.connect_material_expressions(r_contrast, "", r_mul_con, "B")
+    r_add_mid = MAT.create_material_expression(mat, unreal.MaterialExpressionAdd, 320, 180)
+    MAT.connect_material_expressions(r_mul_con, "", r_add_mid, "A")
+    MAT.connect_material_expressions(const1(0.55, 180, 250), "", r_add_mid, "B")
+    r_clamp = MAT.create_material_expression(mat, unreal.MaterialExpressionClamp, 460, 180)
+    MAT.connect_material_expressions(r_add_mid, "", r_clamp, "")
+    MAT.connect_material_expressions(const1(0.06, 320, 250), "", r_clamp, "Min")
+    MAT.connect_material_expressions(const1(0.96, 320, 310), "", r_clamp, "Max")
 
     # Metallic: Lerp(MetallicMin, MetallicMax, ARM.B)
     m_min = scalar("MetallicMin", 0.0, -260, 340)
-    m_max = scalar("MetallicMax", 0.5, -260, 410)
+    m_max = scalar("MetallicMax", 1.0, -260, 410)
     m_lerp = MAT.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 80, 340)
     MAT.connect_material_expressions(m_min, "", m_lerp, "A")
     MAT.connect_material_expressions(m_max, "", m_lerp, "B")
@@ -152,11 +179,36 @@ def build_ashen_character_master():
     MAT.connect_material_expressions(ts_n, "RGB", n_lerp, "B")
     MAT.connect_material_expressions(n_int, "", n_lerp, "Alpha")
 
+    # Optional Emissive Mask StaticSwitch (for glowing eyes, runes, crystals; zero cost when False)
+    ts_em = MAT.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, 740)
+    ts_em.set_editor_property("parameter_name", "EmissiveMap")
+    ts_em.set_editor_property("group", "03_Emissive")
+    if def_d:
+        ts_em.texture = def_d
+    MAT.connect_material_expressions(uv_mul, "", ts_em, "UVs")
+
+    em_col = vec("EmissiveColor", 1.0, 1.0, 1.0, -420, 820, "03_Emissive")
+    em_int = scalar("EmissiveIntensity", 2.5, -240, 900, "03_Emissive")
+    em_mul_c = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, 760)
+    MAT.connect_material_expressions(ts_em, "RGB", em_mul_c, "A")
+    MAT.connect_material_expressions(em_col, "", em_mul_c, "B")
+    em_mul_i = MAT.create_material_expression(mat, unreal.MaterialExpressionMultiply, -60, 780)
+    MAT.connect_material_expressions(em_mul_c, "", em_mul_i, "A")
+    MAT.connect_material_expressions(em_int, "", em_mul_i, "B")
+
+    em_switch = MAT.create_material_expression(mat, unreal.MaterialExpressionStaticSwitchParameter, 200, 780)
+    em_switch.set_editor_property("parameter_name", "UseEmissiveMask")
+    em_switch.set_editor_property("default_value", False)
+    em_switch.set_editor_property("group", "03_Emissive")
+    MAT.connect_material_expressions(em_mul_i, "", em_switch, "True")
+    MAT.connect_material_expressions(const3(0.0, 0.0, 0.0, -60, 900), "", em_switch, "False")
+
     MAT.connect_material_property(bc_final, "", unreal.MaterialProperty.MP_BASE_COLOR)
     MAT.connect_material_property(r_clamp, "", unreal.MaterialProperty.MP_ROUGHNESS)
     MAT.connect_material_property(m_lerp, "", unreal.MaterialProperty.MP_METALLIC)
     MAT.connect_material_property(ao_lerp, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     MAT.connect_material_property(n_lerp, "", unreal.MaterialProperty.MP_NORMAL)
+    MAT.connect_material_property(em_switch, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     MAT.recompile_material(mat)
     EAL.save_loaded_asset(mat, only_if_is_dirty=False)
@@ -200,8 +252,70 @@ def configure_char_mi(master, mi_name, tex_d_path, tex_n_path, tex_arm_path, tin
     print(f"[CHAR_MI] Configured {mi_path} gain={gain} tint={tint} metal_max={metal_max}")
 
 
+def configure_golden_notch_b_mi(
+    master,
+    mi_path,
+    tex_d_path,
+    tex_n_path,
+    tex_arm_path,
+    tex_e_path=None,
+    emissive_color=(1.0, 1.0, 1.0),
+    emissive_intensity=3.0,
+    metal_max=1.0,
+    crevice=0.22,
+    crevice_tint_strength=0.18,
+    rough_contrast=1.08,
+    norm_int=0.92,
+):
+    """Creates/updates an untainted Gain=1.0 Notch B MI for Cycles Golden character/monster bakes."""
+    mi = EAL.load_asset(mi_path)
+    if not mi:
+        pkg, name = mi_path.rsplit("/", 1)
+        mi = AT.create_asset(name, pkg, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+
+    MAT.set_material_instance_parent(mi, master)
+    MAT.clear_all_material_instance_parameters(mi)
+
+    for param, path in (("AlbedoMap", tex_d_path), ("NormalMap", tex_n_path), ("ARMMap", tex_arm_path)):
+        tex = EAL.load_asset(path) if path else None
+        if tex:
+            MAT.set_material_instance_texture_parameter_value(mi, param, tex)
+
+    MAT.set_material_instance_vector_parameter_value(mi, "AlbedoTint", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    MAT.set_material_instance_scalar_parameter_value(mi, "UV_Tiling", 1.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "AlbedoGain", 1.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "Desaturation", 0.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "CreviceDarken", crevice)
+    MAT.set_material_instance_scalar_parameter_value(mi, "CreviceTintStrength", crevice_tint_strength)
+    MAT.set_material_instance_scalar_parameter_value(mi, "RoughnessScale", 1.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "RoughnessBias", 0.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "RoughnessContrast", rough_contrast)
+    MAT.set_material_instance_scalar_parameter_value(mi, "MetallicMin", 0.0)
+    MAT.set_material_instance_scalar_parameter_value(mi, "MetallicMax", metal_max)
+    MAT.set_material_instance_scalar_parameter_value(mi, "AOStrength", 0.90)
+    MAT.set_material_instance_scalar_parameter_value(mi, "NormalIntensity", norm_int)
+
+    if tex_e_path:
+        te = EAL.load_asset(tex_e_path)
+        if te:
+            MAT.set_material_instance_static_switch_parameter_value(mi, "UseEmissiveMask", True)
+            MAT.set_material_instance_texture_parameter_value(mi, "EmissiveMap", te)
+            MAT.set_material_instance_vector_parameter_value(
+                mi, "EmissiveColor", unreal.LinearColor(emissive_color[0], emissive_color[1], emissive_color[2], 1.0)
+            )
+            MAT.set_material_instance_scalar_parameter_value(mi, "EmissiveIntensity", float(emissive_intensity))
+
+    MAT.update_material_instance(mi)
+    EAL.save_loaded_asset(mi, only_if_is_dirty=False)
+    print(f"[CHAR_MI_GOLDEN] Configured untainted {mi_path} gain=1.0 emissive={bool(tex_e_path)}")
+    return mi
+
+
 def main():
     master = build_ashen_character_master()
+    if os.environ.get("ASHEN_CHAR_MASTER_ONLY", "0") == "1":
+        print("CHAR_MATERIALS_MASTER_ONLY_PASS")
+        return
 
     # 3 Floor 1 Native Monsters (calibrated for L_MiniDungeon dark-fantasy EV100 — zero white blowout!)
     configure_char_mi(
