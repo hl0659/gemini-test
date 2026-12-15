@@ -54,13 +54,13 @@ def main() -> None:
     gym.spawn_sm(actor_sub, cube, unreal.Vector(300, 0, 30), rot0, unreal.Vector(1.2, 3.0, 0.6), "Hub_Plinth", trim)
 
     # Title on the north wall (the overlay on the right lists the stations).
-    title = actor_sub.spawn_actor_from_class(unreal.TextRenderActor, unreal.Vector(HALF - 2, 0, 330), unreal.Rotator(0, 180, 0))
+    title = actor_sub.spawn_actor_from_class(unreal.TextRenderActor, unreal.Vector(HALF - 2, 0, 330), unreal.Rotator(0, 0, 0))  # yaw 0: readable side faces the player (-X)
     title.set_actor_label("Hub_Title")
     tc = title.text_render
     tc.set_editor_property("text", "ASHEN SPIRE  -  REVIEW HUB")
     tc.set_editor_property("world_size", 46.0)
     tc.set_editor_property("horizontal_alignment", unreal.HorizTextAligment.EHTA_CENTER)
-    tc.set_editor_property("text_render_color", unreal.Color(230, 222, 205, 255))
+    tc.set_editor_property("text_render_color", unreal.Color(48, 42, 36, 255))
 
     # Even, neutral studio light with fixed exposure so the room reads the same on every machine.
     for i, (lx, ly) in enumerate(((-250, -250), (-250, 250), (250, -250), (250, 250))):
@@ -73,7 +73,7 @@ def main() -> None:
     ppv.set_editor_property("unbound", True)
     pp = ppv.get_editor_property("settings")
     for k, v in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM), ("auto_exposure_min_brightness", 1.0),
-                 ("auto_exposure_max_brightness", 1.0), ("auto_exposure_bias", -0.45), ("vignette_intensity", 0.0)):
+                 ("auto_exposure_max_brightness", 1.0), ("auto_exposure_bias", -1.2), ("vignette_intensity", 0.0)):
         pp.set_editor_property(f"override_{k}", True)
         pp.set_editor_property(k, v)
     ppv.set_editor_property("settings", pp)
