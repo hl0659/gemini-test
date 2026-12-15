@@ -22,6 +22,7 @@
 #include "AshenCombatDirectorSubsystem.h"
 #include "AshenDestructibleProp.h"
 #include "AshenEnemyArchetype.h"
+#include "AshenEnemyAudioComponent.h"
 #include "AshenEnemyCharacter.h"
 #include "AshenEnemyStateTree.h"
 #include "AshenEnemyVisualProfile.h"
@@ -5401,6 +5402,113 @@ bool FAshenGoblinShamanRecklessCasterAndRallyTest::RunTest(const FString& Parame
 	}
 	TestFalse(TEXT("Disarmed Shaman exits IsRangedCasterWithTarget"), AshenAIBrain::IsRangedCasterWithTarget(ShamanAI));
 	TestTrue(TEXT("Disarmed Shaman enters ShouldFleeOrRegroup after brief shock stagger (no freeze!)"), AshenAIBrain::ShouldFleeOrRegroup(ShamanAI));
+
+	WorldWrapper.EndPlayInTestWorld();
+	WorldWrapper.DestroyTestWorld(true);
+	return !HasAnyErrors();
+}
+
+// RB2 sound bugs (docs/devlog/fix-rb2-sound.md): flesh vs metal routing is archetype data, the player fireball uses the real
+// fireball takes, sound lists never repeat a take twice in a row, and goblins carry vocal + footstep data that plays.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest,
+	"AshenCombat.Audio.FleshVsMetalFireballAndCreatureSounds",
+	AshenCombatTestHelpers::TestFlags)
+
+bool FAshenAudioFleshVsMetalFireballAndCreatureSoundsTest::RunTest(const FString& Parameters)
+{
+	using namespace AshenAITestHelpers;
+
+	// 1. No-repeat pick: never the same index twice in a row, every index reachable.
+	{
+		FRandomStream Stream(1234);
+		int32 Last = INDEX_NONE;
+		TArray<int32> Hits;
+		Hits.Init(0, 4);
+		bool bRepeated = false;
+		for (int32 i = 0; i < 400; ++i)
+		{
+			const int32 Pick = UAshenAudioSubsystem::PickNoRepeat(4, Last, Stream);
+			bRepeated |= (Pick == Last);
+			if (Pick >= 0 && Pick < 4) { ++Hits[Pick]; }
+			Last = Pick;
+		}
+		TestFalse(TEXT("PickNoRepeat never repeats the previous take"), bRepeated);
+		for (int32 i = 0; i < 4; ++i) { TestTrue(FString::Printf(TEXT("PickNoRepeat reaches take %d"), i), Hits[i] > 50); }
+		TestEqual(TEXT("PickNoRepeat(1) = 0"), UAshenAudioSubsystem::PickNoRepeat(1, 0, Stream), 0);
+		TestEqual(TEXT("PickNoRepeat(0) = INDEX_NONE"), UAshenAudioSubsystem::PickNoRepeat(0, INDEX_NONE, Stream), static_cast<int32>(INDEX_NONE));
+	}
+
+	// 2. Player fireball skill = the real ElevenLabs fireball takes (same assets as the enemy archetype defaults), and they load.
+	{
+		UAshenSkillLoadoutDataAsset* Loadout = NewObject<UAshenSkillLoadoutDataAsset>();
+		Loadout->InitializeDefaultKnightElementalistDraft();
+		const UAshenSkillDataAsset* Fireball = Loadout->GetSkillForSlot(EAshenSkillSlot::SubclassSkill);
+		TestNotNull(TEXT("Draft loadout has the Fireball subclass skill"), Fireball);
+		const UAshenEnemyArchetype* ArchCdo = GetDefault<UAshenEnemyArchetype>();
+		if (Fireball)
+		{
+			TestEqual(TEXT("Player fireball SFX_Cast == archetype CastSFX"), Fireball->SFX_Cast.ToSoftObjectPath(), ArchCdo->CastSFX.ToSoftObjectPath());
+			TestEqual(TEXT("Player fireball SFX_Impact == archetype ImpactSFX"), Fireball->SFX_Impact.ToSoftObjectPath(), ArchCdo->ImpactSFX.ToSoftObjectPath());
+			TestNotNull(TEXT("Fireball cast sound loads"), Fireball->SFX_Cast.LoadSynchronous());
+			TestNotNull(TEXT("Fireball impact sound loads"), Fireball->SFX_Impact.LoadSynchronous());
+		}
+	}
+
+	// 3. Frontliner (rival in the shared gambeson, no metal helm): body and head hits are flesh, also with no bone name.
+	FTestWorldWrapper WorldWrapper;
+	TestTrue(TEXT("CreateTestWorld"), WorldWrapper.CreateTestWorld(EWorldType::Game));
+	UWorld* World = WorldWrapper.GetTestWorld();
+	if (!World)
+	{
+		return false;
+	}
+	SpawnTestArenaFloor(World);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAshenEnemyCharacter* Front = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	AAshenEnemyCharacter* Goblin = World->SpawnActor<AAshenEnemyCharacter>(AAshenEnemyCharacter::StaticClass(), FVector(400.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	TestTrue(TEXT("BeginPlayInTestWorld"), WorldWrapper.BeginPlayInTestWorld());
+	UAshenEnemyArchetype* FrontDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::FrontlinerPath);
+	UAshenEnemyArchetype* GoblinDA = LoadArchetypeChecked(*this, UAshenEnemyArchetype::GoblinSwarmerPath);
+	if (!Front || !Goblin || !FrontDA || !GoblinDA)
+	{
+		WorldWrapper.EndPlayInTestWorld();
+		WorldWrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Front->ApplyArchetype(FrontDA);
+	Goblin->ApplyArchetype(GoblinDA);
+	TestFalse(TEXT("Frontliner archetype: bMetalBodyArmor is false (gambeson)"), FrontDA->bMetalBodyArmor);
+	const UAshenCombatComponent* FrontCombat = Front->GetCombatComponent();
+	TestNotNull(TEXT("Frontliner has a combat component"), FrontCombat);
+	if (FrontCombat)
+	{
+		TestFalse(TEXT("Frontliner torso hit (spine_03) is flesh"), FrontCombat->IsMetalArmorHit(TEXT("spine_03")));
+		TestFalse(TEXT("Frontliner hit with no bone name is flesh"), FrontCombat->IsMetalArmorHit(NAME_None));
+		TestEqual(TEXT("Frontliner head hit follows archetype bMetalHelm"), FrontCombat->IsMetalArmorHit(TEXT("head")), FrontDA->bMetalHelm);
+	}
+
+	// 4. Goblin: vocal + footstep data on the visual profile, loaded by the audio component (the probe proves they play in the arena).
+	const UAshenEnemyAudioComponent* GoblinAudio = Goblin->GetEnemyAudioComponent();
+	TestNotNull(TEXT("Goblin has UAshenEnemyAudioComponent"), GoblinAudio);
+	const UAshenEnemyVisualProfile* GoblinVP = GoblinDA->VisualProfile.LoadSynchronous();
+	TestNotNull(TEXT("Goblin visual profile loads"), GoblinVP);
+	if (GoblinVP)
+	{
+		const FAshenCreatureSoundSet& Set = GoblinVP->CreatureSounds;
+		TestEqual(TEXT("Goblin AttackVocals = 3"), Set.AttackVocals.Num(), 3);
+		TestEqual(TEXT("Goblin WindupVocals = 3"), Set.WindupVocals.Num(), 3);
+		TestEqual(TEXT("Goblin HurtVocals = 3"), Set.HurtVocals.Num(), 3);
+		TestEqual(TEXT("Goblin DeathVocals = 2"), Set.DeathVocals.Num(), 2);
+		TestEqual(TEXT("Goblin ChatterVocals = 3"), Set.ChatterVocals.Num(), 3);
+		TestEqual(TEXT("Goblin Footsteps = 4"), Set.Footsteps.Num(), 4);
+	}
+	if (GoblinAudio)
+	{
+		TestTrue(TEXT("Goblin audio component loaded its vocals"), GoblinAudio->HasVocals());
+		TestTrue(TEXT("Goblin audio component loaded its footsteps"), GoblinAudio->HasFootsteps());
+	}
 
 	WorldWrapper.EndPlayInTestWorld();
 	WorldWrapper.DestroyTestWorld(true);
